@@ -254,6 +254,7 @@ class SessionStartTests(PackagedSessionCase):
         self.seed_handoffs(1, "Listed")
         roleless = self.session_context()
         self.assertLessEqual(len(roleless.encode()), capacity)
+        self.assertIn("Listed 0", roleless)
         self.assertLess(roleless.find("Listed 0"), roleless.find(hooks.AGENTS_OFFER))
         self.assertLess(roleless.find(hooks.AGENTS_OFFER), roleless.find("adapters/codex/access.py install"))
         [command] = FENCED_COMMAND.findall(roleless)
