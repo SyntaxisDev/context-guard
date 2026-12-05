@@ -2,10 +2,12 @@
 
 import io
 import json
+import os
 import re
 import shlex
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
 from pathlib import Path
@@ -254,9 +256,11 @@ class SessionStartTests(PackagedSessionCase):
         for path in store.iterdir():
             path.unlink()
         for index in range(count):
-            (store / f"task-{index:016x}.md").write_text(
-                f"# {title} {index} {'x' * 70}\nStatus: open\nWorkspace: {self.project}\n"
-            )
+            path = store / f"task-{index:016x}.md"
+            path.write_text(f"# {title} {index} {'x' * 70}\nStatus: open\nWorkspace: {self.project}\n")
+            # Distinct times rank later tasks first; equal times would fall back to directory order.
+            stamp = time.time() - count + index
+            os.utime(path, (stamp, stamp))
 
     def test_offers_follow_the_listing_and_every_variant_fits_the_session_capacity(self) -> None:
         capacity = hooks.load_config(self.home, {})["context_budget"]["session_bytes"]
