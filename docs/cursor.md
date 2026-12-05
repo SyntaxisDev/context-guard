@@ -106,7 +106,8 @@ Confirmed recovery waits for the next main-session `postToolUse` or `sessionStar
 Task pre-hooks and prompts cannot carry it. Recovery context (a mandatory header, no policy: the rule carries it) holds the open handoff
 listing and pending reports, composed with warnings and child notes within `session_bytes` in the
 same state transaction; omitted notes stay queued for a later response. Recovery rearms warning tiers, so it also drops a
-held prompt note that was not selected: the rearmed tier supersedes it.
+held tier note that was not selected: the rearmed tier supersedes it. A held untiered note (a
+runner report) stays held for the next response that can carry it.
 The plugin's static hooks offer in the rule is unchanged. Successful rendering commits consumption and clears fired tiers once;
 render failure or deadline fallback before commit preserves retry. Persisted response state
 is the hook's delivery boundary; host receipt and model compliance cannot be acknowledged by hooks.

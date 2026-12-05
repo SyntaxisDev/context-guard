@@ -48,6 +48,12 @@ class ComposeTests(unittest.TestCase):
         self.assertEqual(result.omitted, 2)
         self.assertLessEqual(result.size, 40)
 
+    def test_group_keeps_every_entry_when_dropping_the_fallback_makes_room(self) -> None:
+        group = Group(PENDING, "H", ("a", "b"), lambda omitted: f"{omitted} omitted")
+        result = compose.compose(11, groups=(group,))
+        self.assertEqual(result.text, "H\na\nb")
+        self.assertEqual(result.omitted, 0)
+
     def test_reserve_counts_separators_frames_and_worst_case_fallback(self) -> None:
         group = Group(HANDOFF, "H", ("e",) * 12, more, "T")
         reserved = len("M\n\nH\n12 more in /store\nT")

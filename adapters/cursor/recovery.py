@@ -80,6 +80,9 @@ def contribution(obs: Observation, state: dict, config: dict, home: Path) -> pol
 def consume(_selected: frozenset[str], state: dict) -> None:
     """Retire the delivered recovery and rearm warning tiers.
 
+    A held tier note is dropped because the rearmed tier supersedes it; a held untiered note (a
+    runner report) stays for the next response that can carry it.
+
     Args:
         _selected: Selected item keys; the recovery header is mandatory, so they are not needed.
         state: Locked session state.
@@ -88,5 +91,6 @@ def consume(_selected: frozenset[str], state: dict) -> None:
     adapter.get(RECOVERY, {}).pop("ready", None)
     for key in ("tier", "blocked_prompt"):
         state.pop(key, None)
-    for key in ("pending_note", "pending_tier"):
-        adapter.pop(key, None)
+    if isinstance(adapter.get("pending_tier"), str):
+        for key in ("pending_note", "pending_tier"):
+            adapter.pop(key, None)

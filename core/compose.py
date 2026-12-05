@@ -200,13 +200,13 @@ def compose(
             else:
                 text = candidate
             continue
-        while kept[index] < len(unit.entries):
-            kept[index] += 1
+        best = 0
+        for count in range(1, len(unit.entries) + 1):
+            kept[index] = count
             candidate = render(fixed, units, kept, chosen)
-            if size(candidate) > capacity:
-                kept[index] -= 1
-                break
-            text = candidate
+            if size(candidate) <= capacity:
+                best, text = count, candidate
+        kept[index] = best
     selected = frozenset(
         unit.key for index, unit in enumerate(units) if index in chosen and isinstance(unit, Item) and unit.key
     )

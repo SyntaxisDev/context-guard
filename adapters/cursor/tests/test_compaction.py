@@ -4,7 +4,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from adapters.cursor import hooks
+from adapters.cursor import hooks, recovery
 from adapters.cursor.tests.driver import Driver
 from adapters.cursor.tests.test_hooks import CursorHookCase
 from core import compose, deadline, events, state
@@ -46,6 +46,13 @@ class CompactionTests(CursorHookCase):
         self.assertIn("Context check", self.fire("postToolUse-recovery-read")["additional_context"])
         self.complete()
         self.assertEqual(self.fire("postToolUse-recovery-read"), {})
+
+    def test_recovery_drops_a_held_tier_note_but_keeps_a_held_runner_note(self) -> None:
+        for tier, kept in (("note", False), (None, True)):
+            with self.subTest(tier=tier):
+                adapter = {hooks.PENDING_NOTE: "held", hooks.PENDING_TIER: tier}
+                recovery.consume(frozenset(), {"tier": "note", "adapter": adapter})
+                self.assertEqual(hooks.PENDING_NOTE in adapter, kept)
 
     def test_session_start_delivers_ready_context_once(self) -> None:
         self.complete()
