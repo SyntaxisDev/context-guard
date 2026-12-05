@@ -669,8 +669,9 @@ def can_carry(obs: Observation) -> bool:
 def hold(obs: Observation, decision: Decision, state: dict) -> None:
     """Keep a prompt note for the next response that can carry it, and drop superseded notes.
 
-    `beforeSubmitPrompt` cannot add model context, so its note waits in the state; a stop that sends
-    its follow-up supersedes it. State changes only; the composed text is left as it is.
+    `beforeSubmitPrompt` cannot add model context, so its note waits in the state. A stop that sends
+    its follow-up supersedes a held tier note; a held untiered note (a runner report) waits for the
+    next response that can carry it. State changes only; the composed text is left as it is.
 
     Args:
         obs: Current observation.
@@ -681,12 +682,18 @@ def hold(obs: Observation, decision: Decision, state: dict) -> None:
         return
     if obs.event == PROMPT and decision.kind == NOTE:
         state.setdefault("adapter", {}).update({PENDING_NOTE: decision.message, PENDING_TIER: decision.tier})
-    elif (obs.event == STOP and decision.kind == CONTEXT) or (can_carry(obs) and held_note(state) is None):
-        drop_note(state)
+    elif (obs.event == STOP and decision.kind == CONTEXT) or can_carry(obs):
+        held = held_note(state)
+        if held is None or (obs.event == STOP and held[1] is not None):
+            drop_note(state)
 
 
 def deferred(obs: Observation, state: dict, config: dict, home: Path) -> policy.Contribution:
-    """Offer the waiting prompt note as a once-only recovery item.
+    """Offer the waiting prompt note once, as an optional recovery item.
+
+    A note larger than `note_bytes` (its prompt composition overflowed) would never fit a tool
+    result as an optional item, so it is offered as mandatory text and delivered whole, as an
+    overflowing mandatory text is.
 
     Args:
         obs: Current observation, one that `can_carry`.
@@ -695,12 +702,14 @@ def deferred(obs: Observation, state: dict, config: dict, home: Path) -> policy.
         home: Home directory of the context-guard install.
 
     Returns:
-        The held-note item, removed by `mark` and logged as delivered by `settle` only when selected.
+        The held note, removed by `mark` and logged as delivered by `settle` only when the response
+        carried it.
     """
     held = held_note(state)
     if held is None:
         return policy.NO_CONTRIBUTION
     message, tier = held
+    oversized = compose.size(message) > config["context_budget"]["note_bytes"]
 
     def mark(selected: frozenset[str], locked: dict) -> None:
         """Remove the note once the response carried it.
@@ -709,7 +718,7 @@ def deferred(obs: Observation, state: dict, config: dict, home: Path) -> policy.
             selected: Keys of the items the response carried.
             locked: The same locked session state.
         """
-        if HELD_NOTE in selected:
+        if oversized or HELD_NOTE in selected:
             drop_note(locked)
 
     def settle(selected: frozenset[str]) -> None:
@@ -718,10 +727,12 @@ def deferred(obs: Observation, state: dict, config: dict, home: Path) -> policy.
         Args:
             selected: Keys of the items the response carried.
         """
-        if HELD_NOTE in selected:
+        if oversized or HELD_NOTE in selected:
             directory = config_mod.state_dir(config, home, RUNTIME)
             policy.log_events(config, directory, [events.record("note_delivered", obs, tier)])
 
+    if oversized:
+        return policy.Contribution(mandatory=(message,), mark=mark, settle=settle)
     return policy.Contribution(items=(compose.Item(compose.RECOVERY, message, HELD_NOTE),), mark=mark, settle=settle)
 
 
@@ -747,6 +758,19 @@ def contribute(obs: Observation, state: dict, config: dict, home: Path) -> polic
         deferred(obs, state, config, home),
         subagents.queued(state),
     )
+
+
+def post_tool_config(config: dict) -> dict:
+    """Cap the context capacities at the client's post-tool limit.
+
+    Args:
+        config: Loaded Cursor configuration; not modified.
+
+    Returns:
+        A copy whose `context_budget` values are at most `mapping.POST_TOOL_CONTEXT_LIMIT`.
+    """
+    budget = {key: min(value, mapping.POST_TOOL_CONTEXT_LIMIT) for key, value in config["context_budget"].items()}
+    return {**config, "context_budget": budget}
 
 
 def respond(decision: Decision, event: str) -> dict[str, object]:
@@ -805,6 +829,8 @@ def handle(native: str, payload: object, config: dict, home: Path) -> dict[str, 
         return respond(Decision(), event_spec(native).event)
     if obs.tool is not None and obs.tool.action == SPAWN:
         subagents.remember_spawn(directory, payload, obs.tool.detail.get("role"))
+    if obs.event == TOOL:
+        config = post_tool_config(config)
     return hook.evaluate(
         obs,
         config,

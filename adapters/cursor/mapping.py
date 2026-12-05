@@ -35,6 +35,9 @@ POLICY_FILE = f"{CURSOR_DIR}/rules/context-guard.mdc"
 HOOK_SCRIPT = "adapters/cursor/hooks.py"
 SESSION_MARKER = "context-guard hooks: active."
 PLUGIN_HOOKS = "cursor-hooks"
+# The client drops a post-tool `additional_context` above 10,000 UTF-16 code units whole; a UTF-8
+# byte count is never smaller, so capping the byte capacity at this value keeps responses deliverable.
+POST_TOOL_CONTEXT_LIMIT = 10_000
 HOOK_EVENTS = {
     "sessionStart": HookEvent(SESSION),
     "preCompact": HookEvent(STOP),
