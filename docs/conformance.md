@@ -27,6 +27,12 @@ their independent native-schema, deadline, exact-command and byte-preservation c
 mechanics suites listed in `AGENTS.md` still run separately. None of these commands reads live
 runtime homes or starts authenticated runtime sessions.
 
+Context budgeting (capacities, complete-item selection, fallbacks, mandatory-only overflow and
+commit-point once-only state) is covered by the unittest layers, which run each adapter's hooks
+as processes with temporary homes. Like every check here, they establish what context-guard
+constructs and persists, not what a runtime delivers to its model; see
+[Verification](architecture.md#verification).
+
 ```sh
 uv run --python 3.14 python scripts/conformance.py
 uv run --python 3.14 python scripts/conformance.py --runtime codex --contract prompt_warning

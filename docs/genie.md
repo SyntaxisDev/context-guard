@@ -99,7 +99,9 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/genie/agents.py install   #
 The command writes only role TOMLs under `$GENIE_HOME/agents`, records a `genie-agents` manifest,
 preserves edited or foreign files, and supports `--dry-run`, `--force` and `--home`. Without it,
 the packaged role-less policy provides the same responsibilities and tiers through the default
-agent. Verify a prompt creates `~/.context-guard/state/genie/events.jsonl` and `/hooks` shows the
+agent; the first main session offers the command once, as in Codex. Packaging checks the
+role-less policy as expanded with a 160-byte plugin root, so it stays within the 5000-byte
+policy ceiling. Verify a prompt creates `~/.context-guard/state/genie/events.jsonl` and `/hooks` shows the
 five trusted handlers.
 
 ## Unsupported
