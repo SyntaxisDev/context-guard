@@ -71,7 +71,9 @@ is mandatory text and the lists are optional groups composed within `session_byt
 notices and silent-subagent notes are recorded only when delivered.
 `sessionStart` context is lost on compaction (`github/copilot-cli#5225`) and re-injection by the
 runtime is not established, which is why the adapter redelivers. Recovery survives
-an interrupted hook or refused prompt, and a later compaction replaces stale pending context.
+an interrupted hook or refused prompt; only the latest compaction's recovery is held, a later
+compaction replaces or retires it, and a delivered `sessionStart` context supersedes it. A recovery
+whose policy fails to render still lists open handoffs and pending reports.
 Local post-compaction token estimates are not provider usage; new request records supply
 provider counts. Automatic compaction has not been forced in native testing.
 

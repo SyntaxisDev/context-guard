@@ -277,10 +277,10 @@ def recovery_contribution(
 ) -> policy.Contribution:
     """Offer native compaction recovery: policy as mandatory text, handoff and pending reports as groups.
 
-    A new compaction recovers with `text`; otherwise context held by an earlier refused prompt
-    recovers with the policy it held, and the listing and pending reports are read afresh. A new
-    compaction's identity is recorded even when it has no policy text; nothing is recorded until the
-    response delivers it (or `hold_refused_recovery` holds it).
+    A new compaction recovers with `text`; otherwise a recovery held by an earlier refused prompt
+    recovers with the policy text it held. Either text may be empty; the listing and pending reports
+    are read afresh. Nothing is recorded or consumed until the response delivers context (or
+    `hold_refused_recovery` records the compaction).
 
     Args:
         obs: Current root observation.
@@ -291,8 +291,8 @@ def recovery_contribution(
         text: Policy text for a new compaction.
 
     Returns:
-        The contribution; a mark alone on session start, and empty when nothing is held for a
-        prompt or tool result.
+        The contribution; a mark alone on session start, whose own context supersedes a held
+        recovery, and empty when nothing is held for a prompt or tool result.
     """
     adapter = state.setdefault("adapter", {})
     held = adapter.get("recovery_context")
@@ -312,8 +312,8 @@ def recovery_contribution(
     if obs.event == SESSION:
         return policy.Contribution(mark=mark)
     policy_text = text if identity else held
-    if not isinstance(policy_text, str) or not policy_text:
-        return policy.Contribution(mark=mark if identity else None)
+    if not isinstance(policy_text, str):
+        return policy.Contribution()
     ctx = policy.Context(config, config_mod.handoff_dir(config, home), home, policy_text)
     parts = policy.session_context(replace(obs, event=COMPACT, tokens=None, tool=None), ctx)
     return policy.Contribution(
@@ -322,7 +322,10 @@ def recovery_contribution(
 
 
 def hold_refused_recovery(decision: Decision, state: dict, identity: str | None, text: str) -> None:
-    """Record a new compaction that delivered nothing; keep its recovery when the prompt is refused.
+    """Record a new compaction that delivered nothing; hold its recovery when the prompt is refused.
+
+    Recording a compaction retires any recovery held for an earlier one, so only the latest
+    compaction's text is ever held.
 
     Args:
         decision: The composed decision.
@@ -334,6 +337,7 @@ def hold_refused_recovery(decision: Decision, state: dict, identity: str | None,
     if identity and decision.kind in (BLOCK, PASS):
         adapter = state.setdefault("adapter", {})
         adapter["compaction"] = identity
+        adapter.pop("recovery_context", None)
         if decision.kind == BLOCK:
             adapter["recovery_context"] = text
 

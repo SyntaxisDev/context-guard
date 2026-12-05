@@ -161,3 +161,44 @@ class CompactionTransactionTests(harness.RuntimeHookCase):
             self.assertEqual(saved["adapter"]["compaction"], "compaction-1")
             self.assertNotIn("recovery_context", saved["adapter"])
         self.assertNotIn("obsolete-policy", str(self.fire()))
+
+    def block_next_prompt(self) -> dict:
+        """Raise recorded usage above the block tier so the next prompt is refused.
+
+        Returns:
+            The usage record, for lowering it again.
+        """
+        usage = copy.deepcopy(harness.read_fixture("copilot", "events-usage-record")["record"])
+        usage["data"]["usage"]["inputTokens"] = 270000
+        harness.append_transcript(self.transcript, usage)
+        return usage
+
+    def test_compaction_without_policy_text_still_lists_open_handoffs(self) -> None:
+        harness.seed_handoff(self.home, self.project)
+        self.complete("compaction-1")
+        with patch.object(hooks, "session_policy", return_value=""):
+            self.assertIn("Recorded fixture task", self.fire()["additionalContext"])
+            self.assertEqual(self.fire(), {})
+
+    def test_refused_compaction_without_policy_text_lists_open_handoffs_on_the_next_prompt(self) -> None:
+        harness.seed_handoff(self.home, self.project)
+        self.complete("compaction-1")
+        usage = self.block_next_prompt()
+        with patch.object(hooks, "session_policy", return_value=""):
+            self.assertEqual(self.fire()["decision"], "block")
+        usage["data"]["usage"]["inputTokens"] = 1000
+        harness.append_transcript(self.transcript, usage)
+        self.assertIn("Recorded fixture task", self.fire()["additionalContext"])
+        self.assertEqual(self.fire(), {})
+
+    def test_newer_compaction_without_policy_text_retires_the_held_policy(self) -> None:
+        self.complete("compaction-1")
+        usage = self.block_next_prompt()
+        with patch.object(hooks, "session_policy", return_value="obsolete-policy"):
+            self.assertEqual(self.fire()["decision"], "block")
+        usage["data"]["usage"]["inputTokens"] = 1000
+        harness.append_transcript(self.transcript, usage)
+        self.complete("compaction-2")
+        with patch.object(hooks, "session_policy", return_value=""):
+            self.assertEqual(self.fire(), {})
+        self.assertEqual(self.fire(), {})
