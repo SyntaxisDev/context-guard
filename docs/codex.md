@@ -147,8 +147,8 @@ installed kit and the plugin, both sets of hooks fire.
 | `core/`, `content/`, `adapters/codex/` | Vendored code.                                                                                                                                                                                                                                                                                           |
 
 `.agents/plugins/marketplace.json` (with `--marketplace`) lists the plugin as
-`{"source": "local", "path": "./plugins/context-guard"}`, `installation: AVAILABLE`,
-`authentication: ON_INSTALL`.
+`{"source": "local", "path": "./plugins/context-guard"}` with the manifest `version`,
+`installation: AVAILABLE` and `authentication: ON_INSTALL`.
 
 ### Installing the plugin
 

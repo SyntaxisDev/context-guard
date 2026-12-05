@@ -170,6 +170,37 @@ class IdentifyTests(unittest.TestCase):
         with self.assertRaisesRegex(build_info.BuildInfoError, "contradicts"):
             build_info.identify(self.repo, "a" * 40)
 
+    def test_declared_commit_is_refused_when_git_cannot_read_the_work_tree(self) -> None:
+        (self.repo / "core" / "a.py").write_text("changed")
+        empty = self.root / "bin"
+        empty.mkdir()
+        with (
+            mock.patch.dict(os.environ, {"PATH": str(empty)}),
+            self.assertRaisesRegex(build_info.BuildInfoError, "could not read"),
+        ):
+            build_info.identify(self.repo, self.head)
+
+    def test_inherited_git_repository_variables_do_not_redirect_the_source(self) -> None:
+        other = self.root / "other"
+        other.mkdir()
+        (other / "f").write_text("f")
+        git(other, "init", "-q")
+        git(other, "add", ".")
+        git(other, "commit", "-q", "-m", "other")
+        (self.repo / "core" / "a.py").write_text("changed")
+        foreign = {"GIT_DIR": str(other / ".git"), "GIT_INDEX_FILE": str(other / ".git" / "index")}
+        with mock.patch.dict(os.environ, foreign):
+            identity = build_info.identify(self.repo)
+        self.assertEqual((identity["commit"], identity["dirty"]), (self.head, True))
+
+    def test_undecodable_status_path_still_counts(self) -> None:
+        fake = self.root / "fake-bin"
+        fake.mkdir()
+        (fake / "git").write_text("#!/bin/sh\nprintf '?? core/\\377.py\\000'\n")
+        (fake / "git").chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": str(fake)}):
+            self.assertTrue(build_info.inputs_dirty(self.repo))
+
     def test_malformed_declared_commit_is_rejected(self) -> None:
         for declared in ("abc123", "A" * 40, "g" * 40, "a" * 41, ""):
             with self.subTest(declared=declared), self.assertRaises(build_info.BuildInfoError):
