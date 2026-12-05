@@ -134,6 +134,32 @@ class PromptTests(CursorHookCase):
         self.assertIn("Context check", note["additional_context"])
         self.assertEqual(self.hook("postToolUse", tool_name="Shell", tool_input={}), {})
 
+    def test_untiered_runner_report_survives_a_stop_follow_up(self) -> None:
+        self.user_config({"runner": {"enabled": True}})
+        message = "A pending runner report is available."
+        with mock.patch.object(
+            hooks.runner, "services", return_value=SimpleNamespace(prompt=lambda _: service.Routing(message=message))
+        ):
+            self.assertEqual(self.hook("beforeSubmitPrompt", prompt="new request"), {"continue": True})
+        self.tokens("c1", 120000)
+        follow_up = self.hook("stop", status="completed", loop_count=0)["followup_message"]
+        self.assertNotIn(message, follow_up)
+        note = self.hook("postToolUse", tool_name="Shell", tool_input={"command": "ls"})
+        self.assertIn(message, note["additional_context"])
+        self.assertEqual(self.hook("postToolUse", tool_name="Shell", tool_input={}), {})
+
+    def test_held_note_larger_than_the_note_capacity_is_delivered_whole_once(self) -> None:
+        self.user_config({"runner": {"enabled": True}})
+        message = "A pending runner report is available. " + "x" * self.config["context_budget"]["note_bytes"]
+        with mock.patch.object(
+            hooks.runner, "services", return_value=SimpleNamespace(prompt=lambda _: service.Routing(message=message))
+        ):
+            self.assertEqual(self.hook("beforeSubmitPrompt", prompt="new request"), {"continue": True})
+        note = self.hook("postToolUse", tool_name="Shell", tool_input={"command": "ls"})
+        self.assertIn(message, note["additional_context"])
+        self.assertEqual(self.hook("postToolUse", tool_name="Shell", tool_input={}), {})
+        self.assertEqual(self.names().count("note_delivered"), 1)
+
     def test_blocked_prompt_omits_routing_and_renders_once_before_commit(self) -> None:
         self.user_config({"classifier": {"enabled": True}})
         self.tokens("c1", 190000)

@@ -4,7 +4,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from adapters.cursor import hooks, recovery
+from adapters.cursor import hooks, mapping, recovery
 from adapters.cursor.tests.driver import Driver
 from adapters.cursor.tests.test_hooks import CursorHookCase
 from core import compose, deadline, events, state
@@ -115,6 +115,18 @@ class CompactionTests(CursorHookCase):
         self.assertLessEqual(compose.size(result), budget["session_bytes"])
         self.assertTrue(result.startswith("[context-guard] Recovery context"))
         self.assertNotIn("Recovery context", self.fire("postToolUse-recovery-read").get("additional_context", ""))
+
+    def test_recovery_stays_within_the_native_post_tool_limit_above_a_larger_session_capacity(self) -> None:
+        self.user_config({"handoff_list": {"limit": 200}, "context_budget": {"session_bytes": 30000}})
+        self.store.mkdir(parents=True)
+        for index in range(150):
+            (self.store / f"task-{index:03d}-{index:016x}.md").write_text(
+                f"# Task {index} {'x' * 120}\nStatus: open · Updated: now\nWorkspace: {self.project}\n"
+            )
+        self.complete()
+        result = self.fire("postToolUse-recovery-read")["additional_context"]
+        self.assertTrue(result.startswith("[context-guard] Recovery context"))
+        self.assertLessEqual(len(result.encode("utf-16-le")) // 2, mapping.POST_TOOL_CONTEXT_LIMIT)
 
     def test_prompt_and_spawn_cannot_consume_ready_context(self) -> None:
         self.complete()
