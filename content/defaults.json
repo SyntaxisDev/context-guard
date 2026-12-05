@@ -15,6 +15,10 @@
     "enabled": true,
     "limit": 5
   },
+  "context_budget": {
+    "session_bytes": 9000,
+    "note_bytes": 2000
+  },
   "handoff_access": {
     "enabled": true
   },

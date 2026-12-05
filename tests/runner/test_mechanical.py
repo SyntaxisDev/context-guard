@@ -109,11 +109,11 @@ class Commands(unittest.TestCase):
             path = runner.directory / ("a" * 32 + ".json")
             write_json(path, {"status": "scheduled", "workspace": tmp, "prompt": "status", "created_at": 1})
             self.assertEqual(runner.work(path, lambda *_args: {"commands": [["sh", "-c", "true"]]}, "fake"), 1)
-            self.assertIn("failed", runner.reports(tmp))
-            self.assertIn("failed", runner.reports(tmp))
+            self.assertIn("execution failed", runner.reports(tmp).render(1))
+            self.assertIn("execution failed", runner.reports(tmp).render(1))
             pending = Path(tmp) / "handoffs/pending" / ("native-" + path.name)
             pending.unlink()
-            self.assertEqual(runner.reports(tmp), "")
+            self.assertIsNone(runner.reports(tmp))
             self.assertTrue(path.with_suffix(".lock").exists())
 
     def test_git_environment_redirects_removed_auth_retained(self) -> None:
@@ -220,7 +220,7 @@ class Commands(unittest.TestCase):
                 self.assertFalse(worker.is_alive() or reader.is_alive())
             self.assertEqual(errors, [])
             self.assertEqual(calls, ["native-worker"])
-            self.assertEqual(runner.reports(tmp), "")
+            self.assertIsNone(runner.reports(tmp))
 
     def staged_job(self, tmp: str, confirm_seconds: float) -> tuple[mechanical.Runner, Path]:
         self.addCleanup(mechanical.STAGED_JOBS.clear)

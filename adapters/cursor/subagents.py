@@ -13,13 +13,12 @@ wait in the parent's state and reach it on its next tool result or session start
 
 import json
 import time
-from dataclasses import replace
 from pathlib import Path
 
 from adapters.cursor.mapping import RUNTIME
-from core import events, policy, state as state_mod, subagent_notes
+from core import compose, events, policy, state as state_mod, subagent_notes
 from core.config import valid_text
-from core.observation import CONTEXT, NOTE, SESSION, SPAWN, STOP, TOOL, Decision, Observation
+from core.observation import STOP, TOOL, Observation
 
 SPAWN_RECORD = "spawn\0"
 OPEN_SPAWNS, DETACHED, NOTES = "open_spawns", "detached_spawns", "subagent_notes"
@@ -532,22 +531,46 @@ def track(config: dict, directory: Path, native: str, payload: dict[str, object]
         check_silence(config, directory, payload, now)
 
 
-def deliver_state(obs: Observation, decision: Decision, state: dict) -> Decision:
-    """Compose waiting child notes within an existing policy transaction.
+def queued(state: dict) -> policy.Contribution:
+    """Offer each waiting child note as a once-only recovery item of one parent response.
+
+    The caller decides that the response can carry model context.
 
     Args:
-        obs: Current observation.
-        decision: Policy decision.
-        state: Locked parent state.
+        state: Locked parent state; read only here.
 
     Returns:
-        Decision with deliverable child notes appended.
+        One keyed item per queued note; its `mark` removes only the selected notes.
     """
-    if obs.is_subagent or obs.event not in (TOOL, SESSION) or (obs.tool and obs.tool.action == SPAWN):
-        return decision
-    notes = state.setdefault("adapter", {}).pop(NOTES, [])
-    texts = [note for note in notes if valid_text(note)] if isinstance(notes, list) else []
-    if not texts:
-        return decision
-    message = "\n\n".join(part for part in (decision.message, *texts) if part)
-    return replace(decision, kind=NOTE if obs.event == TOOL else CONTEXT, message=message)
+    notes = listed(state.get("adapter", {}), NOTES)
+    if not notes:
+        return policy.Contribution()
+
+    def mark(selected: frozenset[str], locked: dict) -> None:
+        """Remove the delivered notes, keeping the rest queued for a later response.
+
+        Args:
+            selected: Keys of the items the response carried.
+            locked: The same locked parent state.
+        """
+        adapter = locked.setdefault("adapter", {})
+        kept = [note for index, note in enumerate(notes) if note_key(index) not in selected]
+        if kept:
+            adapter[NOTES] = kept
+        else:
+            adapter.pop(NOTES, None)
+
+    items = tuple(compose.Item(compose.RECOVERY, note, note_key(index)) for index, note in enumerate(notes))
+    return policy.Contribution(items=items, mark=mark)
+
+
+def note_key(index: int) -> str:
+    """Name a queued child note's once-only item.
+
+    Args:
+        index: Position of the note in the parent's queue.
+
+    Returns:
+        The item key.
+    """
+    return f"subagent-note:{index}"

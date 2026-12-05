@@ -137,6 +137,14 @@ class InstallCommandTests(CliCase):
         self.assertEqual(code, cli.EXIT_ERROR)
         self.assertIn("expects int", err)
 
+    def test_set_rejects_capacities_below_their_minimum_and_writes_nothing(self) -> None:
+        for setting in ("context_budget.session_bytes=6499", "context_budget.note_bytes=999"):
+            with self.subTest(setting=setting):
+                code, _, err = self.run_cli("status", "--runtime", "cursor", "--set", setting)
+                self.assertEqual(code, cli.EXIT_ERROR)
+                self.assertIn("must be at least", err)
+                self.assertFalse((self.home / ".context-guard" / "config.json").exists())
+
     def test_set_rejects_unknown_settings_and_writes_nothing(self) -> None:
         for setting in ("events.max_line=10", "custom.flag=true"):
             with self.subTest(setting=setting):

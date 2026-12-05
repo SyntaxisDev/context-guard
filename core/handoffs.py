@@ -10,6 +10,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.compose import HANDOFF, PENDING, Group
 from core.config import expand_path
 from core.observation import READ, WRITE
 
@@ -32,6 +33,7 @@ IDENTITY_SUFFIX = re.compile(r"-([0-9a-f]{16})\.md$")
 SCRATCH_DIRS = ("", "Documents", "Desktop", "Downloads")
 FINAL_JOB_STATUSES = ("done", "failed", "timed out")
 MAX_PENDING_BYTES = 65536
+MAX_TITLE_CHARS = 80
 SHELL_SEPARATORS = {"|", "||", "&&", ";", "&"}
 SHELL_REDIRECTS = {">", ">>"}
 COPY_COMMANDS = {"cp", "mv", "install"}
@@ -473,42 +475,58 @@ def entry_line(rank: int, entry: Entry, *, likely: bool) -> str:
     where = {0: ", this workspace", 1: ", related workspace", 3: ", workspace missing"}.get(rank, "")
     marker = " (likely match)" if likely else ""
     goal = f": {entry.goal}" if entry.goal else ""
-    return f"- {entry.title} — {entry.path} (updated {updated}{where}){marker}{goal}"
+    return f"- {display_title(entry.title)} — {entry.path} (updated {updated}{where}){marker}{goal}"
 
 
-def listing(directory: Path, cwd: str, home: Path, limit: int) -> str:
+def display_title(title: str) -> str:
+    """Bound a handoff title for display; the file itself is unchanged.
+
+    Args:
+        title: The handoff's title.
+
+    Returns:
+        The title, or its first MAX_TITLE_CHARS - 1 characters marked with "…" when longer.
+    """
+    return title if len(title) <= MAX_TITLE_CHARS else title[: MAX_TITLE_CHARS - 1].rstrip() + "…"
+
+
+def listing_group(directory: Path, cwd: str, home: Path, limit: int) -> Group | None:
     """Rank open handoffs for a session; outside a project, point at the store instead.
+
+    Entries keep complete paths and are ranked most relevant first; `limit` bounds the candidates,
+    and the composer may keep fewer. The fallback names the store and how many were left out.
 
     Args:
         directory: The handoff store.
         cwd: The session's working directory, or empty when unknown.
         home: Home directory that `~` stands for.
-        limit: Most entries listed.
+        limit: Most entries offered; a negative limit offers none.
 
     Returns:
-        The listing for the model, or empty when no handoff is open.
+        The listing group, or None when no handoff is open.
     """
     entries = open_entries(directory)
     if not entries:
-        return ""
+        return None
     root = project_root(cwd, home)
     if root is None:
-        return (
-            f"Open handoffs from earlier chats are in {directory}; if this request continues one, search it by keyword."
+        return Group(
+            HANDOFF,
+            f"Open handoffs from earlier chats are in {directory}; "
+            "if this request continues one, search it by keyword.",
         )
     roots = tuple(dict.fromkeys((str(root), str(expand_path(cwd, home).resolve()))))
     order = ranked(entries, roots)
-    lines = [f"Open handoffs in {directory} (most relevant first):"]
-    lines += [
-        entry_line(rank, entry, likely=index == 0 and rank == 0) for index, (rank, entry) in enumerate(order[:limit])
-    ]
-    if len(order) > limit:
-        lines.append(f"{len(order) - limit} more in {directory}; search by keyword.")
-    lines.append(
+    offered = order[: max(limit, 0)]
+    return Group(
+        HANDOFF,
+        f"Open handoffs in {directory} (most relevant first):",
+        tuple(entry_line(rank, entry, likely=index == 0 and rank == 0) for index, (rank, entry) in enumerate(offered)),
+        lambda omitted: f"{omitted} more in {directory}; search by keyword.",
         "If the request continues one of these, read it before anything else and confirm the match in "
-        "one line; if two could match, ask which. Ignore the list for unrelated requests."
+        "one line; if two could match, ask which. Ignore the list for unrelated requests.",
+        hidden=len(order) - len(offered),
     )
-    return "\n".join(lines)
 
 
 def publish_pending(job: dict, directory: Path, logs: dict) -> Path:
@@ -622,30 +640,42 @@ def pending_entries(roots: list[str], directory: Path) -> list[tuple[Path, dict]
     return entries
 
 
-def pending_context(roots: list[str], directory: Path) -> str:
-    """Render the pending runner reports for the session's workspaces with merge instructions.
+def pending_group(roots: list[str], directory: Path) -> Group | None:
+    """Group the pending runner reports for the session's workspaces with merge instructions.
+
+    The header carries the count and the full instructions; each entry is one complete report
+    reference. The fallback names the pending directory and the exact workspace and final statuses
+    that make a report eligible, so omitting references never broadens what may be consumed.
 
     Args:
         roots: Workspaces to match exactly.
         directory: The handoff store.
 
     Returns:
-        The context for the model, or empty when there are no reports.
+        The group, or None when there are no reports.
     """
     entries = pending_entries(roots, directory)
     if not entries:
-        return ""
-    lines = [
-        (
-            "Pending runner reports for this exact workspace. Before continuing work, read these exact reports and "
-            "their logs as needed. Merge the request, result, verified completion and remaining work into the matching "
-            "task handoff (create one if needed). Save the handoff successfully FIRST, then delete ONLY the exact "
-            "consumed reports. A failed save deletes nothing. Process success alone does not prove the task is "
-            "complete."
-        )
-    ]
+        return None
+    workspaces = " or ".join(sorted({str(Path(root).resolve()) for root in roots if root}))
+    header = (
+        f"{len(entries)} pending runner report(s) for this exact workspace. Before continuing work, read these exact "
+        "reports and their logs as needed. Merge the request, result, verified completion and remaining work into the "
+        "matching task handoff (create one if needed). Save the handoff successfully FIRST, then delete ONLY the exact "
+        "consumed reports. A failed save deletes nothing. Process success alone does not prove the task is complete."
+    )
+    lines = []
     for path, entry in entries:
         handoff = entry.get("handoff")
         target = saved_task_path(handoff) if isinstance(handoff, str) and handoff else "no handoff yet"
         lines.append(f"- {path} — execution {entry['execution_status']}; task completion unverified; target: {target}")
-    return "\n".join(lines)
+    statuses = ", ".join(FINAL_JOB_STATUSES)
+    return Group(
+        PENDING,
+        header,
+        tuple(lines),
+        lambda omitted: (
+            f"{omitted} more pending report(s) in {directory / 'pending'}: use only reports whose `workspace` is "
+            f"exactly {workspaces} and whose `execution_status` is final ({statuses})."
+        ),
+    )

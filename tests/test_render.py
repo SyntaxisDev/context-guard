@@ -161,7 +161,7 @@ class ParityTests(unittest.TestCase):
 
     def test_every_adapter_declares_its_parent_resume_capability(self) -> None:
         tiers = {tier: {"model": tier, "effort": "low", "call": tier} for tier in ("cheap", "standard", "deep")}
-        config = {"paths": {"handoff_dir": "/handoffs"}, "tiers": tiers}
+        config = {"paths": {"handoff_dir": "/handoffs"}, "tiers": tiers, "context_budget": {"session_bytes": 9000}}
         declared = {
             "cursor": cursor_mapping.runtime_mapping(config).parent_resume,
             "codex": codex_mapping.runtime_mapping(config).parent_resume,

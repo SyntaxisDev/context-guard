@@ -27,6 +27,7 @@ EVENT_NAMES = frozenset(
         "subagent_orphaned",
         "subagent_silent",
         "subagent_wake",
+        "context_overflow",
     }
 )
 

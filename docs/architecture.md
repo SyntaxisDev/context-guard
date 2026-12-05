@@ -6,7 +6,7 @@ Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 
 ```text
 content/   policy, roles.json + role bodies, skills, defaults.json   (what users receive)
-core/      config, observation, policy, handoffs, state, events,     (runtime-neutral logic)
+core/      config, observation, policy, compose, handoffs, state, events,     (runtime-neutral logic)
            render, install, install_spec, kit, package, deadline, processes, runner/
 adapters/<runtime>/  hooks.py, mapping.py, config.json, runner.py, tests/
            (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py)
@@ -34,9 +34,11 @@ No dispatcher superclass. Each adapter supplies functions:
 | `mapping.install_spec(home, kit, python, config) -> InstallSpec` | kit-owned files, JSON merges (hook events and matchers, `deadline.HOOK_TIMEOUT_SECONDS`), text edits, kit signatures.                      |
 | `config.json`                                                    | tiers plus runtime-specific telemetry and hook settings.                                                                                   |
 | `runner.py`                                                      | provider for the optional runner.                                                                                                          |
+| `contribute(obs, state) -> Contribution`                         | optional adapter context for the composer: prefix, mandatory text, keyed items, `mark`, `settle`. Read only on the state.                  |
+| `hold(decision, state) -> None`                                  | optional state-only callback after composition; it cannot change the composed decision.                                                    |
 
 Hook flow, all inside `deadline.run_within(..., pass)`: read stdin, load config, `observe`,
-`policy.evaluate`, `respond`. Saving the session state commits the deadline: the save happens
+`policy.evaluate` (the commit point, see [Context composition](#context-composition)), `respond`. Saving the session state commits the deadline: the save happens
 only while at least `deadline.COMMIT_RESERVE_SECONDS` remain, and afterwards the deadline no
 longer interrupts, so the response matching the saved state is the one printed. Each adapter
 `main()` is the process boundary: any other exception prints the native pass response and one
@@ -100,12 +102,51 @@ unwritten`). Otherwise the stop hook asks for an update when tokens grew by `ref
 | `tool`               | pass, note        | context after a tool call (notes up to `firm`, leaf budget) |
 | `stop`               | pass, context     | bookkeeping follow-up                                       |
 
+## Context composition
+
+`core/compose.py` builds every model-facing context string once per response; nothing is
+appended or shortened afterwards. Text is never clipped: an item is either whole or absent.
+
+- **Capacity.** UTF-8 bytes (`compose.size`), from `context_budget`: `session_bytes` for session
+  and compact context and for any response that carries a compaction recovery, `note_bytes` for
+  other prompt and tool notes. Both sit below every runtime's native cap. Separators count.
+- **Selection.** Reserved text always appears: the prefix (Cursor's marker line), mandatory
+  text (policy, the tier or refresh note, routing labels, an adapter recovery header) and each
+  group's header, trailer and worst-case fallback line. Optional items fill the rest by priority
+  `pending > recovery > handoff > notices and offers`; an item that does not fit whole is
+  skipped and lower priorities still try. A group's entries (reports, handoffs) are kept as a
+  contiguous ranked prefix and the fallback line states the omitted count.
+- **Overflow.** When the reserved text alone exceeds the capacity, only that is emitted, no
+  optional item is selected and one `context_overflow` event records bytes, capacity and the
+  omitted count.
+- **Pending reports.** Session, compact and prompt-time routing share one group of runner
+  reports for the exact resolved workspace with a final status (done, failed, timed out). Its
+  fallback line names the directory, the exact workspace and the final-status rule so the agent
+  can list the omitted ones itself. Delivery never consumes or edits a report; the agent merges
+  and deletes only the exact reports it consumed.
+- **Commit point.** `policy.evaluate` runs, inside the session-state lock: decide, route,
+  contribute, compose, `hold`, `respond` (pure; an error raises and saves nothing), `mark`
+  (in-state markers of selected items), then the save commits the deadline. Only after the save,
+  and only when the native response delivers context, `settle` (external markers such as offer
+  files) and the delivery events run. Omitted keyed items stay eligible; an item is consumed
+  only when selected in a delivered response. A pass or deadline fallback consumes nothing.
+- **Configuration.** `context_budget.session_bytes` (9000) and `note_bytes` (2000). The minimums
+  are `compose.MIN_SESSION_BYTES` (policy ceiling 5000 plus a 1500-byte reserve for lists) and
+  `MIN_NOTE_BYTES` (1000). `cli.py --set` rejects a lower value; a lower user or environment
+  value at load is ignored in favour of the shipped one. Rendering and packaging a policy raise
+  when it exceeds the 5000-byte ceiling or leaves less than the reserve in `session_bytes`. The
+  ceiling and reserve are validated on the rendered template at render and package time. Text
+  expanded at runtime (the Codex and Genie role-less `${PLUGIN_ROOT}` path substitution) is
+  measured at composition time against the session capacity: policy stays complete and an excess
+  is logged as `context_overflow`.
+
 ## Handoffs
 
-`core.handoffs.listing` ranks and never filters by relevance: same-workspace entries first
+`core.handoffs.listing_group` ranks and never filters by relevance: same-workspace entries first
 with the likely match marked `(likely match)`, duplicates removed (path and identity),
-`Status: done` hidden, `handoff_list.limit` (5) shown, then "N more in <dir>; search by
-keyword". Outside a git project, home or scratch directories a single pointer line replaces
+`Status: done` hidden, `handoff_list.limit` (5) candidates, each with a complete path and a
+display title bounded to 80 characters (shortened with `…`), then "N more in <dir>; search by
+keyword" for entries the capacity omits. Outside a git project, home or scratch directories a single pointer line replaces
 the list. Files live in `~/.context-guard/handoffs/` with semantic slug names plus an
 identity suffix. Writes and reads inside the store are detected from tool events.
 
@@ -153,6 +194,9 @@ with delayed delivery stated explicitly.
 | Claude      | `~/.claude/rules/context-guard.md`                  | SessionStart additionalContext                            |
 | Copilot CLI | `sessionStart` additionalContext                    | `sessionStart` additionalContext (ranked handoffs)        |
 
+Every channel receives the composer's output within `context_budget`; setup offers are
+low-priority keyed items that come after handoffs and are recorded only when delivered.
+
 User `CLAUDE.md` and `AGENTS.md` are never edited. Skills (`delegation`, `handoff`,
 `install-context-guard`) and agents are native files tracked in the manifest.
 
@@ -168,7 +212,8 @@ Formats, layout and CoWork limits are in [distribution.md](distribution.md).
 `note`, `note_delivered` (a note's text was handed to the model in a native response: the same
 hook in Claude Code, Codex and Genie, a later tool result or session start for a held Cursor prompt
 note), `block`, `resend`,
-`handoff_requested` (source `user`, `refresh` or `unwritten`), `handoff_written`, `handoff_read`,
+`context_overflow` (bytes, capacity and omitted count when reserved text alone exceeded the
+capacity), `handoff_requested` (source `user`, `refresh` or `unwritten`), `handoff_written`, `handoff_read`,
 `subagent_spawn` (role, tier, model,
 effort), `subagent_budget` (role, budget), `subagent_unreturned` (Cursor: role, agent, parent stop
 status, for a Task subagent whose result never reached the parent), `subagent_orphaned` (Cursor:
@@ -187,6 +232,10 @@ nested section of objects (tier profiles) must be an object. The user file is
 written by `cli.py ... --set section.key=value`, which rejects a `section.key` absent from the
 defaults and every adapter config (except a new object entry in a section of objects) and a
 value of the wrong type, so a typo fails instead of being silently ignored.
+
+`context_budget` (`session_bytes` 9000, `note_bytes` 2000) is the UTF-8 byte capacity of composed
+model-facing context; `--set` rejects values below the minimums, 6500 and 1000, and a lower
+user or environment value is ignored ([Context composition](#context-composition)).
 
 `handoff_access.enabled` (default `true`) lets the agent write handoffs without a runtime
 approval: handoffs live in `paths.handoff_dir`, outside the workspace, where sandboxes and
