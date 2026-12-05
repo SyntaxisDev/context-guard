@@ -4,7 +4,7 @@ Genie plugins ship skills and hooks but neither agents nor always-on instruction
 reaches the model only through SessionStart context. The package renders two policies:
 `hooks.PLUGIN_POLICY_FILE` for a Genie home where adapters/genie/agents.py installed the role
 agents, and `hooks.PLUGIN_ROLELESS_POLICY_FILE`, which spawns Genie's default agent with the
-packaged role brief and tells the model how the user installs the named agents.
+packaged role brief.
 adapters/genie/hooks.py picks one at SessionStart.
 """
 
@@ -29,7 +29,8 @@ ROOT_TOKEN = hooks.PLUGIN_ROOT_TOKEN
 POLICY_FILE = hooks.PLUGIN_POLICY_FILE
 ROLELESS_POLICY_FILE = hooks.PLUGIN_ROLELESS_POLICY_FILE
 UNSHIPPED_SKILLS = {"install-context-guard"}
-AGENTS_COMMAND = f'sh "{ROOT_TOKEN}/{LAUNCHER}" adapters/genie/agents.py install'
+# Plugin cache roots measure about 60-120 bytes; hooks.py expands ROOT_TOKEN to the real root.
+ROOT_ALLOWANCE_BYTES = 160
 ROLELESS_LIMITS = {"shell": "Do not run shell commands.", **mapping.ADVISORY_LIMITS}
 ROLELESS_OVERRIDE = (
     "the `spawn_agent` `model` and `reasoning_effort` arguments. The named role agents are not "
@@ -37,15 +38,6 @@ ROLELESS_OVERRIDE = (
     '`agent_type` so Genie\'s default agent runs, pass `fork_turns: "none"`, and start the message '
     f"with the role's brief from `{ROOT_TOKEN}/{ROLES_DIR}/<role>.md`, then your task brief"
 )
-ROLELESS_NOTE = f"""
-## Named subagents
-
-To install named role agents, the user runs this once, then starts a new session:
-
-```sh
-{AGENTS_COMMAND}
-```
-"""
 
 
 def hook_command(event: str) -> str:
@@ -82,12 +74,12 @@ def roleless_policy(runtime: render.RuntimeMapping) -> str:
         runtime: The Genie runtime mapping.
 
     Returns:
-        The policy markdown with the install note; it names the plugin root as `ROOT_TOKEN`.
+        The policy markdown; it names the plugin root as `ROOT_TOKEN`.
     """
     roleless = dataclasses.replace(
         runtime, override_syntax=ROLELESS_OVERRIDE, enforced_limits=render.no_enforced_limits
     )
-    return render.render_policy(roleless) + ROLELESS_NOTE
+    return render.render_policy(roleless)
 
 
 def native_files(config: Mapping) -> dict[str, str]:
@@ -101,9 +93,12 @@ def native_files(config: Mapping) -> dict[str, str]:
     """
     runtime = mapping.runtime_mapping(config)
     capacity = config["context_budget"]["session_bytes"]
+    roleless = roleless_policy(runtime)
+    # Hooks inject the policy with the real plugin root, so check it as expanded with a long one.
+    render.injected_policy(roleless.replace(ROOT_TOKEN, "r" * ROOT_ALLOWANCE_BYTES), capacity)
     files = {
         POLICY_FILE: render.injected_policy(render.render_policy(runtime), capacity),
-        ROLELESS_POLICY_FILE: render.injected_policy(roleless_policy(runtime), capacity),
+        ROLELESS_POLICY_FILE: roleless,
     }
     files |= {
         f"{ROLES_DIR}/{agent.name}.md": mapping.developer_instructions(agent, ROLELESS_LIMITS) + "\n"

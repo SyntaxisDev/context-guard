@@ -213,7 +213,7 @@ class ShippedContentTests(unittest.TestCase):
                             self.assertLessEqual(len(text.encode()), 5_000)
                         self.assertIn("`delegation` skill", text)
             if name in ("codex", "genie"):
-                self.assertIn("## Named subagents", packaged["policy/context-guard-roleless.md"])
+                self.assertIn("omit `agent_type`", packaged["policy/context-guard-roleless.md"])
             if name == "claude":
                 self.assertIn("| `context-guard:scout` |", packaged["policy/context-guard.md"])
             if name == "cursor":
