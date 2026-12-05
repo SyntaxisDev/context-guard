@@ -92,7 +92,8 @@ class KitStalenessTests(RepoCase):
         ctx = policy.Context(cfg, config.handoff_dir(cfg, home), home)
 
         def decide(event: str) -> Decision:
-            return policy.decide(Observation("test", "s", event), {}, ctx)
+            obs = Observation("test", "s", event)
+            return policy.composed(obs, policy.decide(obs, {}, ctx), 9000, policy.NO_CONTRIBUTION)[0]
 
         session = decide(SESSION)
         self.assertEqual(session.kind, CONTEXT)
@@ -124,7 +125,8 @@ class KitAutoUpdateTests(RepoCase):
         cfg = config.load_config(config.sources_for("test", self.home, None), {})
         cfg["kit_check"]["auto_update"] = auto_update
         ctx = policy.Context(cfg, config.handoff_dir(cfg, self.home), self.home)
-        return policy.decide(Observation("test", "s", SESSION), {}, ctx).message
+        obs = Observation("test", "s", SESSION)
+        return policy.composed(obs, policy.decide(obs, {}, ctx), 9000, policy.NO_CONTRIBUTION)[0].message
 
     def wait_for_calls(self) -> str:
         deadline = time.monotonic() + 10

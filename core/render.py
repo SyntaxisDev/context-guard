@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from core import compose
+
 CONTENT_DIR = Path(__file__).resolve().parent.parent / "content"
 TOKEN = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
 RUNTIME_SLOTS = frozenset(
@@ -410,6 +412,29 @@ def render_policy(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> str:
         The policy text, before `wrap_policy`.
     """
     return render(read_text(content / "policy" / "orchestrator.md"), slot_values(mapping, content))
+
+
+def injected_policy(text: str, session_bytes: int) -> str:
+    """Check a policy that hooks inject at session start against the portability ceiling and reserve.
+
+    Args:
+        text: The rendered policy.
+        session_bytes: The session context capacity it is injected into, in UTF-8 bytes.
+
+    Returns:
+        `text`, unchanged.
+
+    Raises:
+        RenderError: The policy exceeds POLICY_CEILING, or leaves less than RESERVE_BYTES of the capacity.
+    """
+    used = compose.size(text)
+    if used > compose.POLICY_CEILING or used + compose.RESERVE_BYTES > session_bytes:
+        msg = (
+            f"injected policy is {used} UTF-8 bytes; it must be at most {compose.POLICY_CEILING} and leave "
+            f"{compose.RESERVE_BYTES} of the {session_bytes}-byte session capacity"
+        )
+        raise RenderError(msg)
+    return text
 
 
 def render_skills(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> dict[str, str]:

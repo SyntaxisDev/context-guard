@@ -16,6 +16,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from core import handoffs, processes
+from core.compose import Group
 from core.state import file_lock, read_json, write_json
 
 PLAN_SCHEMA = {
@@ -503,19 +504,19 @@ class Runner:
         job["published"] = True
         write_json(path, job)
 
-    def reports(self, workspace: str | None = None) -> str:
-        """Publish finished jobs to the handoff store's pending/ and return the pending context.
+    def reports(self, workspace: str | None = None) -> Group | None:
+        """Publish finished jobs to the handoff store's pending/ and return the pending reports.
 
         Args:
-            workspace: Limit publishing and the context to this workspace, or None for all.
+            workspace: Limit publishing and the reports to this workspace, or None for all.
 
         Returns:
-            The pending-report context for the chat, or "" without a handoff store.
+            The pending-report group for the chat, or None without a handoff store or eligible report.
         """
         self.publish_finished(workspace)
         if self.report_dir is None:
-            return ""
-        return handoffs.pending_context([workspace] if workspace else [], self.report_dir)
+            return None
+        return handoffs.pending_group([workspace] if workspace else [], self.report_dir)
 
     def publish_finished(self, workspace: str | None = None) -> None:
         """Publish finished jobs, failing running or scheduled jobs older than `STALE_JOB_SECONDS` first.

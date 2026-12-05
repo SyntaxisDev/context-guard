@@ -5,7 +5,19 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core import handoffs
+from core import compose, handoffs
+
+
+def full(group: compose.Group | None) -> str:
+    """Render a group with every entry, or nothing.
+
+    Args:
+        group: The group, if any.
+
+    Returns:
+        The group text, or empty for None.
+    """
+    return group.render(len(group.entries)) if group is not None else ""
 
 
 class StoreFixture(unittest.TestCase):
@@ -99,7 +111,7 @@ class ListingTests(StoreFixture):
     """The session listing ranks, deduplicates, hides done entries and bounds its length."""
 
     def lines(self, cwd: Path | None = None, limit: int = 5) -> tuple[list[str], str]:
-        text = handoffs.listing(self.store, str(cwd or self.workspace), self.home, limit)
+        text = full(handoffs.listing_group(self.store, str(cwd or self.workspace), self.home, limit))
         return [line for line in text.splitlines() if line.startswith("- ")], text
 
     def test_same_workspace_ranks_first_and_only_top_match_is_marked(self) -> None:
@@ -138,7 +150,7 @@ class ListingTests(StoreFixture):
         self.assertEqual(len(entries), 1)
         self.assertIn("Ongoing", entries[0])
         (self.store / "open-bbbbbbbbbbbbbbbb.md").unlink()
-        self.assertEqual(handoffs.listing(self.store, str(self.workspace), self.home, 5), "")
+        self.assertIsNone(handoffs.listing_group(self.store, str(self.workspace), self.home, 5))
 
     def test_overflow_points_to_store_with_count(self) -> None:
         for index in range(7):
@@ -147,6 +159,35 @@ class ListingTests(StoreFixture):
         self.assertEqual(len(entries), 5)
         self.assertIn(f"2 more in {self.store}; search by keyword.", text)
 
+    def test_long_titles_are_bounded_for_display_and_paths_stay_complete(self) -> None:
+        title = "Very long title " * 20
+        path = self.handoff("long-aaaaaaaaaaaaaaaa.md", title, self.workspace, age=1)
+        [entry], _ = self.lines()
+        shown = entry.split(" — ")[0][2:]
+        self.assertEqual(len(shown), handoffs.MAX_TITLE_CHARS)
+        self.assertTrue(shown.endswith("…"))
+        self.assertIn(str(path), entry)
+
+    def test_composition_keeps_ranked_prefix_and_counts_the_rest_in_the_fallback(self) -> None:
+        for index in range(7):
+            self.handoff(f"task-{index:016x}.md", f"Task {index}", self.workspace, age=index)
+        group = handoffs.listing_group(self.store, str(self.workspace), self.home, 5)
+        frame = compose.size(group.render(0))
+        room = frame + compose.size(group.entries[0]) + 1 + compose.size(group.entries[1]) + 1
+        result = compose.compose(room, groups=[group])
+        self.assertEqual([line for line in result.text.splitlines() if line.startswith("- ")], list(group.entries[:2]))
+        self.assertIn(f"5 more in {self.store}; search by keyword.", result.text)
+        self.assertLessEqual(result.size, room)
+
+    def test_zero_or_negative_limit_offers_no_entries_but_counts_them(self) -> None:
+        for index in range(3):
+            self.handoff(f"task-{index:016x}.md", f"Task {index}", self.workspace, age=index)
+        for limit in (0, -2):
+            with self.subTest(limit=limit):
+                entries, text = self.lines(limit=limit)
+                self.assertEqual(entries, [])
+                self.assertIn(f"3 more in {self.store}; search by keyword.", text)
+
     def test_non_project_cwd_gets_single_pointer_line(self) -> None:
         self.handoff("task-aaaaaaaaaaaaaaaa.md", "Task", self.workspace, age=1)
         scratch = self.home / "Documents" / "notes"
@@ -154,7 +195,7 @@ class ListingTests(StoreFixture):
         (self.home / ".git").mkdir()
         for cwd in (scratch, self.home, ""):
             with self.subTest(cwd=cwd):
-                text = handoffs.listing(self.store, str(cwd), self.home, 5)
+                text = full(handoffs.listing_group(self.store, str(cwd), self.home, 5))
                 self.assertEqual(len(text.splitlines()), 1)
                 self.assertIn(str(self.store), text)
                 self.assertIn("search it by keyword", text)
@@ -171,7 +212,7 @@ class PendingTests(StoreFixture):
         saved = self.store / "fix-invoice-rounding-0123456789abcdef.md"
         saved.write_text("# Task\n")
         before = report.read_text()
-        self.assertIn(str(saved), handoffs.pending_context([str(self.workspace)], self.store))
+        self.assertIn(str(saved), full(handoffs.pending_group([str(self.workspace)], self.store)))
         self.assertEqual(report.read_text(), before)
 
     def test_damaged_reports_do_not_hide_valid_ones_and_other_workspaces_are_ignored(self) -> None:
@@ -186,13 +227,39 @@ class PendingTests(StoreFixture):
         (self.store / "pending" / "broken.json").write_text("{")
         handoffs.publish_pending({"id": "valid", "workspace": str(self.workspace), "status": "done"}, self.store, {})
         handoffs.publish_pending({"id": "foreign", "workspace": str(self.home), "status": "done"}, self.store, {})
-        context = handoffs.pending_context([str(self.workspace)], self.store)
+        context = full(handoffs.pending_group([str(self.workspace)], self.store))
         self.assertIn("valid.json", context)
         self.assertNotIn("foreign.json", context)
         with self.assertRaises(ValueError):
             handoffs.publish_pending(
                 {"id": "job", "workspace": str(self.workspace), "status": "running"}, self.store, {}
             )
+
+    def test_header_counts_reports_and_fallback_names_directory_workspace_and_final_statuses(self) -> None:
+        reports = [
+            handoffs.publish_pending(
+                {"id": f"job-{index}", "workspace": str(self.workspace), "status": "done"}, self.store, {}
+            )
+            for index in range(4)
+        ]
+        before = {report: report.read_text() for report in reports}
+        group = handoffs.pending_group([str(self.workspace)], self.store)
+        self.assertEqual(group.priority, compose.PENDING)
+        self.assertTrue(group.header.startswith("4 pending runner report(s)"))
+        self.assertIn("Save the handoff successfully FIRST", group.header)
+        result = compose.compose(compose.size(group.render(0)) + compose.size(group.entries[0]) + 1, groups=[group])
+        self.assertIn(str(reports[0]), result.text)
+        self.assertNotIn(str(reports[1]), result.text)
+        fallback = result.text.splitlines()[-1]
+        self.assertIn(f"3 more pending report(s) in {self.store / 'pending'}", fallback)
+        self.assertIn(f"exactly {self.workspace.resolve()}", fallback)
+        self.assertIn("(done, failed, timed out)", fallback)
+        self.assertEqual({report: report.read_text() for report in reports}, before)
+
+    def test_no_group_without_an_eligible_report(self) -> None:
+        handoffs.publish_pending({"id": "foreign", "workspace": str(self.home), "status": "done"}, self.store, {})
+        self.assertIsNone(handoffs.pending_group([str(self.workspace)], self.store))
+        self.assertIsNone(handoffs.pending_group([], self.store))
 
 
 if __name__ == "__main__":

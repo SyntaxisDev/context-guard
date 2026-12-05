@@ -87,14 +87,17 @@ class SessionContextTests(HookTestCase):
         self.assertNotIn("Finished task", text)
         self.assertNotIn("Orchestrator mode", text)
 
-    def test_session_context_is_capped_at_ten_thousand_characters(self) -> None:
+    def test_session_context_fits_the_byte_capacity_with_complete_entries_and_a_count(self) -> None:
         self.config["handoff_list"]["limit"] = 500
         for index in range(150):
             path = self.handoff(f"task-{index}", f"Task number {index}", goal="g" * 150)
             path.rename(path.with_name(f"task-{index}-{index:016x}.md"))
         text = self.context(self.hook("SessionStart", source="startup"), "SessionStart")
-        self.assertLessEqual(len(text), 10_000)
-        self.assertTrue(text.endswith("…"))
+        self.assertLessEqual(len(text.encode()), self.config["context_budget"]["session_bytes"])
+        self.assertFalse(text.endswith("…"))
+        entries = [line for line in text.splitlines() if line.startswith("- ")]
+        self.assertTrue(all(line.endswith("g" * 150) for line in entries))
+        self.assertIn(f"{150 - len(entries)} more in {self.store}; search by keyword.", text)
 
     def test_no_handoffs_means_no_output(self) -> None:
         self.assertEqual(self.hook("SessionStart", source="startup"), {})
@@ -414,6 +417,32 @@ class SilentSubagentTests(HookTestCase):
         blocked = self.at(11, "UserPromptSubmit", prompt="go")
         self.assertNotIn("silent", blocked["reason"])
         self.assertIn("silent for 12 minutes", self.context(self.parent_tool(12), "PostToolUse"))
+
+    def quiet(self) -> None:
+        self.spawn()
+        self.config["context_budget"]["note_bytes"] = 10
+
+    def test_an_omitted_note_is_not_marked_or_logged_and_arrives_later(self) -> None:
+        self.quiet()
+        self.assertEqual(self.parent_tool(11), {})
+        self.assertEqual(self.silent(), [])
+        self.config["context_budget"]["note_bytes"] = 2000
+        self.assertIn("silent for 12 minutes", self.context(self.parent_tool(12), "PostToolUse"))
+        self.assertEqual(self.parent_tool(13), {})
+        self.assertEqual(len(self.silent()), 1)
+
+    def test_a_response_that_cannot_be_built_or_delivers_nothing_consumes_nothing(self) -> None:
+        self.spawn()
+        with (
+            patch.object(hooks, "respond", side_effect=ValueError("bad")),
+            self.assertRaises(ValueError),
+        ):
+            self.parent_tool(11)
+        with patch.object(hooks, "respond", return_value={}):
+            self.assertEqual(self.parent_tool(11), {})
+        self.assertEqual(self.silent(), [])
+        self.assertIn("silent for 12 minutes", self.context(self.parent_tool(12), "PostToolUse"))
+        self.assertEqual(len(self.silent()), 1)
 
 
 class EntryPointTests(harness.HookBoundaryChecks, HookTestCase):

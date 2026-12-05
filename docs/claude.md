@@ -23,7 +23,7 @@ For isolated checks, unset `CLAUDE_CONFIG_DIR` or set it to a temporary director
 | Telemetry | Tail of the session transcript JSONL: latest main-context assistant input usage (cache tokens included, output excluded). The window comes from `context_windows` patterns (model id to window), replaced by the learned compaction point (tokens before an auto compaction, recorded via `PreCompact`/`PostCompact`) once known. |
 | Events | `SessionStart`, `UserPromptSubmit`, `PostToolUse` (matcher `*`), `Stop`, `PreCompact`, `PostCompact`, `SubagentStop` in `~/.claude/settings.json` (merged; left as is when it already holds exactly these groups). The compact events only maintain the learned window; `SubagentStop` only ends background subagent tracking. |
 | Subagent detection | `agent_id` on `UserPromptSubmit`/`PostToolUse`. `agent_type` alone is not enough (also set for `--agent` sessions). `Stop` fires only for the main agent. |
-| Channel | Policy in `~/.claude/rules/context-guard.md` (loaded at launch, survives `/compact`); handoff list through `SessionStart` `additionalContext`. Output is clipped to 10,000 characters (2,000 for tool notes). Claude Code 2.1.311 caps each hook output string at 10,000 UTF-16 code units, not configurable; a longer one is saved to a file and the model gets only the path and a 2,000-unit preview (measured against a local mock endpoint). The 2,000 tool-note value is a context-guard budget, not a native limit. |
+| Channel | Policy in `~/.claude/rules/context-guard.md` (loaded at launch, survives `/compact`); handoff list through `SessionStart` `additionalContext`. Context is composed whole within `context_budget` (`session_bytes` for session context, `note_bytes` for prompt and tool notes) and never clipped. Claude Code 2.1.311 caps each hook output string at 10,000 UTF-16 code units, not configurable; a longer one is saved to a file and the model gets only the path and a 2,000-unit preview (measured against a local mock endpoint). The budgets are context-guard limits, set below that native cap. |
 | Notes | `hookSpecificOutput.additionalContext` in the same hook, logged as `note` and `note_delivered`; block and stop refresh as `{"decision":"block","reason"}`. |
 | Agents | `~/.claude/agents/<role>.md`, frontmatter `name, description, model, effort`, plus tool restrictions. |
 | Capability mapping | `shell: false` gives `tools: Read, Glob, Grep`, which enforces every limit. Otherwise `disallowedTools` lists `Edit, Write, NotebookEdit` when `write` is false and `WebFetch, WebSearch` when `network` is false, but Bash can still do both, and no documented agent setting removes MCP tools, so a shell role's limits are advisory and the policy's role table lists them as not enforced. |
@@ -93,7 +93,8 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/claude/access.py install   
 `handoff_access.enabled` is true, `settings.json` is missing or lacks the rule (an unreadable or
 invalid file gets no offer), neither the `claude` nor the `claude-handoff-access` manifest exists,
 and the marker `~/.context-guard/state/offers/claude-handoff-access` is missing; the hook creates
-the marker, and `access.py install` does too. CoWork has no `settings.json` to edit; see
+the marker only once the offer was delivered (it ranks after the handoff list and is skipped when
+it does not fit whole), and `access.py install` does too. CoWork has no `settings.json` to edit; see
 [distribution.md](distribution.md) for its folder permissions.
 
 To opt out, set `"handoff_access": {"enabled": false}` in `~/.context-guard/config.json`, then run

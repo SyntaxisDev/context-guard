@@ -100,7 +100,11 @@ def native_files(config: Mapping) -> dict[str, str]:
         Text per path relative to the plugin root.
     """
     runtime = mapping.runtime_mapping(config)
-    files = {POLICY_FILE: render.render_policy(runtime), ROLELESS_POLICY_FILE: roleless_policy(runtime)}
+    capacity = config["context_budget"]["session_bytes"]
+    files = {
+        POLICY_FILE: render.injected_policy(render.render_policy(runtime), capacity),
+        ROLELESS_POLICY_FILE: render.injected_policy(roleless_policy(runtime), capacity),
+    }
     files |= {
         f"{ROLES_DIR}/{agent.name}.md": mapping.developer_instructions(agent, ROLELESS_LIMITS) + "\n"
         for agent in render.agents(runtime)

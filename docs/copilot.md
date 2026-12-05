@@ -32,7 +32,8 @@ message. The observed loop guard is `stop_hook_active`; the SDK also documents `
 Context size, measured on 1.0.111 against a local mock provider: `postToolUse` context from all
 hooks is joined with blank lines, appended to the tool result after "Additional guidance from
 postToolUse hooks:", and cut to 10,240 characters by dropping its tail without a marker. That
-budget is shared with every other installed hook. `sessionStart` (a user message after the
+budget is shared with every other installed hook, so context-guard's notes (`note_bytes`, 2000)
+leave the rest to them. A response that carries a compaction recovery composes within `session_bytes`. `sessionStart` (a user message after the
 system message) and `userPromptSubmitted` (a `<system_reminder>` in the prompt message) showed
 no cap up to 60,000 characters; the hooks reference bounds the `sessionStart` total at 10 MiB.
 
@@ -65,7 +66,11 @@ and `note_delivered` are checked; native probes separately established model-fac
 
 Manual `preCompact` and `session.compaction_start` / `session.compaction_complete` records
 are captured. A successful, applied completion is consumed once using its native event ID.
-The next prompt/tool hook rearms warnings and redelivers policy and handoffs. Recovery survives
+The next prompt/tool hook rearms warnings and redelivers policy and handoffs; the recovery policy
+is mandatory text and the lists are optional groups composed within `session_bytes`. Setup
+notices and silent-subagent notes are recorded only when delivered.
+`sessionStart` context is lost on compaction and re-injection by the runtime is not established,
+which is why the adapter redelivers. Recovery survives
 an interrupted hook or refused prompt, and a later compaction replaces stale pending context.
 Local post-compaction token estimates are not provider usage; new request records supply
 provider counts. Automatic compaction has not been forced in native testing.

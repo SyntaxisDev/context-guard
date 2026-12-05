@@ -114,6 +114,23 @@ class SilenceTests(harness.RuntimeHookCase):
         self.assertEqual(len(self.silent_events()), 1)
         self.assertEqual(self.fire("userPromptSubmitted-root", 800), {})
 
+    def test_a_note_left_out_of_a_full_response_is_delivered_later(self) -> None:
+        self.start()
+        self.config["context_budget"]["note_bytes"] = 1000
+        with patch.object(subagents.subagent_notes, "silent_note", return_value="x" * 1500):
+            self.assertEqual(self.fire("userPromptSubmitted-root", 700), {})
+        self.assertEqual(self.silent_events(), [])
+        self.config["context_budget"]["note_bytes"] = 2000
+        self.assertIn("silent", self.fire("userPromptSubmitted-root", 701)["additionalContext"])
+        self.assertEqual(len(self.silent_events()), 1)
+
+    def test_an_unusable_response_does_not_mark_the_note_warned(self) -> None:
+        self.start()
+        with patch.object(hooks, "delivered", return_value=False):
+            self.fire("userPromptSubmitted-root", 700)
+        self.assertEqual(self.silent_events(), [])
+        self.assertIn("silent", self.fire("userPromptSubmitted-root", 701)["additionalContext"])
+
     def test_corrupt_tracker_entries_are_ignored(self) -> None:
         with state.session_state(self.state_dir, "copilot", "root") as current:
             current["adapter"] = {

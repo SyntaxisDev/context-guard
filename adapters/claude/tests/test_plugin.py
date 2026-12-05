@@ -258,7 +258,7 @@ class LauncherTests(PluginTestCase):
         self.assertTrue(context.startswith("# Orchestrator mode"))
         self.assertIn((root / plugin.POLICY_FILE).read_text(), context)
         self.assertGreater(context.find("Packaged task"), context.find("## Handoffs"))
-        self.assertLessEqual(len(context), mapping_limit())
+        self.assertLessEqual(len(context.encode()), hooks.load_config(self.home, {})["context_budget"]["session_bytes"])
         self.assertTrue((self.home / ".context-guard" / "state" / "claude").is_dir())
 
 
@@ -289,6 +289,27 @@ class HandoffAccessTests(PluginTestCase):
         self.assertIn(f'`sh "{self.root}/{package.LAUNCHER}" adapters/claude/access.py install`', context)
         self.assertTrue(self.marker.is_file())
         self.assertFalse(self.offered())
+
+    def test_offer_follows_the_listing_and_is_recorded_only_when_it_fits(self) -> None:
+        (self.base / ".git").mkdir()
+        store = self.home / ".context-guard" / "handoffs"
+        store.mkdir(parents=True)
+        for index in range(60):
+            (store / f"task-{index:016x}.md").write_text(
+                f"# Task {index} {'x' * 70}\nStatus: open\nWorkspace: {self.base}\n"
+            )
+        config = self.home / ".context-guard" / "config.json"
+        config.write_text(json.dumps({"context_budget": {"session_bytes": 6500}}))
+        crowded = self.session_context()
+        self.assertLessEqual(len(crowded.encode()), 6500)
+        self.assertNotIn("access.py install", crowded)
+        self.assertFalse(self.marker.exists())
+        for path in store.iterdir():
+            path.unlink()
+        (store / "task-0123456789abcdef.md").write_text(f"# One task\nStatus: open\nWorkspace: {self.base}\n")
+        context = self.session_context()
+        self.assertGreater(context.find("access.py install"), context.find("One task"))
+        self.assertTrue(self.marker.is_file())
 
     def test_install_manifests_marker_disabled_setting_or_present_rule_suppress_the_offer(self) -> None:
         rule = mapping.access_rule(self.home / ".context-guard" / "handoffs")
@@ -323,15 +344,6 @@ class HandoffAccessTests(PluginTestCase):
         self.assertTrue(self.marker.is_file())
         self.assertEqual(access.main(["uninstall", "--home", str(self.home)], environ, io.StringIO()), access.EXIT_OK)
         self.assertEqual(self.settings.read_text(), original)
-
-
-def mapping_limit() -> int:
-    """Read the Claude adapter's shipped context character limit.
-
-    Returns:
-        The `hook_output.context_chars` value from the adapter config.
-    """
-    return json.loads((ROOT / "adapters" / "claude" / "config.json").read_text())["hook_output"]["context_chars"]
 
 
 if __name__ == "__main__":

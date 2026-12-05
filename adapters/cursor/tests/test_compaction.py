@@ -4,10 +4,10 @@ import time
 import unittest
 from unittest.mock import patch
 
-from adapters.cursor import hooks, mapping
+from adapters.cursor import hooks
 from adapters.cursor.tests.driver import Driver
 from adapters.cursor.tests.test_hooks import CursorHookCase
-from core import deadline, events, render, state
+from core import compose, deadline, events, state
 from tests import harness
 
 
@@ -34,16 +34,15 @@ class CompactionTests(CursorHookCase):
         self.fire("preCompact-root")
         self.fire("stop-compaction-completed")
 
-    def test_confirmed_recovery_delivers_policy_handoffs_and_rearms_once(self) -> None:
+    def test_confirmed_recovery_delivers_handoffs_without_the_rule_policy_and_rearms_once(self) -> None:
         path = harness.seed_handoff(self.home, self.project)
         self.tokens("c1", 120000)
         self.assertIn("Context check", self.fire("postToolUse-recovery-read")["additional_context"])
         self.complete()
         result = self.fire("postToolUse-recovery-read")["additional_context"]
         self.assertIn(path.stem, result)
-        self.assertIn("Orchestrator mode", result)
-        self.assertIn(render.render_policy(mapping.runtime_mapping(self.config)), result)
-        self.assertIn("Recovery context", result)
+        self.assertNotIn("Orchestrator mode", result)
+        self.assertTrue(result.startswith("[context-guard] Recovery context"))
         self.assertIn("Context check", self.fire("postToolUse-recovery-read")["additional_context"])
         self.complete()
         self.assertEqual(self.fire("postToolUse-recovery-read"), {})
@@ -94,6 +93,21 @@ class CompactionTests(CursorHookCase):
                 )
                 self.fire("stop-compaction-completed", generation_id=str((status, loop)))
                 self.assertEqual(self.fire("postToolUse-recovery-read"), {})
+
+    def test_recovery_fits_the_session_capacity_and_keeps_its_header(self) -> None:
+        self.user_config({"handoff_list": {"limit": 100}})
+        self.store.mkdir(parents=True)
+        for index in range(60):
+            (self.store / f"task-{index:02d}-{index:016x}.md").write_text(
+                f"# Task {index} {'x' * 120}\nStatus: open · Updated: now\nWorkspace: {self.project}\n"
+            )
+        self.complete()
+        result = self.fire("postToolUse-recovery-read")["additional_context"]
+        budget = self.config["context_budget"]
+        self.assertGreater(compose.size(result), budget["note_bytes"])
+        self.assertLessEqual(compose.size(result), budget["session_bytes"])
+        self.assertTrue(result.startswith("[context-guard] Recovery context"))
+        self.assertNotIn("Recovery context", self.fire("postToolUse-recovery-read").get("additional_context", ""))
 
     def test_prompt_and_spawn_cannot_consume_ready_context(self) -> None:
         self.complete()
@@ -147,7 +161,6 @@ class CompactionTests(CursorHookCase):
         driver.deliver_prompt()
         recovered = driver.fire("compact")
         self.assertIn(path.stem, recovered.text)
-        self.assertIn("Orchestrator mode", recovered.text)
         self.assertIn("Context check", driver.fire("tool").text)
         self.assertEqual(driver.fire("tool").text, "")
 

@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from core import config, deadline
-from core.observation import Decision, Observation
+from core import compose, config, deadline, handoffs, policy
+from core.observation import Observation
 from core.runner import mechanical, service
 from core.runner.provider import Invocation, Provider
 from core.state import read_json, write_json
@@ -160,7 +160,6 @@ class GatingTests(ServiceCase):
         self.assertTrue(routing.blocked)
         self.assertIn("Mechanical runner scheduled", routing.message)
         self.assertEqual([argv[2] for argv in workers], [service.WORKER])
-        self.assertEqual(service.combine(Decision("note", "tier note"), routing).kind, "block")
 
     def test_runner_is_not_staged_when_the_deadline_is_nearly_spent(self) -> None:
         self.enable(runner={})
@@ -189,11 +188,33 @@ class GatingTests(ServiceCase):
         service.confirm_staged({"decision": "block"}, {})
         self.assertEqual(read_json(job)["status"], "scheduled")
 
-    def test_combine_appends_routing_to_the_policy_decision(self) -> None:
-        note = service.Routing(message="routed")
-        self.assertEqual(service.combine(Decision(), note), Decision("note", "routed"))
-        self.assertEqual(service.combine(Decision("block", "full"), note).message, "full\n\nrouted")
-        self.assertEqual(service.combine(Decision("pass"), service.Routing()), Decision("pass"))
+    def test_routing_note_is_mandatory_and_pending_reports_are_a_group(self) -> None:
+        group = compose.Group(compose.PENDING, "header", ("- entry",))
+        part = service.contribution(service.Routing(message="routed", pending=group))
+        self.assertEqual((part.mandatory, part.groups), (("routed",), (group,)))
+        self.assertEqual(service.contribution(service.Routing()), policy.Contribution())
+
+    def test_prompt_time_pending_reports_are_composed_within_the_note_budget_and_never_consumed(self) -> None:
+        self.enable(runner={})
+        store = config.handoff_dir(self.loader.load(), self.home)
+        reports = [
+            handoffs.publish_pending(
+                {"id": f"job-{index:02}", "workspace": str(self.workspace), "status": "done"}, store, {}
+            )
+            for index in range(30)
+        ]
+        before = {report: report.read_text() for report in reports}
+        obs = self.prompt("fix the rounding bug", 1000)
+        routing = self.services().route(None, "fix the rounding bug", obs)
+        self.assertEqual(len(routing.pending.entries), 30)
+        cfg = self.loader.load()
+        decision, _ = policy.evaluate(obs, cfg, self.home, routing=service.contribution(routing))
+        self.assertEqual(decision.kind, "note")
+        self.assertLessEqual(compose.size(decision.message), cfg["context_budget"]["note_bytes"])
+        self.assertIn(str(reports[0]), decision.message)
+        self.assertNotIn(str(reports[-1]), decision.message)
+        self.assertIn(f"exactly {self.workspace}", decision.message)
+        self.assertEqual({report: report.read_text() for report in reports}, before)
 
 
 @unittest.skipUnless(shutil.which("git"), "git is required for the worker contract")

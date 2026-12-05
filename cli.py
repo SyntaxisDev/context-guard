@@ -554,7 +554,7 @@ def check_setting(schema: dict, section: str, key: str, value: object) -> None:
         value: The parsed value.
 
     Raises:
-        CliError: The section or key is unknown, or the value has the wrong type.
+        CliError: The section or key is unknown, or the value has the wrong type or is below its minimum.
     """
     known = schema.get(section)
     if not isinstance(known, dict):
@@ -565,6 +565,9 @@ def check_setting(schema: dict, section: str, key: str, value: object) -> None:
         raise CliError(msg)
     if key in known and not config.valid_override(value, known[key]):
         msg = f"{section}.{key} expects {type(known[key]).__name__}, got {value!r}"
+        raise CliError(msg)
+    if config.below_minimum(section, key, value):
+        msg = f"{section}.{key} must be at least {config.minimum(section, key)}, got {value!r}"
         raise CliError(msg)
 
 

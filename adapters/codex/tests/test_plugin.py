@@ -238,6 +238,48 @@ class SessionStartTests(PackagedSessionCase):
         self.assertTrue(marker.is_file())
         self.assertNotIn(hooks.AGENTS_OFFER, self.session_context())
 
+    def seed_handoffs(self, count: int, title: str = "Task") -> None:
+        (self.project / ".git").mkdir(exist_ok=True)
+        store = self.home / ".context-guard" / "handoffs"
+        store.mkdir(parents=True, exist_ok=True)
+        for path in store.iterdir():
+            path.unlink()
+        for index in range(count):
+            (store / f"task-{index:016x}.md").write_text(
+                f"# {title} {index} {'x' * 70}\nStatus: open\nWorkspace: {self.project}\n"
+            )
+
+    def test_offers_follow_the_listing_and_every_variant_fits_the_session_capacity(self) -> None:
+        capacity = hooks.load_config(self.home, {})["context_budget"]["session_bytes"]
+        self.seed_handoffs(1, "Listed")
+        roleless = self.session_context()
+        self.assertLessEqual(len(roleless.encode()), capacity)
+        self.assertLess(roleless.find("Listed 0"), roleless.find(hooks.AGENTS_OFFER))
+        self.assertLess(roleless.find(hooks.AGENTS_OFFER), roleless.find("adapters/codex/access.py install"))
+        [command] = FENCED_COMMAND.findall(roleless)
+        result = harness.run_hook(command, "", self.home, self.project, self.env)
+        self.assertEqual(result.returncode, agents.EXIT_OK, result.stderr)
+        named = self.session_context()
+        self.assertLessEqual(len(named.encode()), capacity)
+
+    def test_offers_that_do_not_fit_are_not_recorded_and_arrive_when_they_do(self) -> None:
+        config = self.home / ".context-guard" / "config.json"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps({"context_budget": {"session_bytes": 6500}}))
+        self.seed_handoffs(80)
+        environ = {"CODEX_HOME": str(self.codex_home)}
+        markers = [
+            install.offer_marker(self.home, mapping.install_identity(self.home, name, environ))
+            for name in (mapping.PLUGIN_AGENTS, mapping.PLUGIN_ACCESS)
+        ]
+        crowded = self.session_context()
+        self.assertLessEqual(len(crowded.encode()), 6500)
+        self.assertNotIn(hooks.AGENTS_OFFER, crowded)
+        self.assertFalse(any(marker.exists() for marker in markers))
+        self.seed_handoffs(1)
+        self.assertIn(hooks.AGENTS_OFFER, self.session_context())
+        self.assertTrue(all(marker.exists() for marker in markers))
+
     def test_an_existing_offer_marker_or_install_manifest_suppresses_the_offer(self) -> None:
         for path in (
             install.offer_marker(

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from adapters.cursor import hooks, mapping, subagents
-from core import deadline, policy
+from core import compose, deadline, policy, state
 from core.runner import service
 from tests import harness
 
@@ -134,7 +134,7 @@ class PromptTests(CursorHookCase):
         self.assertIn("Context check", note["additional_context"])
         self.assertEqual(self.hook("postToolUse", tool_name="Shell", tool_input={}), {})
 
-    def test_blocked_prompt_routing_is_rendered_once_before_commit(self) -> None:
+    def test_blocked_prompt_omits_routing_and_renders_once_before_commit(self) -> None:
         self.user_config({"classifier": {"enabled": True}})
         self.tokens("c1", 190000)
         message = "A pending runner report is available."
@@ -165,7 +165,7 @@ class PromptTests(CursorHookCase):
             response = deadline.run_within(
                 lambda: self.hook("beforeSubmitPrompt", prompt="continue the work"), {"continue": True}
             )
-        self.assertEqual(response["user_message"].count(message), 1)
+        self.assertNotIn(message, response["user_message"])
         self.assertFalse(response["continue"])
         self.assertEqual(len(rendered), 1)
         self.assertFalse(rendered[0][1])
@@ -228,6 +228,25 @@ class PromptTests(CursorHookCase):
         started = self.hook("sessionStart")
         self.assertIn("120k", started["additional_context"])
         self.assertEqual(self.hook("postToolUse", tool_name="Shell", tool_input={}), {})
+
+    def test_failed_or_expired_tool_response_keeps_the_held_note_for_the_next_one(self) -> None:
+        for failure in (ValueError("unrendered"), deadline.DeadlineExceeded()):
+            conversation = type(failure).__name__
+            with self.subTest(failure=conversation):
+                self.tokens(conversation, 120000)
+                self.hook("beforeSubmitPrompt", conversation_id=conversation, prompt="go on")
+                with mock.patch.object(hooks, "respond", side_effect=failure):
+                    passed = deadline.run_within(
+                        lambda conversation=conversation: self.hook(
+                            "postToolUse", conversation_id=conversation, tool_name="Shell", tool_input={}
+                        ),
+                        {},
+                    )
+                self.assertEqual(passed, {})
+                note = self.hook("postToolUse", conversation_id=conversation, tool_name="Shell", tool_input={})
+                self.assertIn("120k", note["additional_context"])
+                self.assertEqual(self.hook("postToolUse", conversation_id=conversation, tool_name="Shell"), {})
+        self.assertEqual(self.names().count("note_delivered"), 2)
 
     def test_tool_notes_cap_at_firm_and_prompt_still_blocks(self) -> None:
         self.tokens("c1", 190000)
@@ -462,6 +481,45 @@ class SubagentTrackingTests(CursorHookCase):
         self.assertIn("Subagent `implementer` did not return its result. Transcript:", context)
         self.assertIn("re-spawn from progress", context)
         self.assertNotIn("(agent", context)
+        self.assertEqual(self.parent_tool(), {})
+
+    def test_overflowing_session_start_keeps_the_marker_first_and_the_notes_for_later(self) -> None:
+        self.tokens(self.parent, 120000)
+        self.recorded("beforeSubmitPrompt-root", conversation_id=self.parent, session_id=self.parent, prompt="go on")
+        self.recorded("preToolUse-task")
+        self.recorded("stop-aborted")
+        with mock.patch.object(policy, "capacity", return_value=1):
+            started = self.recorded("sessionStart-root", conversation_id=self.parent, session_id=self.parent)
+        context = started["additional_context"]
+        self.assertEqual(context.splitlines()[0], mapping.SESSION_MARKER)
+        self.assertNotIn("did not return its result", context)
+        self.assertNotIn("120k", context)
+        self.assertIn("context_overflow", self.names())
+        note = self.parent_tool()["additional_context"]
+        self.assertIn("did not return its result", note)
+        self.assertIn("120k", note)
+        self.assertEqual(self.parent_tool(), {})
+
+    def test_failed_or_expired_response_keeps_queued_notes(self) -> None:
+        for failure in (ValueError("unrendered"), deadline.DeadlineExceeded()):
+            with self.subTest(failure=type(failure).__name__):
+                self.recorded("preToolUse-task")
+                self.recorded("stop-aborted")
+                with mock.patch.object(hooks, "respond", side_effect=failure):
+                    self.assertEqual(deadline.run_within(self.parent_tool, {}), {})
+                self.assertIn("did not return its result", self.parent_tool()["additional_context"])
+                self.assertEqual(self.parent_tool(), {})
+
+    def test_queued_notes_left_out_by_the_budget_arrive_with_later_tool_results(self) -> None:
+        notes = [f"Subagent note {index}: {'x' * 600}" for index in range(6)]
+        with state.session_state(self.state_dir, "cursor", self.parent, commit=True) as parent:
+            parent.setdefault("adapter", {})[subagents.NOTES] = notes
+        delivered: list[str] = []
+        for _ in notes:
+            context = self.parent_tool().get("additional_context", "")
+            self.assertLessEqual(compose.size(context), self.config["context_budget"]["note_bytes"])
+            delivered += [note for note in notes if note in context]
+        self.assertEqual(delivered, notes)
         self.assertEqual(self.parent_tool(), {})
 
     def test_note_merges_with_the_tier_note(self) -> None:

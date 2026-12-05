@@ -1,16 +1,17 @@
 """Context policy: dynamic tiers, once-per-tier notes, resend pass, leaf mode and refreshes.
 
 decide() is pure apart from reading the handoff store for session listings;
-evaluate() adds the locked session state and the bounded event log.
+evaluate() adds the locked session state, budgeted composition, the native response and the
+bounded event log.
 """
 
 import hashlib
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from core import config as config_mod, events, handoffs, install, kit, render, state as state_mod
+from core import compose, config as config_mod, events, handoffs, install, kit, render, state as state_mod
 from core.observation import (
     BLOCK,
     COMPACT,
@@ -323,26 +324,29 @@ def kit_notice(ctx: Context) -> str | None:
 
 
 def session_context(obs: Observation, ctx: Context) -> Decision:
-    """Build the context for a session start or compaction.
+    """Gather the parts of the context for a session start or compaction.
 
-    It joins the policy text, the open handoff listing, pending runner reports for the workspace and,
-    on session start, the kit notice, as configured.
+    The policy text is the mandatory message; pending runner reports for the workspace and the open
+    handoff listing are groups and, on session start, the kit notice is an item, as configured. The
+    parts are composed within the response's capacity by `composed`.
 
     Args:
         obs: A session or compact observation.
         ctx: Policy inputs.
 
     Returns:
-        A context decision, or a pass when there is nothing to add.
+        A context decision carrying the uncomposed parts, or a pass when there is nothing to add.
     """
-    parts = [ctx.policy_text.strip()] if ctx.policy_text.strip() else []
+    groups = [handoffs.pending_group([obs.cwd] if obs.cwd else [], ctx.handoff_dir)]
     if ctx.config["handoff_list"]["enabled"]:
-        parts.append(handoffs.listing(ctx.handoff_dir, obs.cwd, ctx.home, ctx.config["handoff_list"]["limit"]))
-    parts.append(handoffs.pending_context([obs.cwd] if obs.cwd else [], ctx.handoff_dir))
-    if obs.event == SESSION and ctx.config["kit_check"]["enabled"]:
-        parts.append(kit_notice(ctx))
-    message = "\n\n".join(part for part in parts if part)
-    return Decision(CONTEXT, message) if message else Decision(PASS)
+        groups.append(handoffs.listing_group(ctx.handoff_dir, obs.cwd, ctx.home, ctx.config["handoff_list"]["limit"]))
+    notice = kit_notice(ctx) if obs.event == SESSION and ctx.config["kit_check"]["enabled"] else None
+    present = tuple(group for group in groups if group is not None)
+    items = (compose.Item(compose.NOTICE, notice),) if notice else ()
+    text = ctx.policy_text.strip()
+    if not (text or present or items):
+        return Decision(PASS)
+    return Decision(CONTEXT, text, groups=present, items=items)
 
 
 def prompt_digest(prompt: str) -> str:
@@ -564,7 +568,164 @@ def decide(obs: Observation, state: dict, ctx: Context) -> Decision:
         decision = on_tool(obs, state, ctx)
     else:
         decision = on_stop(obs, state, ctx)
-    return Decision(decision.kind, decision.message, decision.tier, logged + decision.events)
+    return replace(decision, events=logged + decision.events)
+
+
+@dataclass(frozen=True)
+class Contribution:
+    """Context a contributor adds to one response, and what it does once that response is delivered.
+
+    Attributes:
+        prefix: Reserved text that comes first (for example an adapter's first line).
+        mandatory: Reserved texts that are never shortened or omitted.
+        groups: Groups with reserved frames and optional entries.
+        items: Optional complete items; keyed items are once-only.
+        recovery: The response carries session context outside a session start (a compaction
+            recovery), so it gets the session capacity.
+        mark: Called inside the session-state transaction with the selected keys once the response
+            is built and delivers context; records in-state markers. Must not do I/O of its own.
+        settle: Called after the state save committed the deadline, with the selected keys, when the
+            response delivers context; records external markers. Must catch its own OSError.
+    """
+
+    prefix: str = ""
+    mandatory: tuple[str, ...] = ()
+    groups: tuple[compose.Group, ...] = ()
+    items: tuple[compose.Item, ...] = ()
+    recovery: bool = False
+    mark: Callable[[frozenset[str], dict], None] | None = None
+    settle: Callable[[frozenset[str]], None] | None = None
+
+
+@dataclass(frozen=True)
+class Delivery:
+    """How one hook answers natively.
+
+    Attributes:
+        respond: Renders a composed decision as the native response; raising consumes nothing.
+        delivered: Tells whether a native response hands the decision's message to the model.
+    """
+
+    respond: Callable[[Decision], dict]
+    delivered: Callable[[dict], bool]
+
+
+NO_CONTRIBUTION = Contribution()
+NO_DELIVERY = Delivery(lambda _decision: {}, lambda _response: False)
+
+
+def chained(first: Callable | None, second: Callable | None) -> Callable | None:
+    """Call two optional callbacks in order with the same arguments.
+
+    Args:
+        first: Called first, if any.
+        second: Called second, if any.
+
+    Returns:
+        A callback calling both, the only one given, or None.
+    """
+    if first is None or second is None:
+        return first or second
+
+    def both(*args: object) -> None:
+        first(*args)
+        second(*args)
+
+    return both
+
+
+def joined(*parts: Contribution) -> Contribution:
+    """Combine contributions in order: texts and units concatenated, callbacks chained.
+
+    A response carries one pending-reports group: the first in order wins, so a routed group
+    precedes an adapter's for the same reports.
+
+    Args:
+        parts: Contributions in output order.
+
+    Returns:
+        One contribution.
+    """
+    result = Contribution()
+    for part in parts:
+        if any(group.priority == compose.PENDING for group in result.groups):
+            part = replace(part, groups=tuple(g for g in part.groups if g.priority != compose.PENDING))  # noqa: PLW2901
+        result = Contribution(
+            compose.SECTION_SEPARATOR.join(text for text in (result.prefix, part.prefix) if text),
+            (*result.mandatory, *part.mandatory),
+            (*result.groups, *part.groups),
+            (*result.items, *part.items),
+            result.recovery or part.recovery,
+            chained(result.mark, part.mark),
+            chained(result.settle, part.settle),
+        )
+    return result
+
+
+def capacity(config: dict, event: str, *, recovery: bool = False) -> int:
+    """Return the composed context capacity for one response.
+
+    Args:
+        config: Loaded configuration with `context_budget`.
+        event: The observed event.
+        recovery: The response carries a compaction recovery.
+
+    Returns:
+        `session_bytes` for session and compaction context, else `note_bytes`.
+    """
+    budget = config["context_budget"]
+    return budget["session_bytes"] if recovery or event in (SESSION, COMPACT) else budget["note_bytes"]
+
+
+def composed(
+    obs: Observation, decision: Decision, limit: int, part: Contribution
+) -> tuple[Decision, compose.Composition]:
+    """Compose a decision's message with its parts and a contribution within a capacity.
+
+    The decision's message and the contribution's mandatory texts are reserved. A block carries
+    only its own message: no contribution text joins it and nothing is selected. A pass that gains text
+    becomes a note on prompts and tool calls and context otherwise.
+
+    Args:
+        obs: The observation answered.
+        decision: The decided message with its uncomposed groups and items.
+        limit: Capacity in UTF-8 bytes.
+        part: The routed and adapter contributions.
+
+    Returns:
+        The decision with the composed message and no uncomposed parts, and the composition.
+    """
+    if decision.kind == BLOCK:
+        composition = compose.compose(limit, mandatory=(decision.message,))
+        return replace(decision, message=composition.text, groups=(), items=()), composition
+    composition = compose.compose(
+        limit,
+        prefix=part.prefix,
+        mandatory=(decision.message, *part.mandatory),
+        groups=(*decision.groups, *part.groups),
+        items=(*decision.items, *part.items),
+    )
+    kind = decision.kind
+    if kind == PASS and composition.text:
+        kind = NOTE if obs.event in (PROMPT, TOOL) else CONTEXT
+    return replace(decision, kind=kind, message=composition.text, groups=(), items=()), composition
+
+
+def overflow_events(obs: Observation, composition: compose.Composition, limit: int) -> list[dict]:
+    """Record a composition whose mandatory text alone exceeded its capacity.
+
+    Args:
+        obs: The observation answered.
+        composition: The composition.
+        limit: The capacity it was composed for.
+
+    Returns:
+        One `context_overflow` record, or none.
+    """
+    if not composition.overflow:
+        return []
+    detail = {"bytes": composition.size, "capacity": limit, "omitted": composition.omitted}
+    return [events.record("context_overflow", obs, detail=detail)]
 
 
 def evaluate(
@@ -572,30 +733,54 @@ def evaluate(
     config: dict,
     home: Path,
     policy_text: str = "",
-    adjust: Callable[[Decision, dict], Decision] | None = None,
-) -> Decision:
-    """Load locked session state, decide, persist state and append the decision's events.
+    *,
+    delivery: Delivery = NO_DELIVERY,
+    routing: Contribution = NO_CONTRIBUTION,
+    contribute: Callable[[Observation, dict], Contribution] | None = None,
+    hold: Callable[[Decision, dict], None] | None = None,
+) -> tuple[Decision, dict]:
+    """Decide, compose and answer one observation in the locked session-state transaction.
 
-    The save commits the hook deadline, so a saved decision is never replaced by the pass fallback.
+    Inside the transaction: decide, gather the routed and adapter contributions, compose them
+    within the response's capacity, let `hold` change the state, build the native response and, when it delivers
+    context, let contributors mark what was selected. The save then commits the hook deadline, so
+    a saved decision is never replaced by the pass fallback; a construction error or an expired
+    deadline saves and consumes nothing. After the save the decision's events (and any overflow)
+    are logged and, only when the response delivered, contributors settle and the delivery is logged.
 
     Args:
         obs: The observation.
         config: Loaded configuration.
         home: Home directory the hook acts on.
         policy_text: Policy text for session and compaction context.
-        adjust: Optional decision and state adjustment inside the deadline-bound transaction.
+        delivery: Native response rendering; the default renders nothing and delivers nothing.
+        routing: The prompt router's contribution.
+        contribute: Reads the locked state and returns the adapter's contribution.
+        hold: Optional state-only callback for the composed decision, inside the transaction; the
+            decision is never changed after composition.
 
     Returns:
-        The decision.
+        The composed decision and its native response.
     """
     directory = config_mod.state_dir(config, home, obs.runtime)
     ctx = Context(config, config_mod.handoff_dir(config, home), home, policy_text)
     with state_mod.session_state(directory, obs.runtime, obs.session_id, commit=True) as state:
         decision = decide(obs, state, ctx)
-        if adjust is not None:
-            decision = adjust(decision, state)
-    log_events(config, directory, decision.events)
-    return decision
+        part = joined(routing, contribute(obs, state)) if contribute is not None else routing
+        limit = capacity(config, obs.event, recovery=part.recovery)
+        decision, composition = composed(obs, decision, limit, part)
+        if hold is not None:
+            hold(decision, state)
+        response = delivery.respond(decision)
+        sent = delivery.delivered(response)
+        if sent and decision.kind != BLOCK and part.mark is not None:
+            part.mark(composition.selected, state)
+    log_events(config, directory, [*decision.events, *overflow_events(obs, composition, limit)])
+    if sent:
+        if decision.kind != BLOCK and part.settle is not None:
+            part.settle(composition.selected)
+        log_delivered(obs, decision, config, home)
+    return decision, response
 
 
 def log_events(config: dict, directory: Path, records: list[dict]) -> None:

@@ -191,7 +191,7 @@ class HookTests(harness.RuntimeHookCase):
         with self.assertRaisesRegex(ValueError, "absolute"):
             mapping.copilot_home(Path("/temporary"), {"COPILOT_HOME": "relative"})
 
-    def test_compaction_and_silence_complete_before_the_policy_commit(self) -> None:
+    def test_composed_recovery_and_silence_are_marked_before_the_policy_commit(self) -> None:
         start = self.payload("subagentStart-general-purpose", agentId="child", parentAgentId="root")
         with mock.patch("adapters.copilot.subagents.clock", return_value=100):
             self.fire("subagentStart", start)
@@ -217,6 +217,6 @@ class HookTests(harness.RuntimeHookCase):
             mock.patch("adapters.copilot.subagents.clock", return_value=700),
         ):
             response = self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root"))
-        self.assertIn("silent", response["additionalContext"])
-        self.assertIn("context-guard", response["additionalContext"])
+        context = response["additionalContext"]
+        self.assertLess(context.index("context-guard"), context.index("silent"))
         self.assertTrue(committed)
