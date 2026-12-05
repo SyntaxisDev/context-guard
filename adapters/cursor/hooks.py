@@ -763,6 +763,8 @@ def contribute(obs: Observation, state: dict, config: dict, home: Path) -> polic
 def post_tool_config(config: dict) -> dict:
     """Cap the context capacities at the client's post-tool limit.
 
+    Applied to prompts as well as tool calls: a prompt note waits for a tool result to carry it.
+
     Args:
         config: Loaded Cursor configuration; not modified.
 
@@ -771,6 +773,18 @@ def post_tool_config(config: dict) -> dict:
     """
     budget = {key: min(value, mapping.POST_TOOL_CONTEXT_LIMIT) for key, value in config["context_budget"].items()}
     return {**config, "context_budget": budget}
+
+
+def utf16_units(text: str) -> int:
+    """Measure text as the Cursor client does.
+
+    Args:
+        text: Text to measure; lone surrogates count as one unit each.
+
+    Returns:
+        The UTF-16 code unit count.
+    """
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
 
 def respond(decision: Decision, event: str) -> dict[str, object]:
@@ -785,7 +799,9 @@ def respond(decision: Decision, event: str) -> dict[str, object]:
         and tool notes, `followup_message` for stops, or `{}` when there is nothing to send.
 
     Raises:
-        ValueError: A tool result or session start has a message its response cannot carry.
+        ValueError: A tool result or session start has a message its response cannot carry, or a
+            tool result's message exceeds `mapping.POST_TOOL_CONTEXT_LIMIT` UTF-16 code units (the
+            client would drop it; raising consumes nothing).
     """
     if event == PROMPT:
         if decision.kind == BLOCK:
@@ -793,6 +809,9 @@ def respond(decision: Decision, event: str) -> dict[str, object]:
         return {"continue": True}
     if decision.kind == PASS or not decision.message:
         return {}
+    if event == TOOL and decision.kind == NOTE and utf16_units(decision.message) > mapping.POST_TOOL_CONTEXT_LIMIT:
+        msg = "Cursor post-tool context exceeds the client limit"
+        raise ValueError(msg)
     if (event, decision.kind) in ((TOOL, NOTE), (SESSION, CONTEXT)):
         return {"additional_context": decision.message}
     if event == STOP and decision.kind == CONTEXT:
@@ -829,7 +848,7 @@ def handle(native: str, payload: object, config: dict, home: Path) -> dict[str, 
         return respond(Decision(), event_spec(native).event)
     if obs.tool is not None and obs.tool.action == SPAWN:
         subagents.remember_spawn(directory, payload, obs.tool.detail.get("role"))
-    if obs.event == TOOL:
+    if obs.event in (PROMPT, TOOL):
         config = post_tool_config(config)
     return hook.evaluate(
         obs,

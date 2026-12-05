@@ -160,6 +160,29 @@ class PromptTests(CursorHookCase):
         self.assertEqual(self.hook("postToolUse", tool_name="Shell", tool_input={}), {})
         self.assertEqual(self.names().count("note_delivered"), 1)
 
+    def test_prompt_note_composed_above_the_post_tool_limit_still_reaches_the_model(self) -> None:
+        self.user_config({"runner": {"enabled": True}, "context_budget": {"note_bytes": 30000}})
+        entries = tuple(f"- report-{index:03d}.md — execution done; target: {'x' * 80}" for index in range(300))
+        pending = compose.Group(compose.PENDING, "Pending runner reports.", entries, lambda omitted: f"{omitted} more.")
+        with mock.patch.object(
+            hooks.runner, "services", return_value=SimpleNamespace(prompt=lambda _: service.Routing(pending=pending))
+        ):
+            self.assertEqual(self.hook("beforeSubmitPrompt", prompt="new request"), {"continue": True})
+        note = self.hook("postToolUse", tool_name="Shell", tool_input={"command": "ls"})["additional_context"]
+        self.assertIn("Pending runner reports.", note)
+        self.assertLessEqual(len(note.encode("utf-16-le")) // 2, mapping.POST_TOOL_CONTEXT_LIMIT)
+
+    def test_held_note_above_the_post_tool_limit_waits_for_the_session_start(self) -> None:
+        self.user_config({"runner": {"enabled": True}})
+        message = "A pending runner report is available. " + "x" * mapping.POST_TOOL_CONTEXT_LIMIT
+        with mock.patch.object(
+            hooks.runner, "services", return_value=SimpleNamespace(prompt=lambda _: service.Routing(message=message))
+        ):
+            self.assertEqual(self.hook("beforeSubmitPrompt", prompt="new request"), {"continue": True})
+        self.assertEqual(self.hook("postToolUse", tool_name="Shell", tool_input={"command": "ls"}), {})
+        self.assertIn(message, self.hook("sessionStart")["additional_context"])
+        self.assertEqual(self.names().count("note_delivered"), 1)
+
     def test_blocked_prompt_omits_routing_and_renders_once_before_commit(self) -> None:
         self.user_config({"classifier": {"enabled": True}})
         self.tokens("c1", 190000)
