@@ -585,7 +585,8 @@ class Contribution:
         mark: Called inside the session-state transaction with the selected keys once the response
             is built and delivers context; records in-state markers. Must not do I/O of its own.
         settle: Called after the state save committed the deadline, with the selected keys, when the
-            response delivers context; records external markers. Must catch its own OSError.
+            response delivers context; records external markers. Must not raise on I/O failure: `log_events` drops
+            records on `OSError`; any other I/O must catch it.
     """
 
     prefix: str = ""
