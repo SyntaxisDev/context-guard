@@ -107,12 +107,13 @@ states; validate at the boundary that owns each guarantee.
 - Releases need a version that changes whenever shipped content changes, traceability to a clean
   revision, and a supported update path for each runtime, preferring runtime-native mechanisms
   over a custom updater. Updates happen only with the user's consent and preserve settings,
-  handoffs and user edits. A single version source, consistent package metadata, a tag-gated
-  release workflow and update notices for the script-installed kit exist
-  ([distribution.md](distribution.md), [architecture.md](architecture.md#install-engine)).
-  Per-release versioning, revision identity in plugin packages and documented plugin update and
-  recovery paths for every runtime do not exist yet. They are the next prerequisite before
-  shipping new engineering content.
+  handoffs and user edits. A single version source with a versioning policy, consistent package
+  metadata, build identity (commit and clean or dirty state) in every package and kit install, a
+  tag-gated release workflow that requires clean, attributable builds, and update notices for the
+  script-installed kit exist ([distribution.md](distribution.md#versions-and-build-identity),
+  [architecture.md](architecture.md#install-engine)). No release has been published, and native
+  update discovery and documented plugin update and recovery paths for every runtime do not exist
+  yet. They are the next prerequisite before shipping new engineering content.
 
 ## Strategic priorities
 

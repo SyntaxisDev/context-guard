@@ -151,6 +151,7 @@ def marketplace(name: str, spec: PluginSpec) -> tuple[str, dict]:
     entry = {
         "name": spec.name,
         "source": {"source": "local", "path": f"./{PLUGINS_DIR}/{spec.name}"},
+        "version": spec.manifest["version"],
         "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
         "category": CATEGORY,
     }

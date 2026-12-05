@@ -1,9 +1,10 @@
 """Render a self-contained runtime plugin directory from the shipped content, core and one adapter.
 
 A package vendors LICENSE, NOTICE, core/, content/ and adapters/<runtime>/ (no tests, caches or venv), a POSIX
-launcher that finds Python >= 3.14 when a hook runs and otherwise exits 0 printing nothing, and the
-files the adapter describes through `plugin_spec(config) -> PluginSpec`: the native manifest, the
-hook registrations when the plugin ships any, and rendered native files (agents, skills, policy).
+launcher that finds Python >= 3.14 when a hook runs and otherwise exits 0 printing nothing, the
+build identity (`core.build_info`) as BUILD_INFO at the plugin root, and the files the adapter
+describes through `plugin_spec(config) -> PluginSpec`: the native manifest, the hook registrations
+when the plugin ships any, and rendered native files (agents, skills, policy).
 Planning, validation and writing are separate so a dry run renders and checks everything without
 touching the output.
 """
@@ -15,12 +16,13 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
-from core import kit, render
+from core import build_info, kit, render
 from core.config import deep_merge
 from core.state import read_json, write_json
 
 PLUGINS_DIR = "plugins"
 LAUNCHER = "hooks/context-guard-hook"
+BUILD_INFO = "build-info.json"
 VENDORED = ("core", "content")
 LICENSE_FILES = ("LICENSE", "NOTICE")
 ADAPTER_CONFIG = "config.json"
@@ -147,26 +149,35 @@ def vendored_files(source: Path, runtime: str) -> dict[str, str]:
     return files
 
 
-def rendered_files(spec: PluginSpec) -> dict[str, str]:
+def rendered_files(spec: PluginSpec, identity: Mapping) -> dict[str, str]:
     """Collect the files the package renders rather than vendors.
 
     Args:
         spec: The plugin.
+        identity: The build identity written to BUILD_INFO.
 
     Returns:
-        The manifest, hook registrations (when the spec has a hooks file), launcher and spec files,
-        by relative path.
+        The manifest, hook registrations (when the spec has a hooks file), launcher, build identity
+        and spec files, by relative path.
     """
     hooks = {spec.hooks_file: dump_json(spec.hooks or {})} if spec.hooks_file else {}
     return {
         spec.manifest_file: dump_json(spec.manifest),
         **hooks,
         LAUNCHER: LAUNCHER_TEXT,
+        BUILD_INFO: dump_json(identity),
         **spec.files,
     }
 
 
-def plan(source: Path, runtime: str, spec: PluginSpec, overrides: Mapping | None = None) -> dict[str, str]:
+def plan(
+    source: Path,
+    runtime: str,
+    spec: PluginSpec,
+    overrides: Mapping | None = None,
+    *,
+    identity: Mapping | None = None,
+) -> dict[str, str]:
     """Plan every package file without writing anything.
 
     Args:
@@ -174,6 +185,7 @@ def plan(source: Path, runtime: str, spec: PluginSpec, overrides: Mapping | None
         runtime: The adapter to vendor.
         spec: The plugin.
         overrides: Settings baked into the vendored adapter config; None or empty keeps it as shipped.
+        identity: The build identity written to BUILD_INFO, or None for `build_info.identify(source)`.
 
     Returns:
         Every package file by relative path. A missing license file raises PackageError through
@@ -186,7 +198,7 @@ def plan(source: Path, runtime: str, spec: PluginSpec, overrides: Mapping | None
     adapter_config = f"adapters/{runtime}/{ADAPTER_CONFIG}"
     if overrides:
         files[adapter_config] = dump_json(deep_merge(read_json(source / adapter_config), overrides))
-    rendered = rendered_files(spec)
+    rendered = rendered_files(spec, build_info.identify(source) if identity is None else identity)
     clashes = sorted(rendered.keys() & files.keys())
     if clashes:
         msg = f"rendered files would replace vendored code: {', '.join(clashes)}"

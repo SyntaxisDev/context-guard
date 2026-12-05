@@ -209,6 +209,25 @@ The Claude plugin package (`cli.py package`) is the other delivery path: its pol
 file that `hooks.py` adds to SessionStart context, and it does not ship `install-context-guard`.
 Formats, layout and CoWork limits are in [distribution.md](distribution.md).
 
+### Build identity
+
+`core/build_info.identify(source, declared)` describes what a package or kit install was built
+from, as a JSON object without timestamps, so the same source gives the same bytes:
+
+```json
+{"version": "0.1.0", "commit": "<40 or 64 hex>", "dirty": false, "provenance": "git"}
+```
+
+Provenance is `git` (HEAD of the source's own work tree, with `dirty` over the shipped inputs),
+`declared` (`cli.py package --source-revision`, without Git metadata) or `none`; the user-facing
+contract is in [distribution.md](distribution.md#versions-and-build-identity).
+
+Each git command has a 1 s timeout; git absence or failure reads as unknown. Every package carries
+the identity as `build-info.json` at the plugin root, and the kit manifest records the same fields.
+`scripts/build_release.py` refuses, before writing any zip, a tree whose `build-info.json` is
+missing or unreadable, names another version, has no full commit hash, is not `dirty: false`, or whose
+plugins name different commits. Local `cli.py package` still packages dirty trees and records it.
+
 ## Events
 
 `~/.context-guard/state/<runtime>/events.jsonl`, one schema, bounded to `events.max_lines`
@@ -314,8 +333,8 @@ with each profile's environment to refresh all installed policy and agent files.
 6. **Kit.** One shared copy at `~/.context-guard/kit` (`core/`, `content/`, `adapters/`,
    `cli.py`) with `kit/.venv` created from `uv python find ">=3.14"` (or a `python3` >= 3.14).
    Hook command: `<kit>/.venv/bin/python <kit>/adapters/<rt>/hooks.py <event>`.
-   The kit manifest also records `source` (the checkout installed from) and its git `commit`
-   (omitted outside a git repo). On the `session` event (not `compact`), unless
+   The kit manifest also records `source` (the checkout installed from) and its build identity
+   (see [Build identity](#build-identity)). On the `session` event (not `compact`), unless
    `kit_check.enabled` is false, `policy.session_context` adds one line when `git rev-parse HEAD`
    (1 s timeout) in `source` differs from the recorded commit; a missing source, commit or git
    failure adds nothing. The line names the update command for this home: `<kit python>
@@ -326,7 +345,8 @@ with each profile's environment to refresh all installed policy and agent files.
    says the update starts in the next session. It runs without `--force`, so edited files are
    skipped and listed in that log. A log younger than 10 minutes means an update is running or
    just failed; the hook then shows the manual notice instead. The age check and touching the log
-   happen under one lock (`kit-update.log.lock`), so sessions starting together launch one install. `status` prints source and commit,
+   happen under one lock (`kit-update.log.lock`), so sessions starting together launch one install. `status` prints source, commit and
+   `clean`/`dirty`/`unknown` (manifests from before the identity fields read as unknown),
    `doctor` reports the stale kit. The CoWork plugin package is not checked; repackage and re-upload it.
 
 Hook trust is never written; each runtime reviews new hooks itself. Exit codes: 0 ok,

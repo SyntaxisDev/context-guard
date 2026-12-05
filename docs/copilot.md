@@ -159,7 +159,7 @@ uses `.github/plugin/marketplace.json`, a path recognized by the pinned native l
 Hook environment mapping expands `${PLUGIN_ROOT}` into the packaged launcher path. Package
 rendering and the public CLI route are tested. A pinned 1.0.107 native package probe also
 executed the expanded hook and returned a blind context marker in the model response.
-No plugin was published or installed live.
+Releases attach the Copilot plugin and marketplace zips ([distribution.md](distribution.md#releases)).
 
 Use one installation route per profile. Packaged policy names roles `context-guard:<role>`;
 only that known prefix is stripped for budget lookup. Model frontmatter travels with agents,
