@@ -12,7 +12,7 @@ from pathlib import Path
 
 import cli
 from adapters.codex import access, agents, hooks, mapping, plugin
-from core import install, kit, package, render
+from core import compose, install, kit, package, render
 from tests import harness
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -272,17 +272,20 @@ class SessionStartTests(PackagedSessionCase):
         self.assertLessEqual(len(named.encode()), capacity)
 
     def test_offers_that_do_not_fit_are_not_recorded_and_arrive_when_they_do(self) -> None:
-        config = self.home / ".context-guard" / "config.json"
-        config.parent.mkdir(parents=True, exist_ok=True)
-        config.write_text(json.dumps({"context_budget": {"session_bytes": 6500}}))
         self.seed_handoffs(80)
         environ = {"CODEX_HOME": str(self.codex_home)}
         markers = [
             install.offer_marker(self.home, mapping.install_identity(self.home, name, environ))
             for name in (mapping.PLUGIN_AGENTS, mapping.PLUGIN_ACCESS)
         ]
+        # Listing every seeded handoff overfills the minimum capacity, whatever the temporary path length.
+        config = self.home / ".context-guard" / "config.json"
+        budget = {"session_bytes": compose.MIN_SESSION_BYTES}
+        config.write_text(json.dumps({"context_budget": budget, "handoff_list": {"limit": 80}}))
         crowded = self.session_context()
-        self.assertLessEqual(len(crowded.encode()), 6500)
+        self.assertLessEqual(len(crowded.encode()), compose.MIN_SESSION_BYTES)
+        self.assertIn("Task 79", crowded)
+        self.assertNotIn("Task 0 ", crowded)
         self.assertNotIn(AGENTS_MARK, crowded)
         self.assertFalse(any(marker.exists() for marker in markers))
         self.seed_handoffs(1)
