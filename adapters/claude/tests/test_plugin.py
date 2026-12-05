@@ -90,7 +90,7 @@ class LayoutTests(PluginTestCase):
             sorted(p.name for p in (root / "agents").iterdir()),
             sorted(f"{role}.md" for role in render.load_roles()),
         )
-        self.assertEqual([p.name for p in (root / "skills").iterdir()], ["handoff"])
+        self.assertEqual({p.name for p in (root / "skills").iterdir()}, {"delegation", "handoff"})
         self.assertTrue((root / plugin.POLICY_FILE).read_text().startswith("# Orchestrator mode"))
         shipped = [p.relative_to(root).parts for p in root.rglob("*")]
         self.assertFalse([parts for parts in shipped if {"tests", "__pycache__", ".venv"} & set(parts)])
@@ -256,6 +256,7 @@ class LauncherTests(PluginTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertTrue(context.startswith("# Orchestrator mode"))
+        self.assertIn((root / plugin.POLICY_FILE).read_text(), context)
         self.assertGreater(context.find("Packaged task"), context.find("## Handoffs"))
         self.assertLessEqual(len(context), mapping_limit())
         self.assertTrue((self.home / ".context-guard" / "state" / "claude").is_dir())

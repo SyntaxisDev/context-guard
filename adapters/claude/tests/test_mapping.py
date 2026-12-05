@@ -72,15 +72,17 @@ class RenderedFileTests(MappingTestCase):
         self.assertFalse(policy.startswith("---"))
         for heading in ("## Delegate heavy work", "## Watch your own context", "## Handoffs"):
             self.assertIn(heading, policy)
+        delegation = files[self.home / ".claude" / "skills" / "delegation" / "SKILL.md"]
         self.assertIn(mapping.override_syntax(self.config["tiers"]), policy)
-        self.assertIn("`haiku` for cheap", policy)
-        self.assertIn("| `scout` | read and search only | none | cheap | cheap |", policy)
+        self.assertNotIn(mapping.override_syntax(self.config["tiers"]), delegation)
+        default = mapping.describe_tier(self.config["tiers"]["cheap"])
+        self.assertIn(f"| `scout` | read and search only | none | cheap ({default}) | cheap |", policy)
         self.assertIn(
             "| `reviewer` | read, shell, network; no edits (evidence only under /tmp) "
             "| edit files, MCP tools, git push / PRs |",
             policy,
         )
-        for name in ("handoff", "install-context-guard"):
+        for name in ("delegation", "handoff", "install-context-guard"):
             self.assertIn(self.home / ".claude" / "skills" / name / "SKILL.md", files)
         for path, text in files.items():
             with self.subTest(path=path):

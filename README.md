@@ -6,6 +6,8 @@ Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content sourc
 - Warns once per tier as chat context grows and blocks just before compaction (identical resend continues).
 - Keeps handoff files so a new chat can resume a task.
 - Installs role-based subagents (scout, investigator, reviewer, implementer, runner) with model tiers.
+- Keeps default-tier models and essential routing in compact policy; the shipped `delegation`
+  skill covers briefs, overrides, parallel ownership and recovery, while `handoff` covers saves and resumes.
 - Keeps the orchestrator responsible for explaining the combined result, verification and remaining steps.
 
 See [docs/architecture.md](docs/architecture.md) and the runtime pages

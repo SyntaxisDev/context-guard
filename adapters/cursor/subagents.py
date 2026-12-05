@@ -309,15 +309,15 @@ def unreturned_note(record: dict) -> str:
     Returns:
         The note text.
     """
-    agent, active, path = record.get("agent"), record.get("active"), transcript(record)
+    active, path = record.get("active"), transcript(record)
     parts = [f"[context-guard] {subject(record)} did not return its result"]
     if isinstance(active, int):
         parts[0] += f"; last activity {time.strftime('%H:%M', time.gmtime(active))} UTC"
     if path is not None:
         parts.append(f"Transcript: {path}")
-    parts.append("It may still be running after a reconnect: stop its jobs before starting a replacement")
-    resume = "resume it by agent id or re-spawn" if valid_text(agent) else "re-spawn it"
-    parts.append(f"Read the transcript for progress, then {resume} from its progress file.")
+    parts.append("It may still be running: do not ping or resume a running agent")
+    parts.append("Read its progress file and transcript; cancel unwanted jobs before replacing it.")
+    parts.append("Use the `delegation` skill to resume by id if stopped and supported, or re-spawn from progress.")
     return ". ".join(parts)
 
 
@@ -333,7 +333,8 @@ def orphan_note(record: dict) -> str:
     path = transcript(record)
     parts = [f"[context-guard] {subject(record)} was orphaned: this chat moved on without its result"]
     parts.append("It may still be running" + (f". Transcript: {path}" if path is not None else ""))
-    parts.append("Read the transcript for progress and cancel its jobs before re-spawning.")
+    parts.append("Read its progress file and transcript; do not ping or resume a running agent.")
+    parts.append("Cancel unwanted jobs before replacing it; use the `delegation` skill for recovery.")
     return ". ".join(parts)
 
 

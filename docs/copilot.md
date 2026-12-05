@@ -17,7 +17,8 @@ Fixtures are collected explicitly through `scripts/record_payloads.py --runtime 
 The kit registers flat command handlers in `$COPILOT_HOME/hooks/context-guard.json`, with
 `bash` commands and `timeoutSec`. With no override, the root is `<home>/.copilot`. The installer
 owns that one file and preserves other hook files; hook trust remains entirely with Copilot.
-`sessionStart` returns `additionalContext`, containing policy and ranked handoffs. Native
+`sessionStart` returns `additionalContext`, containing compact policy (with default-tier
+models and triggers for the shipped `delegation` and `handoff` skills) and ranked handoffs. Native
 resume payloads are recorded. Payload event names come from the registered command argument.
 
 Command-hook `userPromptSubmitted` accepts
@@ -27,6 +28,13 @@ The adapter uses this single prompt hook; it does not also inject through
 `userPromptTransformed`. A refusal reason is user-visible text, not model-facing delivery.
 `agentStop` uses the same decision spelling to continue the agent with `reason` as the next
 message. The observed loop guard is `stop_hook_active`; the SDK also documents `stopHookActive`.
+
+Context size, measured on 1.0.111 against a local mock provider: `postToolUse` context from all
+hooks is joined with blank lines, appended to the tool result after "Additional guidance from
+postToolUse hooks:", and cut to 10,240 characters by dropping its tail without a marker. That
+budget is shared with every other installed hook. `sessionStart` (a user message after the
+system message) and `userPromptSubmitted` (a `<system_reminder>` in the prompt message) showed
+no cap up to 60,000 characters; the hooks reference bounds the `sessionStart` total at 10 MiB.
 
 Telemetry uses a bounded tail of the native session event log. A root
 `session.usage_record.data.usage.inputTokens` already includes cache reads and writes;

@@ -4,10 +4,10 @@ import time
 import unittest
 from unittest.mock import patch
 
-from adapters.cursor import hooks
+from adapters.cursor import hooks, mapping
 from adapters.cursor.tests.driver import Driver
 from adapters.cursor.tests.test_hooks import CursorHookCase
-from core import deadline, events, state
+from core import deadline, events, render, state
 from tests import harness
 
 
@@ -42,6 +42,7 @@ class CompactionTests(CursorHookCase):
         result = self.fire("postToolUse-recovery-read")["additional_context"]
         self.assertIn(path.stem, result)
         self.assertIn("Orchestrator mode", result)
+        self.assertIn(render.render_policy(mapping.runtime_mapping(self.config)), result)
         self.assertIn("Recovery context", result)
         self.assertIn("Context check", self.fire("postToolUse-recovery-read")["additional_context"])
         self.complete()

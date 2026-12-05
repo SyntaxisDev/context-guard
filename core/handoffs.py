@@ -635,15 +635,17 @@ def pending_context(roots: list[str], directory: Path) -> str:
     entries = pending_entries(roots, directory)
     if not entries:
         return ""
-    lines = ["Pending runner reports for this exact workspace:"]
+    lines = [
+        (
+            "Pending runner reports for this exact workspace. Before continuing work, read these exact reports and "
+            "their logs as needed. Merge the request, result, verified completion and remaining work into the matching "
+            "task handoff (create one if needed). Save the handoff successfully FIRST, then delete ONLY the exact "
+            "consumed reports. A failed save deletes nothing. Process success alone does not prove the task is "
+            "complete."
+        )
+    ]
     for path, entry in entries:
         handoff = entry.get("handoff")
         target = saved_task_path(handoff) if isinstance(handoff, str) and handoff else "no handoff yet"
         lines.append(f"- {path} — execution {entry['execution_status']}; task completion unverified; target: {target}")
-    lines.append(
-        "Before continuing work, read these exact reports and their logs as needed. Merge the request, result, "
-        "verified completion and remaining work into the matching task handoff (create one if needed). Save the "
-        "handoff successfully FIRST, then delete ONLY the exact consumed reports. A failed save deletes nothing. "
-        "Process success alone does not prove the task is complete."
-    )
     return "\n".join(lines)
