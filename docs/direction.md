@@ -114,12 +114,13 @@ states; validate at the boundary that owns each guarantee.
   recovery paths for every runtime do not exist yet. They are the next prerequisite before
   shipping new engineering content.
 
-## Sequence
+## Strategic priorities
 
-Priority order, not a schedule or backlog:
+Intended direction in priority order; none of it is implemented, and it is not a schedule or
+implementation plan:
 
 1. Release identity and the update lifecycle for all five runtimes.
-2. Engineering foundations shipped from the existing guidance, with the technical debt reference
+2. Engineering foundations shipped from established principles, with the technical debt reference
    and an owner for deferred work.
 3. Investigation and testing review capabilities, validated on real work; further capabilities,
    including agent guidance review, as evidence warrants.
