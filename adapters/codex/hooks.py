@@ -49,9 +49,10 @@ PLUGIN_NAME = "context-guard"
 PLUGIN_POLICY_FILE = "policy/context-guard.md"
 PLUGIN_ROLELESS_POLICY_FILE = "policy/context-guard-roleless.md"
 PLUGIN_ROOT_TOKEN = "${PLUGIN_ROOT}"  # noqa: S105
+AGENTS_COMMAND = f'sh "{PLUGIN_ROOT_TOKEN}/{LAUNCHER}" adapters/codex/agents.py install'
 AGENTS_OFFER = (
-    "context-guard: in your reply, offer the user once to install the named subagents with the "
-    "command under Named subagents above. This note is not shown again."
+    "context-guard: the named subagents are not installed. In your reply, offer the user once to run "
+    "`{command}`, which installs them, then start a new session. This note is not shown again."
 )
 ACCESS_COMMAND = f'sh "{PLUGIN_ROOT_TOKEN}/{LAUNCHER}" adapters/codex/access.py install'
 ACCESS_OFFER = (
@@ -236,7 +237,8 @@ def agents_offer(home: Path, environ: Mapping[str, str] | None = None) -> Item |
     )
     if any(installed) or install.offer_marker(home, identity).exists():
         return None
-    return Item(NOTICE, AGENTS_OFFER, key=identity)
+    text = AGENTS_OFFER.format(command=AGENTS_COMMAND.replace(PLUGIN_ROOT_TOKEN, str(KIT)))
+    return Item(NOTICE, text, key=identity)
 
 
 def lacks_access(config: dict, home: Path, environ: Mapping[str, str]) -> bool:
