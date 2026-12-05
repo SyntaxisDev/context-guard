@@ -133,7 +133,7 @@ class LayoutTests(PluginTestCase):
 
     def test_package_ships_skills_role_briefs_and_policies_but_no_agents(self) -> None:
         root = self.build()
-        self.assertEqual([p.name for p in (root / plugin.SKILLS_DIR).iterdir()], ["handoff"])
+        self.assertEqual({p.name for p in (root / plugin.SKILLS_DIR).iterdir()}, {"delegation", "handoff"})
         self.assertEqual(
             sorted(p.name for p in (root / plugin.ROLES_DIR).iterdir()),
             sorted(f"{role}.md" for role in render.load_roles()),
@@ -202,6 +202,10 @@ class SessionStartTests(PackagedSessionCase):
 
     def test_without_agent_tomls_the_roleless_policy_names_the_absolute_install_command(self) -> None:
         context = self.session_context()
+        roleless = (
+            (self.root / plugin.ROLELESS_POLICY_FILE).read_text().replace(plugin.ROOT_TOKEN, str(self.root)).rstrip()
+        )
+        self.assertIn(roleless, context)
         self.assertIn(f"`{self.root}/{plugin.ROLES_DIR}/<role>.md`", context)
         self.assertNotIn(plugin.ROOT_TOKEN, context)
         [command] = FENCED_COMMAND.findall(context)
@@ -216,7 +220,8 @@ class SessionStartTests(PackagedSessionCase):
             sorted(f"{role}.toml" for role in render.load_roles()),
         )
         context = self.session_context()
-        self.assertIn("as `agent_type`", context)
+        self.assertIn((self.root / plugin.POLICY_FILE).read_text().rstrip(), context)
+        self.assertIn("`delegation` skill", context)
         self.assertNotIn("Named subagents", context)
 
     def test_a_missing_role_toml_keeps_the_roleless_policy(self) -> None:

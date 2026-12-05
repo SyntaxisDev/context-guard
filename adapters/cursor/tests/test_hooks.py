@@ -440,7 +440,8 @@ class SubagentTrackingTests(CursorHookCase):
         self.assertIn(f"Subagent `implementer` (agent {self.agent}) did not return its result", note)
         self.assertRegex(note, r"last activity \d\d:\d\d UTC")
         self.assertIn(f"Transcript: {transcripts / f'{self.agent}.jsonl'}", note)
-        self.assertIn("resume it by agent id", note)
+        self.assertIn("do not ping or resume a running agent", note)
+        self.assertIn("`delegation` skill", note)
         self.assertEqual(self.parent_tool(), {})
         self.assertEqual(self.unreturned(), [{"role": "implementer", "agent": self.agent, "status": "aborted"}])
 
@@ -459,7 +460,7 @@ class SubagentTrackingTests(CursorHookCase):
         self.recorded("stop-completed")
         context = self.recorded("sessionStart-root")["additional_context"]
         self.assertIn("Subagent `implementer` did not return its result. Transcript:", context)
-        self.assertIn("re-spawn it from its progress file", context)
+        self.assertIn("re-spawn from progress", context)
         self.assertNotIn("(agent", context)
         self.assertEqual(self.parent_tool(), {})
 
@@ -483,8 +484,8 @@ class SubagentTrackingTests(CursorHookCase):
         note = self.parent_tool_at(11.5)["additional_context"]
         self.assertIn(f"Subagent `implementer` (agent {self.agent}) has been silent for 10 minutes", note)
         self.assertIn(f"Transcript: {self.transcript()}", note)
-        self.assertIn("It may have died or be stuck", note)
-        self.assertIn("cancel its jobs before re-spawning", note)
+        self.assertIn("Do not ping or resume a running agent", note)
+        self.assertIn("`delegation` skill", note)
         self.assertEqual(self.parent_tool_at(30), {})
         self.at(31, "postToolUse-subagent-read")
         self.assertEqual(self.parent_tool_at(40), {})

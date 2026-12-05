@@ -125,10 +125,12 @@ identity suffix. Writes and reads inside the store are detected from tool events
 | runner       | yes   | yes   | yes     | yes | yes      | cheap    | cheap, standard       |
 
 A role says what a subagent may do; a tier (`cheap|standard|deep`) says what it runs on.
-Adapter `config.json` maps tiers to native model profiles. The rendered policy contains a
-who-can-do-what table and a tier table with the runtime's per-spawn override syntax; the
-orchestrator picks both per spawn, preferring the role default, stepping up for scope or
-difficulty, and splitting work instead of raising context. `write: false` roles may write
+Adapter `config.json` maps tiers to native model profiles. The compact always-loaded policy
+includes role capabilities, advisory limits and each role's default-tier model, plus triggers
+for the `delegation` skill. That skill holds tier details, per-spawn override syntax, briefs,
+decomposition and recovery; the orchestrator prefers role defaults and splits bounded work
+before stepping up. The full handoff procedure lives in the `handoff` skill; context-check
+and pending-report procedures arrive in their respective hook notes. `write: false` roles may write
 evidence only under `/tmp`. Capabilities map to native permissions only where the runtime
 can enforce them (see each runtime doc); the rest is stated in the agent text, and the role
 table has a column of the limits this runtime does not enforce (the adapter's
@@ -151,7 +153,7 @@ with delayed delivery stated explicitly.
 | Claude      | `~/.claude/rules/context-guard.md`                  | SessionStart additionalContext                            |
 | Copilot CLI | `sessionStart` additionalContext                    | `sessionStart` additionalContext (ranked handoffs)        |
 
-User `CLAUDE.md` and `AGENTS.md` are never edited. Skills (`handoff`,
+User `CLAUDE.md` and `AGENTS.md` are never edited. Skills (`delegation`, `handoff`,
 `install-context-guard`) and agents are native files tracked in the manifest.
 
 The Claude plugin package (`cli.py package`) is the other delivery path: its policy is a packaged

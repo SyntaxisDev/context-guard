@@ -40,8 +40,7 @@ ROLELESS_OVERRIDE = (
 ROLELESS_NOTE = f"""
 ## Named subagents
 
-Named context-guard subagents are not installed in this Codex home. If the user wants them,
-the user runs this once, then starts a new session:
+To install named role agents, the user runs this once, then starts a new session:
 
 ```sh
 {AGENTS_COMMAND}

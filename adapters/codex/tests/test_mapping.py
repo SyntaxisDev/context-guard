@@ -67,7 +67,7 @@ class FileTests(SpecCase):
 
     def test_skills_render_and_nothing_targets_another_runtime(self) -> None:
         skills = {path.parent.name for path in self.spec.files if path.parent.parent == self.codex / "skills"}
-        self.assertEqual(skills, {"handoff", "install-context-guard"})
+        self.assertEqual(skills, {"delegation", "handoff", "install-context-guard"})
         self.assertTrue(all("{{" not in text for text in self.spec.files.values()))
         paths = [
             *self.spec.files,

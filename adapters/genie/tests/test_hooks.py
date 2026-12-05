@@ -1,13 +1,14 @@
 """Genie hook payload contracts, rollout telemetry, leaf mode and logged events."""
 
 import json
+import math
 import os
 import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from adapters.genie import hooks, rollout
+from adapters.genie import hooks, mapping, rollout
 from core import policy, state
 from core.runner.provider import INTERNAL_ENV
 from tests import harness
@@ -69,11 +70,12 @@ class SessionStartTests(HookCase):
         )
         (self.store / "finished-fedcba9876543210.md").write_text("# Finished\nStatus: done\n")
         text = self.context(self.event("SessionStart", source="startup"), "SessionStart")
+        self.assertIn(mapping.policy_text(hooks.load_config(self.home, {})).rstrip(), text)
         self.assertIn('`fork_turns: "none"`', text)
         self.assertIn("Invoice rounding", text)
         self.assertIn("(likely match)", text)
         self.assertNotIn("Finished", text)
-        self.assertLess(len(text) / 4, 6000)
+        self.assertLessEqual(math.ceil(len(text.encode()) / 4), 6000)
 
     def test_compact_source_reinjects_and_resets_fired_tiers(self) -> None:
         self.write_rollout(self.rollout, 160000)

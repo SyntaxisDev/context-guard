@@ -382,7 +382,8 @@ class SilentSubagentTests(HookTestCase):
         transcript_path = self.transcript.with_suffix("") / "subagents" / f"agent-{self.agent}.jsonl"
         self.assertIn(f"Subagent `investigator` (agent {self.agent}) has been silent for 10 minutes", note)
         self.assertIn(f"Transcript: {transcript_path}.", note)
-        self.assertIn("cancel its jobs before re-spawning", note)
+        self.assertIn("Do not ping or resume a running agent", note)
+        self.assertIn("`delegation` skill", note)
         self.assertEqual(self.parent_tool(30), {})
         self.child_tool(31)
         self.assertEqual(self.parent_tool(40), {})
