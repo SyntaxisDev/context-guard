@@ -110,8 +110,9 @@ def identify(source: Path, declared: str | None = None) -> dict:
         `version`, `commit`, `dirty` and `provenance`, as described in the module docstring.
 
     Raises:
-        BuildInfoError: `declared` differs from the work tree's HEAD. A malformed `declared`
-            raises it through `checked_commit`.
+        BuildInfoError: `declared` differs from the work tree's HEAD, or the source has Git
+            metadata that git could not read, so the declaration cannot be checked. A malformed
+            `declared` raises it through `checked_commit`.
     """
     commit = checked_commit(declared) if declared is not None else None
     head = work_tree_head(source)
@@ -121,6 +122,9 @@ def identify(source: Path, declared: str | None = None) -> dict:
             raise BuildInfoError(msg)
         return {"version": kit.source_version(source), "commit": head, "dirty": inputs_dirty(source), "provenance": GIT}
     if commit is not None:
+        if (source / ".git").exists():
+            msg = f"{source} has Git metadata that git could not read; fix git or package without --source-revision"
+            raise BuildInfoError(msg)
         return {"version": kit.source_version(source), "commit": commit, "dirty": False, "provenance": DECLARED}
     return {"version": kit.source_version(source), "commit": None, "dirty": None, "provenance": NONE}
 

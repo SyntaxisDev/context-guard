@@ -109,9 +109,9 @@ Shipped inputs are `core/`, `content/`, `adapters/`, `cli.py`, `pyproject.toml`,
 A shipped input that is modified, staged, deleted, untracked or Git-ignored makes the build dirty,
 because packaging copies ignored files too; changes elsewhere, such as documentation, leave a build
 clean. A source extracted inside another repository is not that repository's work tree and never
-takes its commit. A dirty build's commit names its base revision, not its exact contents. In a Git
-work tree a declared revision must equal `HEAD`, otherwise packaging fails; a malformed revision is
-rejected. context-guard never derives a revision from anything else. `build-info.json` holds no timestamp, so the same source packages to
+takes its commit; inherited `GIT_DIR`-style variables are ignored. A dirty build's commit names its base revision, not its exact contents. In a Git
+work tree a declared revision must equal `HEAD`, otherwise packaging fails; a source with Git
+metadata that `git` cannot read refuses a declared revision, and a malformed revision is rejected. context-guard never derives a revision from anything else. `build-info.json` holds no timestamp, so the same source packages to
 the same bytes.
 
 To package an extracted source archive, which has no Git metadata, declare the commit it was
