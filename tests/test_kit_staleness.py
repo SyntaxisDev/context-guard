@@ -8,7 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
-from core import config, install, kit, policy
+from core import build_info, config, install, kit, policy
 from core.observation import COMPACT, CONTEXT, SESSION, Decision, Observation
 
 
@@ -38,7 +38,8 @@ class RepoCase(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", name)
 
     def manifest(self, source: Path | None = None) -> dict:
-        return {"runtime": kit.KIT_RUNTIME, **kit.provenance(source or self.repo)}
+        source = source or self.repo
+        return {"runtime": kit.KIT_RUNTIME, "source": str(source), **build_info.identify(source)}
 
 
 class KitStalenessTests(RepoCase):
@@ -79,7 +80,7 @@ class KitStalenessTests(RepoCase):
         plain.mkdir()
         self.assertIsNone(kit.staleness(self.root, {"source": str(plain), "commit": "a" * 40}))
         self.assertIsNone(kit.staleness(self.root, {"source": str(self.root / "gone"), "commit": "a" * 40}))
-        self.assertNotIn("commit", kit.provenance(plain))
+        self.assertIsNone(build_info.identify(plain)["commit"])
 
     def test_session_start_adds_the_line_but_compaction_does_not(self) -> None:
         home = self.root / "home"

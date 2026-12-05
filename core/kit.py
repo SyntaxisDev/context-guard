@@ -159,6 +159,32 @@ def source_version(source: Path = SOURCE_ROOT) -> str:
     return version if isinstance(version, str) else "unknown"
 
 
+def git_output(source: Path, *args: str) -> str | None:
+    """Run one read-only git command in a source checkout within GIT_SECONDS.
+
+    Args:
+        source: The source checkout, passed to `git -C`.
+        *args: The git subcommand and its arguments.
+
+    Returns:
+        The command's stdout, or None without git, on a nonzero exit or on timeout.
+    """
+    git = shutil.which("git")
+    if git is None:
+        return None
+    try:
+        result = subprocess.run(  # noqa: S603
+            [git, "-C", str(source), *args],
+            capture_output=True,
+            text=True,
+            timeout=GIT_SECONDS,
+            check=False,
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
 def source_commit(source: Path) -> str | None:
     """Read the HEAD commit of a source checkout within GIT_SECONDS.
 
@@ -168,34 +194,9 @@ def source_commit(source: Path) -> str | None:
     Returns:
         The full commit hash, or None without git, outside a repository or on timeout.
     """
-    git = shutil.which("git")
-    if git is None:
-        return None
-    try:
-        result = subprocess.run(  # noqa: S603
-            [git, "-C", str(source), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=GIT_SECONDS,
-            check=False,
-        )
-    except OSError, subprocess.TimeoutExpired:
-        return None
-    commit = result.stdout.strip()
-    return commit if result.returncode == 0 and COMMIT.fullmatch(commit) else None
-
-
-def provenance(source: Path) -> dict:
-    """Describe where a kit install came from, for its manifest.
-
-    Args:
-        source: The source checkout.
-
-    Returns:
-        `source` and, when known, `commit`.
-    """
-    commit = source_commit(source)
-    return {"source": str(source), **({"commit": commit} if commit else {})}
+    output = git_output(source, "rev-parse", "HEAD")
+    commit = output.strip() if output is not None else ""
+    return commit if COMMIT.fullmatch(commit) else None
 
 
 def behind(manifest: dict) -> tuple[Path, str, str] | None:

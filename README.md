@@ -109,6 +109,9 @@ zip `context-guard-<runtime>-<version>.zip` (plugin at the zip root), a marketpl
   `scripts/plugin_live.sh install --only genie` packages and installs the plugin and named agents
   automatically. Full behavior and the idle-parent wake gap:
   [docs/genie.md](docs/genie.md#plugin).
+- Copilot CLI: unzip the Copilot marketplace zip, then `copilot plugin marketplace add <dir>` and
+  `copilot plugin install context-guard@context-guard`. Packaged role preferences and the plugin
+  layout: [docs/copilot.md](docs/copilot.md#plugin-package).
 
 To build the same packages from a checkout, with settings baked in through `--set`:
 
