@@ -1,7 +1,8 @@
 # Developing context-guard
 
 Context-guard provides context warnings, task handoffs and delegation support for
-Cursor, Codex, Genie, Claude Code and GitHub Copilot CLI. Layout and contracts are in `docs/architecture.md`.
+Cursor, Codex, Genie, Claude Code and GitHub Copilot CLI. Layout and contracts are in `docs/architecture.md`;
+product purpose and direction are in `docs/direction.md`.
 Python is 3.14+ and standard library only; run everything through `uv`.
 
 ## Principles

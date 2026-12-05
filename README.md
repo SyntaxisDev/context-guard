@@ -10,6 +10,7 @@ Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content sourc
   skill covers briefs, overrides, parallel ownership and recovery, while `handoff` covers saves and resumes.
 - Keeps the orchestrator responsible for explaining the combined result, verification and remaining steps.
 
+Purpose, current capabilities and intended direction are in [docs/direction.md](docs/direction.md).
 See [docs/architecture.md](docs/architecture.md) and the runtime pages
 [Cursor](docs/cursor.md), [Codex](docs/codex.md), [Genie](docs/genie.md),
 [Claude Code](docs/claude.md), [Copilot CLI](docs/copilot.md).
