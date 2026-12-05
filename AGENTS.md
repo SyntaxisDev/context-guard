@@ -169,5 +169,12 @@ already justified with adequate evidence unless a finding brings new evidence.
 ## Documentation
 
 Update `docs/`, the README and shipped content when behaviour, configuration or paths
-change; run `scripts/gen_docs.py` after editing adapter tiers. Docs stand alone: state the
-current contract and the reason for compatibility code, not chat history or personal paths.
+change; run `scripts/gen_docs.py` after editing adapter tiers. Docs stand alone, without chat
+history or personal paths:
+
+- Documentation of implemented behaviour, including shipped content, states the current contract
+  accurately, with the reason for compatibility code.
+- `docs/direction.md` may describe intended capabilities and strategic priorities, each explicitly
+  distinguished from what is implemented.
+- Unresolved proposals, detailed implementation plans and actionable backlogs are not contract
+  documentation and do not belong in `docs/`, the README or shipped content.

@@ -48,8 +48,11 @@ reviews:
         Fixtures come only from scripts/record_payloads.py.
     - path: "{content/**,docs/**,README.md,AGENTS.md}"
       instructions: >-
-        Docs and shipped text state the current contract only: no change history, proposals,
-        measurements of past runs or personal paths. Shared policy text must hold for every
+        Docs of implemented behaviour and shipped text state the current contract only: no change
+        history, proposals, measurements of past runs or personal paths. docs/direction.md is the
+        exception for intent: it may state intended capabilities and strategic priorities when each
+        is explicitly distinguished from implemented behaviour, but not unresolved proposals,
+        detailed implementation plans or actionable backlogs. Shared policy text must hold for every
         runtime; runtime-specific wording goes through adapter mapping placeholders.
   pre_merge_checks:
     custom_checks:
