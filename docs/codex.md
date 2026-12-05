@@ -142,7 +142,7 @@ installed kit and the plugin, both sets of hooks fire.
 | `hooks/hooks.json`                     | The installer's handler groups (same events, timeout and `additionalContextLimit`), each `sh "${PLUGIN_ROOT}/hooks/context-guard-hook" adapters/codex/hooks.py <event>`. Codex sets `PLUGIN_ROOT` in the hook environment.                                                                               |
 | `skills/<name>/SKILL.md`               | Rendered like the installer's; Codex names them `context-guard:<skill>`. `install-context-guard` is not shipped.                                                                                                                                                                                         |
 | `policy/context-guard.md`              | The installer's policy, for a Codex home with the named role agents.                                                                                                                                                                                                                                     |
-| `policy/context-guard-roleless.md`     | The same policy for a home without them: spawn Codex's default agent (no `agent_type`, `fork_turns: "none"`) with the role's tier `model` and `reasoning_effort`, and start the message with `roles/<role>.md`. Every denied capability is listed as not enforced. Ends with the agents install command. |
+| `policy/context-guard-roleless.md`     | The same policy for a home without them: spawn Codex's default agent (no `agent_type`, `fork_turns: "none"`) with the role's tier `model` and `reasoning_effort`, and start the message with `roles/<role>.md`. Every denied capability is listed as not enforced. |
 | `roles/<role>.md`                      | Role brief: the role body plus an advisory line for every denied capability, shell included.                                                                                                                                                                                                             |
 | `core/`, `content/`, `adapters/codex/` | Vendored code.                                                                                                                                                                                                                                                                                           |
 
@@ -160,8 +160,8 @@ installed kit and the plugin, both sets of hooks fire.
 2. Start Codex and trust the hooks in `/hooks`. Plugin hooks run only after this review, and a
    plugin update that changes the hooks needs a new one. context-guard never writes hook trust.
 3. Optional, for the named subagents: run the agents command below, then start a new session.
-   Without them the role-less policy, which names this command with the plugin root filled in,
-   spawns Codex's default agent per role.
+   Without them the role-less policy spawns Codex's default agent per role, and the first
+   session offers this command once.
 4. Optional, so handoff writes skip sandbox approval: run the `access.py` command from
    [Handoff write access](#handoff-write-access) (the first session offers it once).
 5. Verify: `/hooks` lists the five context-guard handlers as trusted, and after a prompt
@@ -178,8 +178,9 @@ Plugins cannot ship agents (Codex loads them only from `~/.codex/agents/*.toml` 
 `.codex/agents/`) or always-on instructions, so the policy reaches the model only through
 `SessionStart` context. At `SessionStart` the packaged `hooks.py` injects
 `policy/context-guard.md` when every role's `<name>.toml` exists in `$CODEX_HOME/agents` (else
-`~/.codex/agents`), otherwise the role-less policy with the plugin root's absolute path filled in.
-A failure to read either passes without a policy. To get the named agents, the user runs:
+`~/.codex/agents`), otherwise the role-less policy with the plugin root's absolute path filled in. Packaging checks
+the role-less policy as expanded with a 160-byte root, so a real cache root (about 60–120 bytes)
+keeps it within the 5000-byte policy ceiling. A failure to read either passes without a policy. To get the named agents, the user runs:
 
 ```sh
 sh "<plugin root>/hooks/context-guard-hook" adapters/codex/agents.py install   # or uninstall
@@ -194,8 +195,8 @@ not touch `config.toml`.
 The step is offered once, ever. When `SessionStart` of a main session picks the role-less policy,
 no install manifest exists for `codex-agents` or the script install (`codex`, which renders the
 agents itself), and the marker file `~/.context-guard/state/offers/codex-agents` (under
-`CONTEXT_GUARD_HOME` when set) is missing, the hook appends a low-priority note (after the handoff list) asking
-the model to offer the agents command once, and creates the marker only once that note was
+`CONTEXT_GUARD_HOME` when set) is missing, the hook contributes a low-priority note (after the handoff list) that carries the agents command
+with the plugin root filled in and asks the model to offer it once, and creates the marker only once that note was
 delivered; an omitted note stays eligible for a later session. Later sessions, subagents, and a marker that cannot be
 written get no note. `agents.py install` also creates the marker, and `uninstall` keeps it. Delete
 the marker to be offered the step again.

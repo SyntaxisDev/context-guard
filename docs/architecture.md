@@ -109,7 +109,8 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
 
 - **Capacity.** UTF-8 bytes (`compose.size`), from `context_budget`: `session_bytes` for session
   and compact context and for any response that carries a compaction recovery, `note_bytes` for
-  other prompt and tool notes. Both sit below every runtime's native cap. Separators count.
+  other prompt and tool notes. Both sit below each runtime's known per-output cap (the native
+  limits and their evidence are in each runtime doc). Separators count.
 - **Selection.** Reserved text always appears: the prefix (Cursor's marker line), mandatory
   text (policy, the tier or refresh note, routing labels, an adapter recovery header) and each
   group's header, trailer and worst-case fallback line. Optional items fill the rest by priority
@@ -119,8 +120,8 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
 - **Overflow.** When the reserved text alone exceeds the capacity, only that is emitted, no
   optional item is selected and one `context_overflow` event records bytes, capacity and the
   omitted count.
-- **Pending reports.** Session, compact and prompt-time routing share one group of runner
-  reports for the exact resolved workspace with a final status (done, failed, timed out). Its
+- **Pending reports.** Session and compact context and prompt-time runner routing
+  (`runner.reports`, budgeted by `note_bytes`) share one group of runner reports for the exact resolved workspace with a final status (done, failed, timed out). Its
   fallback line names the directory, the exact workspace and the final-status rule so the agent
   can list the omitted ones itself. Delivery never consumes or edits a report; the agent merges
   and deletes only the exact reports it consumed.
@@ -130,15 +131,19 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
   and only when the native response delivers context, `settle` (external markers such as offer
   files) and the delivery events run. Omitted keyed items stay eligible; an item is consumed
   only when selected in a delivered response. A pass or deadline fallback consumes nothing.
+  "Delivered" means the response was constructed and the state saved; whether the runtime
+  passes it to the model, and whether the model acts on it, is outside this guarantee (see
+  [Verification](#verification)). A crash after the save may repeat an item.
 - **Configuration.** `context_budget.session_bytes` (9000) and `note_bytes` (2000). The minimums
   are `compose.MIN_SESSION_BYTES` (policy ceiling 5000 plus a 1500-byte reserve for lists) and
   `MIN_NOTE_BYTES` (1000). `cli.py --set` rejects a lower value; a lower user or environment
   value at load is ignored in favour of the shipped one. Rendering and packaging a policy raise
-  when it exceeds the 5000-byte ceiling or leaves less than the reserve in `session_bytes`. The
-  ceiling and reserve are validated on the rendered template at render and package time. Text
-  expanded at runtime (the Codex and Genie role-less `${PLUGIN_ROOT}` path substitution) is
-  measured at composition time against the session capacity: policy stays complete and an excess
-  is logged as `context_overflow`.
+  when it exceeds the 5000-byte ceiling or leaves less than the reserve in `session_bytes`.
+  Text that hooks expand at runtime is validated as expanded with a worst case: the Codex and
+  Genie role-less policy names `${PLUGIN_ROOT}`, so packaging checks it with a 160-byte root
+  (`plugin.ROOT_ALLOWANCE_BYTES`; real plugin cache roots are about 60–120 bytes). A longer root
+  still keeps the policy complete; an excess over the capacity is logged as `context_overflow`.
+  Every shipped `SKILL.md` stays within 8000 bytes, where Codex truncates skill prompts.
 
 ## Handoffs
 
@@ -234,8 +239,8 @@ defaults and every adapter config (except a new object entry in a section of obj
 value of the wrong type, so a typo fails instead of being silently ignored.
 
 `context_budget` (`session_bytes` 9000, `note_bytes` 2000) is the UTF-8 byte capacity of composed
-model-facing context; `--set` rejects values below the minimums, 6500 and 1000, and a lower
-user or environment value is ignored ([Context composition](#context-composition)).
+model-facing context; minimums and below-minimum behaviour are in
+[Context composition](#context-composition).
 
 `handoff_access.enabled` (default `true`) lets the agent write handoffs without a runtime
 approval: handoffs live in `paths.handoff_dir`, outside the workspace, where sandboxes and
@@ -432,6 +437,18 @@ tests and every `adapters/<runtime>/tests` suite. Installer checks use `--home` 
 temporary directory, never a live home. Fixture tests prove contracts; hook execution inside a real runtime needs a live
 smoke run, `scripts/sandbox_smoke.sh`, which uses the real logins and sandboxes only the hook
 and config wiring. Each runtime doc ends with an Unverified list of facts not yet observed.
+
+The offline suite proves response construction: every composed response stays within its
+declared capacity (or is a logged mandatory-only overflow), policy is complete, entries are
+whole, fallbacks are accurate and once-only state follows the commit point. It does not prove
+that a runtime delivers the response to the model or that the model follows it. Native limits
+are recorded per runtime version from live mock-endpoint runs, source and docs. Open
+cross-runtime questions:
+
+- Skill activation: the policy names the `delegation` skill for routing detail, but whether
+  each runtime's model reads a named skill when instructed has not been measured.
+- Re-delivery after compaction where it is not hook-driven (Claude skills, Copilot policy,
+  Cursor dynamic context) is tracked in each runtime's Unverified list.
 
 Diagnostic event appends are best effort and never wait for another event-log writer.
 Contention drops those diagnostic records so a committed hook response can still reach

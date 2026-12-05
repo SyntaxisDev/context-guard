@@ -108,7 +108,8 @@ listing and pending reports, composed with warnings and child notes within `sess
 same state transaction; omitted notes stay queued for a later response. Recovery rearms warning tiers, so it also drops a
 held tier note that was not selected: the rearmed tier supersedes it. A held untiered note (a
 runner report) stays held for the next response that can carry it.
-The plugin's static hooks offer in the rule is unchanged. Successful rendering commits consumption and clears fired tiers once;
+The plugin's static hooks offer stays in its rule, since recovery runs only once hooks are
+registered. Successful rendering commits consumption and clears fired tiers once;
 render failure or deadline fallback before commit preserves retry. Persisted response state
 is the hook's delivery boundary; host receipt and model compliance cannot be acknowledged by hooks.
 
