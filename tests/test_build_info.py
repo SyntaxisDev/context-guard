@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import cli
-from core import build_info, package
+from core import build_info, kit, package
 from tests.test_kit_staleness import git
 
 VERSION = tomllib.loads((cli.ROOT / "pyproject.toml").read_text())["project"]["version"]
@@ -283,6 +283,21 @@ class PackageIdentityTests(unittest.TestCase):
             self.assertEqual(run_package(out, "--source-revision", "c" * 40, source=source)[0], cli.EXIT_OK)
             trees.append({p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()})
         self.assertEqual(trees[0], trees[1])
+
+    def test_every_tracked_package_input_outside_tests_ships(self) -> None:
+        # The hidden-name exclusion targets untracked development state; a tracked file under a
+        # package input is product content and must never be dropped by it silently.
+        listed = subprocess.run(
+            ["git", "-C", str(cli.ROOT), "ls-files", "-z", "--", *build_info.INPUTS],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if listed.returncode != 0:
+            self.skipTest("not a git checkout")
+        tracked = [path for path in listed.stdout.split("\0") if path and "tests" not in Path(path).parts]
+        self.assertTrue(tracked)
+        self.assertEqual([path for path in tracked if not kit.shipped(cli.ROOT / path, cli.ROOT)], [])
 
     def test_malformed_source_revision_writes_nothing(self) -> None:
         out = self.base / "malformed"
