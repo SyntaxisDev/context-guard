@@ -171,6 +171,16 @@ installed kit and the plugin, both sets of hooks fire.
 Updating: replace the marketplace directory with the new release (or `codex plugin marketplace
 upgrade` for a Git marketplace), reinstall with `codex plugin remove` and `codex plugin add
 context-guard@<marketplace>`, review `/hooks` if asked, and rerun the agents command from the new plugin root so the role files match.
+From the marketplace branch ([distribution.md](distribution.md#marketplace-branches)):
+`codex plugin marketplace add <git-url> --ref marketplace/codex` (or `owner/repo@marketplace/codex`),
+then `codex plugin add context-guard@context-guard`. Update with `codex plugin marketplace upgrade`
+alone: it refreshes the marketplace and the installed plugin from the git revision, including
+same-version changes, and needs no remove and add. Codex reports the plugin's hooks `modified`
+after any content change, so review `/hooks` again after every update. Adding from another ref is
+refused until `codex plugin marketplace remove context-guard`; to roll back, remove, add with
+`--ref marketplace/codex/v<old>` (or a commit SHA) and `codex plugin add`. An update or rollback leaves installed role agents unchanged: rerun
+`adapters/codex/agents.py install` through the updated plugin's launcher, then start a new session.
+
 Removing: run the agents and access commands with `uninstall` first (they live in the plugin), then
 `codex plugin remove context-guard@<marketplace>`.
 

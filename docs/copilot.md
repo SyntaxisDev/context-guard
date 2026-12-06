@@ -161,6 +161,16 @@ rendering and the public CLI route are tested. A pinned 1.0.107 native package p
 executed the expanded hook and returned a blind context marker in the model response.
 Releases attach the Copilot plugin and marketplace zips ([distribution.md](distribution.md#releases)).
 
+From the marketplace branch ([distribution.md](distribution.md#marketplace-branches)):
+`copilot plugin marketplace add <git-url|owner/repo>#marketplace/copilot`, then
+`copilot plugin install context-guard@context-guard`. Update with
+`copilot plugin marketplace update` and `copilot plugin update context-guard@context-guard`, which
+installs in place, prints `v<old> -> v<new>` and re-copies the content even at the same version.
+Roll back with `copilot plugin uninstall context-guard`, `copilot plugin marketplace remove
+context-guard`, then add at `#marketplace/copilot/v<old>` (a commit SHA is refused) and install.
+Rerun the preference helper below after an update if the roles changed. A private repository needs
+GitHub sign-in.
+
 Use one installation route per profile. Packaged policy names roles `context-guard:<role>`;
 only that known prefix is stripped for budget lookup. Model frontmatter travels with agents,
 but per-agent effort/context preferences live in the host profile's `settings.json`, which a

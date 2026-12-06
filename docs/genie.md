@@ -89,6 +89,15 @@ genie plugin marketplace add <marketplace directory>
 genie plugin add context-guard@<marketplace>
 ```
 
+From the marketplace branch ([distribution.md](distribution.md#marketplace-branches)), use the same
+commands as Codex with `genie`: `genie plugin marketplace add <git-url> --ref marketplace/genie`
+(or `owner/repo@marketplace/genie`), `genie plugin add context-guard@context-guard`, and
+`genie plugin marketplace upgrade` alone to update. Rollback is `marketplace remove`, then add with
+`--ref marketplace/genie/v<old>` or a commit SHA, then `plugin add`. Genie requires hook trust;
+whether a content change asks for it again is unobserved, so check after every update. The named
+agents and handoff access commands stay as below. An update or rollback leaves installed role agents unchanged: rerun
+`adapters/genie/agents.py install` through the updated plugin's launcher, then start a new session.
+
 Start Genie, review and trust the hooks, and start a new thread. The plugin cannot install named
 agents itself, so run this once if desired:
 
