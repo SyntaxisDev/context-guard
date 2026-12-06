@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Check release assets and their draft release immediately before publication.
+"""Check release assets and, optionally, their draft release before attestation and publication.
 
 The assets directory must hold exactly the zips `build_release.py` writes (a plugin zip per packaged
 runtime and the combined marketplace zip) plus `SHA256SUMS`, every checksum must match, and every
 `build-info.json` inside every zip must name the release version, the authorized commit and
-`dirty: false`. The release, described by
+`dirty: false`. Without `--release` and `--tag-commit` only the assets are checked. With them, the
+release, described by
 `gh release view <tag> --json tagName,isDraft,assets` and the commit its tag points at, must still
 be a draft whose tag is `v<version>` on that commit and that holds no asset outside the expected set,
-because publication uploads only the expected assets and leaves any other one in place.
+because publication uploads only the expected assets and leaves any other one in place. With
+`--uploaded` as well, the draft must hold exactly the expected assets, each with a `digest` equal to
+`sha256:` and the SHA-256 of the local file, so publication releases the bytes that were checked.
 Prints one line per problem and exits 1 when there is any.
 """
 
@@ -50,6 +53,18 @@ def expected_assets(names: list[str], version: str) -> set[str]:
     return {*zips, CHECKSUMS}
 
 
+def sha256(path: Path) -> str:
+    """Hash one file.
+
+    Args:
+        path: The file.
+
+    Returns:
+        Its SHA-256 as lowercase hex.
+    """
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def checksum_problems(assets: Path) -> list[str]:
     """Compare SHA256SUMS with the zips beside it.
 
@@ -68,7 +83,7 @@ def checksum_problems(assets: Path) -> list[str]:
     found = [f"{name} is not in {CHECKSUMS}" for name in sorted(present - set(listed))]
     found += [f"{name} is in {CHECKSUMS} but missing" for name in sorted(set(listed) - present)]
     for name in sorted(present & set(listed)):
-        if hashlib.sha256((assets / name).read_bytes()).hexdigest() != listed[name]:
+        if sha256(assets / name) != listed[name]:
             found.append(f"{name} does not match its {CHECKSUMS} entry")
     return found
 
@@ -124,31 +139,54 @@ def release_problems(release: dict, tag_commit: str, version: str, commit: str) 
     return found
 
 
-def problems(assets: Path, release: dict, tag_commit: str, version: str, commit: str, names: list[str]) -> list[str]:
-    """Run every check before publication.
+def attached_problems(release: dict, expected: set[str], assets: Path, *, uploaded: bool) -> list[str]:
+    """Check the assets attached to the draft against the expected set.
+
+    Args:
+        release: `gh release view --json tagName,isDraft,assets` output.
+        expected: Every release asset name.
+        assets: The assets directory holding the checked local files.
+        uploaded: Whether the expected assets must already be attached with matching digests.
+
+    Returns:
+        A problem per unlisted asset list or attached asset outside the expected set and, when
+        uploaded, per expected asset not attached or attached without the local file's digest.
+    """
+    attached = release.get("assets")
+    if not isinstance(attached, list):
+        return ["release assets are not listed"]
+    by_name = {asset.get("name") if isinstance(asset, dict) else asset: asset for asset in attached}
+    found = [f"draft already holds unexpected asset {name!r}" for name in sorted(set(by_name) - expected, key=str)]
+    if not uploaded:
+        return found
+    found += [f"draft lacks uploaded asset {name}" for name in sorted(expected - set(by_name))]
+    for name in sorted(expected & set(by_name)):
+        local = assets / name
+        if not local.is_file():
+            continue
+        digest = by_name[name].get("digest") if isinstance(by_name[name], dict) else None
+        if digest is None:
+            found.append(f"uploaded {name} has no digest")
+        elif digest != f"sha256:{sha256(local)}":
+            found.append(f"uploaded {name} has digest {digest!r}, not the checked file's sha256:{sha256(local)}")
+    return found
+
+
+def asset_problems(assets: Path, version: str, commit: str, names: list[str]) -> list[str]:
+    """Check that the assets are complete, match their checksums and name the version and commit.
 
     Args:
         assets: The assets directory.
-        release: `gh release view --json tagName,isDraft,assets` output.
-        tag_commit: The commit the release tag points at.
         version: The release version.
         commit: The authorized commit.
         names: The runtimes that must be released.
 
     Returns:
-        Every problem found, including an unlisted draft asset list or a draft asset outside the
-        expected set; empty when publication may proceed.
+        A problem per missing or unexpected asset, checksum mismatch and foreign build identity.
     """
-    found = release_problems(release, tag_commit, version, commit)
     expected = expected_assets(names, version)
-    attached = release.get("assets")
-    if not isinstance(attached, list):
-        found.append("release assets are not listed")
-    else:
-        stray = {asset.get("name") if isinstance(asset, dict) else asset for asset in attached} - expected
-        found += [f"draft already holds unexpected asset {name!r}" for name in sorted(stray, key=str)]
     present = {path.name for path in assets.iterdir()} if assets.is_dir() else set()
-    found += [f"missing asset {name}" for name in sorted(expected - present)]
+    found = [f"missing asset {name}" for name in sorted(expected - present)]
     found += [f"unexpected asset {name}" for name in sorted(present - expected)]
     if CHECKSUMS in present:
         found += checksum_problems(assets)
@@ -157,32 +195,72 @@ def problems(assets: Path, release: dict, tag_commit: str, version: str, commit:
     return found
 
 
+def problems(
+    assets: Path,
+    release: dict | None,
+    tag_commit: str | None,
+    version: str,
+    commit: str,
+    names: list[str],
+    *,
+    uploaded: bool = False,
+) -> list[str]:
+    """Run every check that applies.
+
+    Args:
+        assets: The assets directory.
+        release: `gh release view --json tagName,isDraft,assets` output, or None to check only the assets.
+        tag_commit: The commit the release tag points at; ignored without a release.
+        version: The release version.
+        commit: The authorized commit.
+        names: The runtimes that must be released.
+        uploaded: Whether the draft must already hold the assets with matching digests.
+
+    Returns:
+        Every problem found; empty when the next release step may proceed.
+    """
+    found = []
+    if release is not None:
+        found += release_problems(release, str(tag_commit), version, commit)
+        found += attached_problems(release, expected_assets(names, version), assets, uploaded=uploaded)
+    return found + asset_problems(assets, version, commit, names)
+
+
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
-    """Check the assets and the release and print each problem.
+    """Check the assets and, when given, the release, and print each problem.
 
     Args:
         argv: Command-line arguments, or None for `sys.argv`.
         root: The source checkout whose adapters name the packaged runtimes.
 
     Returns:
-        0 when publication may proceed, 1 otherwise.
+        0 when every check passes, 1 otherwise.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--assets", type=Path, required=True, help="directory holding the zips and SHA256SUMS")
-    view = "gh release view --json tagName,isDraft,assets output"
-    parser.add_argument("--release", type=Path, required=True, help=view)
-    parser.add_argument("--tag-commit", required=True, help="commit the release tag points at")
+    view = "gh release view --json tagName,isDraft,assets output; with --tag-commit"
+    parser.add_argument("--release", type=Path, help=view)
+    parser.add_argument("--tag-commit", help="commit the release tag points at; with --release")
+    parser.add_argument("--uploaded", action="store_true", help="the draft must hold the assets with their digests")
     parser.add_argument("--version", required=True, help="release version")
     parser.add_argument("--commit", required=True, help="authorized source commit")
     args = parser.parse_args(argv)
-    try:
-        release = json.loads(args.release.read_text())
-    except (OSError, UnicodeDecodeError, ValueError) as exc:
-        print(f"cannot read {args.release}: {exc}")
-        return 1
-    if not isinstance(release, dict):
-        release = {}
-    found = problems(args.assets, release, args.tag_commit, args.version, args.commit, runtimes(root))
+    if (args.release is None) != (args.tag_commit is None):
+        parser.error("give --release and --tag-commit together, or neither for an assets-only check")
+    if args.uploaded and args.release is None:
+        parser.error("--uploaded needs --release")
+    release = None
+    if args.release is not None:
+        try:
+            release = json.loads(args.release.read_text())
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            print(f"cannot read {args.release}: {exc}")
+            return 1
+        if not isinstance(release, dict):
+            release = {}
+    found = problems(
+        args.assets, release, args.tag_commit, args.version, args.commit, runtimes(root), uploaded=args.uploaded
+    )
     for line in found:
         print(line)
     return 1 if found else 0

@@ -3,8 +3,9 @@ name: release
 # Release Please keeps a release pull request open for the releasable changes on main; its
 # GITHUB_TOKEN-created pull_request runs (CI, release intent) wait for a maintainer's approval.
 # Merging it makes the plan job create a draft release and its tag on the merge commit; this run
-# then validates that commit, builds it and, in the `release` environment, publishes the draft.
-# Tags and releases created with GITHUB_TOKEN start no workflow, so every later step runs here.
+# then validates and builds that commit, attests the assets and, in the `release` environment,
+# verifies the attestations and publishes the draft. Tags and releases created with GITHUB_TOKEN
+# start no workflow, so every later step runs here. Only the attest job can mint an OIDC token.
 on:
   push:
     branches: [main]
@@ -32,6 +33,8 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+  # The full CI workflow on the release commit. Its nested build job (build.yml) is the release
+  # build: it uploads the `release-assets` artifact of this run, which attest and publish consume.
   ci:
     needs: plan
     if: needs.plan.outputs.created == 'true'
@@ -41,49 +44,46 @@ jobs:
     with:
       ref: ${{ needs.plan.outputs.sha }}
 
-  build:
+  attest:
     needs: [plan, ci]
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
+      attestations: write
     env:
       SHA: ${{ needs.plan.outputs.sha }}
-      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.SHA }}
-          path: first
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ env.SHA }}
-          path: second
-          persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
-      - name: Build from two clean checkouts of the release commit
+      # The certificate records this run's triggering commit as the source; a re-run of a later
+      # push's run would bind the attestation to a commit other than the release commit.
+      - name: The run was triggered by the release commit
         run: |
-          for tree in first second; do
-            test "$(git -C "$tree" rev-parse HEAD)" = "$SHA"
-            (
-              cd "$tree"
-              uv run --python 3.14 python cli.py package --runtime all --marketplace context-guard --out dist
-              uv run --python 3.14 python scripts/build_release.py --out dist --tag "$TAG"
-            )
-          done
-      - name: Both builds are byte-identical
-        run: cmp first/dist/SHA256SUMS second/dist/SHA256SUMS
-      - uses: actions/upload-artifact@v7
+          if [ "$SHA" != "$GITHUB_SHA" ]; then
+            echo "release commit $SHA is not this run's commit $GITHUB_SHA; re-run the run of the release merge" >&2
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-assets
-          path: |
-            first/dist/*.zip
-            first/dist/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 7
+          path: ${{ runner.temp }}/assets
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: Assets are complete and built from the release commit
+        run: |
+          uv run --python 3.14 python scripts/publish_check.py --assets "$RUNNER_TEMP/assets" \
+            --version "$VERSION" --commit "$SHA"
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/assets/*.zip
+            ${{ runner.temp }}/assets/SHA256SUMS
 
   publish:
-    needs: [plan, build]
+    needs: [plan, attest]
     runs-on: ubuntu-latest
     environment: release
     concurrency:
@@ -91,28 +91,40 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      attestations: read
     env:
       GH_TOKEN: ${{ github.token }}
       SHA: ${{ needs.plan.outputs.sha }}
       TAG: ${{ needs.plan.outputs.tag }}
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.SHA }}
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v7
-      - uses: actions/download-artifact@v4
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-assets
           path: ${{ runner.temp }}/assets
+      - name: Every asset is attested by this run of the release workflow on the release commit
+        run: |
+          uv run --python 3.14 python scripts/verify_attestations.py --assets "$RUNNER_TEMP/assets" \
+            --repo "$GITHUB_REPOSITORY" --commit "$SHA" --workflow .github/workflows/release.yml \
+            --ref refs/heads/main --run-id "$GITHUB_RUN_ID"
       - name: Assets are complete and attributable, and the release is an unpublished draft on the commit
         run: |
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets > "$RUNNER_TEMP/release.json"
           tag_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+          echo "TAG_COMMIT=$tag_commit" >> "$GITHUB_ENV"
           uv run --python 3.14 python scripts/publish_check.py --assets "$RUNNER_TEMP/assets" \
             --release "$RUNNER_TEMP/release.json" --tag-commit "$tag_commit" --version "$VERSION" --commit "$SHA"
-      - name: Attach the assets, then publish
+      - name: Attach the assets
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/assets/* --repo "$GITHUB_REPOSITORY" --clobber
+      - name: The draft holds exactly the verified bytes
         run: |
-          gh release upload "$TAG" "$RUNNER_TEMP"/assets/* --repo "$GITHUB_REPOSITORY" --clobber
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets > "$RUNNER_TEMP/uploaded.json"
+          uv run --python 3.14 python scripts/publish_check.py --assets "$RUNNER_TEMP/assets" --uploaded \
+            --release "$RUNNER_TEMP/uploaded.json" --tag-commit "$TAG_COMMIT" --version "$VERSION" --commit "$SHA"
+      - name: Publish
+        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

@@ -1,0 +1,80 @@
+name: build
+
+# The one package-building operation: CI calls it on every change and the release workflow's CI
+# call builds the release from it. It builds one commit twice from clean checkouts, requires
+# byte-identical SHA256SUMS and uploads the first build as the `release-assets` artifact of the
+# calling run. It signs nothing and holds no write permission; attestation and publication run in
+# the release workflow. Run it by hand (workflow_dispatch) for a manual build of a branch or commit.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch, tag or 40-character commit to build; the caller's commit when empty.
+        type: string
+        default: ""
+    outputs:
+      commit:
+        description: The commit both builds were made from.
+        value: ${{ jobs.build.outputs.commit }}
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or 40-character commit to build; the selected branch when empty.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.resolve.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          path: first
+          persist-credentials: false
+      - id: resolve
+        name: Resolve the commit to build
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          commit="$(git -C first rev-parse HEAD)"
+          if [[ "$REF" =~ ^[0-9a-f]{40}$ && "$REF" != "$commit" ]]; then
+            echo "checked out $commit, not the requested commit $REF" >&2
+            exit 1
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.resolve.outputs.commit }}
+          path: second
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: Build from two clean checkouts of the commit
+        env:
+          COMMIT: ${{ steps.resolve.outputs.commit }}
+        run: |
+          for tree in first second; do
+            test "$(git -C "$tree" rev-parse HEAD)" = "$COMMIT"
+            (
+              cd "$tree"
+              uv run --python 3.14 python cli.py package --runtime all --marketplace context-guard --out dist
+              uv run --python 3.14 python scripts/build_release.py --out dist
+            )
+          done
+      - name: Both builds are byte-identical
+        run: cmp first/dist/SHA256SUMS second/dist/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: |
+            first/dist/*.zip
+            first/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7

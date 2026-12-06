@@ -1,11 +1,12 @@
 """scripts/publish_check.py: complete, attributable assets and an unpublished draft before publication."""
 
+import hashlib
 import io
 import json
 import shutil
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import cli
@@ -46,12 +47,26 @@ class PublishCheckTests(unittest.TestCase):
     def describe(self, release: object) -> None:
         self.release.write_text(json.dumps(release))
 
-    def run_check(self, tag_commit: str = COMMIT) -> tuple[int, list[str]]:
+    def run_check(self, tag_commit: str = COMMIT, *extra: str) -> tuple[int, list[str]]:
+        release = ["--release", str(self.release), "--tag-commit", tag_commit] if tag_commit else []
+        return self.run_main("--assets", str(self.assets), *release, *extra)
+
+    def run_main(self, *argv: str) -> tuple[int, list[str]]:
         out = io.StringIO()
-        argv = ["--assets", str(self.assets), "--release", str(self.release), "--tag-commit", tag_commit]
         with redirect_stdout(out):
             code = publish_check.main([*argv, "--version", self.version, "--commit", COMMIT])
         return code, out.getvalue().splitlines()
+
+    def uploaded(self) -> list[dict]:
+        """Describe every local asset as attached to the draft with its digest.
+
+        Returns:
+            `gh release view --json assets` entries for the assets directory.
+        """
+        return [
+            {"name": path.name, "digest": f"sha256:{hashlib.sha256(path.read_bytes()).hexdigest()}"}
+            for path in sorted(self.assets.iterdir())
+        ]
 
     def test_complete_assets_of_the_authorized_commit_in_a_draft_may_publish(self) -> None:
         self.assertEqual(len(publish_check.runtimes(publish_check.ROOT)), 5)
@@ -74,6 +89,53 @@ class PublishCheckTests(unittest.TestCase):
         self.assertEqual(self.run_check(), (1, ["draft already holds unexpected asset 'notes.txt'"]))
         self.describe({"tagName": f"v{self.version}", "isDraft": True})
         self.assertEqual(self.run_check(), (1, ["release assets are not listed"]))
+
+    def test_without_a_release_only_the_assets_are_checked(self) -> None:
+        self.describe({"tagName": "v9.9.9", "isDraft": False})
+        self.assertEqual(self.run_check(""), (0, []))
+        altered = next(self.assets.glob("*-codex-[0-9]*.zip"))
+        altered.write_bytes(altered.read_bytes() + b"\0")
+        self.assertEqual(
+            self.run_check(""), (1, [f"{altered.name} does not match its {publish_check.CHECKSUMS} entry"])
+        )
+
+    def test_release_and_tag_commit_come_together_and_uploaded_needs_a_release(self) -> None:
+        assets = ["--assets", str(self.assets)]
+        for argv in (
+            [*assets, "--release", str(self.release)],
+            [*assets, "--tag-commit", COMMIT],
+            [*assets, "--uploaded"],
+        ):
+            with self.subTest(argv=argv), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                self.run_main(*argv)
+            self.assertEqual(raised.exception.code, 2)
+
+    def test_an_uploaded_draft_must_hold_exactly_the_checked_bytes(self) -> None:
+        attached = self.uploaded()
+        self.describe({"tagName": f"v{self.version}", "isDraft": True, "assets": attached})
+        self.assertEqual(self.run_check(COMMIT, "--uploaded"), (0, []))
+        changed, undigested, dropped = attached[0]["name"], attached[1]["name"], attached[2]["name"]
+        local = attached[0]["digest"]
+        altered = [
+            {"name": changed, "digest": "sha256:" + "0" * 64},
+            {"name": undigested},
+            *attached[3:],
+            {"name": "notes.txt", "digest": "sha256:" + "1" * 64},
+        ]
+        self.describe({"tagName": f"v{self.version}", "isDraft": True, "assets": altered})
+        code, lines = self.run_check(COMMIT, "--uploaded")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            sorted(lines),
+            sorted(
+                [
+                    "draft already holds unexpected asset 'notes.txt'",
+                    f"draft lacks uploaded asset {dropped}",
+                    f"uploaded {undigested} has no digest",
+                    f"uploaded {changed} has digest 'sha256:{'0' * 64}', not the checked file's {local}",
+                ]
+            ),
+        )
 
     def test_missing_unexpected_or_altered_assets_are_refused(self) -> None:
         missing = self.assets / f"context-guard-marketplace-{self.version}.zip"

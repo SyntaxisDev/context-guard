@@ -190,36 +190,47 @@ which runs on every push to `main`:
    pull request with `GITHUB_TOKEN`, GitHub creates its `ci` and `release-intent` runs in an
    approval-required state: a maintainer starts them with "Approve workflows to run".
 2. **Release authorization.** Merging the release pull request authorizes the release of its
-   merge commit. The `plan` job, which holds `contents: write` and `pull-requests: write`, then has
-   Release Please create a draft GitHub release and the tag `v<version>` on that commit. The draft
-   publishes nothing.
+   merge commit. The `plan` job has Release Please create a draft GitHub release and the tag
+   `v<version>` on that commit. The draft publishes nothing.
 3. **Validation and build.** In the same run, keyed to that commit (the pull request checks ran on
-   the branch, not on the merge commit): the full CI workflow, then two independent clean
-   checkouts of the commit each package every runtime and run `build_release.py --tag v<version>`,
-   and the two `SHA256SUMS` must be byte-identical. Only the first build's assets are kept, as a
-   workflow artifact. These jobs have read-only repository permission and no deployment
-   environment.
-4. **Publication.** The `publish` job runs in the `release` environment with `contents: write`.
-   It runs `scripts/publish_check.py`: the assets must be exactly the plugin zip of every packaged
-   runtime, the combined marketplace zip and `SHA256SUMS`, every checksum must match, every `build-info.json` in every zip must
-   name the version, the authorized commit and `dirty: false`, and the release must still be a
-   draft whose tag points at that commit and that holds no asset outside that set. Only then are
-   the assets attached and the draft published.
+   the branch, not on the merge commit), the `ci` job calls the full CI workflow. Its `build` job is
+   `.github/workflows/build.yml`, the one package-building operation that CI also runs on every
+   change and that maintainers can start by hand (`workflow_dispatch` with a `ref`): two clean
+   checkouts of one resolved commit (a 40-character `ref` must be the commit checked out) each
+   package every runtime with `--marketplace context-guard` and run `build_release.py`, and the two
+   `SHA256SUMS` must be byte-identical. The first build's zips and `SHA256SUMS` become the run's
+   `release-assets` artifact. The build signs nothing and holds no write permission.
+4. **Attestation.** The `attest` job first refuses to run unless the release commit is the commit
+   that triggered the run, then checks the downloaded assets with `scripts/publish_check.py` in
+   assets-only mode (exactly the plugin zip of every packaged runtime, the combined marketplace zip
+   and `SHA256SUMS`, matching checksums,
+   and in every zip a `build-info.json` naming the version, the release commit and `dirty: false`),
+   and attests them with `actions/attest` ([Attestation](#attestation)).
+5. **Publication.** The `publish` job runs in the `release` environment. It verifies every asset's
+   attestation with `scripts/verify_attestations.py`, runs `publish_check.py` against the draft (it
+   must still be a draft, its tag `v<version>` must point at the release commit, and it must hold
+   no asset outside the expected set), uploads the assets, then reads the draft back and runs
+   `publish_check.py --uploaded`: the draft must hold exactly the expected assets, each with a
+   GitHub `digest` equal to `sha256:` and the verified file's SHA-256. Only then is the draft
+   published.
 
-Only `plan` and `publish` can write repository contents: `plan` creates the release pull request,
-the draft release and its tag; `publish` attaches assets and publishes. The workflow's default
-token has no permissions, pull request workflows hold read-only tokens, and `GITHUB_TOKEN` events
-from these jobs start no other workflow, so every step after the draft runs in this run.
+| job       | runs                                                    | permissions                                                | environment |
+| --------- | ------------------------------------------------------- | ---------------------------------------------------------- | ----------- |
+| `plan`    | Release Please: release pull request, draft and tag     | `contents: write`, `pull-requests: write`                  | none        |
+| `ci`      | `ci.yml`: tests, conformance, lint and `build.yml`      | `contents: read`                                           | none        |
+| `attest`  | commit guard, assets-only check, `actions/attest`       | `contents: read`, `id-token: write`, `attestations: write` | none        |
+| `publish` | attestation verification, draft checks, upload, publish | `contents: write`, `attestations: read`                    | `release`   |
+
+The workflow's default token has no permissions. Only `attest` can request an OIDC token, so only
+it can obtain a signing certificate; it cannot write repository contents. Only `plan` and `publish`
+can write contents. Pull request workflows hold read-only tokens, and `GITHUB_TOKEN` events from
+these jobs start no other workflow, so every step after the draft runs in this run. Every action is
+pinned to a full commit SHA with its version as a comment, which Dependabot updates weekly;
+`tests/test_workflow_policy.py` checks the pins, the absence of `pull_request_target` and that
+`id-token: write` (or `write-all`) appears only in `attest`.
 
 Planning runs one at a time (`release-plan`) and so does publication (`release-publish`), without
-cancelling a run in progress. A failure before publication leaves the draft unpublished. When
-`ci`, `build` or `publish` fails, re-run the failed jobs of the same workflow run, which rebuild the
-same commit to the same bytes. When `plan` itself fails after creating the draft, the later jobs
-are skipped and a new run does not resume them, because Release Please has already relabelled the
-release pull request `autorelease: tagged`. The expected recovery, not yet exercised, is to delete
-the draft release and its tag, relabel the merged release pull request `autorelease: pending` and
-re-run the workflow. A published release is never republished: the check refuses a release that
-is not a draft.
+cancelling a run in progress. A failure before publication leaves the draft unpublished.
 
 The same commands build the artifacts locally from a clean checkout:
 
@@ -246,12 +257,108 @@ every plugin's `build-info.json` must exist, name a commit, report `dirty: false
 version, and every plugin must share one commit; every runtime must be packaged with `--marketplace`
 so its listing exists; and the combined tree must pass the layout check below.
 Entries are sorted with a fixed timestamp and fixed modes, so the same tree zips to identical bytes,
-and a clean checkout of one commit packages to the same tree.
+and a clean checkout of one commit packages to the same tree. `--tag` additionally checks that a
+tag equals `v<project.version>`; in the release workflow `publish_check.py` checks the tag instead.
 
 Release assets guarantee: one version for every runtime, the commit they were built from in each
-plugin's `build-info.json`, a reproducible build of that commit, and `SHA256SUMS` over every zip, the combined marketplace zip included.
-They are not signed or attested, and nothing here proves to a downloader who built them; the
+plugin's `build-info.json`, a reproducible build of that commit, `SHA256SUMS` over every zip, and a
+build provenance attestation binding every asset to the release workflow and that commit. The
 release notes are the Release Please changelog for the version.
+
+### Attestation
+
+`actions/attest` signs one [SLSA build provenance v1](https://slsa.dev/provenance/v1) statement
+whose subjects are every release zip and `SHA256SUMS`, each by name and SHA-256. The signing
+certificate is a short-lived Sigstore certificate (the public-good instance, because the repository
+is public) issued to the `attest` job's GitHub OIDC token, so it records:
+
+- signer workflow (`buildSignerURI`):
+  `https://github.com/syntaxisdev/context-guard/.github/workflows/release.yml@refs/heads/main`;
+- source commit (`sourceRepositoryDigest`): the commit that triggered the run, which the job's
+  guard requires to be the release commit, and source ref `refs/heads/main`;
+- runner environment `github-hosted` and the run (`runInvocationURI`).
+
+The attestation is stored with the repository's GitHub attestations and recorded in the Sigstore
+public transparency log.
+
+Before publication, `scripts/verify_attestations.py` runs, for every file in the assets directory
+(it also requires `SHA256SUMS` and every zip it lists),
+
+```sh
+gh attestation verify <file> --repo <owner/repo> \
+    --signer-workflow <owner/repo>/.github/workflows/release.yml@refs/heads/main \
+    --source-ref refs/heads/main --source-digest <commit> --deny-self-hosted-runners \
+    --predicate-type https://slsa.dev/provenance/v1 --format json
+```
+
+and then checks the JSON itself: some verified attestation must list the file's SHA-256 as a
+subject and carry exactly that source commit, source ref, signer workflow (the `@<ref>` suffix pins
+the ref; without it gh accepts the workflow on any ref) and runner, and `publish` additionally
+requires it to come from its own run (`--run-id`). A gh failure, such as "no attestations found",
+or unreadable output fails the check. Maintainers can run the same script on downloaded assets:
+
+```sh
+uv run --python 3.14 python scripts/verify_attestations.py --assets <dir> --repo syntaxisdev/context-guard \
+    --commit <commit> --workflow .github/workflows/release.yml --ref refs/heads/main
+```
+
+### Verifying a release
+
+The release commit is the commit the tag `v<version>` points at. With immutable releases, a
+published release's tag and assets cannot change, and GitHub attests the release itself.
+
+```sh
+gh release download v<version> --repo syntaxisdev/context-guard --dir context-guard-<version>
+cd context-guard-<version>
+sha256sum -c SHA256SUMS
+commit="$(gh api repos/syntaxisdev/context-guard/commits/v<version> --jq .sha)"
+gh attestation verify context-guard-<rt>-<version>.zip --repo syntaxisdev/context-guard \
+    --signer-workflow syntaxisdev/context-guard/.github/workflows/release.yml@refs/heads/main \
+    --source-ref refs/heads/main --source-digest "$commit" --deny-self-hosted-runners
+gh release verify v<version> --repo syntaxisdev/context-guard
+gh release verify-asset v<version> context-guard-<rt>-<version>.zip --repo syntaxisdev/context-guard
+unzip -p context-guard-<rt>-<version>.zip build-info.json    # commit "$commit", dirty false
+```
+
+Run `gh attestation verify` for every zip you install and for `SHA256SUMS`. In a marketplace zip
+the identity is `plugins/context-guard/build-info.json`. For offline verification, fetch the
+attestation bundle and the trusted root while online, then verify against them:
+
+```sh
+gh attestation download context-guard-<rt>-<version>.zip --repo syntaxisdev/context-guard   # writes sha256:<digest>.jsonl
+gh attestation trusted-root > trusted_root.jsonl
+gh attestation verify context-guard-<rt>-<version>.zip --repo syntaxisdev/context-guard \
+    --bundle sha256:<digest>.jsonl --custom-trusted-root trusted_root.jsonl \
+    --signer-workflow syntaxisdev/context-guard/.github/workflows/release.yml@refs/heads/main \
+    --source-ref refs/heads/main --source-digest "$commit" --deny-self-hosted-runners
+```
+
+An offline bundle is compared with the repository name recorded in its certificate, so a renamed
+repository is not detected.
+
+These checks cover the downloaded archives, before they are unpacked and installed. No runtime
+verifies signatures or attestations when it installs a plugin: a marketplace added from a local
+directory, a Git repository or a branch is retrieved natively and installed without any of these
+checks, so only an archive verified as above carries these guarantees.
+
+### Recovery
+
+These procedures are not yet exercised by a live release.
+
+- **`ci`, `attest` or `publish` failed:** re-run the failed jobs of the same workflow run. They
+  rebuild the same commit to the same bytes, and the draft checks accept a draft that already holds
+  some of the expected assets.
+- **`plan` failed after creating the draft and tag:** the later jobs are skipped and a new run does
+  not resume them, because Release Please has already relabelled the release pull request
+  `autorelease: tagged`. A repository administrator deletes the draft release (drafts are mutable)
+  and the tag (through the tag ruleset's administrator bypass), relabels the merged release pull
+  request `autorelease: pending` and re-runs the original run, the one triggered by the release
+  merge, so the run's commit is the release commit. A run of a later push would create the release
+  but fail closed at the `attest` guard, because its certificate would name the later commit.
+- **A published release:** it is never changed or republished; `publish_check.py` refuses a release
+  that is not a draft, and immutable releases lock its tag and assets. Supersede it with a new
+  version. Deleting an immutable release frees its tag for deletion, but the tag name can never be
+  reused.
 
 ### Authorization model
 
@@ -260,12 +367,29 @@ with write access can approve the release pull request's checks, merge it, and s
 release of its merge commit, which every later job checks against. The `release` environment limits
 publication to `main` and gives one place to add a manual approval; with one maintainer, required
 reviewers would only make the maintainer approve their own merge, so they are optional. Outside
-contributors' pull requests run read-only workflows that cannot publish.
+contributors' pull requests run read-only workflows that cannot publish or request an OIDC token.
 
 With more maintainers, add required reviewers with "Prevent self-review" to the `release`
 environment, require an approving review on pull requests to `main`, and consider code owners for
-`.github/`, the release configuration and `pyproject.toml`, so one person cannot both change and
-release the workflow.
+`.github/`, `content/`, the release configuration and `pyproject.toml`, so one person cannot both
+change and release the workflow or the shipped instructions.
+
+Shipped agent instructions are product content: `content/` (policies, roles, skills and principles)
+is rendered into every package and installed into users' agent runtimes. A change to it is
+classified as shipped by the release-intent check, reaches `main` only through a pull request with
+the required checks, gets a CodeRabbit path instruction that flags text broadening agent authority,
+weakening safeguards or authorization rules, or instructing exfiltration or credential use, and
+ships only inside the attested zips.
+
+What this establishes and what it does not:
+
+- An attestation proves that the GitHub-hosted release workflow on `main` produced the asset bytes
+  from the named commit. It does not prove that the commit's code or instructions are correct or
+  benign.
+- A repository administrator can change rulesets, environments and Actions settings, and so weaken
+  these controls; the controls protect against mistakes and other actors, not against the
+  administrator.
+- The attested pipeline and the configuration below have not yet been accepted by a live release.
 
 ### Operator actions
 
@@ -273,22 +397,32 @@ release the workflow.
   is wanted; edit nothing in it by hand. To choose a version other than the proposal, merge a pull
   request whose description has a `Release-As:` footer first.
 - Merge with squash, keeping the validated title and description as the commit message.
-- After the release run, check that the published release names the intended version and commit.
+- After the release run, check that the published release names the intended version and commit
+  and verify it as in [Verifying a release](#verifying-a-release).
 
 ### Required GitHub configuration
 
 Repository settings the workflow depends on, configured by a repository administrator:
 
-- Pull requests: allow squash merging only, with the default squash message "Pull request title
+- **Branch ruleset on `main`:** require a pull request with 0 required approvals (one maintainer)
+  and squash as the only allowed merge method; require the status checks `test (3.14)`,
+  `test (3.15)`, `conformance`, `lint`, `build / build` and `release-intent`; block force pushes;
+  restrict deletions. The names of checks from reusable workflows, such as `build / build`, must be
+  confirmed on a live pull request.
+- **Pull requests:** allow squash merging only, with the default squash message "Pull request title
   and description", so the validated title and footers reach `main`.
-- Actions: workflow permissions may stay read-only by default (every job declares its own), and
-  "Allow GitHub Actions to create and approve pull requests" must be enabled for the release pull
-  request.
-- An environment named `release` with deployment limited to `main`.
-- A ruleset for tags `v*` that blocks deletion and updates, and release immutability (Settings,
-  Releases), so a published version's tag and assets cannot change.
-- Branch protection for `main` requiring pull requests and the `ci` jobs and `release-intent`
-  checks.
+- **Tag ruleset on `refs/tags/v*`:** restrict updates and deletions and block force pushes, with the
+  repository admin role as the only bypass actor (for recovery). Do not restrict creations: the
+  GitHub Actions token cannot be a bypass actor and Release Please creates the tag with it. The
+  ruleset must not match `marketplace/*` tags.
+- **Releases:** enable release immutability.
+- **Environment `release`:** deployment branches limited to `main`; "Allow administrators to bypass
+  configured protection rules" off; required reviewers optional with one maintainer.
+- **Actions:** default workflow permissions read-only (every job declares its own); "Allow GitHub
+  Actions to create and approve pull requests" on, for the release pull request; require actions to
+  be pinned to a full-length commit SHA (`sha_pinning_required`); require approval for fork pull
+  request workflows from first-time contributors, or stricter.
+- **Workflows:** no workflow uses `pull_request_target`.
 
 ## Marketplace branch
 
