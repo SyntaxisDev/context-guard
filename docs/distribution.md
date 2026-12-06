@@ -298,6 +298,10 @@ the content of the combined marketplace zip. Each release is one commit whose pa
 release commit (fast-forward only, never force-pushed), with the message
 `context-guard marketplace <version> (<source commit>)` and a tag `marketplace/v<version>`.
 
+The branch exists only after the publication job in [Publication contract](#publication-contract)
+has run, which no workflow does yet. Until a release is published there is no ref to add, and the
+Git routes in [Per-runtime use](#per-runtime-use) and on each runtime's page apply from then on.
+
 ```text
 .claude-plugin/marketplace.json     -> ./plugins/claude/context-guard
 .github/plugin/marketplace.json     -> ./plugins/copilot/context-guard

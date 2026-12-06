@@ -28,6 +28,24 @@ def edit_json(path: Path, change: Callable[[dict], None]) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
+def genie_named_like_codex(tree: Path) -> None:
+    """Rename Genie's package, manifest and listing entry to Codex's plugin name.
+
+    Args:
+        tree: The combined tree, mutated in place.
+    """
+    genie = tree / package.PLUGINS_DIR / "genie"
+    (genie / "context-guard-genie").rename(genie / "context-guard")
+    edit_json(
+        genie / "context-guard" / marketplace_layout.MANIFESTS["genie"],
+        lambda d: d.update(name="context-guard"),
+    )
+    edit_json(
+        tree / AGENTS,
+        lambda d: d["plugins"][1].update(name="context-guard", source="./plugins/genie/context-guard"),
+    )
+
+
 class MarketplaceLayoutTests(unittest.TestCase):
     """Every runtime packaged with a declared clean identity, combined once, copied per mutation."""
 
@@ -131,8 +149,9 @@ class MarketplaceLayoutTests(unittest.TestCase):
             (other_package, "expected exactly one"),
             (unknown_runtime, "unknown runtime"),
             (change_agents(lambda d: d["plugins"].reverse()), "the codex entry must be"),
-            (change_agents(lambda d: d["plugins"][1].update(name="context-guard")), "the genie entry must be"),
+            (change_agents(lambda d: d["plugins"][1].update(name="other")), "the genie entry must be"),
             (change_agents(lambda d: d["plugins"].pop()), "lists 1 plugins"),
+            (genie_named_like_codex, "are not distinct"),
             (lambda t: (t / marketplace_layout.LISTINGS["cursor"]).unlink(), "cannot read"),
             (
                 lambda t: edit_json(t / marketplace_layout.LISTINGS["cursor"], lambda d: d.update(name="elsewhere")),

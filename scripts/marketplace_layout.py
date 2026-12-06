@@ -258,14 +258,19 @@ def check_listing(tree: Path, path: str, found: dict[str, Path], version: str) -
         The marketplace name.
 
     Raises:
-        ReleaseError: The listing is unreadable or its entries are not exactly the owners' packages in
-            layout order (so Codex precedes Genie), each with the package's name, version and source.
+        ReleaseError: The listing is unreadable, two entries share a name, or its entries are not exactly
+            the owners' packages in layout order (so Codex precedes Genie), each with the package's name,
+            version and source.
     """
     document = read_json(tree / path, "marketplace listing")
     entries = listing_entries(document, tree / path)
     owners = [runtime for runtime, listed in LISTINGS.items() if listed == path]
     if len(entries) != len(owners):
         msg = f"{path}: lists {len(entries)} plugins, expected {len(owners)} ({', '.join(owners)})"
+        raise build_release.ReleaseError(msg)
+    names = [entry.get("name") for entry in entries]
+    if len(set(names)) != len(names):
+        msg = f"{path}: plugin names {names} are not distinct"
         raise build_release.ReleaseError(msg)
     for runtime, entry in zip(owners, entries, strict=True):
         root = found[runtime]
