@@ -1,26 +1,34 @@
 #!/usr/bin/env python3
 """Turn a `cli.py package --runtime all --marketplace NAME --out DIR` tree into GitHub release artifacts.
 
-Per runtime, `DIR/<runtime>/plugins/<plugin>` becomes `DIR/<plugin>-<runtime>-<version>.zip` with the
-plugin root at the zip root (Claude CoWork uploads need the manifest directory there), and the whole
-`DIR/<runtime>/` tree, marketplace listing included, becomes
-`DIR/<plugin>-<runtime>-marketplace-<version>.zip` for `<runtime> plugin marketplace add`.
-`DIR/SHA256SUMS` lists every zip. Entries are sorted and carry a fixed timestamp, so the same tree
-zips to the same bytes. `--tag` first checks that a release tag is `v` followed by `project.version`.
+Per runtime, `DIR/<runtime>/plugins/<plugin>` becomes `DIR/context-guard-<runtime>-<version>.zip` with
+the plugin root at the zip root (Claude CoWork uploads need the manifest directory there). One
+`DIR/context-guard-marketplace-<version>.zip` holds the combined marketplace tree built from the same
+package directories (`marketplace_layout.py`): every runtime's native listing plus
+`plugins/<runtime>/<plugin>`, for `<runtime> plugin marketplace add <dir>`. `DIR/SHA256SUMS` lists
+every zip. Entries are sorted and carry a fixed timestamp, so the same tree zips to the same bytes.
+`--tag` first checks that a release tag is `v` followed by `project.version`.
 Before writing anything, every plugin's `build-info.json` must name the project version and one
-clean, known commit shared by all runtimes.
+clean, known commit shared by all runtimes, and the combined tree must pass `check_tree`.
 """
 
 import argparse
 import hashlib
+import importlib
 import json
 import re
 import sys
+import tempfile
 import tomllib
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+PREFIX = "context-guard"
+MARKETPLACE_ASSET = "marketplace"
 PLUGINS_DIR = "plugins"
 CHECKSUMS = "SHA256SUMS"
 BUILD_INFO = "build-info.json"
@@ -178,47 +186,47 @@ def checksums(paths: list[Path]) -> str:
     return "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in paths)
 
 
-def check_listings(out: Path, runtimes: list[str]) -> None:
-    """Check that every runtime tree holds a marketplace listing beside its plugins.
+def asset_name(kind: str, version: str) -> str:
+    """Name a release zip.
 
     Args:
-        out: The package output tree.
-        runtimes: The runtimes with a packaged plugin.
+        kind: A runtime for its plugin zip, or `MARKETPLACE_ASSET` for the combined marketplace zip.
+        version: The project version.
 
-    Raises:
-        ReleaseError: A runtime tree has no file outside `plugins/`, so it was packaged without
-            `--marketplace`.
+    Returns:
+        `context-guard-<kind>-<version>.zip`.
     """
-    for runtime in runtimes:
-        tree = out / runtime
-        if not any(p.is_file() and p.relative_to(tree).parts[0] != PLUGINS_DIR for p in tree.rglob("*")):
-            msg = f"{tree} has no marketplace listing; package with --marketplace NAME"
-            raise ReleaseError(msg)
+    return f"{PREFIX}-{kind}-{version}.zip"
 
 
 def build(out: Path, version: str) -> list[Path]:
-    """Zip every packaged plugin and its marketplace tree in `out` and write the checksum list.
+    """Zip every packaged plugin and the combined marketplace tree in `out` and write the checksum list.
 
     Args:
         out: The package output tree; the zips and SHA256SUMS are written into it.
         version: The project version used in the zip names.
 
     Returns:
-        Per runtime the plugin zip and the marketplace zip, then the checksum file. A tree without
-        plugins, listings or a clean shared build identity raises ReleaseError through
-        `plugin_roots`, `check_listings` or `check_identities` before anything is written.
+        Per runtime the plugin zip, then the combined marketplace zip, then the checksum file. A tree
+        without plugins, listings or a clean shared build identity raises ReleaseError through
+        `plugin_roots`, `check_identities` or the layout's `combine` and `check_tree` before anything
+        is written.
     """
+    layout = importlib.import_module("scripts.marketplace_layout")
     roots = plugin_roots(out)
-    check_listings(out, [runtime for runtime, _ in roots])
     check_identities(roots, version)
     zips = []
-    for runtime, root in roots:
-        for target, source in (
-            (out / f"{root.name}-{runtime}-{version}.zip", root),
-            (out / f"{root.name}-{runtime}-marketplace-{version}.zip", out / runtime),
-        ):
-            write_zip(source, target)
+    with tempfile.TemporaryDirectory() as scratch:
+        tree = Path(scratch) / MARKETPLACE_ASSET
+        layout.combine(out, tree)
+        layout.check_tree(tree, version)
+        for runtime, root in roots:
+            target = out / asset_name(runtime, version)
+            write_zip(root, target)
             zips.append(target)
+        combined = out / asset_name(MARKETPLACE_ASSET, version)
+        write_zip(tree, combined)
+        zips.append(combined)
     sums = out / CHECKSUMS
     sums.write_text(checksums(zips))
     return [*zips, sums]
@@ -254,4 +262,5 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Run the importable module so the layout helpers raise the ReleaseError that `main` catches.
+    sys.exit(importlib.import_module("scripts.build_release").main())

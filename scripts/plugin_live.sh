@@ -49,6 +49,8 @@ FIRST_PROMPT="Use your file-reading tool once to read README.md, then reply with
 NEXT_PROMPT="Use your file-reading tool once to read README.md again, then reply with only the word ok."
 NAME=context-guard
 PLUGIN=$NAME@$NAME
+GENIE_NAME=context-guard-genie
+GENIE_PLUGIN=$GENIE_NAME@$NAME
 WAKE_TIMEOUT=${WAKE_TIMEOUT:-180}
 ROSTER_TIMEOUT=${ROSTER_TIMEOUT:-240}
 CURSOR_ROSTER_PARENT=${CURSOR_ROSTER_PARENT:-claude-sonnet-5-5-low}
@@ -77,7 +79,7 @@ CURSOR_PLUGIN=$HOME/.cursor/plugins/local/$NAME
 CODEX_AGENTS=${CODEX_HOME:-$HOME/.codex}/agents
 GENIE_AGENTS=${GENIE_HOME:-$HOME/.genie}/agents
 LAUNCHER=$DIST/codex/plugins/$NAME/hooks/context-guard-hook
-GENIE_LAUNCHER=$DIST/genie/plugins/$NAME/hooks/context-guard-hook
+GENIE_LAUNCHER=$DIST/genie/plugins/$GENIE_NAME/hooks/context-guard-hook
 SELF=scripts/plugin_live.sh
 TMP=${TMPDIR:-/tmp}
 TMP=${TMP%/}
@@ -95,7 +97,8 @@ line_count() { if [[ -f $1 ]]; then wc -l <"$1" | tr -d ' '; else echo 0; fi; }
 manifest_version() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$1" 2>/dev/null | head -n 1; }
 dist_version() {
     case $1 in
-        codex|genie) manifest_version "$DIST/$1/plugins/$NAME/.codex-plugin/plugin.json" ;;
+        codex) manifest_version "$DIST/codex/plugins/$NAME/.codex-plugin/plugin.json" ;;
+        genie) manifest_version "$DIST/genie/plugins/$GENIE_NAME/.codex-plugin/plugin.json" ;;
         *) manifest_version "$DIST/$1/plugins/$NAME/.$1-plugin/plugin.json" ;;
     esac
 }
@@ -109,8 +112,8 @@ codex_plugin_line() {
 }
 codex_installed() { [[ $(codex_plugin_line) =~ ^${PLUGIN}[[:space:]]+installed ]]; }
 genie_marketplace() { ui_query genie plugin marketplace list | grep -E "^${NAME}[[:space:]]" || true; }
-genie_plugin_line() { ui_query genie plugin list | grep -E "^${PLUGIN}[[:space:]]" || true; }
-genie_installed() { [[ $(genie_plugin_line) =~ ^${PLUGIN}[[:space:]]+installed ]]; }
+genie_plugin_line() { ui_query genie plugin list | grep -E "^${GENIE_PLUGIN}[[:space:]]" || true; }
+genie_installed() { [[ $(genie_plugin_line) =~ ^${GENIE_PLUGIN}[[:space:]]+installed ]]; }
 
 script_installed() {
     ui_query "${PY[@]}" "$ROOT/cli.py" status --runtime all --home "$HOME" \
@@ -172,8 +175,8 @@ install_genie() {
         if [[ -n $listed ]]; then ui_run genie plugin marketplace remove "$NAME" || return 1; fi
         ui_run genie plugin marketplace add "$DIST/genie" || return 1
     fi
-    if genie_installed; then ui_run genie plugin remove "$PLUGIN" || return 1; fi
-    ui_run genie plugin add "$PLUGIN" || return 1
+    if genie_installed; then ui_run genie plugin remove "$GENIE_PLUGIN" || return 1; fi
+    ui_run genie plugin add "$GENIE_PLUGIN" || return 1
     ui_run sh "$GENIE_LAUNCHER" adapters/genie/agents.py install || return 1
     ui_done ok "plugin installed ($(dist_version genie))${UI_SEP}role agents installed in $GENIE_AGENTS"
 }
@@ -606,7 +609,7 @@ uninstall_genie() {
     if ! present genie; then ui_step skip Genie "genie not on PATH"; return 0; fi
     ui_start Genie "removing the plugin and role agents"
     ui_run "${PY[@]}" "$ROOT/adapters/genie/agents.py" uninstall --home "$HOME" || return 1
-    if genie_installed; then ui_run genie plugin remove "$PLUGIN" || return 1; fi
+    if genie_installed; then ui_run genie plugin remove "$GENIE_PLUGIN" || return 1; fi
     if [[ -n $(genie_marketplace) ]]; then ui_run genie plugin marketplace remove "$NAME" || return 1; fi
     ui_done ok "plugin, marketplace and role agents removed"
 }

@@ -82,12 +82,36 @@ with `scripts/plugin_live.sh uninstall --only genie`.
 | `roles/<role>.md` | Runtime-neutral role body plus advisory capability limits. |
 | `core/`, `content/`, `adapters/genie/` | Vendored implementation; tests and caches are excluded. |
 
+The plugin id is `context-guard-genie`, not `context-guard`: Genie shares Codex's listing path
+(`.agents/plugins/marketplace.json`) and manifest path, and the two plugins must have different
+names. The marketplace is still named `context-guard`, so the id is `context-guard-genie@context-guard`.
+In the combined marketplace Codex's entry is first and Genie's is selected by this explicit id.
+
 Install a packaged marketplace and plugin with:
 
 ```sh
 genie plugin marketplace add <marketplace directory>
-genie plugin add context-guard@<marketplace>
+genie plugin add context-guard-genie@<marketplace>
 ```
+
+From the `marketplace` branch ([distribution.md](distribution.md#marketplace-branch)), use the same
+commands as Codex with `genie`: `genie plugin marketplace add <git-url> --ref marketplace`
+(or `owner/repo@marketplace`), `genie plugin add context-guard-genie@context-guard`, and
+`genie plugin marketplace upgrade` alone to update. Rollback is `marketplace remove`, then add with
+`--ref marketplace/v<old>` or a commit SHA, then `plugin add`. Genie requires hook trust;
+whether a content change asks for it again is unverified, so check after every update. The named
+agents and handoff access commands stay as below. An update or rollback leaves installed role agents unchanged: rerun
+`adapters/genie/agents.py install` through the updated plugin's launcher, then start a new session.
+
+Genie lists the skills as `context-guard-genie:delegation` and `context-guard-genie:handoff`; the
+packaged policy refers to them by plain name. Role agents (`$GENIE_HOME/agents`), handoff access and
+state are keyed by runtime, not plugin id. The plugin cache path is
+`plugins/cache/<marketplace>/context-guard-genie/<version>`.
+
+Both listing entries are visible to Genie. `context-guard@context-guard` installs the Codex package
+there, so installing both ids doubles the hooks (10 handlers, two skill sets); install only
+`context-guard-genie`. Codex installs the Genie entry without a warning, which is why the entry is
+selected only by its explicit id.
 
 Start Genie, review and trust the hooks, and start a new thread. The plugin cannot install named
 agents itself, so run this once if desired:
@@ -144,7 +168,7 @@ measured.
 
 ## Unverified
 
-- A live plugin install has not yet been exercised by the repository smoke script.
+- Add, update, rollback and skill discovery are verified with Genie 0.3.0. The repository smoke script does not exercise a live plugin install, and the hook trusted-to-`modified` transition and handoff writes in a live session are unverified.
 - The exact `tool_name` of a real `spawn_agent` PostToolUse payload was not present in the recorded
   local rollouts; namespaced and bare forms are accepted and unit-tested.
 - Per-spawn model override precedence when a named role file also pins a model is not observed.

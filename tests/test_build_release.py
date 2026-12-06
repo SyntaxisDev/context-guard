@@ -1,27 +1,29 @@
-"""scripts/build_release.py: plugin and marketplace zips per runtime, checksums and the tag check."""
+"""scripts/build_release.py: plugin zips per runtime, the combined marketplace zip, checksums and the tag check."""
 
 import hashlib
 import io
 import json
+import shutil
 import tempfile
 import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import cli
 from adapters.claude import plugin
+from adapters.genie import plugin as genie_plugin
 from core import package
-from scripts import build_release
+from scripts import build_release, marketplace_layout
 
 
-def package_claude(out: Path, *extra: str, runtime: str = "claude") -> int:
-    """Package a plugin, Claude by default, into an output tree.
+def package_runtime(out: Path, *extra: str, runtime: str = "claude") -> int:
+    """Package one runtime's plugin, Claude by default, or `all` into an output tree.
 
     Args:
         out: The `--out` directory.
         *extra: Further package arguments.
-        runtime: The runtime to package.
+        runtime: The runtime to package, or `all`.
 
     Returns:
         The CLI exit code.
@@ -47,19 +49,32 @@ def attest(out: Path, **fields: object) -> None:
 
 
 class BuildReleaseTests(unittest.TestCase):
-    """A Claude package with a marketplace listing rendered into a temporary output tree, then zipped."""
+    """Every runtime packaged with a marketplace listing once, copied per test into a temporary tree, then zipped."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.packaged = Path(cls.tmp.name) / "packaged"
+        if package_runtime(cls.packaged, "--marketplace", "context-guard", runtime="all") != cli.EXIT_OK:
+            raise AssertionError
+        attest(cls.packaged)
+        cls.version = build_release.project_version(build_release.ROOT)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.tmp.cleanup()
 
     def setUp(self) -> None:
-        self.tmp = tempfile.TemporaryDirectory()
-        self.out = Path(self.tmp.name) / "dist"
-        self.assertEqual(package_claude(self.out, "--marketplace", "context-guard"), cli.EXIT_OK)
-        attest(self.out)
-        self.version = build_release.project_version(build_release.ROOT)
-        self.plugin_zip = self.out / f"{plugin.NAME}-claude-{self.version}.zip"
-        self.market_zip = self.out / f"{plugin.NAME}-claude-marketplace-{self.version}.zip"
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.work = Path(work.name)
+        self.out = self.work / "dist"
+        shutil.copytree(self.packaged, self.out)
+        self.runtimes = sorted(marketplace_layout.LISTINGS)
+        self.market_zip = self.out / f"context-guard-marketplace-{self.version}.zip"
 
-    def tearDown(self) -> None:
-        self.tmp.cleanup()
+    def plugin_zip(self, runtime: str) -> Path:
+        return self.out / f"context-guard-{runtime}-{self.version}.zip"
 
     def run_script(self, *argv: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
@@ -67,37 +82,55 @@ class BuildReleaseTests(unittest.TestCase):
             code = build_release.main(list(argv))
         return code, out.getvalue(), err.getvalue()
 
-    def test_plugin_zip_root_is_the_plugin_root_with_its_manifest(self) -> None:
+    def test_plugin_zips_have_the_plugin_root_at_the_zip_root_and_the_combined_zip_follows(self) -> None:
         code, said, _ = self.run_script("--out", str(self.out))
         self.assertEqual(code, 0)
         sums = self.out / build_release.CHECKSUMS
-        self.assertEqual(said.splitlines(), [str(self.plugin_zip), str(self.market_zip), str(sums)])
-        root = self.out / "claude" / package.PLUGINS_DIR / plugin.NAME
-        with zipfile.ZipFile(self.plugin_zip) as opened:
-            names = opened.namelist()
-            launcher = opened.getinfo(package.LAUNCHER)
-        self.assertIn(plugin.MANIFEST_FILE, names)
-        self.assertEqual(sorted(names), sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()))
-        self.assertEqual(launcher.external_attr >> 16 & 0o777, 0o755)
+        zips = [self.plugin_zip(runtime) for runtime in self.runtimes]
+        self.assertEqual(said.splitlines(), [*map(str, zips), str(self.market_zip), str(sums)])
+        self.assertEqual(
+            sorted(path.name for path in self.out.glob("*.zip")),
+            [*sorted(path.name for path in zips), self.market_zip.name],
+        )
+        for runtime in self.runtimes:
+            with self.subTest(runtime=runtime):
+                [root] = (self.out / runtime / package.PLUGINS_DIR).iterdir()
+                with zipfile.ZipFile(self.plugin_zip(runtime)) as opened:
+                    names = opened.namelist()
+                    launcher = opened.getinfo(package.LAUNCHER)
+                self.assertIn(marketplace_layout.MANIFESTS[runtime], names)
+                self.assertEqual(
+                    sorted(names), sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+                )
+                self.assertEqual(launcher.external_attr >> 16 & 0o777, 0o755)
 
-    def test_marketplace_zip_lists_the_plugin_it_contains(self) -> None:
+    def test_genie_plugin_zip_is_named_by_the_fixed_prefix_and_holds_the_genie_identity(self) -> None:
         self.run_script("--out", str(self.out))
+        with zipfile.ZipFile(self.plugin_zip("genie")) as opened:
+            manifest = json.loads(opened.read(genie_plugin.MANIFEST_FILE))
+        self.assertEqual(manifest["name"], "context-guard-genie")
+
+    def test_combined_zip_is_the_tree_check_tree_accepts_with_every_runtime_package(self) -> None:
+        self.run_script("--out", str(self.out))
+        tree = self.work / "tree"
+        with zipfile.ZipFile(self.market_zip) as opened:
+            opened.extractall(tree)
+        marketplace_layout.check_tree(tree, self.version)
         with zipfile.ZipFile(self.market_zip) as opened:
             names = set(opened.namelist())
-            listing = json.loads(opened.read(plugin.MARKETPLACE_FILE))
-        [entry] = listing["plugins"]
-        self.assertEqual(listing["name"], "context-guard")
-        source = PurePosixPath(entry["source"]).relative_to(".")
-        self.assertIn((source / plugin.MANIFEST_FILE).as_posix(), names)
+        for runtime, listing in marketplace_layout.LISTINGS.items():
+            self.assertIn(listing, names)
+            [root] = (self.out / runtime / package.PLUGINS_DIR).iterdir()
+            self.assertIn(f"{package.PLUGINS_DIR}/{runtime}/{root.name}/{package.BUILD_INFO}", names)
 
     def test_rebuild_is_byte_identical_and_checksums_cover_every_zip(self) -> None:
         self.run_script("--out", str(self.out))
-        first = [self.plugin_zip.read_bytes(), self.market_zip.read_bytes()]
+        zips = [*(self.plugin_zip(runtime) for runtime in self.runtimes), self.market_zip]
+        first = [path.read_bytes() for path in zips]
         self.run_script("--out", str(self.out))
-        self.assertEqual([self.plugin_zip.read_bytes(), self.market_zip.read_bytes()], first)
+        self.assertEqual([path.read_bytes() for path in zips], first)
         expected = "".join(
-            f"{hashlib.sha256(data).hexdigest()}  {path.name}\n"
-            for path, data in zip((self.plugin_zip, self.market_zip), first, strict=True)
+            f"{hashlib.sha256(data).hexdigest()}  {path.name}\n" for path, data in zip(zips, first, strict=True)
         )
         self.assertEqual((self.out / build_release.CHECKSUMS).read_text(), expected)
 
@@ -134,10 +167,9 @@ class BuildReleaseTests(unittest.TestCase):
         self.refused(self.out, package.BUILD_INFO)
 
     def test_runtimes_from_different_commits_are_refused(self) -> None:
-        self.assertEqual(package_claude(self.out, "--marketplace", "context-guard", runtime="cursor"), cli.EXIT_OK)
-        attest(self.out)
-        cursor = next((self.out / "cursor" / package.PLUGINS_DIR).iterdir()) / package.BUILD_INFO
-        cursor.write_text(json.dumps(json.loads(cursor.read_text()) | {"commit": "b" * 40}))
+        [root] = (self.out / "cursor" / package.PLUGINS_DIR).iterdir()
+        info = root / package.BUILD_INFO
+        info.write_text(json.dumps(json.loads(info.read_text()) | {"commit": "b" * 40}))
         self.refused(self.out, "different commits")
 
     def test_two_plugins_of_one_runtime_from_different_commits_are_refused(self) -> None:
@@ -150,18 +182,19 @@ class BuildReleaseTests(unittest.TestCase):
         self.refused(self.out, "different commits")
 
     def test_tree_without_plugins_fails(self) -> None:
-        code, _, err = self.run_script("--out", str(Path(self.tmp.name) / "empty"))
+        code, _, err = self.run_script("--out", str(self.work / "empty"))
         self.assertEqual(code, 1)
         self.assertIn("holds no", err)
 
     def test_tree_without_marketplace_listing_fails_before_writing(self) -> None:
-        bare = Path(self.tmp.name) / "bare"
-        self.assertEqual(package_claude(bare), cli.EXIT_OK)
+        bare = self.work / "bare"
+        self.assertEqual(package_runtime(bare, runtime="all"), cli.EXIT_OK)
         attest(bare)
-        code, _, err = self.run_script("--out", str(bare))
-        self.assertEqual(code, 1)
-        self.assertIn("--marketplace", err)
-        self.assertFalse(list(bare.glob("*.zip")))
+        self.refused(bare, "--marketplace")
+
+    def test_tree_missing_a_runtime_fails_before_writing(self) -> None:
+        shutil.rmtree(self.out / "cursor")
+        self.refused(self.out, "no package for cursor")
 
 
 if __name__ == "__main__":

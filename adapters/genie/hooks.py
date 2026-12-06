@@ -45,7 +45,7 @@ TEXT_FIELDS = (
     "agent_type",
 )
 AGENT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
-PLUGIN_NAME = "context-guard"
+PLUGIN_NAME = "context-guard-genie"
 PLUGIN_POLICY_FILE = "policy/context-guard.md"
 PLUGIN_ROLELESS_POLICY_FILE = "policy/context-guard-roleless.md"
 PLUGIN_ROOT_TOKEN = "${PLUGIN_ROOT}"  # noqa: S105

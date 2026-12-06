@@ -83,11 +83,12 @@ section of [docs/architecture.md](docs/architecture.md#install-engine).
 ### Plugins from GitHub Releases
 
 Each [release](https://github.com/SyntaxisDev/context-guard/releases) attaches, per runtime, a plugin
-zip `context-guard-<runtime>-<version>.zip` (plugin at the zip root), a marketplace zip
-`context-guard-<runtime>-marketplace-<version>.zip` (listing plus `plugins/`), and `SHA256SUMS`.
+zip `context-guard-<runtime>-<version>.zip` (plugin at the zip root), one combined marketplace zip
+`context-guard-marketplace-<version>.zip` (every runtime's listing plus `plugins/<runtime>/`), and
+`SHA256SUMS`.
 
 - Claude CoWork: upload the Claude plugin zip (CoWork loads plugins only). Claude Code: unzip the
-  Claude marketplace zip, then
+  combined marketplace zip, then
   `claude plugin marketplace add <dir>` and `claude plugin install context-guard@context-guard`.
   Verification, updates and removal: [docs/claude.md](docs/claude.md#plugin).
 - Cursor (the plugin ships no hooks; they are registered once in `~/.cursor/hooks.json`):
@@ -98,18 +99,18 @@ zip `context-guard-<runtime>-<version>.zip` (plugin at the zip root), a marketpl
   4. Rerun step 2 after every plugin update; until then the hooks run the previous version.
 
   The agent offers step 2 once, ever. Plugin root, verification and removal: [docs/cursor.md](docs/cursor.md#registering-the-hooks).
-- Codex: unzip the Codex marketplace zip, then `codex plugin marketplace add <dir>` and
+- Codex: unzip the combined marketplace zip, then `codex plugin marketplace add <dir>` and
   `codex plugin add context-guard@context-guard`; trust the hooks with `/hooks`. For the named
   subagents, run the agents command, and for handoff writes without sandbox approval the access
   command (the first session offers each once); plugin root, verification, updates and removal:
   [docs/codex.md](docs/codex.md#installing-the-plugin).
-- Genie: unzip the Genie marketplace zip, then `genie plugin marketplace add <dir>` and
-  `genie plugin add context-guard@context-guard`; trust the hooks. The first session offers the
+- Genie: unzip the combined marketplace zip, then `genie plugin marketplace add <dir>` and
+  `genie plugin add context-guard-genie@context-guard`; trust the hooks. The first session offers the
   optional named-agent and handoff-access commands. From a checkout,
   `scripts/plugin_live.sh install --only genie` packages and installs the plugin and named agents
   automatically. Full behavior and the idle-parent wake gap:
   [docs/genie.md](docs/genie.md#plugin).
-- Copilot CLI: unzip the Copilot marketplace zip, then `copilot plugin marketplace add <dir>` and
+- Copilot CLI: unzip the combined marketplace zip, then `copilot plugin marketplace add <dir>` and
   `copilot plugin install context-guard@context-guard`. Packaged role preferences and the plugin
   layout: [docs/copilot.md](docs/copilot.md#plugin-package).
 
