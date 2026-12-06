@@ -1,37 +1,118 @@
 name: release
 
+# Release Please keeps a release pull request open for the releasable changes on main; its
+# GITHUB_TOKEN-created pull_request runs (CI, release intent) wait for a maintainer's approval.
+# Merging it makes the plan job create a draft release and its tag on the merge commit; this run
+# then validates that commit, builds it and, in the `release` environment, publishes the draft.
+# Tags and releases created with GITHUB_TOKEN start no workflow, so every later step runs here.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
-  verify-tag:
+  plan:
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v7
-      - run: uv run --python 3.14 python scripts/build_release.py --tag "$GITHUB_REF_NAME"
-
-  ci:
-    needs: verify-tag
-    uses: ./.github/workflows/ci.yml
-
-  release:
-    needs: ci
-    runs-on: ubuntu-latest
+    concurrency:
+      group: release-plan
+      cancel-in-progress: false
     permissions:
       contents: write
+      pull-requests: write
+    outputs:
+      created: ${{ steps.release.outputs.release_created }}
+      tag: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  ci:
+    needs: plan
+    if: needs.plan.outputs.created == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+
+  build:
+    needs: [plan, ci]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SHA: ${{ needs.plan.outputs.sha }}
+      TAG: ${{ needs.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          path: first
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          path: second
+          persist-credentials: false
       - uses: astral-sh/setup-uv@v7
-      - run: uv run --python 3.14 python cli.py package --runtime all --marketplace context-guard --out dist
-      - run: uv run --python 3.14 python scripts/build_release.py --out dist --tag "$GITHUB_REF_NAME"
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/SHA256SUMS
-          --title "context-guard $GITHUB_REF_NAME" --generate-notes --verify-tag
+      - name: Build from two clean checkouts of the release commit
+        run: |
+          for tree in first second; do
+            test "$(git -C "$tree" rev-parse HEAD)" = "$SHA"
+            (
+              cd "$tree"
+              uv run --python 3.14 python cli.py package --runtime all --marketplace context-guard --out dist
+              uv run --python 3.14 python scripts/build_release.py --out dist --tag "$TAG"
+            )
+          done
+      - name: Both builds are byte-identical
+        run: cmp first/dist/SHA256SUMS second/dist/SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: |
+            first/dist/*.zip
+            first/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    environment: release
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.plan.outputs.sha }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets
+      - name: Assets are complete and attributable, and the release is an unpublished draft on the commit
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets > "$RUNNER_TEMP/release.json"
+          tag_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+          uv run --python 3.14 python scripts/publish_check.py --assets "$RUNNER_TEMP/assets" \
+            --release "$RUNNER_TEMP/release.json" --tag-commit "$tag_commit" --version "$VERSION" --commit "$SHA"
+      - name: Attach the assets, then publish
+        run: |
+          gh release upload "$TAG" "$RUNNER_TEMP"/assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest

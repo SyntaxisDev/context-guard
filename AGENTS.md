@@ -132,6 +132,19 @@ scripts/sandbox_smoke.sh [--only claude|codex|genie|cursor] [--dry-run]
 scripts/plugin_live.sh install|check [--run]|checklist|uninstall [--only <rt>] [--dry-run]  # real-home plugin install and smoke; run only when asked
 ```
 
+## Commits and releases
+
+Pull requests are squash-merged, so the pull request title is the commit header on `main` and the
+description its body. The title uses a Conventional Commits header whose type matches the whole
+change: `feat` (a significant capability), `fix`, `perf`, `refactor` or `revert` (or `!` for a
+breaking change) when it changes a shipped file, `docs`, `test`, `ci`, `build`, `chore` or `style`
+otherwise; shipped `content/` (principles, skills, policies, roles) is product content. Split a
+pull request rather than mislabel it. Any `Release-As:` or `BREAKING CHANGE:` footer on a branch
+commit must also be in the description. Check a branch with
+`uv run --python 3.14 python scripts/check_release_intent.py --range origin/main..HEAD --title "<title>" --body "<description>"`.
+Never edit the version in `pyproject.toml` or the Release Please manifest by hand; the release
+procedure and version policy are in `docs/distribution.md`.
+
 ## CodeRabbit review
 
 Use CodeRabbit as an additional development review for substantial code changes,

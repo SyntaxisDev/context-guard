@@ -4,3 +4,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Pull request titles become squash commit headers; action updates do not release.
+    commit-message:
+      prefix: ci

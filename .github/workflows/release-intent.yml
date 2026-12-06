@@ -1,0 +1,31 @@
+name: release-intent
+
+# Pull requests are squash-merged: the title becomes the commit header and the description its
+# body. The title must declare release intent matching the pull request's whole change, and the
+# description must keep any Release-As or breaking-change footer its commits carry.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  release-intent:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - name: The squash commit message declares the release intent of the change
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          uv run --python 3.14 python scripts/check_release_intent.py --range "$BASE..$HEAD" \
+            --title "$TITLE" --body "$BODY"

@@ -108,10 +108,12 @@ states; validate at the boundary that owns each guarantee.
   revision, and a supported update path for each runtime, preferring runtime-native mechanisms
   over a custom updater. Updates happen only with the user's consent and preserve settings,
   handoffs and user edits. A single version source with a versioning policy, consistent package
-  metadata, build identity (commit and clean or dirty state) in every package and kit install, a
-  tag-gated release workflow that requires clean, attributable builds, and update notices for the
-  script-installed kit exist ([distribution.md](distribution.md#versions-and-build-identity),
-  [architecture.md](architecture.md#install-engine)). No release has been published, and native
+  metadata, build identity (commit and clean or dirty state) in every package and kit install,
+  release automation (release intent in Conventional Commits pull request titles, Release Please
+  release pull requests, checked publication of clean, reproducible builds) and update notices for the script-installed
+  kit exist ([distribution.md](distribution.md#releases),
+  [architecture.md](architecture.md#install-engine)). No release has been published; release
+  signing and attestation are not implemented; and native
   update discovery and documented plugin update and recovery paths for every runtime do not exist
   yet. They are the next prerequisite before shipping new engineering content.
 
