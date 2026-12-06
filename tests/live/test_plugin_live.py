@@ -34,7 +34,7 @@ GENIE_STUB = """#!/bin/sh
 case "$*" in
     "plugin marketplace list") printf 'MARKETPLACE    ROOT\ncontext-guard  /elsewhere\n' ;;
     "plugin list")
-        printf 'PLUGIN  STATUS  VERSION\ncontext-guard@context-guard  installed, enabled  0.1.0\n' ;;
+        printf 'PLUGIN  STATUS  VERSION\ncontext-guard-genie@context-guard  installed, enabled  0.1.0\n' ;;
     *) exit 1 ;;
 esac
 """
@@ -114,8 +114,8 @@ class PluginLiveTests(unittest.TestCase):
             "hooks/context-guard-hook adapters/codex/agents.py install",
             "$ genie plugin marketplace remove context-guard",
             "$ genie plugin marketplace add ~/.context-guard/plugins/genie",
-            "$ genie plugin remove context-guard@context-guard",
-            "$ genie plugin add context-guard@context-guard",
+            "$ genie plugin remove context-guard-genie@context-guard",
+            "$ genie plugin add context-guard-genie@context-guard",
             "hooks/context-guard-hook adapters/genie/agents.py install",
             "$ cp -R ~/.context-guard/plugins/cursor/plugins/context-guard ~/.cursor/plugins/local/context-guard",
             "context-guard/hooks/context-guard-hook adapters/cursor/hooks_install.py install",
@@ -176,7 +176,7 @@ class PluginLiveTests(unittest.TestCase):
             "$ codex plugin remove context-guard@context-guard",
             "$ codex plugin marketplace remove context-guard",
             "adapters/genie/agents.py uninstall --home ~",
-            "$ genie plugin remove context-guard@context-guard",
+            "$ genie plugin remove context-guard-genie@context-guard",
             "$ genie plugin marketplace remove context-guard",
             "adapters/cursor/hooks_install.py uninstall --home ~",
             "$ rm -rf ~/.cursor/plugins/local/context-guard",
