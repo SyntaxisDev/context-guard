@@ -78,9 +78,39 @@ marketplace-level version. Versions follow semantic versioning within `0.x`:
   new capability. The contracts are user configuration keys and their precedence, the handoff
   format and location, install manifests (an older install must still uninstall cleanly),
   registered hook commands, and plugin and marketplace names.
-- The patch version increments for compatible corrections and incremental improvements.
-- Every published release has its own version; a published version is never reused. A change that
-  ships nothing, such as documentation alone, does not need a release.
+- The patch version increments for every other change to shipped files: compatible corrections,
+  incremental improvements and new compatible features.
+- The major version changes only by deliberate release intent.
+- Every published release has its own version; a published version is never reused or rebuilt
+  with different contents. A change that ships nothing, such as contributor documentation, tests
+  or CI alone, does not need a release. Shipped principles, skills, policies and roles in
+  `content/` are product content, so changing them is a shipped change.
+
+### Release intent
+
+Release intent is declared with [Conventional Commits](https://www.conventionalcommits.org/)
+headers, `<type>[(scope)][!]: <subject>`, on every commit that reaches `main` (pull requests are
+rebase-merged, so each commit counts) and on the pull request title (the commit of a squash merge):
+
+| type                                             | changes                   | release         |
+| ------------------------------------------------ | ------------------------- | --------------- |
+| `feat`, `fix`, `perf`, `refactor`, `revert`      | at least one shipped file | patch           |
+| any type with `!` or a `BREAKING CHANGE:` footer | at least one shipped file | minor below 1.0 |
+| `docs`, `test`, `ci`, `build`, `chore`, `style`  | no shipped file           | none            |
+
+Shipped files are the shipped inputs above except `pyproject.toml`, whose only shipped field is the
+version the release tooling writes. `scripts/check_release_intent.py` enforces the table on every
+pull request (the `release-intent` workflow) and runs locally:
+
+```sh
+uv run --python 3.14 python scripts/check_release_intent.py --range origin/main..HEAD --title "<PR title>"
+```
+
+A significant capability, or a major version, is requested with a `Release-As: <version>` footer
+on a releasing commit (`feat` or `fix`); Release Please takes the newest such footer since the last
+release. Below 1.0 a breaking change proposes the next minor version; from 1.0 Release Please
+proposes a major version for it, and merging the release pull request is the deliberate decision.
+A stacked pull request is checked against its own base, so each layer's commits are checked once.
 
 Runtimes that key plugin caches on the version (Claude Code, for one) cannot tell two builds with
 the same version apart, so a changed build reaches them only under a new version or by reinstalling.
@@ -105,7 +135,9 @@ same fields beside its `source` path:
 | `none`       | neither                                                                  | `null`              | `null`                                                        |
 
 Shipped inputs are `core/`, `content/`, `adapters/`, `cli.py`, `pyproject.toml`, `LICENSE` and
-`NOTICE`, minus the files packaging skips (tests, `__pycache__`, bytecode, `.venv`, `.DS_Store`).
+`NOTICE`, minus the files packaging skips: `tests/` directories, `__pycache__`, bytecode and every
+hidden (dot-prefixed) file or directory, such as `.venv`, `.pytest_cache` or `.DS_Store`, which are
+local development state.
 A shipped input that is modified, staged, deleted, untracked or Git-ignored makes the build dirty,
 because packaging copies ignored files too; changes elsewhere, such as documentation, leave a build
 clean. A source extracted inside another repository is not that repository's work tree and never
@@ -127,9 +159,38 @@ identity is the `build-info.json` in its installed root (the runtime pages give 
 
 ## Releases
 
-Pushing a tag `v<version>` runs `.github/workflows/release.yml`: it checks that the tag equals
-`v` + `project.version`, runs the CI workflow (tests on Python 3.14 and 3.15, ruff, packaging),
-then builds and publishes:
+Releases are automated by [Release Please](https://github.com/googleapis/release-please)
+(`release-please-config.json`, `.release-please-manifest.json`) in `.github/workflows/release.yml`,
+which runs on every push to `main`:
+
+1. **Version allocation.** Release Please keeps one release pull request open that collects every
+   releasing commit merged since the last release, so several pull requests can share a release.
+   It proposes the next version by the [release intent](#release-intent) rules and writes it to
+   `pyproject.toml`, the manifest and `CHANGELOG.md`; nothing else is versioned by hand. Commits
+   that ship nothing open no release pull request. Because pull requests created with
+   `GITHUB_TOKEN` start no workflow, the release workflow dispatches CI and the release-intent
+   check onto the release branch.
+2. **Release authorization.** Merging the release pull request makes Release Please create a
+   draft GitHub release and the tag `v<version>` on that merge commit. The draft and its tag name
+   the exact source revision; they publish nothing.
+3. **Validation and build.** In the same run, keyed to that commit: the full CI workflow, then two
+   independent clean checkouts of the commit each package every runtime and run
+   `build_release.py --tag v<version>`, and the two `SHA256SUMS` must be byte-identical. Only the
+   first build's assets are kept, as a workflow artifact. Validation jobs have read-only
+   repository permission.
+4. **Publication.** The `publish` job runs in the `release` environment, so it waits for a
+   required reviewer's approval. It then runs `scripts/publish_check.py`: the assets must be
+   exactly both zips for every packaged runtime plus `SHA256SUMS`, every checksum must match, every
+   `build-info.json` in every zip must name the version, the authorized commit and `dirty: false`,
+   and the release must still be a draft whose tag points at that commit. Only then are the assets
+   attached and the draft published. Only this job can write releases.
+
+Planning runs one at a time (`release-plan`) and so does publication (`release-publish`), without
+cancelling a run in progress. A failure before publication leaves the draft unpublished; re-run
+the failed jobs of the same workflow run, which rebuild the same commit to the same bytes. A
+published release is never republished: the check refuses a release that is not a draft.
+
+The same commands build the artifacts locally from a clean checkout:
 
 ```sh
 uv run --python 3.14 python cli.py package --runtime all --marketplace context-guard --out dist
@@ -150,12 +211,36 @@ Before writing anything, `build_release.py` rejects a tree packaged without `--m
 requires release builds to be clean and attributable: every plugin's `build-info.json` must exist,
 name a commit, report `dirty: false` and the project version, and every plugin must share one commit.
 Entries are sorted with a fixed timestamp and fixed modes, so the same tree zips to identical bytes,
-and a clean checkout of one commit packages to the same tree. The same commands build the
-artifacts locally from a clean checkout.
+and a clean checkout of one commit packages to the same tree.
 
 Release assets guarantee: one version for every runtime, the commit they were built from in each
-plugin's `build-info.json`, and `SHA256SUMS` over every zip. They are not signed, and release notes
-are generated by GitHub from the changes since the previous release.
+plugin's `build-info.json`, a reproducible build of that commit, and `SHA256SUMS` over every zip.
+They are not signed or attested, and nothing here proves to a downloader who built them; the
+release notes are the Release Please changelog for the version.
+
+### Operator actions
+
+- Review and merge the release pull request when a release is wanted; edit nothing in it by hand.
+  To choose a version other than the proposal, merge a releasing commit with a `Release-As:`
+  footer first. The first release is `0.2.0`.
+- Approve the `publish` job of the release run after checking that its commit and version are the
+  ones intended.
+- If checks did not report on the release pull request, run the `ci` workflow on its branch from
+  the Actions tab, or close and reopen the pull request.
+
+### Required GitHub configuration
+
+Repository settings the workflow depends on, configured by a repository administrator:
+
+- Actions: workflow permissions may stay read-only by default (every job declares its own), and
+  "Allow GitHub Actions to create and approve pull requests" must be enabled for the release pull
+  request.
+- An environment named `release` with required reviewers, deployment limited to `main`, and
+  "Prevent self-review" where more than one maintainer exists.
+- A ruleset for tags `v*` that blocks deletion and updates, and release immutability (Settings,
+  Releases), so a published version's tag and assets cannot change.
+- Branch protection for `main` requiring pull requests and the `ci` and `release-intent` checks.
+  On the release pull request both come from the runs the release workflow dispatches.
 
 ## Claude plugin layout
 
