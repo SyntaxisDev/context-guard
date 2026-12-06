@@ -7,17 +7,18 @@ session state under its `agentId` (role, spawn time, transcript). The subagent's
 hooks carry the parent's `session_id` plus `agent_id` and refresh its last activity, kept to
 ACTIVITY_SECONDS so most tool hooks do not write state; its SubagentStop ends tracking. On each
 parent PostToolUse, UserPromptSubmit and SessionStart, a spawn silent past the configured
-threshold adds one note per silence period to that same response.
+threshold adds one note per silence period to that same response, when it fits whole.
 """
 
 import time
-from dataclasses import replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from adapters.claude import transcript
 from core import events, policy, state as state_mod, subagent_notes
+from core.compose import RECOVERY, Item
 from core.config import valid_text
-from core.observation import BLOCK, COMPACT, CONTEXT, NOTE, PROMPT, SESSION, TOOL, Decision, Observation
+from core.observation import COMPACT, PROMPT, SESSION, TOOL, Observation
 
 RUNTIME = "claude"
 BACKGROUND = "background_agents"
@@ -173,50 +174,75 @@ def silent(spawns: dict[str, dict], threshold: float, now: float) -> list[tuple[
     return found
 
 
-def silence_notes(config: dict, directory: Path, obs: Observation, now: float) -> list[str]:
-    """Mark each newly silent spawn of a parent as warned, log it as `subagent_silent` and word its note.
+@dataclass(frozen=True)
+class Due:
+    """A newly silent spawn's note and what to record once the note is delivered.
+
+    Attributes:
+        item: The note as a once-only recovery item.
+        agent: The spawn's agent id.
+        mark: The silence mark the warning is for.
+        record: The `subagent_silent` event to log after delivery.
+    """
+
+    item: Item
+    agent: str
+    mark: int
+    record: dict
+
+
+def silent_items(config: dict, state: dict, obs: Observation, now: float) -> list[Due]:
+    """Word a note for each spawn of a parent that is newly silent, without marking anything.
 
     Args:
         config: Loaded Claude Code adapter configuration.
-        directory: Claude Code state directory.
+        state: The parent's locked session state; read only.
         obs: The parent's observation.
         now: Current time in epoch seconds.
 
     Returns:
-        One note per newly silent spawn.
+        One entry per newly silent spawn.
     """
     threshold = config["subagents"]["silence_minutes"] * 60
-    found = silent(read_tracked(directory, obs.session_id), threshold, now)
-    for agent, record, mark in found:
-        update(directory, obs.session_id, agent, {**record, "warned": mark})
-    notes, logged = [], []
-    for agent, record, mark in found:
+    due = []
+    for agent, record, mark in silent(tracked(state.get("adapter", {})), threshold, now):
         minutes = int(now - mark) // 60
-        notes.append(subagent_notes.silent_note(record.get("role"), agent, record.get("transcript"), minutes))
+        note = subagent_notes.silent_note(record.get("role"), agent, record.get("transcript"), minutes)
         detail = {"role": record.get("role"), "agent": agent, "minutes": minutes}
-        logged.append(events.record("subagent_silent", obs, detail=detail))
-    policy.log_events(config, directory, logged)
-    return notes
+        item = Item(RECOVERY, note, key=f"silent:{agent}:{mark}")
+        due.append(Due(item, agent, mark, events.record("subagent_silent", obs, detail=detail)))
+    return due
 
 
-def deliver(obs: Observation, decision: Decision, config: dict, directory: Path) -> Decision:
-    """Append silent-subagent notes to a parent's tool result, prompt or session start.
+def contribution(obs: Observation, state: dict, config: dict, directory: Path) -> policy.Contribution:
+    """Contribute the silent-subagent notes of a parent's tool result, prompt or session start.
 
-    A blocked prompt is answered as is; its notes wait for the next delivering hook.
+    A note is marked warned in the locked state only when it was selected and delivered, and its
+    `subagent_silent` event is logged then; an omitted note is offered again by the next
+    delivering hook. A blocked prompt selects nothing.
 
     Args:
         obs: The observation being answered.
-        decision: The decision to render.
+        state: The parent's locked session state.
         config: Loaded Claude Code adapter configuration.
-        directory: Claude Code state directory.
+        directory: Claude Code state directory, for the event log.
 
     Returns:
-        The decision with the notes appended to its message, or unchanged when none are due.
+        The notes as recovery items with their marking and logging, or nothing when none are due.
     """
-    if obs.is_subagent or obs.event not in DELIVERING or decision.kind == BLOCK:
-        return decision
-    notes = silence_notes(config, directory, obs, clock())
-    if not notes:
-        return decision
-    message = "\n\n".join(part for part in (decision.message, *notes) if part)
-    return replace(decision, kind=NOTE if obs.event in (TOOL, PROMPT) else CONTEXT, message=message)
+    if obs.is_subagent or obs.event not in DELIVERING:
+        return policy.Contribution()
+    due = {entry.item.key: entry for entry in silent_items(config, state, obs, clock())}
+    if not due:
+        return policy.Contribution()
+
+    def mark(selected: frozenset[str], locked: dict) -> None:
+        spawns = tracked(locked.get("adapter", {}))
+        for key in selected & due.keys():
+            entry = due[key]
+            spawns[entry.agent]["warned"] = entry.mark
+
+    def settle(selected: frozenset[str]) -> None:
+        policy.log_events(config, directory, [entry.record for key, entry in due.items() if key in selected])
+
+    return policy.Contribution(items=tuple(entry.item for entry in due.values()), mark=mark, settle=settle)

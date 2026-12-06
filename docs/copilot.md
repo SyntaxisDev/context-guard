@@ -17,7 +17,8 @@ Fixtures are collected explicitly through `scripts/record_payloads.py --runtime 
 The kit registers flat command handlers in `$COPILOT_HOME/hooks/context-guard.json`, with
 `bash` commands and `timeoutSec`. With no override, the root is `<home>/.copilot`. The installer
 owns that one file and preserves other hook files; hook trust remains entirely with Copilot.
-`sessionStart` returns `additionalContext`, containing policy and ranked handoffs. Native
+`sessionStart` returns `additionalContext`, containing compact policy (with default-tier
+models and triggers for the shipped `delegation` and `handoff` skills) and ranked handoffs. Native
 resume payloads are recorded. Payload event names come from the registered command argument.
 
 Command-hook `userPromptSubmitted` accepts
@@ -27,6 +28,14 @@ The adapter uses this single prompt hook; it does not also inject through
 `userPromptTransformed`. A refusal reason is user-visible text, not model-facing delivery.
 `agentStop` uses the same decision spelling to continue the agent with `reason` as the next
 message. The observed loop guard is `stop_hook_active`; the SDK also documents `stopHookActive`.
+
+Context size, measured on 1.0.111 against a local mock provider: `postToolUse` context from all
+hooks is joined with blank lines, appended to the tool result after "Additional guidance from
+postToolUse hooks:", and cut to 10,240 characters by dropping its tail without a marker. That
+budget is shared with every other installed hook, so context-guard's notes (`note_bytes`, 2000)
+leave the rest to them. A response that carries a compaction recovery composes within
+`session_bytes`. `sessionStart` (a user message after the system message) and `userPromptSubmitted` (a `<system_reminder>` in the prompt message) showed
+no cap up to 60,000 characters; the hooks reference bounds the `sessionStart` total at 10 MiB.
 
 Telemetry uses a bounded tail of the native session event log. A root
 `session.usage_record.data.usage.inputTokens` already includes cache reads and writes;
@@ -57,8 +66,14 @@ and `note_delivered` are checked; native probes separately established model-fac
 
 Manual `preCompact` and `session.compaction_start` / `session.compaction_complete` records
 are captured. A successful, applied completion is consumed once using its native event ID.
-The next prompt/tool hook rearms warnings and redelivers policy and handoffs. Recovery survives
-an interrupted hook or refused prompt, and a later compaction replaces stale pending context.
+The next prompt/tool hook rearms warnings and redelivers policy and handoffs; the recovery policy
+is mandatory text and the lists are optional groups composed within `session_bytes`. Setup
+notices and silent-subagent notes are recorded only when delivered.
+`sessionStart` context is lost on compaction (`github/copilot-cli#5225`) and re-injection by the
+runtime is not established, which is why the adapter redelivers. Recovery survives
+an interrupted hook or refused prompt; only the latest compaction's recovery is held, a later
+compaction replaces or retires it, and a delivered `sessionStart` context supersedes it. A recovery
+whose policy fails to render still lists open handoffs and pending reports.
 Local post-compaction token estimates are not provider usage; new request records supply
 provider counts. Automatic compaction has not been forced in native testing.
 
@@ -144,7 +159,7 @@ uses `.github/plugin/marketplace.json`, a path recognized by the pinned native l
 Hook environment mapping expands `${PLUGIN_ROOT}` into the packaged launcher path. Package
 rendering and the public CLI route are tested. A pinned 1.0.107 native package probe also
 executed the expanded hook and returned a blind context marker in the model response.
-No plugin was published or installed live.
+Releases attach the Copilot plugin and marketplace zips ([distribution.md](distribution.md#releases)).
 
 Use one installation route per profile. Packaged policy names roles `context-guard:<role>`;
 only that known prefix is stripped for budget lookup. Model frontmatter travels with agents,
@@ -165,6 +180,14 @@ record each owned preference's last installed value: a changed tier replaces an 
 kit entry, and uninstall removes it even when the current tier differs. User-edited entries
 stay the user's: they are kept and reported as notes without failing the run, and entries
 with no recorded value are treated as user-owned.
+
+## Unverified
+
+- Whether Copilot CLI re-injects `sessionStart` context after compaction: observed once, not
+  investigated (`github/copilot-cli#5225`). The adapter's redelivery does not depend on it.
+- Automatic compaction has not been forced in native testing.
+- Interactive delivery of hook context; only headless sessions were probed.
+- Windows runner execution.
 
 ## Runner
 

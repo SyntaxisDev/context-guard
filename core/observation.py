@@ -3,6 +3,8 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
+from core.compose import Group, Item
+
 SESSION = "session"
 PROMPT = "prompt"
 TOOL = "tool"
@@ -122,6 +124,8 @@ class Decision:
         message: Text for the model or the user; empty for a plain pass.
         tier: The context tier that fired, if any.
         events: Complete event records to append to the event log.
+        groups: Context groups still to be composed with `message`; empty once composed.
+        items: Optional context items still to be composed with `message`; empty once composed.
 
     Raises:
         ValueError: When `kind` is not one of DECISION_KINDS.
@@ -131,6 +135,8 @@ class Decision:
     message: str = ""
     tier: str | None = None
     events: list[dict] = field(default_factory=list)
+    groups: tuple[Group, ...] = ()
+    items: tuple[Item, ...] = ()
 
     def __post_init__(self) -> None:
         if self.kind not in DECISION_KINDS:

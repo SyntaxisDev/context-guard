@@ -7,10 +7,12 @@ and user edits are reported. Interpreter discovery and venv creation are injecta
 through Toolchain so tests can pin the current interpreter without uv.
 """
 
+import os
 import re
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 import tomllib
 from collections.abc import Callable
@@ -31,6 +33,20 @@ MIN_PYTHON = (3, 14)
 REQUIREMENT = f">={MIN_PYTHON[0]}.{MIN_PYTHON[1]}"
 TOOL_SECONDS = 120
 GIT_SECONDS = 1
+# Variables that point git at another repository, index or object store than the one `-C` names.
+GIT_REPOSITORY_VARIABLES = frozenset(
+    {
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_NAMESPACE",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+    }
+)
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 VERSION_PROBE = "import sys; print('%d.%d' % sys.version_info[:2])"
 UPDATE_LOG = "kit-update.log"
@@ -159,6 +175,38 @@ def source_version(source: Path = SOURCE_ROOT) -> str:
     return version if isinstance(version, str) else "unknown"
 
 
+def git_output(source: Path, *args: str) -> str | None:
+    """Run one read-only git command in a source checkout within GIT_SECONDS.
+
+    Args:
+        source: The source checkout, passed to `git -C`.
+        *args: The git subcommand and its arguments.
+
+    Inherited repository-selection variables are removed, so git reads only the source's own
+    repository, and output is decoded like file names, so undecodable paths do not raise.
+
+    Returns:
+        The command's stdout, or None without git, on a nonzero exit or on timeout.
+    """
+    git = shutil.which("git")
+    if git is None:
+        return None
+    env = {key: value for key, value in os.environ.items() if key not in GIT_REPOSITORY_VARIABLES}
+    try:
+        result = subprocess.run(  # noqa: S603
+            [git, "-C", str(source), *args],
+            capture_output=True,
+            encoding=sys.getfilesystemencoding(),
+            errors="surrogateescape",
+            env=env,
+            timeout=GIT_SECONDS,
+            check=False,
+        )
+    except OSError, subprocess.TimeoutExpired:
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
 def source_commit(source: Path) -> str | None:
     """Read the HEAD commit of a source checkout within GIT_SECONDS.
 
@@ -168,34 +216,9 @@ def source_commit(source: Path) -> str | None:
     Returns:
         The full commit hash, or None without git, outside a repository or on timeout.
     """
-    git = shutil.which("git")
-    if git is None:
-        return None
-    try:
-        result = subprocess.run(  # noqa: S603
-            [git, "-C", str(source), "rev-parse", "HEAD"],
-            capture_output=True,
-            text=True,
-            timeout=GIT_SECONDS,
-            check=False,
-        )
-    except OSError, subprocess.TimeoutExpired:
-        return None
-    commit = result.stdout.strip()
-    return commit if result.returncode == 0 and COMMIT.fullmatch(commit) else None
-
-
-def provenance(source: Path) -> dict:
-    """Describe where a kit install came from, for its manifest.
-
-    Args:
-        source: The source checkout.
-
-    Returns:
-        `source` and, when known, `commit`.
-    """
-    commit = source_commit(source)
-    return {"source": str(source), **({"commit": commit} if commit else {})}
+    output = git_output(source, "rev-parse", "HEAD")
+    commit = output.strip() if output is not None else ""
+    return commit if COMMIT.fullmatch(commit) else None
 
 
 def behind(manifest: dict) -> tuple[Path, str, str] | None:

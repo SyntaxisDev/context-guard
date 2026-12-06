@@ -2,12 +2,11 @@
 
 import math
 import time
-from dataclasses import replace
 from pathlib import Path
 
 from adapters.copilot.tools import text
-from core import events, state as state_mod, subagent_notes
-from core.observation import BLOCK, NOTE, PASS, PROMPT, TOOL, Decision, Observation
+from core import compose, events, policy, state as state_mod, subagent_notes
+from core.observation import PROMPT, TOOL, Observation
 
 RUNTIME = "copilot"
 TRACKED = "children"
@@ -82,41 +81,101 @@ def track(event: str, payload: dict, directory: Path) -> None:
         adapter[TRACKED] = children
 
 
-def adjust(obs: Observation, decision: Decision, state: dict, config: dict) -> Decision:
-    """Append due silence notices within the policy state transaction.
+def silence_key(agent: str, mark: float) -> str:
+    """Name one child's silence period for once-only delivery.
+
+    Args:
+        agent: Native child identity.
+        mark: The child's last activity time that began the period.
+
+    Returns:
+        The item key.
+    """
+    return f"silent:{agent}:{mark}"
+
+
+def due(obs: Observation, state: dict, config: dict) -> dict[str, dict]:
+    """Find children newly silent beyond the configured threshold, without changing state.
 
     Args:
         obs: Root or child observation.
-        decision: Policy decision including pending compaction context.
         state: Locked parent session state.
         config: Loaded configuration with subagents.silence_minutes.
 
     Returns:
-        Decision with each newly silent child's note appended, otherwise unchanged.
+        Silence details by item key (agent, mark, role, minutes, note); empty for child
+        observations and events other than prompts and tool results.
     """
-    if obs.is_subagent or obs.event not in (PROMPT, TOOL) or decision.kind == BLOCK:
-        return decision
+    if obs.is_subagent or obs.event not in (PROMPT, TOOL):
+        return {}
     threshold = config["subagents"]["silence_minutes"] * 60
-    now, logged, notes = clock(), [], []
-    adapter = state.setdefault("adapter", {})
-    children = tracked(adapter)
-    for agent, record in children.items():
+    now, found = clock(), {}
+    for agent, record in tracked(state.get("adapter", {})).items():
         mark = record["active"]
         if now - mark < threshold or record.get("warned") == mark:
             continue
-        minutes = int(now - mark) // 60
-        notes.append(
-            subagent_notes.silent_note(text(record.get("role")), agent, text(record.get("transcript")), minutes)
-        )
-        detail = {"role": text(record.get("role")), "agent": agent, "minutes": minutes}
-        logged.append(events.record("subagent_silent", obs, detail=detail))
-        record["warned"] = mark
-    adapter[TRACKED] = children
-    if not notes:
-        return decision
-    return replace(
-        decision,
-        kind=NOTE if decision.kind == PASS else decision.kind,
-        message="\n\n".join(value for value in (decision.message, *notes) if value),
-        events=[*decision.events, *logged],
-    )
+        minutes, role = int(now - mark) // 60, text(record.get("role"))
+        found[silence_key(agent, mark)] = {
+            "agent": agent,
+            "mark": mark,
+            "role": role,
+            "minutes": minutes,
+            "note": subagent_notes.silent_note(role, agent, text(record.get("transcript")), minutes),
+        }
+    return found
+
+
+def contribution(obs: Observation, state: dict, config: dict, directory: Path) -> policy.Contribution:
+    """Offer each newly silent child's note as a once-only item.
+
+    Delivering a note marks that child's period warned in state; the `subagent_silent` event is
+    logged after the state commit, only for notes that were delivered.
+
+    Args:
+        obs: Root or child observation.
+        state: Locked parent session state.
+        config: Loaded configuration.
+        directory: Adapter state directory holding the event log.
+
+    Returns:
+        The contribution; empty when no child is newly silent.
+    """
+    found = due(obs, state, config)
+    if not found:
+        return policy.Contribution()
+
+    def mark(selected: frozenset[str], locked: dict) -> None:
+        """Mark delivered periods warned.
+
+        Args:
+            selected: Keys of the delivered items.
+            locked: Locked parent session state.
+        """
+        adapter = locked.setdefault("adapter", {})
+        children = tracked(adapter)
+        for key in selected & found.keys():
+            children[found[key]["agent"]]["warned"] = found[key]["mark"]
+        adapter[TRACKED] = children
+
+    def settle(selected: frozenset[str]) -> None:
+        """Log the delivered silence notices.
+
+        Args:
+            selected: Keys of the delivered items.
+        """
+        records = [
+            events.record(
+                "subagent_silent",
+                obs,
+                detail={key: found[name][key] for key in ("role", "agent", "minutes")},
+            )
+            for name in found
+            if name in selected
+        ]
+        try:
+            policy.log_events(config, directory, records)
+        except OSError:
+            return
+
+    items = tuple(compose.Item(compose.RECOVERY, detail["note"], key=key) for key, detail in found.items())
+    return policy.Contribution(items=items, mark=mark, settle=settle)

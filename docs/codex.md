@@ -18,11 +18,11 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 | Telemetry            | Tail of the rollout JSONL (`transcript_path`, last `rollout.tail_bytes`, 2 MiB): latest `token_count` `last_token_usage` and `model_context_window`. A compaction record after it invalidates the count. For subagents, the single `rollout-*<agent_id>.jsonl` in the parent rollout's date directory or the day before or after.                                                                                                              |
 | Events               | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop` in `~/.codex/hooks.json` (merged; left as is when it already holds exactly these handlers). `SubagentStop` always passes; it only starts the root waker (see [How the orchestrator is woken](#how-the-orchestrator-is-woken)).                                                                                                                                       |
 | Subagent detection   | `agent_id` present. Subagent hooks carry the parent's `session_id`, so state is keyed by `agent_id`. `SessionStart` and `Stop` never fire in subagents.                                                                                                                                                                                                                                                                                        |
-| Channel              | Policy and handoff list through `SessionStart` `additionalContext`. `PostCompact` cannot carry context, so compaction is handled by `SessionStart` with `source: compact` (re-arms tiers, re-injects). Default cap is about 2,500 tokens per message; the handler sets `additionalContextLimit` from `hook_output.session_context_limit` (6000; env `CONTEXT_GUARD_HOOK_OUTPUT_SESSION_CONTEXT_LIMIT`, applied at install).                    |
+| Channel              | Policy and handoff list through `SessionStart` `additionalContext`. `PostCompact` cannot carry context, so compaction is handled by `SessionStart` with `source: compact` (re-arms tiers, re-injects). Context is composed within `context_budget` (`session_bytes` for SessionStart and compact, `note_bytes` for prompt and tool notes), below the native check at the defaults (9000 and 2000); `session_bytes` above the session limit (about 24,000 bytes at the shipped 6000) or `note_bytes` above 10,000 is not capped by configuration and spills as described next. Codex checks each handler's context against 2,500 approximate tokens (UTF-8 bytes / 4, rounded up) and spills a larger one to a temporary file, giving the model only a head and tail preview and the path; the SessionStart handler sets `additionalContextLimit` (same unit) from `hook_output.session_context_limit` (6000, about 24,000 bytes; env `CONTEXT_GUARD_HOOK_OUTPUT_SESSION_CONTEXT_LIMIT`, applied at install). Source: `codex-rs/hooks/src/output_spill.rs` at `rust-v0.169.0`; confirmed live on 0.169.0 against a local mock endpoint, where every hook context arrives as its own developer message.                    |
 | Notes                | UserPromptSubmit/PostToolUse `additionalContext` in the same hook, logged as `note` and `note_delivered`; block `{"decision":"block","reason","systemMessage"}`; Stop refresh as `decision: block` (continue).                                                                                                                                                                                                                                 |
 | Agents               | `~/.codex/agents/<role>.toml`, registered in a kit-owned `[agents.<role>]` section of `config.toml` (parsed with `tomllib`). Codex rewrites `config.toml` itself and inserts new tables (hook trust, projects, tui) before the trailing END marker, so install and uninstall move any table other than the kit's `[agents.<role>]` to just after the section. An edited kit table or an existing agent name outside the section is a conflict. |
 | Capability limits    | Role TOML ignores `sandbox_mode`, approval, network and MCP; subagents inherit the parent turn. Only `features.shell_tool = false` is real (set when `shell` is false). `write`, `network`, `mcp`, `git_push` are advisory lines in `developer_instructions` and listed as not enforced in the policy's role table.                                                                                                                            |
-| Per-spawn override   | `spawn_agent` `model` and `reasoning_effort`; policy also asks for `agent_type` and `fork_turns: "none"`. A spawn without `model` runs the role file, which pins the role's default tier, and is logged as `subagent_spawn` with that tier and its `model`/`effort` (a different `reasoning_effort` alone is matched to its tier).                                                                                                             |
+| Per-spawn override   | `spawn_agent` `model` and `reasoning_effort`; the `delegation` skill asks for `agent_type` and `fork_turns: "none"`. A spawn without `model` runs the role file, which pins the role's default tier, and is logged as `subagent_spawn` with that tier and its `model`/`effort` (a different `reasoning_effort` alone is matched to its tier).                                                                                                             |
 | Shell handoff access | Shell tools resolve relative handoff paths against the call's `workdir`, else the payload `cwd`.                                                                                                                                                                                                                                                                                                                                               |
 | Transcripts          | `~/.codex/sessions/<yyyy>/<mm>/<dd>/`.                                                                                                                                                                                                                                                                                                                                                                                                         |
 
@@ -142,13 +142,13 @@ installed kit and the plugin, both sets of hooks fire.
 | `hooks/hooks.json`                     | The installer's handler groups (same events, timeout and `additionalContextLimit`), each `sh "${PLUGIN_ROOT}/hooks/context-guard-hook" adapters/codex/hooks.py <event>`. Codex sets `PLUGIN_ROOT` in the hook environment.                                                                               |
 | `skills/<name>/SKILL.md`               | Rendered like the installer's; Codex names them `context-guard:<skill>`. `install-context-guard` is not shipped.                                                                                                                                                                                         |
 | `policy/context-guard.md`              | The installer's policy, for a Codex home with the named role agents.                                                                                                                                                                                                                                     |
-| `policy/context-guard-roleless.md`     | The same policy for a home without them: spawn Codex's default agent (no `agent_type`, `fork_turns: "none"`) with the role's tier `model` and `reasoning_effort`, and start the message with `roles/<role>.md`. Every denied capability is listed as not enforced. Ends with the agents install command. |
+| `policy/context-guard-roleless.md`     | The same policy for a home without them: spawn Codex's default agent (no `agent_type`, `fork_turns: "none"`) with the role's tier `model` and `reasoning_effort`, and start the message with `roles/<role>.md`. Every denied capability is listed as not enforced. |
 | `roles/<role>.md`                      | Role brief: the role body plus an advisory line for every denied capability, shell included.                                                                                                                                                                                                             |
 | `core/`, `content/`, `adapters/codex/` | Vendored code.                                                                                                                                                                                                                                                                                           |
 
 `.agents/plugins/marketplace.json` (with `--marketplace`) lists the plugin as
-`{"source": "local", "path": "./plugins/context-guard"}`, `installation: AVAILABLE`,
-`authentication: ON_INSTALL`.
+`{"source": "local", "path": "./plugins/context-guard"}` with the manifest `version`,
+`installation: AVAILABLE` and `authentication: ON_INSTALL`.
 
 ### Installing the plugin
 
@@ -160,8 +160,8 @@ installed kit and the plugin, both sets of hooks fire.
 2. Start Codex and trust the hooks in `/hooks`. Plugin hooks run only after this review, and a
    plugin update that changes the hooks needs a new one. context-guard never writes hook trust.
 3. Optional, for the named subagents: run the agents command below, then start a new session.
-   Without them the role-less policy, which names this command with the plugin root filled in,
-   spawns Codex's default agent per role.
+   Without them the role-less policy spawns Codex's default agent per role, and the first
+   session offers this command once.
 4. Optional, so handoff writes skip sandbox approval: run the `access.py` command from
    [Handoff write access](#handoff-write-access) (the first session offers it once).
 5. Verify: `/hooks` lists the five context-guard handlers as trusted, and after a prompt
@@ -178,8 +178,9 @@ Plugins cannot ship agents (Codex loads them only from `~/.codex/agents/*.toml` 
 `.codex/agents/`) or always-on instructions, so the policy reaches the model only through
 `SessionStart` context. At `SessionStart` the packaged `hooks.py` injects
 `policy/context-guard.md` when every role's `<name>.toml` exists in `$CODEX_HOME/agents` (else
-`~/.codex/agents`), otherwise the role-less policy with the plugin root's absolute path filled in.
-A failure to read either passes without a policy. To get the named agents, the user runs:
+`~/.codex/agents`), otherwise the role-less policy with the plugin root's absolute path filled in. Packaging checks
+the role-less policy as expanded with a 160-byte root, so a real cache root (about 60–120 bytes)
+keeps it within the 5000-byte policy ceiling. A failure to read either passes without a policy. To get the named agents, the user runs:
 
 ```sh
 sh "<plugin root>/hooks/context-guard-hook" adapters/codex/agents.py install   # or uninstall
@@ -194,8 +195,9 @@ not touch `config.toml`.
 The step is offered once, ever. When `SessionStart` of a main session picks the role-less policy,
 no install manifest exists for `codex-agents` or the script install (`codex`, which renders the
 agents itself), and the marker file `~/.context-guard/state/offers/codex-agents` (under
-`CONTEXT_GUARD_HOME` when set) is missing, the hook creates the marker and appends a note asking
-the model to offer the agents command once. Later sessions, subagents, and a marker that cannot be
+`CONTEXT_GUARD_HOME` when set) is missing, the hook contributes a low-priority note (after the handoff list) that carries the agents command
+with the plugin root filled in and asks the model to offer it once, and creates the marker only once that note was
+delivered; an omitted note stays eligible for a later session. Later sessions, subagents, and a marker that cannot be
 written get no note. `agents.py install` also creates the marker, and `uninstall` keeps it. Delete
 the marker to be offered the step again.
 
@@ -227,6 +229,5 @@ measured.
 - A role file `model` is documented to win over an explicit spawn `model`; observed calls do not separate the two, so per-spawn override is unproven when the role file also sets a model.
 - Injection of `SessionStart` context at compaction time is not distinguishable in rollouts.
 - The exact `tool_name` of `spawn_agent` in a real `PostToolUse` payload was not observed (documented alias `Agent`).
-- `additionalContextLimit` handling by the hooks schema is verified in the binary only.
 - `agent_id` on `UserPromptSubmit`/`PostToolUse` comes from the schema and docs.
 - The root wake was verified with codex-cli 0.162.1 and the desktop app's 0.163.0 alpha; a root in Plan mode or after an interrupt, and the `SubagentStop` fields of a nested subagent, were not observed.

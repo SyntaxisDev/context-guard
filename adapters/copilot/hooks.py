@@ -16,8 +16,7 @@ if str(KIT) not in sys.path:
 
 from adapters.copilot import events, mapping, runner, subagents, tools
 from core import config as config_mod, hook, policy, state as state_mod
-from core.observation import BLOCK, COMPACT, CONTEXT, NOTE, PASS, PROMPT, SESSION, STOP, TOOL, Decision, Observation
-from core.runner import service
+from core.observation import BLOCK, COMPACT, CONTEXT, PASS, PROMPT, SESSION, STOP, TOOL, Decision, Observation
 
 RUNTIME = mapping.RUNTIME
 ADAPTER_CONFIG = Path(__file__).resolve().parent / "config.json"
@@ -273,37 +272,74 @@ def handle(
     return evaluate(obs, event_name, config, home, compact=compact, identity=identity)
 
 
-def carry_recovery(obs: Observation, decision: Decision, state: dict, identity: str | None) -> Decision:
-    """Include pending compaction context in the policy transaction.
+def recovery_contribution(
+    obs: Observation, state: dict, config: dict, home: Path, identity: str | None, text: str
+) -> policy.Contribution:
+    """Offer native compaction recovery: policy as mandatory text, handoff and pending reports as groups.
+
+    A new compaction recovers with `text`; otherwise a recovery held by an earlier refused prompt
+    recovers with the policy text it held. Either text may be empty; the listing and pending reports
+    are read afresh. Nothing is recorded or consumed until the response delivers context (or
+    `hold_refused_recovery` records the compaction).
 
     Args:
-        obs: Current root or child observation.
-        decision: Current policy decision, or the compaction decision for a new compaction.
+        obs: Current root observation.
         state: Locked session state.
-        identity: Newly evaluated compaction identity, or None for existing pending context.
+        config: Loaded configuration.
+        home: User home for handoff paths.
+        identity: Newly evaluated compaction identity, or None.
+        text: Policy text for a new compaction.
 
     Returns:
-        Decision with pending context when delivery is possible.
+        The contribution; a mark alone on session start, whose own context supersedes a held
+        recovery, and empty when nothing is held for a prompt or tool result.
     """
-    if obs.is_subagent or obs.event not in (SESSION, PROMPT, TOOL):
-        return decision
     adapter = state.setdefault("adapter", {})
-    pending = adapter.pop("recovery_context", "")
-    message = decision.message if identity else pending
-    if identity:
-        adapter["compaction"] = identity
-    if not isinstance(message, str) or not message:
-        return decision
-    if decision.kind == BLOCK:
-        adapter["recovery_context"] = message
-        return decision
-    if identity:
-        return decision
-    return replace(
-        decision,
-        kind=NOTE if decision.kind == PASS else decision.kind,
-        message="\n\n".join(value for value in (message, decision.message) if value),
+    held = adapter.get("recovery_context")
+
+    def mark(_selected: frozenset[str], locked: dict) -> None:
+        """Consume the recovery once it is delivered.
+
+        Args:
+            _selected: Keys of the delivered items, unused.
+            locked: Locked session state.
+        """
+        locked_adapter = locked.setdefault("adapter", {})
+        if identity:
+            locked_adapter["compaction"] = identity
+        locked_adapter.pop("recovery_context", None)
+
+    if obs.event == SESSION:
+        return policy.Contribution(mark=mark)
+    policy_text = text if identity else held
+    if not isinstance(policy_text, str):
+        return policy.Contribution()
+    ctx = policy.Context(config, config_mod.handoff_dir(config, home), home, policy_text)
+    parts = policy.session_context(replace(obs, event=COMPACT, tokens=None, tool=None), ctx)
+    return policy.Contribution(
+        mandatory=(parts.message,) if parts.message else (), groups=parts.groups, recovery=True, mark=mark
     )
+
+
+def hold_refused_recovery(decision: Decision, state: dict, identity: str | None, text: str) -> None:
+    """Record a new compaction that delivered nothing; hold its recovery when the prompt is refused.
+
+    Recording a compaction retires any recovery held for an earlier one, so only the latest
+    compaction's text is ever held.
+
+    Args:
+        decision: The composed decision.
+        state: Locked session state.
+        identity: Newly evaluated compaction identity, or None.
+        text: Policy text of the new compaction.
+
+    """
+    if identity and decision.kind in (BLOCK, PASS):
+        adapter = state.setdefault("adapter", {})
+        adapter["compaction"] = identity
+        adapter.pop("recovery_context", None)
+        if decision.kind == BLOCK:
+            adapter["recovery_context"] = text
 
 
 def evaluate(
@@ -328,53 +364,37 @@ def evaluate(
     Returns:
         Native response for the decision.
     """
-    routing = service.route(obs, config, lambda: runner.services(home)) if compact else service.Routing()
-    if routing.blocked:
-        return respond(service.combine(Decision(), routing), event_name)
     text = session_policy(config) if compact else ""
+    directory = config_mod.state_dir(config, home, RUNTIME)
+    target = compact if compact and obs.event == SESSION else replace(obs, compacted=bool(compact) or obs.compacted)
 
-    def adjust(decision: Decision, state: dict) -> Decision:
-        """Complete native recovery and silence state before the policy commit.
+    def contribute(_observed: Observation, state: dict) -> policy.Contribution:
+        """Gather recovery and silence notices from the locked state.
 
         Args:
-            decision: First policy decision.
-            state: Locked root or child session state.
+            _observed: The observation being answered, unused.
+            state: Locked session state.
 
         Returns:
-            Final policy decision and its events.
+            The joined contribution.
         """
-        recovery_text = decision.message if compact else ""
-        if compact and obs.event != SESSION:
-            ctx = policy.Context(config, config_mod.handoff_dir(config, home), home, text)
-            current = policy.decide(obs, state, ctx)
-            decision = replace(current, events=[*decision.events, *current.events])
-            decision = service.combine(decision, routing)
-        if compact:
-            adapter = state.setdefault("adapter", {})
-            adapter["compaction"] = identity
-            adapter.pop("recovery_context", None)
-            if obs.event != SESSION:
-                if decision.kind == BLOCK:
-                    adapter["recovery_context"] = recovery_text
-                elif recovery_text:
-                    decision = replace(
-                        decision,
-                        kind=NOTE if decision.kind == PASS else decision.kind,
-                        message="\n\n".join(value for value in (recovery_text, decision.message) if value),
-                    )
-        else:
-            decision = carry_recovery(obs, decision, state, None)
-        return subagents.adjust(obs, decision, state, config)
+        recovered = (
+            policy.Contribution()
+            if obs.is_subagent or obs.event == STOP
+            else recovery_contribution(obs, state, config, home, identity, text)
+        )
+        return policy.joined(recovered, subagents.contribution(obs, state, config, directory))
 
     return hook.evaluate(
-        compact or obs,
+        target,
         config,
         home,
         lambda: runner.services(home),
         lambda decision: respond(decision, event_name),
         delivered,
         (lambda: text) if compact else (lambda: session_policy(config)),
-        adjust=adjust,
+        contribute=contribute,
+        hold=lambda decision, state: hold_refused_recovery(decision, state, identity, text),
     )
 
 

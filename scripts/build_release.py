@@ -7,10 +7,14 @@ plugin root at the zip root (Claude CoWork uploads need the manifest directory t
 `DIR/<plugin>-<runtime>-marketplace-<version>.zip` for `<runtime> plugin marketplace add`.
 `DIR/SHA256SUMS` lists every zip. Entries are sorted and carry a fixed timestamp, so the same tree
 zips to the same bytes. `--tag` first checks that a release tag is `v` followed by `project.version`.
+Before writing anything, every plugin's `build-info.json` must name the project version and one
+clean, known commit shared by all runtimes.
 """
 
 import argparse
 import hashlib
+import json
+import re
 import sys
 import tomllib
 import zipfile
@@ -19,6 +23,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PLUGINS_DIR = "plugins"
 CHECKSUMS = "SHA256SUMS"
+BUILD_INFO = "build-info.json"
+COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 SKIPPED = ("__pycache__", ".DS_Store")
 
@@ -84,6 +90,63 @@ def plugin_roots(out: Path) -> list[tuple[str, Path]]:
     return found
 
 
+def read_identity(root: Path) -> dict:
+    """Read a packaged plugin's build identity.
+
+    Args:
+        root: The plugin directory.
+
+    Returns:
+        The identity object.
+
+    Raises:
+        ReleaseError: BUILD_INFO is missing, unreadable or not a JSON object.
+    """
+    path = root / BUILD_INFO
+    try:
+        identity = json.loads(path.read_text())
+    except (OSError, UnicodeDecodeError, ValueError) as exc:
+        msg = f"cannot read {path}; repackage with cli.py package: {exc}"
+        raise ReleaseError(msg) from exc
+    if not isinstance(identity, dict):
+        msg = f"{path} is not a build identity object"
+        raise ReleaseError(msg)
+    return identity
+
+
+def check_identities(roots: list[tuple[str, Path]], version: str) -> None:
+    """Check that every plugin was packaged from one clean, known commit of this version.
+
+    An unreadable identity raises ReleaseError through `read_identity`.
+
+    Args:
+        roots: (runtime, plugin root) pairs.
+        version: The project version.
+
+    Raises:
+        ReleaseError: An identity has another version, no full commit hash or a dirty flag other than false,
+            or the plugins name different commits.
+    """
+    commits = {}
+    for runtime, root in roots:
+        identity = read_identity(root)
+        if identity.get("version") != version:
+            msg = f"{root / BUILD_INFO}: version {identity.get('version')!r} is not project.version {version!r}"
+            raise ReleaseError(msg)
+        commit = identity.get("commit")
+        if not isinstance(commit, str) or not COMMIT.fullmatch(commit):
+            msg = f"{root / BUILD_INFO}: no full commit hash; package from a git checkout or with --source-revision"
+            raise ReleaseError(msg)
+        if identity.get("dirty") is not False:
+            msg = f"{root / BUILD_INFO}: dirty is {identity.get('dirty')!r}; package from a clean checkout"
+            raise ReleaseError(msg)
+        commits[f"{runtime}/{root.name}"] = commit
+    if len(set(commits.values())) > 1:
+        listed = ", ".join(f"{plugin} {commit[:8]}" for plugin, commit in commits.items())
+        msg = f"plugins were packaged from different commits: {listed}"
+        raise ReleaseError(msg)
+
+
 def write_zip(root: Path, target: Path) -> None:
     """Zip a plugin directory deterministically with its root as the zip root.
 
@@ -142,11 +205,12 @@ def build(out: Path, version: str) -> list[Path]:
 
     Returns:
         Per runtime the plugin zip and the marketplace zip, then the checksum file. A tree without
-        plugins or listings raises ReleaseError through `plugin_roots` or `check_listings` before
-        anything is written.
+        plugins, listings or a clean shared build identity raises ReleaseError through
+        `plugin_roots`, `check_listings` or `check_identities` before anything is written.
     """
     roots = plugin_roots(out)
     check_listings(out, [runtime for runtime, _ in roots])
+    check_identities(roots, version)
     zips = []
     for runtime, root in roots:
         for target, source in (

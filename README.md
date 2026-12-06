@@ -6,8 +6,11 @@ Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content sourc
 - Warns once per tier as chat context grows and blocks just before compaction (identical resend continues).
 - Keeps handoff files so a new chat can resume a task.
 - Installs role-based subagents (scout, investigator, reviewer, implementer, runner) with model tiers.
+- Keeps default-tier models and essential routing in compact policy; the shipped `delegation`
+  skill covers briefs, overrides, parallel ownership and recovery, while `handoff` covers saves and resumes.
 - Keeps the orchestrator responsible for explaining the combined result, verification and remaining steps.
 
+Purpose, current capabilities and intended direction are in [docs/direction.md](docs/direction.md).
 See [docs/architecture.md](docs/architecture.md) and the runtime pages
 [Cursor](docs/cursor.md), [Codex](docs/codex.md), [Genie](docs/genie.md),
 [Claude Code](docs/claude.md), [Copilot CLI](docs/copilot.md).
@@ -106,6 +109,9 @@ zip `context-guard-<runtime>-<version>.zip` (plugin at the zip root), a marketpl
   `scripts/plugin_live.sh install --only genie` packages and installs the plugin and named agents
   automatically. Full behavior and the idle-parent wake gap:
   [docs/genie.md](docs/genie.md#plugin).
+- Copilot CLI: unzip the Copilot marketplace zip, then `copilot plugin marketplace add <dir>` and
+  `copilot plugin install context-guard@context-guard`. Packaged role preferences and the plugin
+  layout: [docs/copilot.md](docs/copilot.md#plugin-package).
 
 To build the same packages from a checkout, with settings baked in through `--set`:
 

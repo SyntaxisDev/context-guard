@@ -15,17 +15,35 @@ from core import package
 from scripts import build_release
 
 
-def package_claude(out: Path, *extra: str) -> int:
-    """Package the Claude plugin into an output tree.
+def package_claude(out: Path, *extra: str, runtime: str = "claude") -> int:
+    """Package a plugin, Claude by default, into an output tree.
 
     Args:
         out: The `--out` directory.
         *extra: Further package arguments.
+        runtime: The runtime to package.
 
     Returns:
         The CLI exit code.
     """
-    return cli.main(["package", "--runtime", "claude", "--out", str(out), *extra], out=io.StringIO())
+    return cli.main(["package", "--runtime", runtime, "--out", str(out), *extra], out=io.StringIO())
+
+
+def attest(out: Path, **fields: object) -> None:
+    """Give every packaged plugin a clean declared identity, so tests do not depend on this checkout's state.
+
+    Args:
+        out: The package output tree.
+        **fields: Identity fields replacing the clean defaults.
+    """
+    identity = {
+        "version": build_release.project_version(build_release.ROOT),
+        "commit": "a" * 40,
+        "dirty": False,
+        "provenance": "declared",
+    }
+    for path in out.glob(f"*/{package.PLUGINS_DIR}/*/{package.BUILD_INFO}"):
+        path.write_text(json.dumps(identity | fields))
 
 
 class BuildReleaseTests(unittest.TestCase):
@@ -35,6 +53,7 @@ class BuildReleaseTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.out = Path(self.tmp.name) / "dist"
         self.assertEqual(package_claude(self.out, "--marketplace", "context-guard"), cli.EXIT_OK)
+        attest(self.out)
         self.version = build_release.project_version(build_release.ROOT)
         self.plugin_zip = self.out / f"{plugin.NAME}-claude-{self.version}.zip"
         self.market_zip = self.out / f"{plugin.NAME}-claude-marketplace-{self.version}.zip"
@@ -89,6 +108,47 @@ class BuildReleaseTests(unittest.TestCase):
         self.assertIn("does not match project.version", err)
         self.assertFalse(list(self.out.glob("*.zip")))
 
+    def refused(self, out: Path, message: str) -> None:
+        code, _, err = self.run_script("--out", str(out))
+        self.assertEqual(code, 1)
+        self.assertIn(message, err)
+        self.assertFalse(list(out.glob("*.zip")))
+        self.assertFalse((out / build_release.CHECKSUMS).exists())
+
+    def test_dirty_unattributed_or_other_version_builds_are_refused_before_writing(self) -> None:
+        for fields, message in (
+            ({"dirty": True}, "dirty is True"),
+            ({"dirty": None}, "dirty is None"),
+            ({"commit": None, "provenance": "none"}, "no full commit hash"),
+            ({"commit": True}, "no full commit hash"),
+            ({"commit": ["a" * 40]}, "no full commit hash"),
+            ({"commit": "a" * 8}, "no full commit hash"),
+            ({"version": "0.0.0-other"}, "is not project.version"),
+        ):
+            with self.subTest(fields=fields):
+                attest(self.out, **fields)
+                self.refused(self.out, message)
+
+    def test_missing_build_info_is_refused(self) -> None:
+        (self.out / "claude" / package.PLUGINS_DIR / plugin.NAME / package.BUILD_INFO).unlink()
+        self.refused(self.out, package.BUILD_INFO)
+
+    def test_runtimes_from_different_commits_are_refused(self) -> None:
+        self.assertEqual(package_claude(self.out, "--marketplace", "context-guard", runtime="cursor"), cli.EXIT_OK)
+        attest(self.out)
+        cursor = next((self.out / "cursor" / package.PLUGINS_DIR).iterdir()) / package.BUILD_INFO
+        cursor.write_text(json.dumps(json.loads(cursor.read_text()) | {"commit": "b" * 40}))
+        self.refused(self.out, "different commits")
+
+    def test_two_plugins_of_one_runtime_from_different_commits_are_refused(self) -> None:
+        plugins = self.out / "claude" / package.PLUGINS_DIR
+        other = plugins / "other"
+        other.mkdir()
+        (other / package.BUILD_INFO).write_text(
+            json.dumps(json.loads((plugins / plugin.NAME / package.BUILD_INFO).read_text()) | {"commit": "b" * 40})
+        )
+        self.refused(self.out, "different commits")
+
     def test_tree_without_plugins_fails(self) -> None:
         code, _, err = self.run_script("--out", str(Path(self.tmp.name) / "empty"))
         self.assertEqual(code, 1)
@@ -97,6 +157,7 @@ class BuildReleaseTests(unittest.TestCase):
     def test_tree_without_marketplace_listing_fails_before_writing(self) -> None:
         bare = Path(self.tmp.name) / "bare"
         self.assertEqual(package_claude(bare), cli.EXIT_OK)
+        attest(bare)
         code, _, err = self.run_script("--out", str(bare))
         self.assertEqual(code, 1)
         self.assertIn("--marketplace", err)

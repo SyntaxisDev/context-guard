@@ -106,7 +106,7 @@ class LayoutTests(PluginTestCase):
         for role in roles:
             with self.subTest(role=role):
                 self.assertIn(f"\nname: {role}\n", (root / "agents" / f"{role}.md").read_text())
-        self.assertEqual([p.name for p in (root / "skills").iterdir()], ["handoff"])
+        self.assertEqual({p.name for p in (root / "skills").iterdir()}, {"delegation", "handoff"})
         self.assertTrue((root / "skills" / "handoff" / "SKILL.md").is_file())
         shipped = [p.relative_to(root).parts for p in root.rglob("*")]
         self.assertFalse([parts for parts in shipped if {"tests", "__pycache__", ".venv"} & set(parts)])

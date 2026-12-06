@@ -132,9 +132,12 @@ def policy_text(config: dict) -> str:
         config: Loaded Copilot adapter configuration.
 
     Returns:
-        The rendered policy markdown.
+        The rendered policy markdown; `render.injected_policy` raises RenderError when it exceeds
+        its ceiling or reserve.
     """
-    return render.render_policy(runtime_mapping(config))
+    return render.injected_policy(
+        render.render_policy(runtime_mapping(config)), config["context_budget"]["session_bytes"]
+    )
 
 
 def copilot_home(home: Path, environ: Mapping[str, str]) -> Path:

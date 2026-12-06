@@ -15,7 +15,8 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from core import handoffs, processes
+from core import handoffs, kit, processes
+from core.compose import Group
 from core.state import file_lock, read_json, write_json
 
 PLAN_SCHEMA = {
@@ -94,20 +95,7 @@ def execution_environment() -> dict[str, str]:
         The process environment without variables that redirect git's repository, config,
         diff or exec paths, marked internal, with terminal prompts off and literal pathspecs.
     """
-    redirects = {
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_NAMESPACE",
-        "GIT_CEILING_DIRECTORIES",
-        "GIT_DISCOVERY_ACROSS_FILESYSTEM",
-        "GIT_EXTERNAL_DIFF",
-        "GIT_DIFF_OPTS",
-        "GIT_EXEC_PATH",
-    }
+    redirects = kit.GIT_REPOSITORY_VARIABLES | {"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_EXEC_PATH"}
     env = {key: value for key, value in os.environ.items() if key not in redirects and not key.startswith("GIT_CONFIG")}
     env.update(CONTEXT_GUARD_INTERNAL="1", GIT_TERMINAL_PROMPT="0", GIT_LITERAL_PATHSPECS="1")
     return env
@@ -503,19 +491,19 @@ class Runner:
         job["published"] = True
         write_json(path, job)
 
-    def reports(self, workspace: str | None = None) -> str:
-        """Publish finished jobs to the handoff store's pending/ and return the pending context.
+    def reports(self, workspace: str | None = None) -> Group | None:
+        """Publish finished jobs to the handoff store's pending/ and return the pending reports.
 
         Args:
-            workspace: Limit publishing and the context to this workspace, or None for all.
+            workspace: Limit publishing and the reports to this workspace, or None for all.
 
         Returns:
-            The pending-report context for the chat, or "" without a handoff store.
+            The pending-report group for the chat, or None without a handoff store or eligible report.
         """
         self.publish_finished(workspace)
         if self.report_dir is None:
-            return ""
-        return handoffs.pending_context([workspace] if workspace else [], self.report_dir)
+            return None
+        return handoffs.pending_group([workspace] if workspace else [], self.report_dir)
 
     def publish_finished(self, workspace: str | None = None) -> None:
         """Publish finished jobs, failing running or scheduled jobs older than `STALE_JOB_SECONDS` first.

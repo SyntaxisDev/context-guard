@@ -6,6 +6,7 @@ transcript; of the parent session they only touch its background spawn bookkeepi
 auto-compaction point when known, else the configured window for the model.
 """
 
+import contextlib
 import json
 import sys
 import time
@@ -17,7 +18,8 @@ if str(KIT_ROOT) not in sys.path:
     sys.path.insert(0, str(KIT_ROOT))
 
 from adapters.claude import mapping, runner, subagents, transcript
-from core import config as config_mod, handoffs, hook, install, spawn, state as state_mod
+from core import config as config_mod, handoffs, hook, install, policy, spawn, state as state_mod
+from core.compose import NOTICE, Item
 from core.observation import (
     BLOCK,
     COMPACT,
@@ -440,41 +442,22 @@ def on_postcompact(payload: dict[str, object], directory: Path) -> None:
         )
 
 
-def clip(message: str, limit: int) -> str:
-    """Shorten a message to a character limit, at a line break when there is one.
-
-    Args:
-        message: Message to clip.
-        limit: Maximum length, including the trailing ellipsis.
-
-    Returns:
-        The message, or its clipped prefix ending in an ellipsis.
-    """
-    if len(message) <= limit:
-        return message
-    cut = message[: limit - 1]
-    return (cut.rsplit("\n", 1)[0] if "\n" in cut else cut) + "…"
-
-
-def respond(decision: Decision, event: str, config: dict) -> dict[str, object]:
+def respond(decision: Decision, event: str) -> dict[str, object]:
     """Render a decision as the Claude Code hook response for a native event.
 
     Args:
         decision: The decision to render.
         event: Native event being answered.
-        config: Loaded Claude Code adapter configuration with the output limits.
 
     Returns:
-        `decision: block` for blocks and Stop continuations, clipped additional context
+        `decision: block` for blocks and Stop continuations, the composed additional context
         otherwise, or `{}` for a pass.
     """
     if decision.kind == PASS or not decision.message:
         return {}
     if decision.kind == BLOCK or event == "Stop":
         return {"decision": "block", "reason": decision.message}
-    limits = config["hook_output"]
-    limit = limits["tool_note_chars"] if event == "PostToolUse" else limits["context_chars"]
-    return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": clip(decision.message, limit)}}
+    return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": decision.message}}
 
 
 def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = None) -> bool:
@@ -500,12 +483,13 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = N
     return isinstance(allow, list) and mapping.access_rule(config_mod.handoff_dir(config, home)) not in allow
 
 
-def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = None) -> str:
-    """Offer the handoff write access once ever, recording the offer before it is made.
+def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = None) -> Item | None:
+    """Offer the handoff write access once ever per profile; eligibility is read-only.
 
     No offer is made when `handoff_access.enabled` is false, an install manifest shows the access
-    was installed (by access.py or the script install), the offer marker exists, settings.json
-    already allows it or cannot be read, or the marker cannot be written.
+    was installed (by access.py or the script install), the offer marker exists, or settings.json
+    already allows it or cannot be read. The marker is written by `settle_offer` once the offer
+    was delivered.
 
     Args:
         config: Loaded Claude Code adapter configuration.
@@ -513,49 +497,68 @@ def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = N
         environ: Environment to read; None reads the process environment.
 
     Returns:
-        The one-time offer note naming the absolute command, or an empty string.
+        The notice keyed by the profile's offer identity, naming the absolute command, or None.
     """
     if not config["handoff_access"]["enabled"]:
-        return ""
+        return None
     installed = (
         install.manifest_path(home, mapping.install_identity(home, name, environ)).is_file()
         for name in (RUNTIME, mapping.PLUGIN_ACCESS)
     )
     identity = mapping.install_identity(home, mapping.PLUGIN_ACCESS, environ)
-    if any(installed) or install.offer_marker(home, identity).exists():
-        return ""
-    if not lacks_access(config, home, environ):
-        return ""
-    try:
-        install.record_offer(home, identity)
-    except OSError:
-        return ""
-    return ACCESS_OFFER.format(
+    if any(installed) or install.offer_marker(home, identity).exists() or not lacks_access(config, home, environ):
+        return None
+    text = ACCESS_OFFER.format(
         command=f'sh "{KIT_ROOT}/{LAUNCHER}" {ACCESS_SCRIPT}',
         settings=mapping.claude_home(home, environ) / "settings.json",
     )
+    return Item(NOTICE, text, key=identity)
 
 
-def plugin_policy(config: dict, home: Path, environ: Mapping[str, str] | None = None) -> str:
-    """Read the packaged policy that a plugin puts into the session context.
-
-    Only a packaged plugin ships the rendered policy; an installed kit uses the rules file.
+def settle_offer(home: Path, selected: frozenset[str]) -> None:
+    """Record each delivered offer so it is never made again; an unwritable marker repeats it.
 
     Args:
+        home: Home directory of the context-guard install.
+        selected: Keys of the offers that were delivered.
+    """
+    for identity in selected:
+        with contextlib.suppress(OSError):
+            install.record_offer(home, identity)
+
+
+def offers(obs: Observation, config: dict, home: Path, environ: Mapping[str, str] | None) -> policy.Contribution:
+    """Contribute the access offer on a main session start of a packaged plugin.
+
+    Args:
+        obs: The observation being answered.
         config: Loaded Claude Code adapter configuration.
         home: Home directory of the context-guard install.
         environ: Environment to read; None reads the process environment.
 
     Returns:
-        The policy text, followed once ever by the offer from `access_offer`, or an empty string
-        outside a plugin.
+        The offer and its settlement, or nothing outside a plugin's session or compaction context.
+    """
+    if obs.is_subagent or obs.event not in (SESSION, COMPACT) or not (KIT_ROOT / PLUGIN_POLICY_FILE).is_file():
+        return policy.Contribution()
+    offer = access_offer(config, home, environ)
+    if offer is None:
+        return policy.Contribution()
+    return policy.Contribution(items=(offer,), settle=lambda selected: settle_offer(home, selected))
+
+
+def plugin_policy() -> str:
+    """Read the packaged policy that a plugin puts into the session context.
+
+    Only a packaged plugin ships the rendered policy; an installed kit uses the rules file.
+
+    Returns:
+        The policy text, or an empty string outside a plugin.
     """
     try:
-        policy = (KIT_ROOT / PLUGIN_POLICY_FILE).read_text()
+        return (KIT_ROOT / PLUGIN_POLICY_FILE).read_text()
     except FileNotFoundError:
         return ""
-    offer = access_offer(config, home, environ)
-    return f"{policy.rstrip()}\n\n{offer}\n" if offer else policy
 
 
 def observed(event: str, payload: dict[str, object], config: dict, home: Path) -> Observation | None:
@@ -615,10 +618,12 @@ def handle(
         config,
         home,
         lambda: runner.services(home),
-        lambda decision: respond(decision, event, config),
+        lambda decision: respond(decision, event),
         lambda response: "hookSpecificOutput" in response,
-        lambda: plugin_policy(config, home, environ),
-        lambda decision: subagents.deliver(obs, decision, config, directory),
+        plugin_policy,
+        lambda _obs, state: policy.joined(
+            subagents.contribution(obs, state, config, directory), offers(obs, config, home, environ)
+        ),
     )
 
 
