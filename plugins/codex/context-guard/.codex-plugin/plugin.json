@@ -1,0 +1,13 @@
+{
+  "name": "context-guard",
+  "version": "0.2.0",
+  "description": "Context warnings, task handoffs and delegation support for Codex",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "context-guard",
+    "shortDescription": "Context warnings, task handoffs and delegation support for Codex",
+    "developerName": "SyntaxisDev",
+    "category": "Productivity"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "context-guard",
+  "version": "0.2.0",
+  "description": "Context warnings, task handoffs and delegation support for GitHub Copilot CLI",
+  "agents": [
+    "./agents"
+  ],
+  "skills": "skills"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "context-guard",
+  "owner": {
+    "name": "context-guard"
+  },
+  "metadata": {
+    "description": "Context warnings, task handoffs and delegation support for Cursor"
+  },
+  "plugins": [
+    {
+      "name": "context-guard",
+      "source": "./plugins/cursor/context-guard",
+      "version": "0.2.0",
+      "description": "Context warnings, task handoffs and delegation support for Cursor"
+    }
+  ]
+}

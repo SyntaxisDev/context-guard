@@ -1,0 +1,17 @@
+{
+  "name": "context-guard",
+  "owner": {
+    "name": "context-guard"
+  },
+  "metadata": {
+    "description": "Context warnings, task handoffs and delegation support for Claude Code and CoWork"
+  },
+  "plugins": [
+    {
+      "name": "context-guard",
+      "source": "./plugins/claude/context-guard",
+      "version": "0.2.0",
+      "description": "Context warnings, task handoffs and delegation support for Claude Code and CoWork"
+    }
+  ]
+}

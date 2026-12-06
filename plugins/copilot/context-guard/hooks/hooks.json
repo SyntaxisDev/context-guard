@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "sh \"$CONTEXT_GUARD_PLUGIN_ROOT/hooks/context-guard-hook\" adapters/copilot/hooks.py sessionStart",
+        "env": {
+          "CONTEXT_GUARD_PLUGIN_ROOT": "${PLUGIN_ROOT}"
+        },
+        "timeoutSec": 5
+      }
+    ],
+    "userPromptSubmitted": [
+      {
+        "type": "command",
+        "bash": "sh \"$CONTEXT_GUARD_PLUGIN_ROOT/hooks/context-guard-hook\" adapters/copilot/hooks.py userPromptSubmitted",
+        "env": {
+          "CONTEXT_GUARD_PLUGIN_ROOT": "${PLUGIN_ROOT}"
+        },
+        "timeoutSec": 5
+      }
+    ],
+    "agentStop": [
+      {
+        "type": "command",
+        "bash": "sh \"$CONTEXT_GUARD_PLUGIN_ROOT/hooks/context-guard-hook\" adapters/copilot/hooks.py agentStop",
+        "env": {
+          "CONTEXT_GUARD_PLUGIN_ROOT": "${PLUGIN_ROOT}"
+        },
+        "timeoutSec": 5
+      }
+    ],
+    "postToolUse": [
+      {
+        "type": "command",
+        "bash": "sh \"$CONTEXT_GUARD_PLUGIN_ROOT/hooks/context-guard-hook\" adapters/copilot/hooks.py postToolUse",
+        "env": {
+          "CONTEXT_GUARD_PLUGIN_ROOT": "${PLUGIN_ROOT}"
+        },
+        "timeoutSec": 5
+      }
+    ],
+    "subagentStart": [
+      {
+        "type": "command",
+        "bash": "sh \"$CONTEXT_GUARD_PLUGIN_ROOT/hooks/context-guard-hook\" adapters/copilot/hooks.py subagentStart",
+        "env": {
+          "CONTEXT_GUARD_PLUGIN_ROOT": "${PLUGIN_ROOT}"
+        },
+        "timeoutSec": 5
+      }
+    ],
+    "subagentStop": [
+      {
+        "type": "command",
+        "bash": "sh \"$CONTEXT_GUARD_PLUGIN_ROOT/hooks/context-guard-hook\" adapters/copilot/hooks.py subagentStop",
+        "env": {
+          "CONTEXT_GUARD_PLUGIN_ROOT": "${PLUGIN_ROOT}"
+        },
+        "timeoutSec": 5
+      }
+    ]
+  }
+}

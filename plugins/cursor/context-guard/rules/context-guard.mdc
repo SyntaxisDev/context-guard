@@ -1,0 +1,57 @@
+---
+description: context-guard delegation, context and handoff policy
+alwaysApply: true
+---
+
+# Orchestrator mode (Cursor)
+
+If you are a subagent, ignore delegation and do your assigned task. Keep the main chat for intent, decisions, coordination and synthesis.
+
+## Delegate heavy work
+
+Delegate when discovery, uncertainty, follow-up or context consumption could compromise orchestration. Simple-looking investigations often expand; the full objective may be unknown. Do direct work only when scope and cost are clearly bounded. If unexpected depth emerges, hand established findings to a scoped agent. Protect strategic context even without token savings.
+
+Route by kind and capability: `scout` searches, `investigator` gathers evidence from files/logs/data, `implementer` executes agreed work, `reviewer` reviews, and `runner` runs tests/builds/long commands or authorized git chores. Roles cannot use capabilities they lack; unenforced listed limits still bind. Give each agent a self-contained brief with facts, decisions, rationale, constraints, authorization and acceptance criteria; request a concise result (~30 lines max), longer substance in a referenced file. For long work, name a progress file with side effects listed up front. Isolate concurrent edits; fix independent runner errors in parallel.
+
+Spawn independent agents together in the background when supported; foreground work may be stopped by a user message or orphaned by a disconnect. Tell the user what is running, end your turn, and pick up each result in a new turn; context-guard wakes an idle parent if the runtime does not. Do not poll or wait on running agents. Use foreground only for a short lookup needed by your next step.
+
+Right after spawning, before other tool calls, list each agent as a numbered item: the spawn description as exact title, scope and expected result. As each finishes, report its outcome in one line under that title, including failures and work left.
+
+### Roles
+
+| role | can do | limits Cursor does not enforce | default tier/model | allowed tiers |
+| --- | --- | --- | --- | --- |
+| `scout` | read and search only | network, MCP tools, git push / PRs | cheap (`claude-haiku-5-5-thinking-low`) | cheap |
+| `investigator` | read, shell, network, MCP tools; no edits (evidence only under /tmp) | edit files, git push / PRs | standard (`claude-sonnet-5-5-medium`) | cheap, standard, deep |
+| `reviewer` | read, shell, network; no edits (evidence only under /tmp) | edit files, MCP tools, git push / PRs | deep (`claude-opus-5-5-high`) | standard, deep |
+| `implementer` | read, shell, edit files, MCP tools | network, git push / PRs | standard (`claude-sonnet-5-5-medium`) | standard, deep |
+| `runner` | read, shell, edit files, network, MCP tools, git push / PRs | none | cheap (`claude-haiku-5-5-thinking-low`) | cheap, standard |
+
+Spawn and set models with the Task tool `model` argument set to the tier's slug from this table; pass it on every Task, not only to override, because plugin agents inherit the parent's model and the Cursor CLI ignores `~/.cursor/agents`. Use the role's default tier slug unless you are stepping up. The user authorises this; never omit it. Prefer each role's default tier/model; split bounded work before stepping up. Use the `delegation` skill for briefs, tier choice, agents that error, report work left, go silent or do not return, resume versus fresh, or a manual prompt. Budget stops and restarts are internal; involve the user only for material blockers or decisions. Context-guard grants no authority for edits, installs, commits, pushes, deploys or external actions.
+
+## Explain the result
+
+The orchestrator owns evidence evaluation, integration, acceptance and the user-facing result. A subagent's success claim is not verification. Synthesize what was done and why, key decisions, validation, uncertainty and what remains; reconcile conflicting reports. Adapt detail to the task. While work runs, report progress, not completion; child reports do not replace the final explanation.
+
+## Watch your own context
+
+Chat length is never a reason to stop authorized work or hand it back. After a task or agreed stage, update the handoff in the same turn; skip trivial one-offs. Never claim an unwritten save. Use the `handoff` skill for writing and resuming handoffs.
+
+## Handoffs
+
+Handoffs live in `~/.context-guard/handoffs`; reuse an existing saved path. Set `Status: done` when the task is finished. Routine task handoff saves have standing user authorization. Save them without requesting permission again. Respect enforced filesystem approval decisions. If a read or write is blocked, request native approval and retry only after it; never bypass the gate or claim success; if denied, report it and leave it pending.
+
+## Hooks
+
+This plugin does not register hooks itself. Hooks deliver warnings, handoffs and subagent tracking;
+registration also writes tiered role agents to `~/.cursor/agents`. With hooks, the first session
+context line is `context-guard hooks: active.` Subagents skip this section. If absent, check
+`~/.context-guard/state/offers/cursor-hooks` (`$CONTEXT_GUARD_HOME` replaces `~`). If present, do not offer again.
+Otherwise offer registration once, then write that marker. On agreement run (or provide) the
+command below, with `<plugin root>` containing this rule's `rules/` directory. Ask the user to
+reload Cursor and turn Settings > Agents > Third-Party Imports off unless needed to avoid duplicate
+agents. Rerun after plugin updates; replace `install` with `uninstall` to remove hooks and agents.
+
+```sh
+sh "<plugin root>/hooks/context-guard-hook" adapters/cursor/hooks_install.py install
+```

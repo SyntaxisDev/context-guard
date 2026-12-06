@@ -1,0 +1,26 @@
+{
+  "tiers": {
+    "cheap": {"call": "claude-haiku-5-5-thinking-low"},
+    "standard": {"call": "claude-sonnet-5-5-medium"},
+    "deep": {"call": "claude-opus-5-5-high"}
+  },
+  "telemetry": {
+    "state_db": "",
+    "platform_state_db": {
+      "darwin": "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb",
+      "linux": "~/.config/Cursor/User/globalStorage/state.vscdb"
+    },
+    "cli_chats": "~/.cursor/chats",
+    "window_fallback": 0,
+    "timeout_seconds": 1
+  },
+  "tools": {
+    "read": ["Read"],
+    "write": ["Write", "StrReplace", "Edit", "MultiEdit"],
+    "shell": ["Shell"],
+    "spawn": ["Task"]
+  },
+  "subagents": {
+    "silence_minutes": 10
+  }
+}

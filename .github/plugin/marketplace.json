@@ -1,0 +1,14 @@
+{
+  "name": "context-guard",
+  "owner": {
+    "name": "context-guard"
+  },
+  "plugins": [
+    {
+      "name": "context-guard",
+      "source": "./plugins/copilot/context-guard",
+      "version": "0.2.0",
+      "description": "Context warnings, task handoffs and delegation support for GitHub Copilot CLI"
+    }
+  ]
+}

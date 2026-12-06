@@ -1,0 +1,24 @@
+{
+  "name": "context-guard-genie",
+  "version": "0.2.0",
+  "description": "Context warnings, task handoffs and delegation support for Genie",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "author": {
+    "name": "SyntaxisDev"
+  },
+  "interface": {
+    "displayName": "context-guard",
+    "shortDescription": "Context warnings, task handoffs and delegation support for Genie",
+    "longDescription": "Context warnings, task handoffs and delegation support for Genie",
+    "developerName": "SyntaxisDev",
+    "category": "Productivity",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Show context status and active handoffs."
+    ]
+  }
+}
