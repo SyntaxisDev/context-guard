@@ -117,7 +117,7 @@ delete the rule by hand.
 launcher are in [distribution.md](distribution.md). Use one path per machine: with both the
 installed kit and the plugin, both sets of hooks fire.
 
-- Claude Code: unzip `context-guard-claude-marketplace-<version>.zip`, then
+- Claude Code: unzip `context-guard-marketplace-<version>.zip`, then
   `claude plugin marketplace add <dir>` and `claude plugin install context-guard@context-guard`,
   and start a new session. Claude copies the plugin to
   `~/.claude/plugins/cache/<marketplace>/context-guard/<version>/` and loads its hooks, agents and
@@ -133,14 +133,14 @@ installed kit and the plugin, both sets of hooks fire.
   `claude plugin marketplace update context-guard` and
   `claude plugin update context-guard@context-guard`, and restart Claude Code. In CoWork, upload
   the new zip.
-- From the marketplace branch ([distribution.md](distribution.md#marketplace-branches)):
-  `claude plugin marketplace add <git-url|owner/repo>#marketplace/claude`, then
+- From the `marketplace` branch ([distribution.md](distribution.md#marketplace-branch)):
+  `claude plugin marketplace add <git-url|owner/repo>#marketplace`, then
   `claude plugin install context-guard@context-guard`. Update with
   `claude plugin marketplace update context-guard` and
   `claude plugin update context-guard@context-guard`, then restart; updates are detected by
   version only, so a new commit with the same version is not installed. Roll back with
   `claude plugin marketplace remove context-guard` (this uninstalls the plugin), add the
-  marketplace again at `#marketplace/claude/v<old>` or a commit SHA, and install. Old version
+  marketplace again at `#marketplace/v<old>` or a commit SHA, and install. Old version
   directories stay in the plugin cache.
 - Remove: `claude plugin uninstall context-guard@context-guard` (optionally
   `claude plugin marketplace remove context-guard`); in CoWork, remove the uploaded plugin.

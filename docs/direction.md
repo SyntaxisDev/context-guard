@@ -112,8 +112,9 @@ states; validate at the boundary that owns each guarantee.
   release automation (release intent in Conventional Commits pull request titles, Release Please
   release pull requests, checked publication of clean, reproducible builds) and update notices for the script-installed
   kit exist ([distribution.md](distribution.md#releases),
-  [architecture.md](architecture.md#install-engine)). No release has been published; release
-  signing and attestation are not implemented; and native
+  [architecture.md](architecture.md#install-engine)), and a generator that turns the release assets
+  into one combined marketplace tree for a `marketplace` branch. No release has been published; that
+  branch is not yet published automatically; release signing and attestation are not implemented; and native
   update discovery and documented plugin update and recovery paths for every runtime do not exist
   yet. They are the next prerequisite before shipping new engineering content.
 

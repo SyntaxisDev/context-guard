@@ -82,21 +82,34 @@ with `scripts/plugin_live.sh uninstall --only genie`.
 | `roles/<role>.md` | Runtime-neutral role body plus advisory capability limits. |
 | `core/`, `content/`, `adapters/genie/` | Vendored implementation; tests and caches are excluded. |
 
+The plugin id is `context-guard-genie`, not `context-guard`: Genie shares Codex's listing path
+(`.agents/plugins/marketplace.json`) and manifest path, and the two plugins must have different
+names. The marketplace is still named `context-guard`, so the id is `context-guard-genie@context-guard`.
+In the combined marketplace Codex's entry is first and Genie's is selected by this explicit id.
+
 Install a packaged marketplace and plugin with:
 
 ```sh
 genie plugin marketplace add <marketplace directory>
-genie plugin add context-guard@<marketplace>
+genie plugin add context-guard-genie@<marketplace>
 ```
 
-From the marketplace branch ([distribution.md](distribution.md#marketplace-branches)), use the same
-commands as Codex with `genie`: `genie plugin marketplace add <git-url> --ref marketplace/genie`
-(or `owner/repo@marketplace/genie`), `genie plugin add context-guard@context-guard`, and
+From the `marketplace` branch ([distribution.md](distribution.md#marketplace-branch)), use the same
+commands as Codex with `genie`: `genie plugin marketplace add <git-url> --ref marketplace`
+(or `owner/repo@marketplace`), `genie plugin add context-guard-genie@context-guard`, and
 `genie plugin marketplace upgrade` alone to update. Rollback is `marketplace remove`, then add with
-`--ref marketplace/genie/v<old>` or a commit SHA, then `plugin add`. Genie requires hook trust;
+`--ref marketplace/v<old>` or a commit SHA, then `plugin add`. Genie requires hook trust;
 whether a content change asks for it again is unobserved, so check after every update. The named
 agents and handoff access commands stay as below. An update or rollback leaves installed role agents unchanged: rerun
 `adapters/genie/agents.py install` through the updated plugin's launcher, then start a new session.
+
+Migrating an earlier install: remove the Genie plugin `context-guard@<marketplace>`
+(`genie plugin remove context-guard@<marketplace>`), add `context-guard-genie@<marketplace>` and
+trust its hooks again, because Codex-style hook trust is keyed by plugin id (unverified for Genie).
+Role agents (`$GENIE_HOME/agents`), handoff access and state are keyed by runtime, not plugin id, so
+they carry over. The plugin cache path becomes `plugins/cache/<marketplace>/context-guard-genie/<version>`.
+Unverified: whether Genie namespaces the plugin's skills as `context-guard-genie:<skill>`; the
+packaged policy refers to skills by plain name.
 
 Start Genie, review and trust the hooks, and start a new thread. The plugin cannot install named
 agents itself, so run this once if desired:

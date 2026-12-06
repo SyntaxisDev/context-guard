@@ -79,9 +79,9 @@ The Cursor app (3.25) loads plugin hooks only when Settings → Agents → Third
 
 While the hooks are not registered, the rule's `Hooks` section has the main agent offer this step once, ever. The signal is the `sessionStart` context: the hooks always send one, starting with `context-guard hooks: active.`, so a main chat without it has no running hooks (or none that reached the model). In such a chat the agent checks for the marker file `~/.context-guard/state/offers/cursor-hooks` (under `$CONTEXT_GUARD_HOME` instead of `~` when that is set): if it exists the agent says nothing; otherwise it offers the step in its reply and creates the marker with a file-writing tool. `hooks_install.py install` also creates the marker, and `uninstall` keeps it, so a user who installed and later removed the hooks is not offered them again. Delete the marker to be offered the step again. Subagents ignore the section.
 
-From the marketplace branch ([distribution.md](distribution.md#marketplace-branches)): the Cursor
+From the `marketplace` branch ([distribution.md](distribution.md#marketplace-branch)): the Cursor
 app reads `.cursor-plugin/marketplace.json` at the root of a git marketplace and accepts a git URL
-or `owner/repo` with an optional ref, so the intended source is the `marketplace/cursor` branch.
+or `owner/repo` with an optional ref, so the intended source is the `marketplace` branch, whose `.cursor-plugin/marketplace.json` lists the Cursor package at `plugins/cursor/context-guard`.
 Cursor has no plugin CLI, so this flow is unverified, including whether the dashboard or team import
 can select that branch. Step 2 is still needed after every plugin update.
 
