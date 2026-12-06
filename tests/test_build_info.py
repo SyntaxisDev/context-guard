@@ -124,13 +124,14 @@ class IdentifyTests(unittest.TestCase):
         (self.repo / "adapters" / "x" / "tests" / "t.py").write_text("test")
         self.assertFalse(build_info.identify(self.repo)["dirty"])
 
-    def test_ignored_file_that_would_ship_is_dirty_but_ignored_bytecode_is_not(self) -> None:
-        (self.repo / ".git" / "info" / "exclude").write_text("__pycache__/\n.pytest_cache/\n")
+    def test_ignored_file_that_would_ship_is_dirty_but_ignored_caches_are_not(self) -> None:
+        (self.repo / ".git" / "info" / "exclude").write_text("__pycache__/\n.pytest_cache/\nlocal.json\n")
         (self.repo / "core" / "__pycache__").mkdir()
         (self.repo / "core" / "__pycache__" / "a.cpython-314.pyc").write_bytes(b"\0")
-        self.assertFalse(build_info.identify(self.repo)["dirty"])
         (self.repo / "core" / ".pytest_cache").mkdir()
         (self.repo / "core" / ".pytest_cache" / "README.md").write_text("cache")
+        self.assertFalse(build_info.identify(self.repo)["dirty"])
+        (self.repo / "core" / "local.json").write_text("{}")
         self.assertTrue(build_info.identify(self.repo)["dirty"])
 
     def test_shipped_file_renamed_within_or_out_of_shipped_paths_is_dirty(self) -> None:
@@ -263,6 +264,25 @@ class PackageIdentityTests(unittest.TestCase):
                 self.assertEqual(
                     json.loads(data), {"version": VERSION, "commit": "c" * 40, "dirty": False, "provenance": "declared"}
                 )
+
+    def test_development_caches_in_the_source_are_not_packaged(self) -> None:
+        clean, cached = copy_source(self.base / "clean"), copy_source(self.base / "cached")
+        for relative in (
+            "adapters/cursor/.pytest_cache/v/cache/lastfailed",
+            "core/.ruff_cache/0.1/index",
+            "content/.DS_Store",
+            "adapters/claude/.venv/bin/python",
+            "core/__pycache__/kit.cpython-314.pyc",
+            "core/stray.pyc",
+        ):
+            (cached / relative).parent.mkdir(parents=True, exist_ok=True)
+            (cached / relative).write_text("development state")
+        trees = []
+        for name, source in (("clean-out", clean), ("cached-out", cached)):
+            out = self.base / name
+            self.assertEqual(run_package(out, "--source-revision", "c" * 40, source=source)[0], cli.EXIT_OK)
+            trees.append({p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()})
+        self.assertEqual(trees[0], trees[1])
 
     def test_malformed_source_revision_writes_nothing(self) -> None:
         out = self.base / "malformed"

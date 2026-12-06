@@ -27,7 +27,8 @@ from core.state import file_lock, read_json
 KIT_RUNTIME = "kit"
 SOURCE_ROOT = Path(__file__).resolve().parent.parent
 KIT_ENTRIES = ("core", "content", "adapters", "cli.py")
-SKIPPED_NAMES = frozenset({"__pycache__", ".DS_Store", ".venv", "tests"})
+# Hidden names (`.venv`, `.pytest_cache`, `.DS_Store`, ...) are local development state, never shipped.
+SKIPPED_NAMES = frozenset({"__pycache__", "tests"})
 SKIPPED_SUFFIXES = (".pyc", ".pyo")
 MIN_PYTHON = (3, 14)
 REQUIREMENT = f">={MIN_PYTHON[0]}.{MIN_PYTHON[1]}"
@@ -101,10 +102,15 @@ def shipped(path: Path, source: Path) -> bool:
         source: The source checkout.
 
     Returns:
-        False for tests, caches, venvs and bytecode.
+        False for tests, `__pycache__`, bytecode and anything under a hidden (dot-prefixed) name,
+        which covers venvs and tool caches.
     """
     parts = path.relative_to(source).parts
-    return not SKIPPED_NAMES.intersection(parts) and path.suffix not in SKIPPED_SUFFIXES
+    return (
+        not SKIPPED_NAMES.intersection(parts)
+        and not any(part.startswith(".") for part in parts)
+        and path.suffix not in SKIPPED_SUFFIXES
+    )
 
 
 def source_files(source: Path) -> list[Path]:
