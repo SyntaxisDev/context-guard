@@ -103,20 +103,10 @@ whether a content change asks for it again is unobserved (no hook was trusted in
 agents and handoff access commands stay as below. An update or rollback leaves installed role agents unchanged: rerun
 `adapters/genie/agents.py install` through the updated plugin's launcher, then start a new session.
 
-Migrating an earlier install: remove the Genie plugin `context-guard@<marketplace>`
-(`genie plugin remove context-guard@<marketplace>`), remove the old marketplace
-(`genie plugin marketplace remove <marketplace>`) before adding the `marketplace` branch, then add
-`context-guard-genie@<marketplace>` and trust its hooks (the new hook keys are untrusted).
-Role agents (`$GENIE_HOME/agents`), handoff access and state are keyed by runtime, not plugin id, so
-they carry over. The plugin id, cache path
-(`plugins/cache/<marketplace>/context-guard-genie/<version>`) and skill namespace change: Genie
-lists the skills as `context-guard-genie:delegation` and `context-guard-genie:handoff`; the packaged
-policy refers to skills by plain name. Do not skip the removal: Genie 0.3.0 accepts
-`marketplace add --ref marketplace` over an existing marketplace of the same name without a
-message and replaces its source, after which the old `context-guard@context-guard` install maps to
-the Codex entry and `marketplace upgrade` replaces it with the Codex package (adding a local
-directory over a git marketplace is refused). Genie 0.3.0 itself rewrites `config.toml` on
-`marketplace remove` and `add`; `access.py` handled the shifted block markers.
+Genie lists the skills as `context-guard-genie:delegation` and `context-guard-genie:handoff`; the
+packaged policy refers to them by plain name. Role agents (`$GENIE_HOME/agents`), handoff access and
+state are keyed by runtime, not plugin id. The plugin cache path is
+`plugins/cache/<marketplace>/context-guard-genie/<version>`.
 
 Both listing entries are visible to Genie. `context-guard@context-guard` installs the Codex package
 there, so installing both ids doubles the hooks (10 handlers, two skill sets); install only
@@ -178,7 +168,7 @@ measured.
 
 ## Unverified
 
-- Add, update, rollback, skill discovery and the migration were observed with Genie 0.3.0 in a temporary home, but the repository smoke script does not exercise a live plugin install, and the hook trusted-to-`modified` transition and handoff writes in a live session were not observed.
+- Add, update, rollback and skill discovery were observed with Genie 0.3.0 in a temporary home, but the repository smoke script does not exercise a live plugin install, and the hook trusted-to-`modified` transition and handoff writes in a live session were not observed.
 - The exact `tool_name` of a real `spawn_agent` PostToolUse payload was not present in the recorded
   local rollouts; namespaced and bare forms are accepted and unit-tested.
 - Per-spawn model override precedence when a named role file also pins a model is not observed.
