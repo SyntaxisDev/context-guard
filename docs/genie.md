@@ -99,7 +99,7 @@ commands as Codex with `genie`: `genie plugin marketplace add <git-url> --ref ma
 (or `owner/repo@marketplace`), `genie plugin add context-guard-genie@context-guard`, and
 `genie plugin marketplace upgrade` alone to update. Rollback is `marketplace remove`, then add with
 `--ref marketplace/v<old>` or a commit SHA, then `plugin add`. Genie requires hook trust;
-whether a content change asks for it again is unobserved (no hook was trusted in the test homes), so check after every update. The named
+whether a content change asks for it again is unverified, so check after every update. The named
 agents and handoff access commands stay as below. An update or rollback leaves installed role agents unchanged: rerun
 `adapters/genie/agents.py install` through the updated plugin's launcher, then start a new session.
 
@@ -168,7 +168,7 @@ measured.
 
 ## Unverified
 
-- Add, update, rollback and skill discovery were observed with Genie 0.3.0 in a temporary home, but the repository smoke script does not exercise a live plugin install, and the hook trusted-to-`modified` transition and handoff writes in a live session were not observed.
+- Add, update, rollback and skill discovery are verified with Genie 0.3.0. The repository smoke script does not exercise a live plugin install, and the hook trusted-to-`modified` transition and handoff writes in a live session are unverified.
 - The exact `tool_name` of a real `spawn_agent` PostToolUse payload was not present in the recorded
   local rollouts; namespaced and bare forms are accepted and unit-tested.
 - Per-spawn model override precedence when a named role file also pins a model is not observed.

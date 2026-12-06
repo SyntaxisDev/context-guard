@@ -374,8 +374,7 @@ The commit needs a configured committer identity. The branch push is fast-forwar
 `--atomic` updates branch and tag or neither, so a refused branch never leaves its tag behind. A
 retry is safe: an existing tag on an identical tree ends the job successfully, and a tag on a
 different tree is a conflicting version and fails it before anything is pushed; nothing is ever
-force-pushed (a tag pushed to a different commit and a non-fast-forward branch push were both
-refused, leaving no tag). `source_commit` is `commit` in the tree's
+force-pushed. `source_commit` is `commit` in the tree's
 `plugins/claude/context-guard/build-info.json`. `git archive` of a branch so published equals the
 tree, executable bits included.
 
@@ -389,10 +388,10 @@ and the repository. A user can check a branch against the release: zipping its t
 ### Per-runtime use
 
 `<url>` is a git URL or `owner/repo`. Commands per runtime are on its page. The add, update and
-rollback flows below were observed on the single `marketplace` branch, published by the contract
-above into a local bare repository and used from temporary homes (Claude Code 2.1.332, Codex 0.174.0,
-Genie 0.3.0, Copilot CLI 1.0.121). Each installed package matched its runtime's package in the tree,
-and the unzipped combined archive could be added as a local marketplace by each of them.
+rollback flows below are verified for the single `marketplace` branch with Claude Code 2.1.332,
+Codex 0.174.0, Genie 0.3.0 and Copilot CLI 1.0.121. Each installed package matches its runtime's
+package in the tree, and each of these runtimes can add the unzipped combined archive as a local
+marketplace.
 
 | runtime | add                                                     | update                                                                    | update detected by                                         | rollback                                                               |
 | ------- | ------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -405,19 +404,20 @@ and the unzipped combined archive could be added as a local marketplace by each 
 - Auto-update is off by default: opt-in per marketplace for Claude Code, opt-in `autoUpdate` for
   Copilot CLI, none for Codex and Genie. Nothing updates without the user's consent.
 - Codex and Genie require hook trust: plugin hooks are untrusted after install, and Codex reported
-  them `modified` after a content change in an earlier per-runtime marketplace test, so review
-  `/hooks` after every update. On the single branch an update changed the plugin-level half of the
-  trust hash while no hook had been trusted, so the trusted-to-`modified` transition (and Genie's)
-  is not observed there. Role agents and handoff access commands remain as on the runtime pages.
-- Cursor has no plugin CLI, so no native flow was run. The app bundle reads
+  them `modified` after a content change, so review `/hooks` after every update. Whether a trusted
+  hook becomes `modified` after an update from the marketplace branch, for Codex or Genie, is
+  unverified. Role agents and handoff access commands remain as on the runtime pages.
+- Cursor has no plugin CLI, so its flow is unverified. The app bundle reads
   `.cursor-plugin/marketplace.json` (or `.claude-plugin/`) at the clone root and accepts a git URL
   or `owner/repo` with an optional ref; whether the dashboard or team import can select the
   `marketplace` branch is unverified. Rerun `hooks_install.py` after every update.
-- Skill discovery was observed in Codex (`context-guard:<skill>`) and Genie
-  (`context-guard-genie:<skill>`); Claude Code's plugin validation passes and Copilot CLI lists the
-  plugin, but their runtime-loaded skills and role agents were not observed. Codex and Genie role
-  agents come from `agents.py install`, which wrote the five role files and reported "up to date"
-  when rerun after an update.
+- Skill discovery is verified for Codex (`context-guard:<skill>`), Genie
+  (`context-guard-genie:<skill>`) and Claude Code 2.1.332, whose session start lists
+  `context-guard:delegation`, `context-guard:handoff` and the five `context-guard:<role>` agents
+  without a model call. Whether a Claude model activates a skill is unverified, and so are Copilot
+  CLI's runtime-loaded skills and role agents (it lists the plugin). Codex and Genie role agents
+  come from `agents.py install`, which writes the five role files and reports "up to date" when
+  rerun after an update.
 - Private repository: Claude Code needs git credentials (a credential helper or SSH;
   `GITHUB_TOKEN` alone does not authenticate background updates), Copilot CLI needs GitHub
   sign-in, and Codex and Genie use git credentials (undocumented).
