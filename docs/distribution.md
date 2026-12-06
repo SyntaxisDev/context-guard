@@ -120,8 +120,10 @@ shipped change needs a releasing type and a releasing type needs a shipped chang
 must keep the metadata of the branch's commits, which the squash replaces: every `Release-As:`
 version (at most one) and any breaking change (`!` in a commit header or a `BREAKING CHANGE:`
 footer), which the title must then mark with `!` or the description with a footer. A stacked pull
-request is checked against its own base; when its parent merges, retarget it to `main`, and the
-check reruns against the new base. If a merged squash commit lost its metadata, add a
+request is checked against its own base. A squash merge gives the parent's commits a new identity
+on `main`, so before retargeting a child to `main`, replay only its own commits onto it
+(`git rebase --onto origin/main <old parent tip> <child>`); otherwise the parent's commits, and
+their metadata, count as the child's. If a merged squash commit lost its metadata, add a
 `BEGIN_COMMIT_OVERRIDE` ... `END_COMMIT_OVERRIDE` section with the corrected message to the merged
 pull request's description; Release Please uses it at its next run.
 
@@ -197,8 +199,8 @@ which runs on every push to `main`:
    It runs `scripts/publish_check.py`: the assets must be exactly both zips for every packaged
    runtime plus `SHA256SUMS`, every checksum must match, every `build-info.json` in every zip must
    name the version, the authorized commit and `dirty: false`, and the release must still be a
-   draft whose tag points at that commit. Only then are the assets attached and the draft
-   published.
+   draft whose tag points at that commit and that holds no asset outside that set. Only then are
+   the assets attached and the draft published.
 
 Only `plan` and `publish` can write repository contents: `plan` creates the release pull request,
 the draft release and its tag; `publish` attaches assets and publishes. The workflow's default
@@ -206,9 +208,14 @@ token has no permissions, pull request workflows hold read-only tokens, and `GIT
 from these jobs start no other workflow, so every step after the draft runs in this run.
 
 Planning runs one at a time (`release-plan`) and so does publication (`release-publish`), without
-cancelling a run in progress. A failure before publication leaves the draft unpublished; re-run
-the failed jobs of the same workflow run, which rebuild the same commit to the same bytes. A
-published release is never republished: the check refuses a release that is not a draft.
+cancelling a run in progress. A failure before publication leaves the draft unpublished. When
+`ci`, `build` or `publish` fails, re-run the failed jobs of the same workflow run, which rebuild the
+same commit to the same bytes. When `plan` itself fails after creating the draft, the later jobs
+are skipped and a new run does not resume them, because Release Please has already relabelled the
+release pull request `autorelease: tagged`. The expected recovery, not yet exercised, is to delete
+the draft release and its tag, relabel the merged release pull request `autorelease: pending` and
+re-run the workflow. A published release is never republished: the check refuses a release that
+is not a draft.
 
 The same commands build the artifacts locally from a clean checkout:
 
