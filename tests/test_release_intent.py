@@ -1,0 +1,160 @@
+"""scripts/check_release_intent.py: Conventional Commits headers whose release intent matches the change."""
+
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+from scripts import build_release, check_release_intent as intent
+from tests.test_kit_staleness import git
+
+SHIPPED = "content/policy/delegation.md"
+TESTS = "adapters/claude/tests/test_hooks.py"
+DOCS = "docs/distribution.md"
+
+
+class ProblemsTests(unittest.TestCase):
+    """One message against the paths its change touches."""
+
+    def test_shipped_changes_need_a_releasing_type(self) -> None:
+        for message in (
+            "fix: bound the note",
+            "feat(skills): add a skill",
+            "perf: cache",
+            "refactor: split",
+            "revert: undo x",
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(intent.problems(message, [SHIPPED, TESTS]), [])
+        for message in ("docs: reword the policy", "style: wrap lines", "chore: tidy"):
+            with self.subTest(message=message):
+                [problem] = intent.problems(message, [SHIPPED, DOCS])
+                self.assertIn("does not release", problem)
+                self.assertIn(SHIPPED, problem)
+
+    def test_contributor_docs_tests_and_ci_do_not_release(self) -> None:
+        for message, paths in (
+            ("docs: explain releases", [DOCS, "README.md", "AGENTS.md"]),
+            ("test: cover the hook", [TESTS, "tests/test_cli.py"]),
+            ("ci: pin actions", [".github/workflows/ci.yml"]),
+            ("chore(main): release 0.2.0", ["pyproject.toml", "CHANGELOG.md", ".release-please-manifest.json"]),
+            ("chore: drop a cache", ["core/__pycache__/kit.cpython-314.pyc", "adapters/cursor/.pytest_cache/x"]),
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(intent.problems(message, paths), [])
+        [problem] = intent.problems("fix: typo in the docs", [DOCS])
+        self.assertIn("changes no shipped file", problem)
+
+    def test_breaking_change_releases_under_any_type(self) -> None:
+        self.assertEqual(intent.problems("chore!: rename a config key", [SHIPPED]), [])
+        footer = "build: rename a config key\n\nBREAKING CHANGE: `warn_at` is now `warn_percent`.\n"
+        self.assertEqual(intent.problems(footer, [SHIPPED]), [])
+        self.assertIn("changes no shipped file", intent.problems("docs!: drop a section", [DOCS])[0])
+
+    def test_headers_outside_the_convention_are_rejected(self) -> None:
+        for message in (
+            "Release identity: build-info for every package",
+            "feature: add x",
+            "fix:missing space",
+            "fix(): empty scope",
+            "Fix: capitalised type",
+            "",
+        ):
+            with self.subTest(message=message):
+                [problem] = intent.problems(message, [SHIPPED])
+                self.assertIn("header is not", problem)
+
+
+class RangeTests(unittest.TestCase):
+    """main() over a temporary repository whose branch adds rebase-merged commits and a merge."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+        git(self.repo, "init", "-q", "-b", "main")
+        self.commit("Initial import without the convention", {DOCS: "docs"})
+        git(self.repo, "switch", "-q", "-c", "feature")
+
+    def commit(self, message: str, files: dict[str, str]) -> None:
+        """Write files and commit them.
+
+        Args:
+            message: The commit message.
+            files: Repository paths mapped to their new text.
+        """
+        for relative, text in files.items():
+            (self.repo / relative).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / relative).write_text(text)
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", message)
+
+    def run_check(self, *argv: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = intent.main(["--range", "main..feature", *argv], root=self.repo)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_each_commit_and_the_title_are_checked_and_merges_are_skipped(self) -> None:
+        self.commit("fix: bound the note", {SHIPPED: "policy"})
+        self.commit("test: cover the note", {TESTS: "test"})
+        git(self.repo, "switch", "-q", "-c", "side", "main")
+        self.commit("docs: side note", {"docs/side.md": "side"})
+        git(self.repo, "switch", "-q", "feature")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'side'", "side")
+        self.assertEqual(self.run_check("--title", "fix: bound the note"), (0, "", ""))
+        code, said, _ = self.run_check("--title", "docs: bound the note")
+        self.assertEqual(code, 1)
+        [line] = said.splitlines()
+        self.assertTrue(line.startswith("title 'docs: bound the note': changes shipped files"))
+
+    def test_a_mislabelled_commit_fails_the_range(self) -> None:
+        self.commit("fix: bound the note", {SHIPPED: "policy"})
+        self.commit("docs: reword the policy", {SHIPPED: "policy, reworded"})
+        code, said, _ = self.run_check()
+        self.assertEqual(code, 1)
+        [line] = said.splitlines()
+        self.assertIn("'docs: reword the policy': changes shipped files", line)
+
+    def test_an_unknown_revision_fails_closed(self) -> None:
+        git(self.repo, "branch", "-q", "-m", "feature", "renamed")
+        code, said, err = self.run_check()
+        self.assertEqual((code, said), (1, ""))
+        self.assertIn("check_release_intent: git rev-list", err)
+
+
+class ReleasePleaseConfigTests(unittest.TestCase):
+    """release-please-config.json encodes the version policy the checker enforces."""
+
+    def setUp(self) -> None:
+        self.config = json.loads((intent.ROOT / "release-please-config.json").read_text())
+
+    def test_releasing_types_are_exactly_the_visible_changelog_sections(self) -> None:
+        sections = self.config["changelog-sections"]
+        self.assertEqual({s["type"] for s in sections if not s.get("hidden")}, set(intent.RELEASING))
+        self.assertEqual({s["type"] for s in sections if s.get("hidden")}, set(intent.NON_RELEASING))
+
+    def test_pyproject_is_the_one_versioned_file_and_the_manifest_tracks_it(self) -> None:
+        [package] = self.config["packages"].values()
+        self.assertEqual(
+            package["extra-files"], [{"type": "toml", "path": "pyproject.toml", "jsonpath": "$.project.version"}]
+        )
+        self.assertEqual(package["release-type"], "simple")
+        manifest = json.loads((intent.ROOT / ".release-please-manifest.json").read_text())
+        self.assertEqual(manifest, {".": build_release.project_version(intent.ROOT)})
+
+    def test_pre_1_0_breaking_is_minor_features_are_patch_and_releases_are_tagged_drafts(self) -> None:
+        expected = {
+            "bump-minor-pre-major": True,
+            "bump-patch-for-minor-pre-major": True,
+            "draft": True,
+            "force-tag-creation": True,
+            "include-component-in-tag": False,
+        }
+        self.assertEqual({key: self.config.get(key) for key in expected}, expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

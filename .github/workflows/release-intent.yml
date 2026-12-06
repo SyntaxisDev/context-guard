@@ -1,0 +1,37 @@
+name: release-intent
+
+# Every commit of a pull request lands on main under rebase merging, and its title becomes the
+# commit under squash merging; both must declare release intent that matches what they change.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  # The release workflow dispatches this check onto its release pull request, whose
+  # GITHUB_TOKEN-created events start no workflow.
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Revision the checked range starts after.
+        required: true
+      title:
+        description: Pull request title.
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  commits:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+      - name: Conventional Commits headers match shipped changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || inputs.base }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          TITLE: ${{ github.event.pull_request.title || inputs.title }}
+        run: uv run --python 3.14 python scripts/check_release_intent.py --range "$BASE..$HEAD" --title "$TITLE"
