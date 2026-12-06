@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
-# Review lifecycle: AGENTS.md "CodeRabbit review". One automatic review per non-draft PR;
-# later reviews only on request (@coderabbitai review / full review).
+# Review lifecycle: AGENTS.md "CodeRabbit review". One automatic review per non-draft PR
+# targeting the default branch; later reviews only on request (@coderabbitai review / full review).
 language: en-GB
 reviews:
   profile: chill
@@ -9,8 +9,6 @@ reviews:
     enabled: true
     auto_incremental_review: false
     drafts: false
-    base_branches:
-      - ".*"
   path_filters:
     - "!tests/fixtures/**"
     - "!uv.lock"
@@ -70,9 +68,8 @@ reviews:
         packages to the same bytes; dirty covers every shipped input, including ignored files; a
         revision is never derived from anything but the source's own work tree or an explicit
         declaration; release builds refuse missing, dirty, mismatched or mixed-commit identity
-        before writing any zip, and zips are byte-reproducible. Releases are not signed, and
-        native update discovery and per-runtime plugin update paths do not exist yet; flag code or
-        docs that present them as implemented.
+        before writing any zip, and zips are byte-reproducible. Flag code or docs that claim
+        release guarantees beyond this contract.
     - path: "tests/**"
       instructions: >-
         Tests assert observable contracts or distinct failure modes, not helper structure or the
