@@ -350,11 +350,11 @@ runs `build_marketplace.py`. It commits the tree as the full content of the bran
 and tag with a token that has `contents: write` (pushes made with `GITHUB_TOKEN` start no workflow):
 
 ```sh
-git fetch origin "+refs/heads/marketplace:refs/remotes/origin/marketplace"
+git fetch origin "+refs/heads/marketplace:refs/remotes/origin/marketplace" || true  # absent on the first publish
 export GIT_INDEX_FILE="$(mktemp -u)"
 git --work-tree="$tree" add -A
 commit_tree="$(git write-tree)"; unset GIT_INDEX_FILE
-parent="$(git rev-parse -q --verify refs/remotes/origin/marketplace)"
+parent="$(git rev-parse -q --verify refs/remotes/origin/marketplace)" || parent=
 commit="$(git commit-tree "$commit_tree" ${parent:+-p "$parent"} -m "context-guard marketplace $version ($source_commit)")"
 git tag "marketplace/v$version" "$commit"
 git push --atomic origin "$commit:refs/heads/marketplace" "refs/tags/marketplace/v$version"
@@ -362,8 +362,10 @@ git push --atomic origin "$commit:refs/heads/marketplace" "refs/tags/marketplace
 
 The commit needs a configured committer identity. The branch push is fast-forward only and
 `--atomic` updates branch and tag or neither, so a refused branch never leaves its tag behind. A
-retry is safe: when the tag already exists on a commit with the identical tree the job does nothing,
-and a tag on a different tree is a conflicting version and is refused; nothing is ever force-pushed.
+retry is safe: `git tag` refuses an existing tag and nothing is pushed, and a job that first compares
+the tag's tree with the new one can then end successfully when they are identical. A tag on a
+different tree is a conflicting version and is refused; nothing is ever force-pushed (a tag pushed to
+a different commit and a non-fast-forward branch push were both refused, leaving no tag).
 `source_commit` is `commit` in the tree's `plugins/claude/context-guard/build-info.json`. `git archive`
 of a branch so published equals the tree, executable bits included.
 
@@ -377,9 +379,10 @@ and the repository. A user can check a branch against the release: zipping its t
 ### Per-runtime use
 
 `<url>` is a git URL or `owner/repo`. Commands per runtime are on its page. The add, update and
-rollback flows below were observed with a local bare repository, temporary homes and per-runtime
-trees holding these same packages (Claude Code 2.1.332, Codex 0.174.0, Genie 0.3.0, Copilot CLI
-1.0.121); the single `marketplace` branch itself has not been exercised with the runtimes yet.
+rollback flows below were observed on the single `marketplace` branch, published by the contract
+above into a local bare repository and used from temporary homes (Claude Code 2.1.332, Codex 0.174.0,
+Genie 0.3.0, Copilot CLI 1.0.121). Each installed package matched its runtime's package in the tree,
+and the unzipped combined archive could be added as a local marketplace by each of them.
 
 | runtime | add                                                     | update                                                                    | update detected by                                         | rollback                                                               |
 | ------- | ------------------------------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -391,13 +394,20 @@ trees holding these same packages (Claude Code 2.1.332, Codex 0.174.0, Genie 0.3
 
 - Auto-update is off by default: opt-in per marketplace for Claude Code, opt-in `autoUpdate` for
   Copilot CLI, none for Codex and Genie. Nothing updates without the user's consent.
-- Codex and Genie require hook trust: Codex reports plugin hooks untrusted after install and
-  `modified` after any content change, so review `/hooks` after every update (Genie's re-trust on
-  change is unobserved). Role agents and handoff access commands remain as on the runtime pages.
+- Codex and Genie require hook trust: plugin hooks are untrusted after install, and Codex reported
+  them `modified` after a content change in an earlier per-runtime marketplace test, so review
+  `/hooks` after every update. On the single branch an update changed the plugin-level half of the
+  trust hash while no hook had been trusted, so the trusted-to-`modified` transition (and Genie's)
+  is not observed there. Role agents and handoff access commands remain as on the runtime pages.
 - Cursor has no plugin CLI, so no native flow was run. The app bundle reads
   `.cursor-plugin/marketplace.json` (or `.claude-plugin/`) at the clone root and accepts a git URL
   or `owner/repo` with an optional ref; whether the dashboard or team import can select the
   `marketplace` branch is unverified. Rerun `hooks_install.py` after every update.
+- Skill discovery was observed in Codex (`context-guard:<skill>`) and Genie
+  (`context-guard-genie:<skill>`); Claude Code's plugin validation passes and Copilot CLI lists the
+  plugin, but their runtime-loaded skills and role agents were not observed. Codex and Genie role
+  agents come from `agents.py install`, which wrote the five role files and reported "up to date"
+  when rerun after an update.
 - Private repository: Claude Code needs git credentials (a credential helper or SSH;
   `GITHUB_TOKEN` alone does not authenticate background updates), Copilot CLI needs GitHub
   sign-in, and Codex and Genie use git credentials (undocumented).

@@ -181,6 +181,10 @@ refused until `codex plugin marketplace remove context-guard`; to roll back, rem
 `--ref marketplace/v<old>` (or a commit SHA) and `codex plugin add`. An update or rollback leaves installed role agents unchanged: rerun
 `adapters/codex/agents.py install` through the updated plugin's launcher, then start a new session.
 
+The combined marketplace also lists `context-guard-genie`, the Genie package. Codex installs it
+without a warning and lists its skills as `context-guard-genie:<skill>`, with hooks that run
+`adapters/genie/hooks.py`; use only `context-guard@context-guard` in Codex.
+
 Removing: run the agents and access commands with `uninstall` first (they live in the plugin), then
 `codex plugin remove context-guard@<marketplace>`.
 
