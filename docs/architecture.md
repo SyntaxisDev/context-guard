@@ -227,8 +227,12 @@ the identity as `build-info.json` at the plugin root, and the kit manifest recor
 `scripts/build_release.py` refuses, before writing any zip, a tree whose `build-info.json` is
 missing or unreadable, names another version, has no full commit hash, is not `dirty: false`, or whose
 plugins name different commits. Local `cli.py package` still packages dirty trees and records it.
-Before publication, `scripts/publish_check.py` reads the identities back out of every release zip
-and checks them against the authorized commit; the release procedure is in
+Before attestation and again before publication, `scripts/publish_check.py` reads the identities
+back out of every release zip and checks them against the authorized commit, and after upload it
+checks the draft's asset digests against the verified files; `scripts/verify_attestations.py`
+checks each asset's build provenance attestation. After publication, `scripts/publish_marketplace.py`
+pushes the tree `scripts/build_marketplace.py` extracts from the published assets as the next
+`marketplace` branch commit and tag. The release procedure is in
 [distribution.md](distribution.md#releases).
 
 ## Events
