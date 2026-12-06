@@ -112,16 +112,22 @@ is `0.2.0`, requested this way. From 1.0 a breaking change proposes a major vers
 the release pull request is the deliberate decision.
 
 `scripts/check_release_intent.py` checks the squash message on every pull request (the
-`release-intent` workflow, rerun when the title or description is edited) and locally:
+`release-intent` workflow, rerun when the title, description or base is edited) and locally:
 
 ```sh
 uv run --python 3.14 python scripts/check_release_intent.py --range origin/main..HEAD \
-    --title "<PR title>" [--body "<PR description>"]
+    --title "<PR title>" --body "<PR description>"
 ```
 
 The title must be a valid header whose type matches the whole change since the merge base: a
 shipped change needs a releasing type and a releasing type needs a shipped change. The description
-must keep the metadata of the branch's commits, which the squash replaces: every `Release-As:`
+must have text beyond headings, comments and `Release-As:` footers, so a pull request cannot merge
+with the unfilled `.github/pull_request_template.md`; no wording or length is required, and whether
+it is accurate and complete is a review judgement. The template asks for a summary, the validation
+performed and, where applicable, compatibility or operational impact. Release Please and Dependabot
+pull requests pass with their generated titles and descriptions; no author is exempt, and a
+generated description that contains a `BREAKING CHANGE:` line fails like any other. The description
+must also keep the metadata of the branch's commits, which the squash replaces: every `Release-As:`
 version (at most one) and any breaking change (`!` in a commit header or a `BREAKING CHANGE:`
 footer), which the title must then mark with `!` or the description with a footer. A stacked pull
 request is checked against its own base. A squash merge gives the parent's commits a new identity
