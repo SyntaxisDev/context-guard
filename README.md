@@ -105,7 +105,8 @@ zip `context-guard-<runtime>-<version>.zip` (plugin at the zip root), one combin
   command (the first session offers each once); plugin root, verification, updates and removal:
   [docs/codex.md](docs/codex.md#installing-the-plugin).
 - Genie: unzip the combined marketplace zip, then `genie plugin marketplace add <dir>` and
-  `genie plugin add context-guard-genie@context-guard`; trust the hooks. The first session offers the
+  `genie plugin add context-guard-genie@context-guard`; trust the hooks. An earlier
+  `context-guard` Genie install needs the migration in [docs/genie.md](docs/genie.md). The first session offers the
   optional named-agent and handoff-access commands. From a checkout,
   `scripts/plugin_live.sh install --only genie` packages and installs the plugin and named agents
   automatically. Full behavior and the idle-parent wake gap:

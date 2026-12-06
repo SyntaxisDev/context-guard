@@ -350,10 +350,16 @@ runs `build_marketplace.py`. It commits the tree as the full content of the bran
 and tag with a token that has `contents: write` (pushes made with `GITHUB_TOKEN` start no workflow):
 
 ```sh
+set -eu
 git fetch origin "+refs/heads/marketplace:refs/remotes/origin/marketplace" || true  # absent on the first publish
+git fetch origin "+refs/tags/marketplace/v$version:refs/tags/marketplace/v$version" || true
 export GIT_INDEX_FILE="$(mktemp -u)"
 git --work-tree="$tree" add -A
 commit_tree="$(git write-tree)"; unset GIT_INDEX_FILE
+if git rev-parse -q --verify "refs/tags/marketplace/v$version" >/dev/null; then
+    [ "$(git rev-parse "refs/tags/marketplace/v$version^{tree}")" = "$commit_tree" ] && exit 0  # already published
+    echo "marketplace/v$version exists with a different tree" >&2; exit 1
+fi
 parent="$(git rev-parse -q --verify refs/remotes/origin/marketplace)" || parent=
 commit="$(git commit-tree "$commit_tree" ${parent:+-p "$parent"} -m "context-guard marketplace $version ($source_commit)")"
 git tag "marketplace/v$version" "$commit"
@@ -362,12 +368,12 @@ git push --atomic origin "$commit:refs/heads/marketplace" "refs/tags/marketplace
 
 The commit needs a configured committer identity. The branch push is fast-forward only and
 `--atomic` updates branch and tag or neither, so a refused branch never leaves its tag behind. A
-retry is safe: `git tag` refuses an existing tag and nothing is pushed, and a job that first compares
-the tag's tree with the new one can then end successfully when they are identical. A tag on a
-different tree is a conflicting version and is refused; nothing is ever force-pushed (a tag pushed to
-a different commit and a non-fast-forward branch push were both refused, leaving no tag).
-`source_commit` is `commit` in the tree's `plugins/claude/context-guard/build-info.json`. `git archive`
-of a branch so published equals the tree, executable bits included.
+retry is safe: an existing tag on an identical tree ends the job successfully, and a tag on a
+different tree is a conflicting version and fails it before anything is pushed; nothing is ever
+force-pushed (a tag pushed to a different commit and a non-fast-forward branch push were both
+refused, leaving no tag). `source_commit` is `commit` in the tree's
+`plugins/claude/context-guard/build-info.json`. `git archive` of a branch so published equals the
+tree, executable bits included.
 
 ### Integrity
 
