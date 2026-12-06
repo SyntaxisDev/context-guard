@@ -60,7 +60,7 @@ reviews:
         Installers preserve unrelated hooks, settings and user edits, use manifests for
         replacement and retirement, report conflicts and keep backups. Dry runs write nothing.
         Never write or bypass runtime hook trust.
-    - path: "{core/build_info.py,core/package.py,scripts/build_release.py,scripts/publish_check.py,scripts/verify_attestations.py,.github/workflows/release.yml,.github/workflows/build.yml,pyproject.toml}"
+    - path: "{core/build_info.py,core/package.py,scripts/build_release.py,scripts/publish_check.py,scripts/verify_attestations.py,scripts/publish_marketplace.py,.github/workflows/release.yml,.github/workflows/marketplace.yml,.github/workflows/build.yml,pyproject.toml}"
       instructions: >-
         Release identity contract (docs/distribution.md "Versions and build identity" and
         "Releases"): project.version is the only authored version; build-info.json and the kit
@@ -77,9 +77,11 @@ reviews:
         declares least-privilege permissions and the release workflow's default stays `{}`; no
         workflow uses pull_request_target; `id-token: write` appears only in release.yml's attest
         job, which fails closed unless the release commit is the run's commit; checkouts keep
-        persist-credentials false; the build stays in build.yml with no write permission or
-        signing, and its artifact stays named `release-assets`; publication verifies every
-        asset's attestation and the uploaded digests before publishing. Flag any change that
+        persist-credentials false, except marketplace.yml's, which pushes the marketplace branch
+        and tag; the build stays in build.yml with no write permission or signing, and its
+        artifact stays named `release-assets`; publication verifies every asset's attestation and
+        the uploaded digests before publishing; marketplace publication verifies the published
+        immutable release's assets and never force-pushes. Flag any change that
         widens a permission, loosens a pin or skips a verification.
     - path: "content/**"
       instructions: >-

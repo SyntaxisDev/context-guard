@@ -2,16 +2,18 @@
 """Verify that every release asset carries a build provenance attestation from the release workflow.
 
 Every file in the assets directory, which must hold `SHA256SUMS` and every zip it lists, is
-checked with `gh attestation verify` under a pinned policy: the repository, the signer workflow at
-exactly one ref, the source ref and commit, GitHub-hosted runners and the SLSA provenance predicate.
-The JSON gh prints is then checked again: some verified attestation must name the file's SHA-256 as
-a subject and carry a certificate whose source commit, source ref, signer workflow and runner match,
-and, with `--run-id`, that was issued to that workflow run. A gh failure, such as no attestation,
-or unreadable output is a problem. Prints one line per problem and exits 1 when there is any.
+checked with `gh attestation verify` under a pinned policy. gh verifies the Sigstore signature and
+transparency log entry, that the file's SHA-256 is an attested subject, and the certificate claims
+it is given flags for: the repository, the signer workflow at one ref, the source ref and commit,
+GitHub-hosted runners and the SLSA provenance predicate type. The JSON gh prints is then checked for
+two Fulcio certificate claims gh does not pin reliably: `buildSignerURI` must equal the signer
+workflow exactly (older gh releases match `--signer-workflow` as an unanchored prefix), and, with
+`--run-id`, `runInvocationURI` must name that workflow run (gh has no run flag). The SLSA predicate
+body is written by the workflow and is not relied on. A gh failure, such as no attestation, or
+unreadable output is a problem. Prints one line per problem and exits 1 when there is any.
 """
 
 import argparse
-import hashlib
 import json
 import subprocess
 import sys
@@ -20,7 +22,6 @@ from pathlib import Path
 
 CHECKSUMS = "SHA256SUMS"
 PREDICATE = "https://slsa.dev/provenance/v1"
-HOSTED = "github-hosted"
 GH_TIMEOUT = 120
 
 
@@ -108,40 +109,25 @@ def mapping(value: object) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def result_mismatches(result: object, digest: str, policy: Policy) -> list[str]:
-    """Compare one verification result with the file digest and the policy.
+def result_mismatches(result: object, policy: Policy) -> list[str]:
+    """Compare the certificate claims gh does not pin exactly with the policy.
 
     Args:
         result: One entry of the `gh attestation verify --format json` list.
-        digest: The file's SHA-256 as lowercase hex.
         policy: The required identity.
 
     Returns:
-        A description per field that differs; empty when the result attests the file under the policy.
+        A description per claim that differs; empty when the certificate names exactly the signer
+        workflow and, when required, the workflow run.
     """
     verified = mapping(result).get("verificationResult")
     if not isinstance(verified, dict):
         return ["no verificationResult"]
-    statement = mapping(verified.get("statement"))
     certificate = mapping(mapping(verified.get("signature")).get("certificate"))
-    subjects = statement.get("subject")
-    subjects = subjects if isinstance(subjects, list) else []
     found = []
-    if not any(mapping(mapping(item).get("digest")).get("sha256") == digest for item in subjects):
-        found.append(f"no subject has sha256 {digest}")
-    expected = {
-        "sourceRepositoryDigest": policy.commit,
-        "sourceRepositoryRef": policy.ref,
-        "buildSignerURI": f"https://github.com/{policy.signer}",
-        "runnerEnvironment": HOSTED,
-    }
-    found += [
-        f"{key} {certificate.get(key)!r} is not {value!r}"
-        for key, value in expected.items()
-        if certificate.get(key) != value
-    ]
-    if statement.get("predicateType") != PREDICATE:
-        found.append(f"predicateType {statement.get('predicateType')!r} is not {PREDICATE!r}")
+    signer = f"https://github.com/{policy.signer}"
+    if certificate.get("buildSignerURI") != signer:
+        found.append(f"buildSignerURI {certificate.get('buildSignerURI')!r} is not {signer!r}")
     if policy.run_id is not None:
         run = f"https://github.com/{policy.repo}/actions/runs/{policy.run_id}/"
         if not str(certificate.get("runInvocationURI", "")).startswith(run):
@@ -150,7 +136,7 @@ def result_mismatches(result: object, digest: str, policy: Policy) -> list[str]:
 
 
 def file_problems(gh: str, path: Path, policy: Policy) -> list[str]:
-    """Verify one file and check that some attestation matches it and the policy.
+    """Verify one file with gh and check that some verified attestation names the exact signer and run.
 
     Args:
         gh: The gh executable.
@@ -165,8 +151,7 @@ def file_problems(gh: str, path: Path, policy: Policy) -> list[str]:
         return [f"{path.name}: {failure}"]
     if not isinstance(output, list) or not output:
         return [f"{path.name}: gh reported no verification results"]
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    mismatches = [result_mismatches(result, digest, policy) for result in output]
+    mismatches = [result_mismatches(result, policy) for result in output]
     if any(not found for found in mismatches):
         return []
     return [f"{path.name}: attestation {index}: {line}" for index, found in enumerate(mismatches) for line in found]

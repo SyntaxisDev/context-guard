@@ -42,16 +42,38 @@ class WorkflowPolicyTests(unittest.TestCase):
     def test_no_workflow_runs_on_pull_request_target(self) -> None:
         self.assertEqual([(n, i) for n, i, line in workflow_lines() if "pull_request_target" in line], [])
 
-    def test_only_the_release_attest_job_can_mint_an_oidc_token(self) -> None:
-        grants, job = [], None
+    def grants(self, pattern: str) -> list[tuple[str, str | None]]:
+        """List the workflow and job of every line matching a permission pattern.
+
+        Args:
+            pattern: A regular expression over one workflow line.
+
+        Returns:
+            File name and job name (None outside jobs) per matching line.
+        """
+        found, job = [], None
         for name, _, line in workflow_lines():
             if not line.startswith(" "):
                 job = None
             elif match := JOB.match(line):
                 job = match.group(1)
-            if re.search(r"id-token:\s*write|permissions:\s*write-all", line):
-                grants.append((name, job))
-        self.assertEqual(grants, [("release.yml", "attest")])
+            if re.search(pattern, line):
+                found.append((name, job))
+        return found
+
+    def test_only_the_release_attest_job_can_mint_an_oidc_token(self) -> None:
+        self.assertEqual(self.grants(r"id-token:\s*write|permissions:\s*write-all"), [("release.yml", "attest")])
+
+    def test_only_release_planning_and_publication_jobs_can_write_contents(self) -> None:
+        self.assertEqual(
+            sorted(self.grants(r"contents:\s*write|permissions:\s*write-all")),
+            [
+                ("marketplace.yml", "publish"),
+                ("release.yml", "marketplace"),
+                ("release.yml", "plan"),
+                ("release.yml", "publish"),
+            ],
+        )
 
 
 if __name__ == "__main__":

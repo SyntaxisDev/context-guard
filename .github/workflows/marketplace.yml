@@ -1,0 +1,85 @@
+name: marketplace
+
+# Publishes a released version to the `marketplace` branch and its `marketplace/v<version>` tag.
+# release.yml calls it after publishing the release; dispatching it with the release tag is the
+# recovery path when that call failed, because it reruns every check from the published release.
+# The source is the published, immutable release's assets, not an Actions artifact: they are the
+# bytes users download, they cannot change once published, and they outlive artifact retention.
+# Every asset's attestation and the release's digests are verified before the tree is built from
+# them in a checkout of the release commit. Refs pushed with GITHUB_TOKEN start no workflow.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: release tag, v<version>
+        type: string
+        required: true
+      run-id:
+        description: release workflow run that must have issued every attestation; empty for any run
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: published release tag to publish to the marketplace branch, v<version>
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: release
+    concurrency:
+      group: marketplace-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      RUN_ID: ${{ inputs.run-id }}
+    steps:
+      - name: The tag names a version
+        run: |
+          if ! printf '%s\n' "$TAG" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "tag '$TAG' is not v<major>.<minor>.<patch>" >&2
+            exit 1
+          fi
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+      # Credentials persist because publish_marketplace.py pushes the branch and tag with them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: true
+      - name: Resolve the release commit
+        run: echo "COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - name: Download the published release assets
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/assets"
+      - name: Every asset is attested by the release workflow on the release commit
+        run: |
+          uv run --python 3.14 python scripts/verify_attestations.py --assets "$RUNNER_TEMP/assets" \
+            --repo "$GITHUB_REPOSITORY" --commit "$COMMIT" --workflow .github/workflows/release.yml \
+            --ref refs/heads/main ${RUN_ID:+--run-id "$RUN_ID"}
+      - name: The release is published, immutable and holds exactly the verified bytes
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,isImmutable,assets \
+            > "$RUNNER_TEMP/release.json"
+          uv run --python 3.14 python scripts/publish_check.py --assets "$RUNNER_TEMP/assets" --published \
+            --release "$RUNNER_TEMP/release.json" --tag-commit "$COMMIT" --version "$VERSION" --commit "$COMMIT"
+      - name: Build the marketplace tree from the assets
+        run: |
+          uv run --python 3.14 python scripts/build_marketplace.py --assets "$RUNNER_TEMP/assets" \
+            --out "$RUNNER_TEMP/tree"
+      - name: Publish the branch and tag
+        env:
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898283+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898283+github-actions[bot]@users.noreply.github.com
+        run: |
+          uv run --python 3.14 python scripts/publish_marketplace.py --tree "$RUNNER_TEMP/tree" \
+            --version "$VERSION" --commit "$COMMIT" --remote origin

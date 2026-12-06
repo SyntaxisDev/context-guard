@@ -86,7 +86,7 @@ class PublishCheckTests(unittest.TestCase):
         self.assertEqual(self.run_check(), (0, []))
         stray = [{"name": names[0]}, {"name": "notes.txt"}]
         self.describe({"tagName": f"v{self.version}", "isDraft": True, "assets": stray})
-        self.assertEqual(self.run_check(), (1, ["draft already holds unexpected asset 'notes.txt'"]))
+        self.assertEqual(self.run_check(), (1, ["release holds unexpected asset 'notes.txt'"]))
         self.describe({"tagName": f"v{self.version}", "isDraft": True})
         self.assertEqual(self.run_check(), (1, ["release assets are not listed"]))
 
@@ -99,12 +99,13 @@ class PublishCheckTests(unittest.TestCase):
             self.run_check(""), (1, [f"{altered.name} does not match its {publish_check.CHECKSUMS} entry"])
         )
 
-    def test_release_and_tag_commit_come_together_and_uploaded_needs_a_release(self) -> None:
+    def test_release_and_tag_commit_come_together_and_uploaded_or_published_needs_a_release(self) -> None:
         assets = ["--assets", str(self.assets)]
         for argv in (
             [*assets, "--release", str(self.release)],
             [*assets, "--tag-commit", COMMIT],
             [*assets, "--uploaded"],
+            [*assets, "--published"],
         ):
             with self.subTest(argv=argv), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
                 self.run_main(*argv)
@@ -129,9 +130,43 @@ class PublishCheckTests(unittest.TestCase):
             sorted(lines),
             sorted(
                 [
-                    "draft already holds unexpected asset 'notes.txt'",
-                    f"draft lacks uploaded asset {dropped}",
+                    "release holds unexpected asset 'notes.txt'",
+                    f"release lacks uploaded asset {dropped}",
                     f"uploaded {undigested} has no digest",
+                    f"uploaded {changed} has digest 'sha256:{'0' * 64}', not the checked file's {local}",
+                ]
+            ),
+        )
+
+    def test_a_published_check_needs_a_published_immutable_release_holding_exactly_the_checked_bytes(self) -> None:
+        tag = f"v{self.version}"
+        attached = self.uploaded()
+        self.describe({"tagName": tag, "isDraft": False, "isImmutable": True, "assets": attached})
+        self.assertEqual(self.run_check(COMMIT, "--published"), (0, []))
+        for state, problem in (
+            ({"isDraft": True, "isImmutable": True}, f"release {tag!r} is not published"),
+            ({"isDraft": False, "isImmutable": False}, f"release {tag!r} is not immutable"),
+            ({"isDraft": False}, f"release {tag!r} is not immutable"),
+        ):
+            with self.subTest(state=state):
+                self.describe({"tagName": tag, **state, "assets": attached})
+                self.assertEqual(self.run_check(COMMIT, "--published"), (1, [problem]))
+        changed, dropped = attached[0]["name"], attached[1]["name"]
+        local = attached[0]["digest"]
+        altered = [
+            {"name": changed, "digest": "sha256:" + "0" * 64},
+            *attached[2:],
+            {"name": "notes.txt", "digest": "sha256:" + "1" * 64},
+        ]
+        self.describe({"tagName": tag, "isDraft": False, "isImmutable": True, "assets": altered})
+        code, lines = self.run_check(COMMIT, "--published")
+        self.assertEqual(code, 1)
+        self.assertEqual(
+            sorted(lines),
+            sorted(
+                [
+                    "release holds unexpected asset 'notes.txt'",
+                    f"release lacks uploaded asset {dropped}",
                     f"uploaded {changed} has digest 'sha256:{'0' * 64}', not the checked file's {local}",
                 ]
             ),

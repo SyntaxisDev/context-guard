@@ -87,7 +87,7 @@ class VerifyAttestationsTests(unittest.TestCase):
         self.assets = root / "assets"
         self.assets.mkdir()
         sums = []
-        for name in ("context-guard-claude-0.2.0.zip", "context-guard-claude-marketplace-0.2.0.zip"):
+        for name in ("context-guard-claude-0.2.0.zip", "context-guard-marketplace-0.2.0.zip"):
             (self.assets / name).write_bytes(name.encode())
             sums.append(f"{hashlib.sha256(name.encode()).hexdigest()}  {name}\n")
         (self.assets / verify_attestations.CHECKSUMS).write_text("".join(sums))
@@ -161,28 +161,16 @@ class VerifyAttestationsTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(lines[0].startswith("SHA256SUMS: gh output is not JSON"), lines)
 
-    def test_an_asset_whose_bytes_are_not_an_attested_subject_is_refused(self) -> None:
-        altered = self.assets / "context-guard-claude-0.2.0.zip"
-        altered.write_bytes(b"replaced")
-        code, lines = self.run_verify()
-        self.assertEqual(code, 1)
-        digest = hashlib.sha256(b"replaced").hexdigest()
-        self.assertEqual(lines, [f"{altered.name}: attestation 0: no subject has sha256 {digest}"])
-
-    def test_another_commit_ref_signer_or_runner_is_refused(self) -> None:
-        for field, value in (
-            ("sourceRepositoryDigest", "d" * 40),
-            ("sourceRepositoryRef", "refs/pull/1/merge"),
-            ("buildSignerURI", f"https://github.com/{REPO}/.github/workflows/ci.yml@refs/pull/1/merge"),
-            ("buildSignerURI", f"https://github.com/{REPO}/{WORKFLOW}@refs/heads/feature"),
-            ("runnerEnvironment", "self-hosted"),
+    def test_a_signer_that_only_starts_with_the_pinned_workflow_and_ref_is_refused(self) -> None:
+        for signer in (
+            f"https://github.com/{REPO}/{WORKFLOW}@refs/heads/main-x",
+            f"https://github.com/{REPO}/.github/workflows/ci.yml@{REF}",
         ):
-            with self.subTest(field=field, value=value):
-                self.serve(self.certificate_with(**{field: value}), only=verify_attestations.CHECKSUMS)
+            with self.subTest(signer=signer):
+                self.serve(self.certificate_with(buildSignerURI=signer), only=verify_attestations.CHECKSUMS)
                 code, lines = self.run_verify()
                 self.assertEqual(code, 1)
-                self.assertEqual(len(lines), 1, lines)
-                self.assertTrue(lines[0].startswith(f"SHA256SUMS: attestation 0: {field} {value!r} is not"), lines)
+                self.assertEqual(lines, [f"SHA256SUMS: attestation 0: buildSignerURI {signer!r} is not {SIGNER!r}"])
 
     def test_an_attestation_from_another_run_is_refused_only_when_a_run_is_required(self) -> None:
         other = f"https://github.com/{REPO}/actions/runs/{RUN}0/attempts/1"
@@ -196,11 +184,13 @@ class VerifyAttestationsTests(unittest.TestCase):
             self.assertEqual(verify_attestations.main([*argv, "--ref", REF, "--gh", str(self.gh)]), 0)
 
     def test_one_matching_attestation_among_several_is_enough(self) -> None:
-        self.serve(self.certificate_with(sourceRepositoryRef="refs/pull/1/merge"), self.result)
+        self.serve(
+            self.certificate_with(buildSignerURI=f"https://github.com/{REPO}/{WORKFLOW}@refs/heads/x"), self.result
+        )
         self.assertEqual(self.run_verify(), (0, []))
 
     def test_a_listed_asset_missing_from_the_directory_is_refused(self) -> None:
-        missing = self.assets / "context-guard-claude-marketplace-0.2.0.zip"
+        missing = self.assets / "context-guard-marketplace-0.2.0.zip"
         missing.unlink()
         self.assertEqual(self.run_verify(), (1, [f"missing asset {missing.name}"]))
 

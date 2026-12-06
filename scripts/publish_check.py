@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Check release assets and, optionally, their draft release before attestation and publication.
+"""Check release assets and, optionally, their GitHub release before and after publication.
 
 The assets directory must hold exactly the zips `build_release.py` writes (a plugin zip per packaged
 runtime and the combined marketplace zip) plus `SHA256SUMS`, every checksum must match, and every
 `build-info.json` inside every zip must name the release version, the authorized commit and
 `dirty: false`. Without `--release` and `--tag-commit` only the assets are checked. With them, the
-release, described by
-`gh release view <tag> --json tagName,isDraft,assets` and the commit its tag points at, must still
-be a draft whose tag is `v<version>` on that commit and that holds no asset outside the expected set,
-because publication uploads only the expected assets and leaves any other one in place. With
-`--uploaded` as well, the draft must hold exactly the expected assets, each with a `digest` equal to
-`sha256:` and the SHA-256 of the local file, so publication releases the bytes that were checked.
-Prints one line per problem and exits 1 when there is any.
+release, described by `gh release view <tag> --json tagName,isDraft,isImmutable,assets` and the
+commit its tag points at, must have the tag `v<version>` on that commit and hold no asset outside the
+expected set, because publication uploads only the expected assets and leaves any other one in
+place. By default it must still be a draft. With `--uploaded` it must also hold exactly the expected
+assets, each with a `digest` equal to `sha256:` and the SHA-256 of the local file, so publication
+releases the bytes that were checked. `--published` implies `--uploaded` and instead requires the
+release to be published and immutable, so its tag and assets can no longer change. Prints one line
+per problem and exits 1 when there is any.
 """
 
 import argparse
@@ -117,21 +118,28 @@ def identity_problems(archive: Path, version: str, commit: str) -> list[str]:
     return found
 
 
-def release_problems(release: dict, tag_commit: str, version: str, commit: str) -> list[str]:
-    """Check that the release is an unpublished draft whose tag names the version on the commit.
+def release_problems(release: dict, tag_commit: str, version: str, commit: str, *, published: bool) -> list[str]:
+    """Check the release state and that its tag names the version on the commit.
 
     Args:
-        release: `gh release view --json tagName,isDraft,assets` output.
+        release: `gh release view --json tagName,isDraft,isImmutable,assets` output.
         tag_commit: The commit the release tag points at.
         version: The release version.
         commit: The authorized commit.
+        published: Whether the release must be published and immutable instead of a draft.
 
     Returns:
-        A problem per published release, other tag name or tag on another commit.
+        A problem per release in the wrong state, other tag name or tag on another commit.
     """
     found = []
-    if release.get("isDraft") is not True:
-        found.append(f"release {release.get('tagName')!r} is already published; a version is published once")
+    name = release.get("tagName")
+    if published:
+        if release.get("isDraft") is not False:
+            found.append(f"release {name!r} is not published")
+        if release.get("isImmutable") is not True:
+            found.append(f"release {name!r} is not immutable")
+    elif release.get("isDraft") is not True:
+        found.append(f"release {name!r} is already published; a version is published once")
     if release.get("tagName") != f"v{version}":
         found.append(f"release tag {release.get('tagName')!r} is not 'v{version}'")
     if tag_commit != commit:
@@ -140,10 +148,10 @@ def release_problems(release: dict, tag_commit: str, version: str, commit: str) 
 
 
 def attached_problems(release: dict, expected: set[str], assets: Path, *, uploaded: bool) -> list[str]:
-    """Check the assets attached to the draft against the expected set.
+    """Check the assets attached to the release against the expected set.
 
     Args:
-        release: `gh release view --json tagName,isDraft,assets` output.
+        release: `gh release view --json tagName,isDraft,isImmutable,assets` output.
         expected: Every release asset name.
         assets: The assets directory holding the checked local files.
         uploaded: Whether the expected assets must already be attached with matching digests.
@@ -156,10 +164,10 @@ def attached_problems(release: dict, expected: set[str], assets: Path, *, upload
     if not isinstance(attached, list):
         return ["release assets are not listed"]
     by_name = {asset.get("name") if isinstance(asset, dict) else asset: asset for asset in attached}
-    found = [f"draft already holds unexpected asset {name!r}" for name in sorted(set(by_name) - expected, key=str)]
+    found = [f"release holds unexpected asset {name!r}" for name in sorted(set(by_name) - expected, key=str)]
     if not uploaded:
         return found
-    found += [f"draft lacks uploaded asset {name}" for name in sorted(expected - set(by_name))]
+    found += [f"release lacks uploaded asset {name}" for name in sorted(expected - set(by_name))]
     for name in sorted(expected & set(by_name)):
         local = assets / name
         if not local.is_file():
@@ -204,25 +212,29 @@ def problems(
     names: list[str],
     *,
     uploaded: bool = False,
+    published: bool = False,
 ) -> list[str]:
     """Run every check that applies.
 
     Args:
         assets: The assets directory.
-        release: `gh release view --json tagName,isDraft,assets` output, or None to check only the assets.
+        release: `gh release view --json tagName,isDraft,isImmutable,assets` output, or None to check only
+            the assets.
         tag_commit: The commit the release tag points at; ignored without a release.
         version: The release version.
         commit: The authorized commit.
         names: The runtimes that must be released.
-        uploaded: Whether the draft must already hold the assets with matching digests.
+        uploaded: Whether the release must already hold the assets with matching digests.
+        published: Whether the release must be published and immutable; implies uploaded.
 
     Returns:
         Every problem found; empty when the next release step may proceed.
     """
     found = []
     if release is not None:
-        found += release_problems(release, str(tag_commit), version, commit)
-        found += attached_problems(release, expected_assets(names, version), assets, uploaded=uploaded)
+        found += release_problems(release, str(tag_commit), version, commit, published=published)
+        expected = expected_assets(names, version)
+        found += attached_problems(release, expected, assets, uploaded=uploaded or published)
     return found + asset_problems(assets, version, commit, names)
 
 
@@ -238,17 +250,18 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--assets", type=Path, required=True, help="directory holding the zips and SHA256SUMS")
-    view = "gh release view --json tagName,isDraft,assets output; with --tag-commit"
+    view = "gh release view --json tagName,isDraft,isImmutable,assets output; with --tag-commit"
     parser.add_argument("--release", type=Path, help=view)
     parser.add_argument("--tag-commit", help="commit the release tag points at; with --release")
-    parser.add_argument("--uploaded", action="store_true", help="the draft must hold the assets with their digests")
+    parser.add_argument("--uploaded", action="store_true", help="the release must hold the assets with their digests")
+    parser.add_argument("--published", action="store_true", help="as --uploaded, on a published immutable release")
     parser.add_argument("--version", required=True, help="release version")
     parser.add_argument("--commit", required=True, help="authorized source commit")
     args = parser.parse_args(argv)
     if (args.release is None) != (args.tag_commit is None):
         parser.error("give --release and --tag-commit together, or neither for an assets-only check")
-    if args.uploaded and args.release is None:
-        parser.error("--uploaded needs --release")
+    if (args.uploaded or args.published) and args.release is None:
+        parser.error("--uploaded and --published need --release")
     release = None
     if args.release is not None:
         try:
@@ -259,7 +272,14 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
         if not isinstance(release, dict):
             release = {}
     found = problems(
-        args.assets, release, args.tag_commit, args.version, args.commit, runtimes(root), uploaded=args.uploaded
+        args.assets,
+        release,
+        args.tag_commit,
+        args.version,
+        args.commit,
+        runtimes(root),
+        uploaded=args.uploaded,
+        published=args.published,
     )
     for line in found:
         print(line)
