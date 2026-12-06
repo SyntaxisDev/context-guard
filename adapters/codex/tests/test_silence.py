@@ -113,3 +113,25 @@ class SilenceTests(harness.RuntimeHookCase):
         self.assertIn(f"agent {self.driver.agent}", note)
         self.assertIn("agent other-child", note)
         self.assertEqual(sum(e["event"] == "subagent_silent" for e in self.logged()), 2)
+
+    def test_omitted_note_is_not_marked_or_logged_and_arrives_when_it_fits(self) -> None:
+        self.fire("leaf", 100)
+        config = hooks.load_config(self.home, {})
+        config["context_budget"]["note_bytes"] = 10
+        with mock.patch.object(hooks, "load_config", return_value=config):
+            self.assertEqual(self.text(self.fire("tool", 701)), "")
+        self.assertFalse(any(e["event"] == "subagent_silent" for e in self.logged()))
+        self.assertIn("has been silent", self.text(self.fire("tool", 702)))
+        self.assertEqual(self.text(self.fire("tool", 703)), "")
+        self.assertEqual(sum(e["event"] == "subagent_silent" for e in self.logged()), 1)
+
+    def test_response_failure_or_undelivered_response_consumes_nothing(self) -> None:
+        self.fire("leaf", 100)
+        for failing in (
+            mock.patch.object(hooks, "respond", side_effect=ValueError("bad")),
+            mock.patch.object(hooks, "respond", return_value={}),
+        ):
+            with failing:
+                self.assertEqual(self.fire("tool", 701), {})
+        self.assertFalse(any(e["event"] == "subagent_silent" for e in self.logged()))
+        self.assertIn("has been silent", self.text(self.fire("tool", 702)))

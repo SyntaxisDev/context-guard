@@ -8,7 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
-from core import config, install, kit, policy
+from core import build_info, config, install, kit, policy
 from core.observation import COMPACT, CONTEXT, SESSION, Decision, Observation
 
 
@@ -38,7 +38,8 @@ class RepoCase(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", name)
 
     def manifest(self, source: Path | None = None) -> dict:
-        return {"runtime": kit.KIT_RUNTIME, **kit.provenance(source or self.repo)}
+        source = source or self.repo
+        return {"runtime": kit.KIT_RUNTIME, "source": str(source), **build_info.identify(source)}
 
 
 class KitStalenessTests(RepoCase):
@@ -79,7 +80,7 @@ class KitStalenessTests(RepoCase):
         plain.mkdir()
         self.assertIsNone(kit.staleness(self.root, {"source": str(plain), "commit": "a" * 40}))
         self.assertIsNone(kit.staleness(self.root, {"source": str(self.root / "gone"), "commit": "a" * 40}))
-        self.assertNotIn("commit", kit.provenance(plain))
+        self.assertIsNone(build_info.identify(plain)["commit"])
 
     def test_session_start_adds_the_line_but_compaction_does_not(self) -> None:
         home = self.root / "home"
@@ -92,7 +93,8 @@ class KitStalenessTests(RepoCase):
         ctx = policy.Context(cfg, config.handoff_dir(cfg, home), home)
 
         def decide(event: str) -> Decision:
-            return policy.decide(Observation("test", "s", event), {}, ctx)
+            obs = Observation("test", "s", event)
+            return policy.composed(obs, policy.decide(obs, {}, ctx), 9000, policy.NO_CONTRIBUTION)[0]
 
         session = decide(SESSION)
         self.assertEqual(session.kind, CONTEXT)
@@ -124,7 +126,8 @@ class KitAutoUpdateTests(RepoCase):
         cfg = config.load_config(config.sources_for("test", self.home, None), {})
         cfg["kit_check"]["auto_update"] = auto_update
         ctx = policy.Context(cfg, config.handoff_dir(cfg, self.home), self.home)
-        return policy.decide(Observation("test", "s", SESSION), {}, ctx).message
+        obs = Observation("test", "s", SESSION)
+        return policy.composed(obs, policy.decide(obs, {}, ctx), 9000, policy.NO_CONTRIBUTION)[0].message
 
     def wait_for_calls(self) -> str:
         deadline = time.monotonic() + 10

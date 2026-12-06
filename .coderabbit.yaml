@@ -1,11 +1,13 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Review lifecycle: AGENTS.md "CodeRabbit review". One automatic review per non-draft PR
+# targeting the default branch; later reviews only on request (@coderabbitai review / full review).
 language: en-GB
 reviews:
   profile: chill
-  request_changes_workflow: false
   high_level_summary: true
   auto_review:
     enabled: true
+    auto_incremental_review: false
     drafts: false
   path_filters:
     - "!tests/fixtures/**"
@@ -25,40 +27,78 @@ reviews:
         justifies. Recommend the smallest change that fits the existing architecture, citing the
         relevant rule or example. Distinguish accepted requirements from proposals and personal
         preferences.
+        Support each finding with its concrete consequence (a failure scenario or the contract or
+        rule it breaks) and rank it by that consequence. Do not reopen a point the PR discussion
+        already settled with evidence unless new commits or new evidence change it. In a stacked
+        PR, review only the diff against the PR's base branch; parent-branch changes are out of
+        scope.
     - path: "core/**"
       instructions: >-
         Runtime-neutral: never import an adapter or name, discover or hard-code a runtime home,
         executable or database; paths arrive as arguments. Python 3.14+, standard library only.
     - path: "adapters/**"
       instructions: >-
-        Runtime parity: a feature or fix ships for every registered runtime, or the gap and its
-        reason are documented in docs/<runtime>.md. Telemetry failures fail open; runner command
-        validation fails closed; hooks finish within their deadline and pass on overrun. An
-        adapter never reads another runtime's home.
-    - path: "{cli.py,core/install*.py,core/kit.py,adapters/*/plugin.py}"
+        Thin native adapters: translate payloads and responses and supply runtime mechanisms;
+        shared behaviour belongs in core/ or content/. Runtime parity: a feature or fix ships for
+        every registered runtime, or the runtime declares the gap (kind, reason, docs link) in
+        adapters/<runtime>/adapter.py and explains it in docs/<runtime>.md (see
+        docs/feature-registry.md). Telemetry failures fail open; runner command validation fails
+        closed; hooks finish within their deadline and pass on overrun. An adapter never reads
+        another runtime's home.
+    - path: "{core/compose.py,core/policy.py,core/state.py,adapters/*/hooks.py}"
+      instructions: >-
+        Keep three guarantees distinct (docs/architecture.md "Context composition" and
+        "Verification"). Composition: every response is built once within its byte capacity and
+        items are whole or absent. State settlement: in-state markers are set before the save that
+        commits the deadline; external settlement and delivery events run only after that save and
+        only for a response that delivers context; omitted items stay eligible and a pass consumes
+        nothing. Native transport: whether the runtime hands the response to the model is outside
+        the offline guarantee and needs live or recorded native evidence. Flag code, tests or docs
+        that let evidence for one stand in for another.
+    - path: "{cli.py,core/install*.py,core/kit.py,adapters/*/plugin.py,adapters/*/access.py,adapters/*/agents.py,adapters/*/hooks_install.py}"
       instructions: >-
         Installers preserve unrelated hooks, settings and user edits, use manifests for
         replacement and retirement, report conflicts and keep backups. Dry runs write nothing.
         Never write or bypass runtime hook trust.
+    - path: "{core/build_info.py,core/package.py,scripts/build_release.py,.github/workflows/release.yml,pyproject.toml}"
+      instructions: >-
+        Release identity contract (docs/distribution.md "Versions and build identity" and
+        "Releases"): project.version is the only authored version; build-info.json and the kit
+        manifest carry version, commit, dirty and provenance without timestamps, so one source
+        packages to the same bytes; dirty covers every shipped input, including ignored files; a
+        revision is never derived from anything but the source's own work tree or an explicit
+        declaration; release builds refuse missing, dirty, mismatched or mixed-commit identity
+        before writing any zip, and zips are byte-reproducible. Flag code or docs that claim
+        release guarantees beyond this contract.
     - path: "tests/**"
       instructions: >-
-        Tests assert observable contracts or distinct failure modes, not helper structure, and
-        never touch live runtime homes (use --home with a temporary directory). Conformance
-        assertions must not be weakened, skipped or marked expected-failure to make results green.
-        Fixtures come only from scripts/record_payloads.py.
+        Tests assert observable contracts or distinct failure modes, not helper structure or the
+        wording of prose, and never touch live runtime homes (use --home with a temporary
+        directory). Flag redundant or low-value tests as well as missing ones, in proportion to
+        the risk. Conformance assertions must not be weakened, skipped or marked expected-failure
+        to make results green. Fixtures come from scripts/record_payloads.py; a hand-written
+        payload is acceptable only for a case no runtime has produced. An offline replay proves
+        response construction, not native delivery or model compliance.
     - path: "{content/**,docs/**,README.md,AGENTS.md}"
       instructions: >-
-        Docs and shipped text state the current contract only: no change history, proposals,
-        measurements of past runs or personal paths. Shared policy text must hold for every
-        runtime; runtime-specific wording goes through adapter mapping placeholders.
+        Docs of implemented behaviour and shipped text state the current contract only: no change
+        history, proposals, run reports or personal paths. Recorded native limits and observations
+        that support a contract are kept with their runtime version and the kind of evidence.
+        docs/direction.md is the exception for intent: it may state intended capabilities and
+        strategic priorities when each is explicitly distinguished from implemented behaviour, but
+        not unresolved proposals, detailed implementation plans or actionable backlogs. Shared
+        policy text must hold for every runtime; runtime-specific wording goes through adapter
+        mapping placeholders.
   pre_merge_checks:
     custom_checks:
       - name: "Runtime parity"
         mode: "warning"
         instructions: >-
-          Pass when every behaviour change in core/, content/ or one adapter is either applied to
-          every adapter under adapters/ or the PR documents the runtime gap and its reason in the
-          affected docs/<runtime>.md. Fail otherwise, naming the missing runtimes.
+          Pass when every new or changed capability or fix that depends on adapter wiring is
+          implemented in every adapter under adapters/, or each runtime without it declares the gap
+          in adapters/<runtime>/adapter.py and documents its reason in docs/<runtime>.md. Changes
+          confined to shared core/ or content/ behaviour that needs no adapter wiring pass. Fail
+          otherwise, naming the missing runtimes.
       - name: "Live artifacts only"
         mode: "warning"
         instructions: >-

@@ -21,7 +21,7 @@ from types import ModuleType
 from typing import TextIO
 
 from adapters.registry import discover
-from core import config, events, install, kit, package
+from core import build_info, config, events, install, kit, package
 from core.install_spec import InstallSpec
 from core.state import read_json
 
@@ -224,7 +224,7 @@ def install_plans(ctx: Context, specs: dict[str, InstallSpec], *, force: bool) -
     Returns:
         The kit plan first, then one plan per runtime.
     """
-    extra = {"version": kit.source_version(ctx.source), **kit.provenance(ctx.source)}
+    extra = {"source": str(ctx.source), **build_info.identify(ctx.source)}
     plans = [install.plan(kit_spec(ctx), ctx.manifest(kit.KIT_RUNTIME), force=force, extra=extra)]
     plans += [install.plan(spec, ctx.manifest(rt), force=force) for rt, spec in specs.items()]
     return plans
@@ -462,18 +462,18 @@ def runtime_status(ctx: Context, runtime: str) -> str:
 
 
 def kit_source_lines(manifest: dict) -> list[str]:
-    """Describe the kit's source checkout and whether it moved on.
+    """Describe the kit's source checkout, its build identity and whether the checkout moved on.
 
     Args:
-        manifest: The kit manifest.
+        manifest: The kit manifest; a manifest without `dirty` or `provenance` reports unknown.
 
     Returns:
         One line, or none when no source is recorded.
     """
-    source, commit = manifest.get("source"), manifest.get("commit")
+    source = manifest.get("source")
     if not source:
         return []
-    line = f"[kit] source {source}, commit {commit[:8] if commit else 'unknown'}"
+    line = f"[kit] source {source}, {build_info.describe(manifest)}"
     found = kit.behind(manifest)
     if found is not None:
         line += f"; behind: repo at {found[2][:8]}"
@@ -554,7 +554,7 @@ def check_setting(schema: dict, section: str, key: str, value: object) -> None:
         value: The parsed value.
 
     Raises:
-        CliError: The section or key is unknown, or the value has the wrong type.
+        CliError: The section or key is unknown, or the value has the wrong type or is below its minimum.
     """
     known = schema.get(section)
     if not isinstance(known, dict):
@@ -565,6 +565,9 @@ def check_setting(schema: dict, section: str, key: str, value: object) -> None:
         raise CliError(msg)
     if key in known and not config.valid_override(value, known[key]):
         msg = f"{section}.{key} expects {type(known[key]).__name__}, got {value!r}"
+        raise CliError(msg)
+    if config.below_minimum(section, key, value):
+        msg = f"{section}.{key} must be at least {config.minimum(section, key)}, got {value!r}"
         raise CliError(msg)
 
 
@@ -631,7 +634,14 @@ def package_config(ctx: Context, runtime: str, overrides: dict) -> dict:
 
 
 def package_runtime(
-    ctx: Context, runtime: str, out: Path, marketplace: str | None, overrides: dict, *, dry_run: bool
+    ctx: Context,
+    runtime: str,
+    out: Path,
+    marketplace: str | None,
+    overrides: dict,
+    identity: dict,
+    *,
+    dry_run: bool,
 ) -> None:
     """Render one runtime's plugin into the output directory.
 
@@ -641,6 +651,7 @@ def package_runtime(
         out: This runtime's package output directory; the plugin and listing go below it.
         marketplace: Name of a marketplace listing to write as well, or None.
         overrides: Settings baked into the package.
+        identity: The build identity recorded in the package.
         dry_run: Whether to plan and validate without writing.
 
     Raises:
@@ -654,7 +665,7 @@ def package_runtime(
         raise CliError(msg) from exc
     try:
         spec = build(package_config(ctx, runtime, overrides))
-        files = package.plan(ctx.source, runtime, spec, overrides)
+        files = package.plan(ctx.source, runtime, spec, overrides, identity=identity)
     except ValueError as exc:
         msg = f"{runtime}: cannot render the package: {exc}"
         raise CliError(msg) from exc
@@ -662,7 +673,8 @@ def package_runtime(
     target = package.plugin_dir(out, spec)
     if dry_run:
         ctx.say(
-            f"[{runtime}] would package {spec.name} {spec.manifest.get('version')} ({len(files)} files) at {target}",
+            f"[{runtime}] would package {spec.name} {spec.manifest.get('version')} ({len(files)} files, "
+            f"{build_info.describe(identity)}) at {target}",
             *([f"[{runtime}] would list it in {out / listing[0]}"] if listing else []),
         )
         return
@@ -671,7 +683,8 @@ def package_runtime(
     except package.PackageError as exc:
         raise CliError(str(exc)) from exc
     ctx.say(
-        f"[{runtime}] packaged {spec.name} {spec.manifest.get('version')} ({len(files)} files) at {target}",
+        f"[{runtime}] packaged {spec.name} {spec.manifest.get('version')} ({len(files)} files, "
+        f"{build_info.describe(identity)}) at {target}",
         *([f"[{runtime}] marketplace {written.get('name')}: {out / listing[0]}"] if written is not None else []),
     )
 
@@ -709,21 +722,26 @@ def cmd_package(ctx: Context, runtimes: tuple[str, ...], args: argparse.Namespac
     Args:
         ctx: The command context.
         runtimes: The runtimes to package.
-        args: The parsed arguments, for runtime, out, marketplace, settings and dry_run.
+        args: The parsed arguments, for runtime, out, marketplace, settings, source_revision and dry_run.
 
     Returns:
         EXIT_OK.
 
     Raises:
-        CliError: `--out` is missing.
+        CliError: `--out` is missing, or `--source-revision` is malformed or contradicts the
+            checkout's HEAD.
     """
     if args.out is None:
         msg = "package needs --out DIR"
         raise CliError(msg)
     overrides = setting_updates(ctx, args.settings)
+    try:
+        identity = build_info.identify(ctx.source, args.source_revision)
+    except build_info.BuildInfoError as exc:
+        raise CliError(str(exc)) from exc
     out = args.out.expanduser().absolute()
     for runtime in packaged_runtimes(ctx, runtimes, every="all" in args.runtime):
-        package_runtime(ctx, runtime, out / runtime, args.marketplace, overrides, dry_run=args.dry_run)
+        package_runtime(ctx, runtime, out / runtime, args.marketplace, overrides, identity, dry_run=args.dry_run)
     if args.dry_run:
         ctx.say("Dry run: nothing was written.")
     return EXIT_OK
@@ -782,6 +800,11 @@ def parser() -> argparse.ArgumentParser:
     )
     result.add_argument("--out", type=Path, help="package: directory to render <DIR>/<runtime>/ plugins into")
     result.add_argument("--marketplace", metavar="NAME", help="package: also write a marketplace listing")
+    result.add_argument(
+        "--source-revision",
+        metavar="SHA",
+        help="package: full commit hash of a source tree without git metadata; in a git checkout it must equal HEAD",
+    )
     return result
 
 

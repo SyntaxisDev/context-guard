@@ -2,21 +2,24 @@
 
 import io
 import json
+import os
 import re
 import shlex
 import sys
 import tempfile
+import time
 import tomllib
 import unittest
 from pathlib import Path
 
 import cli
 from adapters.genie import access, agents, hooks, mapping, plugin
-from core import install, kit, package, render
+from core import compose, install, kit, package, render
 from tests import harness
 
 ROOT = Path(__file__).resolve().parents[3]
-FENCED_COMMAND = re.compile(r"```sh\n(.+)\n```")
+AGENTS_COMMAND = re.compile(r"`(sh \"[^`\"]+\" adapters/genie/agents\.py install)`")
+AGENTS_MARK = "adapters/genie/agents.py install"
 
 
 def run_cli(*argv: str) -> tuple[int, str]:
@@ -134,7 +137,7 @@ class LayoutTests(PluginTestCase):
 
     def test_package_ships_skills_role_briefs_and_policies_but_no_agents(self) -> None:
         root = self.build()
-        self.assertEqual([p.name for p in (root / plugin.SKILLS_DIR).iterdir()], ["handoff"])
+        self.assertEqual({p.name for p in (root / plugin.SKILLS_DIR).iterdir()}, {"delegation", "handoff"})
         self.assertEqual(
             sorted(p.name for p in (root / plugin.ROLES_DIR).iterdir()),
             sorted(f"{role}.md" for role in render.load_roles()),
@@ -154,12 +157,19 @@ class LayoutTests(PluginTestCase):
             with self.subTest(path=str(path.relative_to(root))):
                 self.assertIsNone(render.TOKEN.search(path.read_text()))
 
+    def test_roleless_policy_expanded_to_a_long_plugin_root_fits_the_injection_limits(self) -> None:
+        roleless = (self.build() / plugin.ROLELESS_POLICY_FILE).read_text()
+        capacity = hooks.load_config(Path("/nonexistent"), {})["context_budget"]["session_bytes"]
+        expanded = roleless.replace(plugin.ROOT_TOKEN, "r" * plugin.ROOT_ALLOWANCE_BYTES)
+        self.assertLessEqual(len(expanded.encode()), 5_000)
+        self.assertLessEqual(len(expanded.encode()) + 1_500, capacity)
+
     def test_roleless_policy_spawns_the_default_agent_with_the_role_brief(self) -> None:
         root = self.build()
         roleless = (root / plugin.ROLELESS_POLICY_FILE).read_text()
         self.assertIn(f"{plugin.ROOT_TOKEN}/{plugin.ROLES_DIR}/<role>.md", roleless)
         self.assertIn("omit `agent_type`", roleless)
-        self.assertIn(plugin.AGENTS_COMMAND, roleless)
+        self.assertNotIn("agents.py", roleless)
         self.assertIn("| `scout` | read and search only | shell, edit files", roleless)
         named = (root / plugin.POLICY_FILE).read_text()
         self.assertIn("as `agent_type`", named)
@@ -203,13 +213,17 @@ class SessionStartTests(PackagedSessionCase):
 
     def test_without_agent_tomls_the_roleless_policy_names_the_absolute_install_command(self) -> None:
         context = self.session_context()
+        roleless = (
+            (self.root / plugin.ROLELESS_POLICY_FILE).read_text().replace(plugin.ROOT_TOKEN, str(self.root)).rstrip()
+        )
+        self.assertIn(roleless, context)
         self.assertIn(f"`{self.root}/{plugin.ROLES_DIR}/<role>.md`", context)
         self.assertNotIn(plugin.ROOT_TOKEN, context)
-        [command] = FENCED_COMMAND.findall(context)
+        [command] = AGENTS_COMMAND.findall(context)
         self.assertEqual(shlex.split(command)[:2], ["sh", f"{self.root}/{package.LAUNCHER}"])
 
     def test_the_install_command_installs_the_agents_and_switches_the_policy(self) -> None:
-        [command] = FENCED_COMMAND.findall(self.session_context())
+        [command] = AGENTS_COMMAND.findall(self.session_context())
         result = harness.run_hook(command, "", self.home, self.project, self.env)
         self.assertEqual(result.returncode, agents.EXIT_OK, result.stderr)
         self.assertEqual(
@@ -217,22 +231,71 @@ class SessionStartTests(PackagedSessionCase):
             sorted(f"{role}.toml" for role in render.load_roles()),
         )
         context = self.session_context()
-        self.assertIn("as `agent_type`", context)
-        self.assertNotIn("Named subagents", context)
+        self.assertIn((self.root / plugin.POLICY_FILE).read_text().rstrip(), context)
+        self.assertIn("`delegation` skill", context)
+        self.assertNotIn("omit `agent_type`", context)
 
     def test_a_missing_role_toml_keeps_the_roleless_policy(self) -> None:
         environ = {"GENIE_HOME": str(self.genie_home)}
         self.assertEqual(agents.main(["install", "--home", str(self.home)], environ, io.StringIO()), agents.EXIT_OK)
         (self.genie_home / "agents" / "scout.toml").unlink()
-        self.assertIn("Named subagents", self.session_context())
+        self.assertIn("omit `agent_type`", self.session_context())
 
     def test_without_agents_the_first_main_session_offers_them_once_and_records_the_offer(self) -> None:
         marker = install.offer_marker(
             self.home, mapping.install_identity(self.home, mapping.PLUGIN_AGENTS, {"GENIE_HOME": str(self.genie_home)})
         )
-        self.assertIn(hooks.AGENTS_OFFER, self.session_context())
+        self.assertIn(AGENTS_MARK, self.session_context())
         self.assertTrue(marker.is_file())
-        self.assertNotIn(hooks.AGENTS_OFFER, self.session_context())
+        self.assertNotIn(AGENTS_MARK, self.session_context())
+
+    def seed_handoffs(self, count: int, title: str = "Task") -> None:
+        (self.project / ".git").mkdir(exist_ok=True)
+        store = self.home / ".context-guard" / "handoffs"
+        store.mkdir(parents=True, exist_ok=True)
+        for path in store.iterdir():
+            path.unlink()
+        for index in range(count):
+            path = store / f"task-{index:016x}.md"
+            path.write_text(f"# {title} {index} {'x' * 70}\nStatus: open\nWorkspace: {self.project}\n")
+            # Distinct times rank later tasks first; equal times would fall back to directory order.
+            stamp = time.time() - count + index
+            os.utime(path, (stamp, stamp))
+
+    def test_offers_follow_the_listing_and_every_variant_fits_the_session_capacity(self) -> None:
+        capacity = hooks.load_config(self.home, {})["context_budget"]["session_bytes"]
+        self.seed_handoffs(1, "Listed")
+        roleless = self.session_context()
+        self.assertLessEqual(len(roleless.encode()), capacity)
+        self.assertIn("Listed 0", roleless)
+        self.assertLess(roleless.find("Listed 0"), roleless.find(AGENTS_MARK))
+        self.assertLess(roleless.find(AGENTS_MARK), roleless.find("adapters/genie/access.py install"))
+        [command] = AGENTS_COMMAND.findall(roleless)
+        result = harness.run_hook(command, "", self.home, self.project, self.env)
+        self.assertEqual(result.returncode, agents.EXIT_OK, result.stderr)
+        named = self.session_context()
+        self.assertLessEqual(len(named.encode()), capacity)
+
+    def test_offers_that_do_not_fit_are_not_recorded_and_arrive_when_they_do(self) -> None:
+        self.seed_handoffs(80)
+        environ = {"GENIE_HOME": str(self.genie_home)}
+        markers = [
+            install.offer_marker(self.home, mapping.install_identity(self.home, name, environ))
+            for name in (mapping.PLUGIN_AGENTS, mapping.PLUGIN_ACCESS)
+        ]
+        # Listing every seeded handoff overfills the minimum capacity, whatever the temporary path length.
+        config = self.home / ".context-guard" / "config.json"
+        budget = {"session_bytes": compose.MIN_SESSION_BYTES}
+        config.write_text(json.dumps({"context_budget": budget, "handoff_list": {"limit": 80}}))
+        crowded = self.session_context()
+        self.assertLessEqual(len(crowded.encode()), compose.MIN_SESSION_BYTES)
+        self.assertIn("Task 79", crowded)
+        self.assertNotIn("Task 0 ", crowded)
+        self.assertNotIn(AGENTS_MARK, crowded)
+        self.assertFalse(any(marker.exists() for marker in markers))
+        self.seed_handoffs(1)
+        self.assertIn(AGENTS_MARK, self.session_context())
+        self.assertTrue(all(marker.exists() for marker in markers))
 
     def test_an_existing_offer_marker_or_install_manifest_suppresses_the_offer(self) -> None:
         for path in (
@@ -251,13 +314,13 @@ class SessionStartTests(PackagedSessionCase):
             with self.subTest(path=path.relative_to(self.home)):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("{}")
-                self.assertNotIn(hooks.AGENTS_OFFER, self.session_context())
+                self.assertNotIn(AGENTS_MARK, self.session_context())
                 path.unlink()
 
     def test_installed_agents_get_no_offer(self) -> None:
         environ = {"GENIE_HOME": str(self.genie_home)}
         self.assertEqual(agents.main(["install", "--home", str(self.home)], environ, io.StringIO()), agents.EXIT_OK)
-        self.assertNotIn(hooks.AGENTS_OFFER, self.session_context())
+        self.assertNotIn(AGENTS_MARK, self.session_context())
 
 
 class HandoffAccessTests(PackagedSessionCase):

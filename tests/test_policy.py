@@ -1,12 +1,15 @@
 """Policy contracts: dynamic tiers, once-per-tier, resend, leaf mode and refresh timing."""
 
+import json
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
-from core import config, deadline, events, handoffs, policy
+from core import compose, config, deadline, events, handoffs, hook, policy
 from core.observation import Decision, Observation, ToolUse
+
+KIT = Path(__file__).resolve().parent.parent
 
 
 class PolicyFixture(unittest.TestCase):
@@ -356,8 +359,8 @@ class EventTests(PolicyFixture):
 
     def test_evaluate_persists_state_and_appends_events(self) -> None:
         obs = self.observe("prompt", 270_000, prompt="ship")
-        self.assertEqual(policy.evaluate(obs, self.config, self.home).kind, "block")
-        self.assertEqual(policy.evaluate(obs, self.config, self.home).kind, "pass")
+        self.assertEqual(policy.evaluate(obs, self.config, self.home)[0].kind, "block")
+        self.assertEqual(policy.evaluate(obs, self.config, self.home)[0].kind, "pass")
         log = config.state_dir(self.config, self.home, "test") / events.EVENTS_FILE
         self.assertEqual(
             [entry["event"] for entry in events.read(log)],
@@ -369,7 +372,7 @@ class EventTests(PolicyFixture):
         log = config.state_dir(self.config, self.home, "test") / events.EVENTS_FILE
 
         def work() -> Decision:
-            decision = policy.evaluate(obs, self.config, self.home)
+            decision, _ = policy.evaluate(obs, self.config, self.home)
             time.sleep(1.2)
             return decision
 
@@ -386,7 +389,81 @@ class EventTests(PolicyFixture):
         )
         self.assertEqual(result, "fallback")
         self.assertEqual(list(directory.glob("*.json")), [])
-        self.assertEqual(policy.evaluate(obs, self.config, self.home).kind, "block")
+        self.assertEqual(policy.evaluate(obs, self.config, self.home)[0].kind, "block")
+
+    def contribution(self, calls: list[str]) -> policy.Contribution:
+        def mark(selected: frozenset[str], state: dict) -> None:
+            calls.append(f"mark:{sorted(selected)}")
+            state.setdefault("adapter", {})["marked"] = sorted(selected)
+
+        def settle(selected: frozenset[str]) -> None:
+            saved = list(config.state_dir(self.config, self.home, "test").glob("*.json"))
+            calls.append(f"settle:{sorted(selected)}:saved={bool(saved)}")
+
+        items = (compose.Item(compose.NOTICE, "fits", "a"), compose.Item(compose.NOTICE, "x" * 5000, "b"))
+        return policy.Contribution(items=items, mark=mark, settle=settle)
+
+    def test_only_emitted_keys_are_marked_in_state_and_settled_after_the_save(self) -> None:
+        calls: list[str] = []
+        obs = self.observe("tool", 1000)
+        delivery = policy.Delivery(lambda decision: {"text": decision.message}, lambda response: bool(response["text"]))
+        decision, response = policy.evaluate(
+            obs, self.config, self.home, delivery=delivery, contribute=lambda _obs, _state: self.contribution(calls)
+        )
+        self.assertEqual((decision.kind, response), ("note", {"text": "fits"}))
+        self.assertEqual(calls, ["mark:['a']", "settle:['a']:saved=True"])
+        [path] = config.state_dir(self.config, self.home, "test").glob("*.json")
+        self.assertEqual(json.loads(path.read_text())["adapter"]["marked"], ["a"])
+
+    def test_undelivered_failed_or_expired_responses_consume_nothing(self) -> None:
+        obs = self.observe("tool", 1000)
+        directory = config.state_dir(self.config, self.home, "test")
+
+        def failing(_decision: Decision) -> dict:
+            msg = "construction failed"
+            raise ValueError(msg)
+
+        for name, delivery, seconds in (
+            ("undelivered", policy.Delivery(lambda _decision: {}, lambda _response: False), None),
+            ("respond error", policy.Delivery(failing, lambda _response: True), None),
+            ("deadline", policy.Delivery(lambda _decision: {"x": 1}, lambda _response: True), 0.01),
+        ):
+            with self.subTest(name):
+                calls: list[str] = []
+
+                def run(delivery: policy.Delivery = delivery, calls: list[str] = calls) -> object:
+                    return policy.evaluate(
+                        obs,
+                        self.config,
+                        self.home,
+                        delivery=delivery,
+                        contribute=lambda _o, _s: self.contribution(calls),
+                    )
+
+                if name == "respond error":
+                    self.assertEqual(deadline.run_within(lambda: hook.guarded(KIT, run, {}, {}), "fallback"), {})
+                elif seconds is not None:
+                    self.assertEqual(deadline.run_within(run, "fallback", seconds=seconds), "fallback")
+                else:
+                    run()
+                self.assertEqual([call for call in calls if call.startswith("settle")], [])
+                for path in directory.glob("*.json"):
+                    self.assertNotIn("marked", json.loads(path.read_text()).get("adapter", {}))
+
+    def test_mandatory_overflow_emits_everything_mandatory_selects_nothing_and_is_logged(self) -> None:
+        calls: list[str] = []
+        obs = self.observe("session", cwd=str(self.home))
+        delivery = policy.Delivery(lambda decision: {"text": decision.message}, lambda _response: True)
+        text = "P" * (self.config["context_budget"]["session_bytes"] + 1)
+        decision, _ = policy.evaluate(
+            obs, self.config, self.home, text, delivery=delivery, contribute=lambda _o, _s: self.contribution(calls)
+        )
+        self.assertEqual(decision.message, text)
+        self.assertEqual(calls, ["mark:[]", "settle:[]:saved=True"])
+        log = config.state_dir(self.config, self.home, "test") / events.EVENTS_FILE
+        [overflow] = [entry for entry in events.read(log) if entry["event"] == "context_overflow"]
+        self.assertEqual(overflow["detail"]["capacity"], self.config["context_budget"]["session_bytes"])
+        self.assertEqual(overflow["detail"]["omitted"], 2)
 
     def test_invalid_observations_raise_explicitly(self) -> None:
         for fields in (

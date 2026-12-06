@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 from core import config as config_mod, deadline, policy, state as state_mod
-from core.observation import COMPACT, SESSION, Decision, Observation
+from core.observation import BLOCK, COMPACT, SESSION, Decision, Observation
 from core.runner import service
 from core.runner.provider import INTERNAL_ENV
 
@@ -65,21 +65,23 @@ def evaluate(
     respond: Callable[[Decision], dict],
     delivered: Callable[[dict], bool],
     session_text: Callable[[], str] = str,
-    carry: Callable[[Decision], Decision] | None = None,
-    adjust: Callable[[Decision, dict], Decision] | None = None,
+    contribute: Callable[[Observation, dict], policy.Contribution] | None = None,
+    hold: Callable[[Decision, dict], None] | None = None,
 ) -> dict:
-    """Prune on session start, route, evaluate policy, render, and log a note the response delivered.
+    """Prune on session start, route, then decide, compose and answer in the policy transaction.
 
     Args:
         obs: The observation from the adapter's payload.
         config: Loaded configuration.
         home: Home directory the hook acts on.
         services: Builds the runner services; called only when routing applies.
-        respond: Renders a decision as the native response.
+        respond: Renders a composed decision as the native response, without side effects.
         delivered: Tells whether a native response hands the decision's message to the model.
-        session_text: Produces the policy text for session and compaction context in main sessions.
-        carry: Adjusts the decision before it is rendered; None renders it unchanged.
-        adjust: Adjusts decision and state together before the policy transaction commits.
+        session_text: Produces the policy text for session and compaction context in main sessions;
+            pure, with no offers or side effects.
+        contribute: Reads the locked session state and returns the adapter's context contribution.
+        hold: Changes the locked state for the composed decision, before the transaction commits; it cannot
+            change the decision.
 
     Returns:
         The native response.
@@ -90,11 +92,17 @@ def evaluate(
         text = session_text()
     routing = service.route(obs, config, services)
     if routing.blocked:
-        return respond(service.combine(Decision(), routing))
-    decision = service.combine(policy.evaluate(obs, config, home, text, adjust), routing)
-    response = respond(carry(decision) if carry else decision)
-    if delivered(response):
-        policy.log_delivered(obs, decision, config, home)
+        return respond(Decision(BLOCK, routing.message))
+    _, response = policy.evaluate(
+        obs,
+        config,
+        home,
+        text,
+        delivery=policy.Delivery(respond, delivered),
+        routing=service.contribution(routing),
+        contribute=contribute,
+        hold=hold,
+    )
     return response
 
 

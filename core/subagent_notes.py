@@ -4,7 +4,10 @@ from pathlib import Path
 
 from core.config import valid_text
 
-RECOVERY = "It may have died or be stuck: check its progress file and transcript; cancel its jobs before re-spawning."
+RECOVERY = (
+    "Check its progress file and transcript; it may still be running. Do not ping or resume a running agent. "
+    "Cancel unwanted jobs before replacing it; use the `delegation` skill for recovery."
+)
 
 
 def subject(role: object, agent: object) -> str:

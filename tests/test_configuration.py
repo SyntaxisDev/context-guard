@@ -48,6 +48,15 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(other["policy"]["d"], 40)
         self.assertEqual(config.load_config(self.sources(defaults, None, "claude"), {})["policy"]["b"], 1)
 
+    def test_capacities_below_their_minimum_are_ignored_at_load(self) -> None:
+        defaults = self.write("defaults.json", {"context_budget": {"session_bytes": 9000, "note_bytes": 2000}})
+        self.write("user.json", {"context_budget": {"session_bytes": 100, "note_bytes": 3000}})
+        loaded = config.load_config(self.sources(defaults), {"CONTEXT_GUARD_CONTEXT_BUDGET_NOTE_BYTES": "999"})
+        self.assertEqual(loaded["context_budget"], {"session_bytes": 9000, "note_bytes": 3000})
+        minimum = str(config.minimum("context_budget", "session_bytes"))
+        loaded = config.load_config(self.sources(defaults), {"CONTEXT_GUARD_CONTEXT_BUDGET_SESSION_BYTES": minimum})
+        self.assertEqual(loaded["context_budget"]["session_bytes"], int(minimum))
+
     def test_hook_home_is_the_override_then_the_installed_kit_home_then_the_user_home(self) -> None:
         kit = self.root / "sandbox" / ".context-guard" / "kit"
         override = {"CONTEXT_GUARD_HOME": str(self.root / "elsewhere")}

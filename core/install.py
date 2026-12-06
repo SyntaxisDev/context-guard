@@ -40,6 +40,8 @@ DIFF_LINES = 40
 WRITE, REMOVE, REMOVE_TREE = "write", "remove", "remove-tree"
 SECTIONS = ("files", "merges", "edits")
 DIGEST = re.compile(r"[0-9a-f]{64}")
+# Build identity fields a kit manifest records (core.build_info); null means unknown.
+IDENTITY_FIELDS = {"commit": (str, type(None)), "dirty": (bool, type(None)), "provenance": (str,)}
 FORCE_HINT = "rerun with --force to replace it (a backup is kept)"
 STALE_KIT = "stale kit output"
 EMPTY_TEXTS = ("", "{}")
@@ -256,9 +258,10 @@ def read_manifest(path: Path) -> dict:
     """
     data = read_json(path)
     manifest = {
-        key: data[key]
-        for key in ("runtime", "installed_at", "version", "source", "commit")
-        if isinstance(data.get(key), str)
+        key: data[key] for key in ("runtime", "installed_at", "version", "source") if isinstance(data.get(key), str)
+    }
+    manifest |= {
+        key: data[key] for key, kinds in IDENTITY_FIELDS.items() if key in data and isinstance(data[key], kinds)
     }
     files = data.get("files") if isinstance(data.get("files"), dict) else {}
     manifest["files"] = {k: v for k, v in files.items() if isinstance(v, str) and DIGEST.fullmatch(v)}

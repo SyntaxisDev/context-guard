@@ -17,7 +17,7 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 | --- | --- |
 | Telemetry | Tail of the rollout JSONL from `transcript_path` (last `rollout.tail_bytes`, 2 MiB): latest `token_count.last_token_usage` and `model_context_window`. A later compaction record invalidates the count. Subagent rollouts are found by `agent_id` beside the parent date directory, including the adjacent days. Missing or changed telemetry fails open. |
 | Events | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop` in `$GENIE_HOME/hooks.json` (else `~/.genie/hooks.json`). The installer merges only context-guard handlers. `SubagentStop` validates and passes; see [Unsupported](#unsupported). |
-| Channel | Policy and handoff list through `SessionStart` `additionalContext`; prompt and tool notes through same-hook `additionalContext`; prompt blocks include `reason` and `systemMessage`; Stop refresh uses `decision: block` to continue. A compacted session is `SessionStart` with `source: compact`. |
+| Channel | Policy and handoff list through `SessionStart` `additionalContext`; prompt and tool notes through same-hook `additionalContext`; prompt blocks include `reason` and `systemMessage`; Stop refresh uses `decision: block` to continue. A compacted session is `SessionStart` with `source: compact`. Context is composed within `context_budget` (`session_bytes` for SessionStart and compact, `note_bytes` for prompt and tool notes), below the native check at the defaults (9000 and 2000); `session_bytes` above 24,000 bytes or `note_bytes` above 10,000 is not capped by configuration and spills as described next. Setup offers come after the handoff list and are recorded only when delivered. Genie checks each handler's context against 2,500 approximate tokens (UTF-8 bytes / 4, rounded up) and spills a larger one to a temporary file, giving the model only a head and tail preview and the path; the SessionStart handler sets `additionalContextLimit` (same unit) from `hook_output.session_context_limit` (6000, about 24,000 bytes). Measured on 0.3.0 against a local mock endpoint; the behaviour matches Codex. |
 | Agents | `$GENIE_HOME/agents/<role>.toml` (else `~/.genie/agents`), registered in a kit-owned `[agents.<role>]` section of `config.toml`. User tables and settings are preserved and uninstall reverses only the owned section. |
 | Capabilities | `features.shell_tool = false` is enforced for a role without shell. Write, network, MCP and git-push restrictions are advisory because subagents inherit the parent turn's sandbox and approvals. |
 | Per-spawn override | `spawn_agent` `model` and `reasoning_effort`; named roles use `agent_type` and `fork_turns: "none"`. Plugin users without installed role agents spawn the default agent with the packaged role brief. |
@@ -76,7 +76,7 @@ with `scripts/plugin_live.sh uninstall --only genie`.
 | --- | --- |
 | `.codex-plugin/plugin.json` | Genie plugin metadata, skills path, author and interface fields. Hooks are discovered from root `hooks.json`; the current Genie validator rejects a top-level `hooks` field. |
 | `hooks.json` | The five handler groups, each running `adapters/genie/hooks.py` through the packaged launcher. |
-| `skills/<name>/SKILL.md` | Rendered shipped skills; `install-context-guard` is omitted. |
+| `skills/<name>/SKILL.md` | Rendered `delegation` and `handoff` skills; `install-context-guard` is omitted. |
 | `policy/context-guard.md` | Policy for a home with all named role agents. |
 | `policy/context-guard-roleless.md` | Policy that spawns Genie's default agent with `roles/<role>.md` when named agents are absent. |
 | `roles/<role>.md` | Runtime-neutral role body plus advisory capability limits. |
@@ -99,7 +99,9 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/genie/agents.py install   #
 The command writes only role TOMLs under `$GENIE_HOME/agents`, records a `genie-agents` manifest,
 preserves edited or foreign files, and supports `--dry-run`, `--force` and `--home`. Without it,
 the packaged role-less policy provides the same responsibilities and tiers through the default
-agent. Verify a prompt creates `~/.context-guard/state/genie/events.jsonl` and `/hooks` shows the
+agent; the first main session offers the command once, as in Codex. Packaging checks the
+role-less policy as expanded with a 160-byte plugin root, so it stays within the 5000-byte
+policy ceiling. Verify a prompt creates `~/.context-guard/state/genie/events.jsonl` and `/hooks` shows the
 five trusted handlers.
 
 ## Unsupported
