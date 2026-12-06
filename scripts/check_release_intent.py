@@ -31,6 +31,8 @@ HEADER = re.compile(
     rf"(?P<type>{'|'.join(RELEASING + NON_RELEASING)})(?:\((?P<scope>[a-z0-9][a-z0-9._/-]*)\))?(?P<bang>!)?: \S.*"
 )
 BREAKING_FOOTER = re.compile(r"^BREAKING[ -]CHANGE: \S", re.MULTILINE)
+# Any `word[(scope)]!:` header, so a branch commit outside the strict title convention still counts.
+BREAKING_HEADER = re.compile(r"\w+(?:\([^)\n]*\))?!: ")
 # Release Please reads this footer case-insensitively anywhere in a commit body.
 RELEASE_AS = re.compile(r"^release-as:\s*v?(\S+)", re.MULTILINE | re.IGNORECASE)
 RELEASED_INPUTS = tuple(name for name in build_info.INPUTS if name != "pyproject.toml")
@@ -170,16 +172,15 @@ def release_as(message: str) -> set[str]:
 
 
 def breaking(message: str) -> bool:
-    """Tell whether a commit message declares a breaking change, whatever its header.
+    """Tell whether a commit message declares a breaking change, whatever its header's validity.
 
     Args:
         message: A commit message.
 
     Returns:
-        True for a `BREAKING CHANGE:` footer or a Conventional Commits header with `!`.
+        True for a `BREAKING CHANGE:` footer or a `<word>[(scope)]!: ` header.
     """
-    intent = parse(message)
-    return BREAKING_FOOTER.search(message) is not None or (intent is not None and intent.breaking)
+    return BREAKING_FOOTER.search(message) is not None or BREAKING_HEADER.match(message) is not None
 
 
 def carried_problems(message: str, commits: list[str]) -> list[str]:
@@ -219,8 +220,7 @@ def check_range(root: Path, base: str, head: str, message: str) -> list[str]:
         One problem per line.
     """
     commits = [
-        git(root, "log", "-1", "--format=%B", commit)
-        for commit in git(root, "rev-list", "--no-merges", f"{base}..{head}").split()
+        git(root, "log", "-1", "--format=%B", commit) for commit in git(root, "rev-list", f"{base}..{head}").split()
     ]
     return problems(message, changed(root, base, head)) + carried_problems(message, commits)
 

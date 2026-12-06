@@ -108,7 +108,7 @@ jobs:
           path: ${{ runner.temp }}/assets
       - name: Assets are complete and attributable, and the release is an unpublished draft on the commit
         run: |
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft > "$RUNNER_TEMP/release.json"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets > "$RUNNER_TEMP/release.json"
           tag_commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
           uv run --python 3.14 python scripts/publish_check.py --assets "$RUNNER_TEMP/assets" \
             --release "$RUNNER_TEMP/release.json" --tag-commit "$tag_commit" --version "$VERSION" --commit "$SHA"

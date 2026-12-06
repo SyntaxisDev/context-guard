@@ -4,8 +4,9 @@
 The assets directory must hold exactly the zips `build_release.py` writes for every packaged
 runtime plus `SHA256SUMS`, every checksum must match, and every `build-info.json` inside every zip
 must name the release version, the authorized commit and `dirty: false`. The release, described by
-`gh release view <tag> --json tagName,isDraft` and the commit its tag points at, must still be a
-draft whose tag is `v<version>` on that commit, so a published version is never published again.
+`gh release view <tag> --json tagName,isDraft,assets` and the commit its tag points at, must still
+be a draft whose tag is `v<version>` on that commit and that holds no asset outside the expected set,
+because publication uploads only the expected assets and leaves any other one in place.
 Prints one line per problem and exits 1 when there is any.
 """
 
@@ -104,7 +105,7 @@ def release_problems(release: dict, tag_commit: str, version: str, commit: str) 
     """Check that the release is an unpublished draft whose tag names the version on the commit.
 
     Args:
-        release: `gh release view --json tagName,isDraft` output.
+        release: `gh release view --json tagName,isDraft,assets` output.
         tag_commit: The commit the release tag points at.
         version: The release version.
         commit: The authorized commit.
@@ -127,18 +128,25 @@ def problems(assets: Path, release: dict, tag_commit: str, version: str, commit:
 
     Args:
         assets: The assets directory.
-        release: `gh release view --json tagName,isDraft` output.
+        release: `gh release view --json tagName,isDraft,assets` output.
         tag_commit: The commit the release tag points at.
         version: The release version.
         commit: The authorized commit.
         names: The runtimes that must be released.
 
     Returns:
-        Every problem found; empty when publication may proceed.
+        Every problem found, including an unlisted draft asset list or a draft asset outside the
+        expected set; empty when publication may proceed.
     """
     found = release_problems(release, tag_commit, version, commit)
-    present = {path.name for path in assets.iterdir()} if assets.is_dir() else set()
     expected = expected_assets(names, version)
+    attached = release.get("assets")
+    if not isinstance(attached, list):
+        found.append("release assets are not listed")
+    else:
+        stray = {asset.get("name") if isinstance(asset, dict) else asset for asset in attached} - expected
+        found += [f"draft already holds unexpected asset {name!r}" for name in sorted(stray, key=str)]
+    present = {path.name for path in assets.iterdir()} if assets.is_dir() else set()
     found += [f"missing asset {name}" for name in sorted(expected - present)]
     found += [f"unexpected asset {name}" for name in sorted(present - expected)]
     if CHECKSUMS in present:
@@ -160,7 +168,8 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--assets", type=Path, required=True, help="directory holding the zips and SHA256SUMS")
-    parser.add_argument("--release", type=Path, required=True, help="gh release view --json tagName,isDraft output")
+    view = "gh release view --json tagName,isDraft,assets output"
+    parser.add_argument("--release", type=Path, required=True, help=view)
     parser.add_argument("--tag-commit", required=True, help="commit the release tag points at")
     parser.add_argument("--version", required=True, help="release version")
     parser.add_argument("--commit", required=True, help="authorized source commit")

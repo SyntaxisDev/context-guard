@@ -81,6 +81,13 @@ class CarriedMetadataTests(unittest.TestCase):
         self.assertEqual(intent.carried_problems("fix!: rename", free_form_breaking), [])
         self.assertEqual(intent.carried_problems("fix: rename\n\nBREAKING CHANGE: renamed", ["refactor!: x"]), [])
 
+    def test_a_breaking_header_outside_the_title_convention_still_counts(self) -> None:
+        for commit in ("refactor(API)!: rename a key", "Refactor!: rename a key"):
+            with self.subTest(commit=commit):
+                self.assertIn("breaking change", intent.carried_problems("fix: rename a key", [commit])[0])
+        ordinary = ["refactor(API): rename a helper", "wip! not a header", "Note: x!: y"]
+        self.assertEqual(intent.carried_problems("fix: rename a helper", ordinary), [])
+
     def test_conflicting_versions_are_rejected(self) -> None:
         [problem] = intent.carried_problems("fix: x\n\nRelease-As: 0.2.0\nRelease-As: 0.3.0", [])
         self.assertIn("several versions", problem)
@@ -136,6 +143,16 @@ class RangeTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("Release-As: 0.2.0", said)
         self.assertEqual(self.run_check("--title", "fix: bound the note", "--body", "Why.\n\nRelease-As: 0.2.0")[0], 0)
+
+    def test_a_footer_on_a_merge_commit_must_be_in_the_description(self) -> None:
+        self.commit("fix: bound the note", {SHIPPED: "policy"})
+        git(self.repo, "switch", "-q", "-c", "side", "main")
+        self.commit("docs: side note", {"docs/side.md": "side"})
+        git(self.repo, "switch", "-q", "feature")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'side'\n\nRelease-As: 0.3.0", "side")
+        code, said, _ = self.run_check("--title", "fix: bound the note")
+        self.assertEqual(code, 1)
+        self.assertIn("Release-As: 0.3.0", said)
 
     def test_an_unknown_revision_fails_closed(self) -> None:
         git(self.repo, "branch", "-q", "-m", "feature", "renamed")

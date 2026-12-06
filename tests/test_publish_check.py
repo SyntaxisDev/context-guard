@@ -41,7 +41,7 @@ class PublishCheckTests(unittest.TestCase):
         for path in [*self.built.glob("*.zip"), self.built / publish_check.CHECKSUMS]:
             shutil.copy(path, self.assets)
         self.release = Path(work.name) / "release.json"
-        self.describe({"tagName": f"v{self.version}", "isDraft": True})
+        self.describe({"tagName": f"v{self.version}", "isDraft": True, "assets": []})
 
     def describe(self, release: object) -> None:
         self.release.write_text(json.dumps(release))
@@ -58,12 +58,22 @@ class PublishCheckTests(unittest.TestCase):
         self.assertEqual(self.run_check(), (0, []))
 
     def test_a_published_release_or_another_tag_or_commit_is_refused(self) -> None:
-        self.describe({"tagName": f"v{self.version}", "isDraft": False})
+        self.describe({"tagName": f"v{self.version}", "isDraft": False, "assets": []})
         self.assertIn("already published", self.run_check()[1][0])
-        self.describe({"tagName": "v9.9.9", "isDraft": True})
+        self.describe({"tagName": "v9.9.9", "isDraft": True, "assets": []})
         self.assertIn("is not 'v", self.run_check()[1][0])
-        self.describe({"tagName": f"v{self.version}", "isDraft": True})
+        self.describe({"tagName": f"v{self.version}", "isDraft": True, "assets": []})
         self.assertIn("not the authorized commit", self.run_check("b" * 40)[1][0])
+
+    def test_a_draft_holding_an_asset_outside_the_release_is_refused(self) -> None:
+        names = sorted(path.name for path in self.assets.iterdir())
+        self.describe({"tagName": f"v{self.version}", "isDraft": True, "assets": [{"name": n} for n in names]})
+        self.assertEqual(self.run_check(), (0, []))
+        stray = [{"name": names[0]}, {"name": "notes.txt"}]
+        self.describe({"tagName": f"v{self.version}", "isDraft": True, "assets": stray})
+        self.assertEqual(self.run_check(), (1, ["draft already holds unexpected asset 'notes.txt'"]))
+        self.describe({"tagName": f"v{self.version}", "isDraft": True})
+        self.assertEqual(self.run_check(), (1, ["release assets are not listed"]))
 
     def test_missing_unexpected_or_altered_assets_are_refused(self) -> None:
         missing = next(self.assets.glob("*-codex-marketplace-*.zip"))
