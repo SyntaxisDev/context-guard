@@ -1,9 +1,10 @@
 name: release
 
-# Release Please keeps a release pull request open for the releasable commits on main. Merging it
-# creates a draft release and its tag on the merge commit; this run then validates, builds and,
-# after approval of the `release` environment, publishes that draft. Tags and releases created
-# with GITHUB_TOKEN start no workflow, so every step after the draft runs here, keyed to its commit.
+# Release Please keeps a release pull request open for the releasable changes on main; its
+# GITHUB_TOKEN-created pull_request runs (CI, release intent) wait for a maintainer's approval.
+# Merging it makes the plan job create a draft release and its tag on the merge commit; this run
+# then validates that commit, builds it and, in the `release` environment, publishes the draft.
+# Tags and releases created with GITHUB_TOKEN start no workflow, so every later step runs here.
 on:
   push:
     branches: [main]
@@ -19,7 +20,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      actions: write
     outputs:
       created: ${{ steps.release.outputs.release_created }}
       tag: ${{ steps.release.outputs.tag_name }}
@@ -31,16 +31,6 @@ jobs:
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-      - name: Run the pull request checks on the release pull request
-        if: steps.release.outputs.pr
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
-          TITLE: ${{ fromJSON(steps.release.outputs.pr).title }}
-        run: |
-          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
-          gh workflow run release-intent.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" \
-            -f base="$GITHUB_SHA" -f title="$TITLE"
 
   ci:
     needs: plan

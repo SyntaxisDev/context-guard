@@ -4,9 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-  # The release workflow dispatches CI onto its release pull request, whose GITHUB_TOKEN-created
-  # events start no workflow, and calls it on the exact release commit.
-  workflow_dispatch:
+  # The release workflow calls CI on the exact release commit before building it.
   workflow_call:
     inputs:
       ref:

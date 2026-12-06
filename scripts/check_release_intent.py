@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""Check that commit messages declare release intent that matches what they change.
+"""Check that a pull request's squash commit message declares the release intent of its change.
 
-Every commit in `--range BASE..HEAD` (merge commits excepted) and an optional `--title` (the pull
-request title, which becomes the commit message of a squash merge and is checked against the whole
-range) must have a Conventional Commits header, `<type>[(scope)][!]: <subject>`. A commit that
-changes a shipped file must use a releasable type, and a commit with a releasable type must change
-a shipped file, so Release Please proposes a release exactly when packages change. Shipped files
-are the package inputs minus `pyproject.toml`, whose only shipped field is the version that the
-release tooling owns. Prints one line per problem and exits 1 when there is any.
+Pull requests are squash-merged, so the title becomes the commit header and the description its
+body. The title must be a Conventional Commits header, `<type>[(scope)][!]: <subject>`, judged
+against the whole change since the merge base: a change to a shipped file needs a releasable type,
+and a releasable type needs a shipped change, so Release Please proposes a release exactly when
+packages change. Intermediate commits are not classified, but the squash message must keep the
+metadata they carry: every `Release-As:` version and any breaking change. Shipped files are the
+package inputs minus `pyproject.toml`, whose only shipped field is the version the release
+tooling owns. Prints one line per problem and exits 1 when there is any.
 """
 
 import argparse
@@ -30,6 +31,8 @@ HEADER = re.compile(
     rf"(?P<type>{'|'.join(RELEASING + NON_RELEASING)})(?:\((?P<scope>[a-z0-9][a-z0-9._/-]*)\))?(?P<bang>!)?: \S.*"
 )
 BREAKING_FOOTER = re.compile(r"^BREAKING[ -]CHANGE: \S", re.MULTILINE)
+# Release Please reads this footer case-insensitively anywhere in a commit body.
+RELEASE_AS = re.compile(r"^release-as:\s*v?(\S+)", re.MULTILINE | re.IGNORECASE)
 RELEASED_INPUTS = tuple(name for name in build_info.INPUTS if name != "pyproject.toml")
 GIT_SECONDS = 30
 LISTED = 3
@@ -90,7 +93,7 @@ def problems(message: str, paths: list[str]) -> list[str]:
     """Check one message against the paths its change touches.
 
     Args:
-        message: The commit message or pull request title.
+        message: The squash commit message (title, blank line, description).
         paths: The changed paths, relative to the repository root.
 
     Returns:
@@ -139,64 +142,109 @@ def git(root: Path, *args: str) -> str:
     return result.stdout
 
 
-def changed(root: Path, commit: str, base: str | None = None) -> list[str]:
-    """List the paths one commit, or everything since its merge base with `base`, changes.
+def changed(root: Path, base: str, head: str) -> list[str]:
+    """List the paths `head` changes since its merge base with `base`.
 
     Args:
         root: The repository.
-        commit: The commit.
-        base: None for the commit's own change, or the revision whose merge base starts the diff.
+        base: The pull request's base revision.
+        head: The pull request's head revision.
 
     Returns:
         The changed paths, renames listed by both names.
     """
-    args = ("diff-tree", "--no-commit-id", "--root", "-r", commit) if base is None else ("diff", f"{base}...{commit}")
-    output = git(root, *args, "--name-only", "--no-renames", "-z")
+    output = git(root, "diff", f"{base}...{head}", "--name-only", "--no-renames", "-z")
     return [path for path in output.split("\0") if path]
 
 
-def check_range(root: Path, base: str, head: str, title: str | None) -> list[str]:
-    """Check every non-merge commit in `base..head` and an optional title against the whole range.
+def release_as(message: str) -> set[str]:
+    """Read the versions a message's `Release-As:` footers request.
+
+    Args:
+        message: A commit message.
+
+    Returns:
+        The requested versions, without a leading `v`.
+    """
+    return set(RELEASE_AS.findall(message))
+
+
+def breaking(message: str) -> bool:
+    """Tell whether a commit message declares a breaking change, whatever its header.
+
+    Args:
+        message: A commit message.
+
+    Returns:
+        True for a `BREAKING CHANGE:` footer or a Conventional Commits header with `!`.
+    """
+    intent = parse(message)
+    return BREAKING_FOOTER.search(message) is not None or (intent is not None and intent.breaking)
+
+
+def carried_problems(message: str, commits: list[str]) -> list[str]:
+    """Check that the squash message keeps the release metadata of the commits it replaces.
+
+    Args:
+        message: The squash commit message (title, blank line, description).
+        commits: The messages of the pull request's commits.
+
+    Returns:
+        A problem per dropped `Release-As:` version, conflicting versions, or dropped breaking change.
+    """
+    requested = release_as(message)
+    found = []
+    if len(requested) > 1:
+        found.append(f"requests several versions ({', '.join(sorted(requested))}); keep one Release-As footer")
+    dropped = set().union(*map(release_as, commits)) - requested
+    found += [f"a commit has 'Release-As: {version}'; add it to the description" for version in sorted(dropped)]
+    intent = parse(message)
+    if intent is not None and not intent.breaking and any(map(breaking, commits)):
+        found.append("a commit declares a breaking change; mark the title with '!' or add a BREAKING CHANGE footer")
+    return found
+
+
+def check_range(root: Path, base: str, head: str, message: str) -> list[str]:
+    """Check a squash commit message against everything `head` changes since its merge base with `base`.
 
     A git failure raises GitError through `git`.
 
     Args:
         root: The repository.
-        base: The revision the range starts after.
-        head: The last revision of the range.
-        title: The pull request title, or None.
+        base: The pull request's base revision.
+        head: The pull request's head revision.
+        message: The squash commit message (title, blank line, description).
 
     Returns:
-        One `<commit or title>: <problem>` line per problem.
+        One problem per line.
     """
-    found = []
-    for commit in git(root, "rev-list", "--reverse", "--no-merges", f"{base}..{head}").split():
-        message = git(root, "log", "-1", "--format=%B", commit)
-        found.extend(f"{commit[:8]} {message.splitlines()[0]!r}: {p}" for p in problems(message, changed(root, commit)))
-    if title is not None:
-        found.extend(f"title {title!r}: {p}" for p in problems(title, changed(root, head, base)))
-    return found
+    commits = [
+        git(root, "log", "-1", "--format=%B", commit)
+        for commit in git(root, "rev-list", "--no-merges", f"{base}..{head}").split()
+    ]
+    return problems(message, changed(root, base, head)) + carried_problems(message, commits)
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
-    """Check a commit range and report each problem on stdout.
+    """Check a pull request's squash commit message and report each problem on stdout.
 
     Args:
         argv: Command-line arguments, or None for `sys.argv`.
         root: The repository holding the range.
 
     Returns:
-        0 when every message is valid, 1 on a problem or a git failure.
+        0 when the message is valid, 1 on a problem or a git failure.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--range", required=True, metavar="BASE..HEAD", help="commits to check")
-    parser.add_argument("--title", help="pull request title, checked against the whole range")
+    parser.add_argument("--range", required=True, metavar="BASE..HEAD", help="pull request base and head")
+    parser.add_argument("--title", required=True, help="pull request title (squash commit header)")
+    parser.add_argument("--body", default="", help="pull request description (squash commit body)")
     args = parser.parse_args(argv)
     base, separator, head = args.range.partition("..")
     if not separator or not base or not head or head.startswith("."):
         parser.error("--range must be BASE..HEAD")
     try:
-        found = check_range(root, base, head, args.title)
+        found = check_range(root, base, head, f"{args.title}\n\n{args.body}".rstrip())
     except GitError as exc:
         print(f"check_release_intent: {exc}", file=sys.stderr)
         return 1

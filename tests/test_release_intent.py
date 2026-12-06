@@ -1,4 +1,4 @@
-"""scripts/check_release_intent.py: Conventional Commits headers whose release intent matches the change."""
+"""scripts/check_release_intent.py: a squash commit message whose release intent matches the pull request."""
 
 import io
 import json
@@ -16,7 +16,7 @@ DOCS = "docs/distribution.md"
 
 
 class ProblemsTests(unittest.TestCase):
-    """One message against the paths its change touches."""
+    """One squash message against the paths its pull request touches."""
 
     def test_shipped_changes_need_a_releasing_type(self) -> None:
         for message in (
@@ -67,8 +67,27 @@ class ProblemsTests(unittest.TestCase):
                 self.assertIn("header is not", problem)
 
 
+class CarriedMetadataTests(unittest.TestCase):
+    """The squash message keeps the release metadata of the commits it replaces."""
+
+    def test_release_as_and_breaking_changes_must_survive_the_squash(self) -> None:
+        commits = ["wip", "fix(package): skip caches\n\nRelease-As: 0.2.0\n", "more wip"]
+        self.assertEqual(intent.carried_problems("fix: x\n\nNotes.\n\nRelease-As: 0.2.0", commits), [])
+        self.assertEqual(intent.carried_problems("fix: x\n\nrelease-as: v0.2.0", commits), [])
+        [problem] = intent.carried_problems("fix: x", commits)
+        self.assertIn("Release-As: 0.2.0", problem)
+        free_form_breaking = ["Rename the key\n\nBREAKING CHANGE: `warn_at` is now `warn_percent`."]
+        self.assertIn("breaking change", intent.carried_problems("fix: rename", free_form_breaking)[0])
+        self.assertEqual(intent.carried_problems("fix!: rename", free_form_breaking), [])
+        self.assertEqual(intent.carried_problems("fix: rename\n\nBREAKING CHANGE: renamed", ["refactor!: x"]), [])
+
+    def test_conflicting_versions_are_rejected(self) -> None:
+        [problem] = intent.carried_problems("fix: x\n\nRelease-As: 0.2.0\nRelease-As: 0.3.0", [])
+        self.assertIn("several versions", problem)
+
+
 class RangeTests(unittest.TestCase):
-    """main() over a temporary repository whose branch adds rebase-merged commits and a merge."""
+    """main() over a temporary repository whose feature branch holds free-form commits and a merge."""
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
@@ -97,32 +116,32 @@ class RangeTests(unittest.TestCase):
             code = intent.main(["--range", "main..feature", *argv], root=self.repo)
         return code, out.getvalue(), err.getvalue()
 
-    def test_each_commit_and_the_title_are_checked_and_merges_are_skipped(self) -> None:
-        self.commit("fix: bound the note", {SHIPPED: "policy"})
-        self.commit("test: cover the note", {TESTS: "test"})
+    def test_the_title_is_judged_against_the_whole_change_not_each_commit(self) -> None:
+        self.commit("wip: tests first", {TESTS: "test"})
+        self.commit("docs: reword the policy", {SHIPPED: "policy"})
         git(self.repo, "switch", "-q", "-c", "side", "main")
-        self.commit("docs: side note", {"docs/side.md": "side"})
+        self.commit("side docs", {"docs/side.md": "side"})
         git(self.repo, "switch", "-q", "feature")
         git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'side'", "side")
         self.assertEqual(self.run_check("--title", "fix: bound the note"), (0, "", ""))
         code, said, _ = self.run_check("--title", "docs: bound the note")
         self.assertEqual(code, 1)
         [line] = said.splitlines()
-        self.assertTrue(line.startswith("title 'docs: bound the note': changes shipped files"))
+        self.assertIn(SHIPPED, line)
+        self.assertIn("'docs' does not release", line)
 
-    def test_a_mislabelled_commit_fails_the_range(self) -> None:
-        self.commit("fix: bound the note", {SHIPPED: "policy"})
-        self.commit("docs: reword the policy", {SHIPPED: "policy, reworded"})
-        code, said, _ = self.run_check()
+    def test_a_footer_in_a_commit_must_be_in_the_description(self) -> None:
+        self.commit("fix: bound the note\n\nRelease-As: 0.2.0", {SHIPPED: "policy"})
+        code, said, _ = self.run_check("--title", "fix: bound the note")
         self.assertEqual(code, 1)
-        [line] = said.splitlines()
-        self.assertIn("'docs: reword the policy': changes shipped files", line)
+        self.assertIn("Release-As: 0.2.0", said)
+        self.assertEqual(self.run_check("--title", "fix: bound the note", "--body", "Why.\n\nRelease-As: 0.2.0")[0], 0)
 
     def test_an_unknown_revision_fails_closed(self) -> None:
         git(self.repo, "branch", "-q", "-m", "feature", "renamed")
-        code, said, err = self.run_check()
+        code, said, err = self.run_check("--title", "fix: x")
         self.assertEqual((code, said), (1, ""))
-        self.assertIn("check_release_intent: git rev-list", err)
+        self.assertIn("check_release_intent: git", err)
 
 
 class ReleasePleaseConfigTests(unittest.TestCase):
@@ -145,10 +164,10 @@ class ReleasePleaseConfigTests(unittest.TestCase):
         manifest = json.loads((intent.ROOT / ".release-please-manifest.json").read_text())
         self.assertEqual(manifest, {".": build_release.project_version(intent.ROOT)})
 
-    def test_pre_1_0_breaking_is_minor_features_are_patch_and_releases_are_tagged_drafts(self) -> None:
+    def test_pre_1_0_breaking_and_features_are_minor_and_releases_are_tagged_drafts(self) -> None:
         expected = {
             "bump-minor-pre-major": True,
-            "bump-patch-for-minor-pre-major": True,
+            "bump-patch-for-minor-pre-major": False,
             "draft": True,
             "force-tag-creation": True,
             "include-component-in-tag": False,
