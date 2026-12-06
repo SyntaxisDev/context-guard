@@ -12,16 +12,15 @@ import re
 import sqlite3
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 
 KIT_ROOT = Path(__file__).resolve().parents[2]
 if str(KIT_ROOT) not in sys.path:
     sys.path.insert(0, str(KIT_ROOT))
 
 from adapters.cursor import mapping, recovery, runner, subagents
-from core import config as config_mod, events, handoffs, hook, policy, spawn, state as state_mod
+from core import compose, config as config_mod, events, handoffs, hook, policy, spawn, state as state_mod
 from core.config import valid_text
 from core.observation import (
     BLOCK,
@@ -40,7 +39,6 @@ from core.observation import (
     Observation,
     ToolUse,
 )
-from core.runner import service
 
 RUNTIME = "cursor"
 PROMPT_HOOK = "beforeSubmitPrompt"
@@ -63,6 +61,7 @@ TEXT_FIELDS = (
 PATH_FIELDS = ("file_path", "path", "target_file")
 EFFORT_SUFFIX = re.compile(r"-(low|medium|high|xhigh|max)$")
 PENDING_NOTE, PENDING_TIER = "pending_note", "pending_tier"
+HELD_NOTE = "held-note"
 CLI_ID = re.compile(r"[\w-]+")
 CLI_META_KEY, CLI_ROOT_KEY = "0", "latestRootBlobId"
 CLI_USAGE_FIELD, CLI_TOKENS_FIELD, CLI_WINDOW_FIELD = 5, 1, 2
@@ -617,98 +616,209 @@ def observe(native: str, payload: object, config: dict, home: Path) -> Observati
     )
 
 
-def take_pending(state: dict) -> tuple[str, str | None] | None:
-    """Remove the waiting prompt note from session state.
+def held_note(state: dict) -> tuple[str, str | None] | None:
+    """Read the waiting prompt note while it is still current.
+
+    A note is superseded once its tier re-armed, a handoff was written in the current turn (the
+    note was held at this turn's prompt or earlier) or a higher tier fired since it was held.
 
     Args:
-        state: Mutable session state; the note is popped from its `adapter` section.
+        state: Session state after this call's decision; read only.
 
     Returns:
         The note and its tier (the session's current tier when the field was absent), or None when
-        no note waits or the session's tier was re-armed since.
+        no current note waits.
     """
-    adapter = state.setdefault("adapter", {})
+    adapter = state.get("adapter", {})
     missing = object()
-    message, tier = adapter.pop(PENDING_NOTE, None), adapter.pop(PENDING_TIER, missing)
+    message, tier = adapter.get(PENDING_NOTE), adapter.get(PENDING_TIER, missing)
     if not isinstance(message, str) or (
         tier is not missing and tier is not None and (not isinstance(tier, str) or "tier" not in state)
     ):
         return None
-    return message, state.get("tier") if tier is missing else tier
+    tier = state.get("tier") if tier is missing else tier
+    written = "handoff_turn" in state and state["handoff_turn"] == state.get("turn", 0)
+    if written or policy.RANK.get(state.get("tier"), 0) > policy.RANK.get(tier, 0) > 0:
+        return None
+    return message, tier
 
 
-def handoff_written(decision: Decision) -> bool:
-    """Tell whether a decision credited a handoff write.
+def drop_note(state: dict) -> None:
+    """Remove the waiting prompt note from session state.
 
     Args:
-        decision: The evaluated decision.
-
-    Returns:
-        True when its events include `handoff_written`.
+        state: Mutable session state.
     """
-    return any(record.get("event") == "handoff_written" for record in decision.events)
+    adapter = state.setdefault("adapter", {})
+    for key in (PENDING_NOTE, PENDING_TIER):
+        adapter.pop(key, None)
 
 
-def carry_note(obs: Observation, decision: Decision, state: dict) -> Decision:
-    """Compose a deferred warning inside the policy transaction.
+def can_carry(obs: Observation) -> bool:
+    """Tell whether an observation's response can carry deferred main-session context.
 
     Args:
         obs: Current observation.
-        decision: Policy decision.
-        state: Locked session state.
 
     Returns:
-        Decision with any deliverable warning attached.
+        True for main-session tool results (other than spawns) and session starts.
+    """
+    return not obs.is_subagent and obs.event in (TOOL, SESSION) and not (obs.tool and obs.tool.action == SPAWN)
+
+
+def hold(obs: Observation, decision: Decision, state: dict) -> None:
+    """Keep a prompt note for the next response that can carry it, and drop superseded notes.
+
+    `beforeSubmitPrompt` cannot add model context, so its note waits in the state. A stop that sends
+    its follow-up supersedes a held tier note; a held untiered note (a runner report) waits for the
+    next response that can carry it. State changes only; the composed text is left as it is.
+
+    Args:
+        obs: Current observation.
+        decision: Composed policy decision.
+        state: Locked session state.
     """
     if obs.is_subagent or (obs.tool and obs.tool.action == SPAWN):
-        return decision
-    if (obs.event == PROMPT and decision.kind != NOTE) or (obs.event == STOP and decision.kind != CONTEXT):
-        return decision
-    if obs.event == PROMPT:
+        return
+    if obs.event == PROMPT and decision.kind == NOTE:
         state.setdefault("adapter", {}).update({PENDING_NOTE: decision.message, PENDING_TIER: decision.tier})
-        return decision
-    pending = take_pending(state)
-    if (
-        obs.event == STOP
-        or handoff_written(decision)
-        or pending is None
-        or policy.RANK.get(decision.tier, 0) >= policy.RANK.get(pending[1], 0) > 0
-    ):
-        return decision
-    message = "\n\n".join(part for part in (pending[0], decision.message) if part)
-    return replace(
-        decision,
-        kind=NOTE if obs.event == TOOL else CONTEXT,
-        message=message,
-        events=[*decision.events, events.record("note_delivered", obs, pending[1])],
+    elif (obs.event == STOP and decision.kind == CONTEXT) or can_carry(obs):
+        held = held_note(state)
+        if held is None or (obs.event == STOP and held[1] is not None):
+            drop_note(state)
+
+
+def deferred(obs: Observation, state: dict, config: dict, home: Path) -> policy.Contribution:
+    """Offer the waiting prompt note once, as an optional recovery item.
+
+    A note larger than `note_bytes` (its prompt composition overflowed) would never fit a tool
+    result as an optional item, so it is offered as mandatory text and delivered whole, as an
+    overflowing mandatory text is.
+
+    Args:
+        obs: Current observation, one that `can_carry`.
+        state: Locked session state; read only here.
+        config: Loaded configuration.
+        home: Home directory of the context-guard install.
+
+    Returns:
+        The held note, removed by `mark` and logged as delivered by `settle` only when the response
+        carried it.
+    """
+    held = held_note(state)
+    if held is None:
+        return policy.NO_CONTRIBUTION
+    message, tier = held
+    oversized = compose.size(message) > config["context_budget"]["note_bytes"]
+
+    def mark(selected: frozenset[str], locked: dict) -> None:
+        """Remove the note once the response carried it.
+
+        Args:
+            selected: Keys of the items the response carried.
+            locked: The same locked session state.
+        """
+        if oversized or HELD_NOTE in selected:
+            drop_note(locked)
+
+    def settle(selected: frozenset[str]) -> None:
+        """Log the delivered note under its tier.
+
+        Args:
+            selected: Keys of the items the response carried.
+        """
+        if oversized or HELD_NOTE in selected:
+            directory = config_mod.state_dir(config, home, RUNTIME)
+            policy.log_events(config, directory, [events.record("note_delivered", obs, tier)])
+
+    if oversized:
+        return policy.Contribution(mandatory=(message,), mark=mark, settle=settle)
+    return policy.Contribution(items=(compose.Item(compose.RECOVERY, message, HELD_NOTE),), mark=mark, settle=settle)
+
+
+def contribute(obs: Observation, state: dict, config: dict, home: Path) -> policy.Contribution:
+    """Gather Cursor's context for one response: the session marker and deferred main-session facts.
+
+    Args:
+        obs: Current observation.
+        state: Locked session state; read only here.
+        config: Loaded configuration.
+        home: Home directory of the context-guard install.
+
+    Returns:
+        On session starts `mapping.SESSION_MARKER` as the prefix; on responses that `can_carry`,
+        any confirmed compaction recovery, the held prompt note and the queued subagent notes.
+    """
+    marker = policy.Contribution(prefix=mapping.SESSION_MARKER if obs.event == SESSION else "")
+    if not can_carry(obs):
+        return marker
+    return policy.joined(
+        marker,
+        recovery.contribution(obs, state, config, home),
+        deferred(obs, state, config, home),
+        subagents.queued(state),
     )
 
 
-def respond(decision: Decision, event: str) -> dict[str, object]:
-    """Render a decision as the Cursor hook response for its core event.
+def post_tool_config(config: dict) -> dict:
+    """Cap the context capacities at the client's post-tool limit.
+
+    Applied to prompts as well as tool calls: a prompt note waits for a tool result to carry it.
 
     Args:
-        decision: The decision to render.
+        config: Loaded Cursor configuration; not modified.
+
+    Returns:
+        A copy whose `context_budget` values are at most `mapping.POST_TOOL_CONTEXT_LIMIT`.
+    """
+    budget = {key: min(value, mapping.POST_TOOL_CONTEXT_LIMIT) for key, value in config["context_budget"].items()}
+    return {**config, "context_budget": budget}
+
+
+def utf16_units(text: str) -> int:
+    """Measure text as the Cursor client does.
+
+    Args:
+        text: Text to measure; lone surrogates count as one unit each.
+
+    Returns:
+        The UTF-16 code unit count.
+    """
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def respond(decision: Decision, event: str) -> dict[str, object]:
+    """Render a composed decision as the Cursor hook response for its core event.
+
+    Args:
+        decision: The composed decision to render.
         event: Core event of the hook.
 
     Returns:
-        The native response: `continue` for prompts, `additional_context` for session starts (always,
-        led by `mapping.SESSION_MARKER`) and tool notes, `followup_message` for stops, or `{}` when
-        the event cannot carry the decision.
+        The native response: `continue` for prompts, `additional_context` for session-start context
+        and tool notes, `followup_message` for stops, or `{}` when there is nothing to send.
+
+    Raises:
+        ValueError: A tool result or session start has a message its response cannot carry, or a
+            tool result's message exceeds `mapping.POST_TOOL_CONTEXT_LIMIT` UTF-16 code units (the
+            client would drop it; raising consumes nothing).
     """
     if event == PROMPT:
         if decision.kind == BLOCK:
             return {"continue": False, "user_message": decision.message}
         return {"continue": True}
-    if event == SESSION:
-        message = decision.message if decision.kind == CONTEXT else ""
-        return {"additional_context": "\n\n".join(part for part in (mapping.SESSION_MARKER, message) if part)}
     if decision.kind == PASS or not decision.message:
         return {}
-    if event == TOOL and decision.kind == NOTE:
+    if event == TOOL and decision.kind == NOTE and utf16_units(decision.message) > mapping.POST_TOOL_CONTEXT_LIMIT:
+        msg = "Cursor post-tool context exceeds the client limit"
+        raise ValueError(msg)
+    if (event, decision.kind) in ((TOOL, NOTE), (SESSION, CONTEXT)):
         return {"additional_context": decision.message}
     if event == STOP and decision.kind == CONTEXT:
         return {"followup_message": decision.message}
+    if event in (TOOL, SESSION):
+        msg = "Cursor model context response was not rendered"
+        raise ValueError(msg)
     return {}
 
 
@@ -738,54 +848,17 @@ def handle(native: str, payload: object, config: dict, home: Path) -> dict[str, 
         return respond(Decision(), event_spec(native).event)
     if obs.tool is not None and obs.tool.action == SPAWN:
         subagents.remember_spawn(directory, payload, obs.tool.detail.get("role"))
-    responses: list[tuple[Decision, dict]] = []
-    routes: list[service.Routing] = []
-
-    def routed_prompt(prompt: Observation) -> service.Routing:
-        """Retain prompt routing for transactional deferred delivery.
-
-        Args:
-            prompt: The root prompt observation.
-
-        Returns:
-            The prompt service's routing decision.
-        """
-        routing = runner.services(home).prompt(prompt)
-        routes.append(routing)
-        return routing if routing.blocked else service.Routing()
-
-    def compose(decision: Decision, state: dict) -> Decision:
-        """Render the composed decision before its state transaction commits.
-
-        Args:
-            decision: Shared policy decision.
-            state: Locked session state.
-
-        Returns:
-            The composed decision whose native response is retained for delivery.
-
-        Raises:
-            ValueError: Model context could not be rendered for delivery.
-        """
-        combined = service.combine(decision, routes[0]) if routes else decision
-        decision = subagents.deliver_state(
-            obs, recovery.deliver(obs, carry_note(obs, combined, state), state, config, home), state
-        )
-        response = respond(decision, obs.event)
-        if decision.message and obs.event in (TOOL, SESSION) and not response.get("additional_context"):
-            msg = "Cursor model context response was not rendered"
-            raise ValueError(msg)
-        responses.append((decision, response))
-        return decision
-
+    if obs.event in (PROMPT, TOOL):
+        config = post_tool_config(config)
     return hook.evaluate(
         obs,
         config,
         home,
-        lambda: SimpleNamespace(prompt=routed_prompt),
-        lambda decision: responses[0][1] if responses and decision == responses[0][0] else respond(decision, obs.event),
-        lambda response: obs.event == TOOL and "additional_context" in response,
-        adjust=compose,
+        lambda: runner.services(home),
+        lambda decision: respond(decision, obs.event),
+        lambda response: "additional_context" in response,
+        contribute=lambda current, state: contribute(current, state, config, home),
+        hold=lambda decision, state: hold(obs, decision, state),
     )
 
 

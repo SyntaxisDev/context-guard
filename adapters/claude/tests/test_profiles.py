@@ -51,15 +51,25 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse((self.home / ".claude").exists())
 
     def test_profile_offers_ignore_other_profile_markers_and_manifests(self) -> None:
-        self.assertIn(str(self.profiles[0] / "settings.json"), hooks.access_offer(self.config, self.home, self.envs[0]))
-        self.assertEqual(hooks.access_offer(self.config, self.home, self.envs[0]), "")
+        first = hooks.access_offer(self.config, self.home, self.envs[0])
+        self.assertIn(str(self.profiles[0] / "settings.json"), first.text)
+        hooks.settle_offer(self.home, frozenset({first.key}))
+        self.assertIsNone(hooks.access_offer(self.config, self.home, self.envs[0]))
         installed = mapping.install_identity(self.home, mapping.RUNTIME, self.envs[0])
         manifest = install.manifest_path(self.home, installed)
         manifest.parent.mkdir(parents=True, exist_ok=True)
         manifest.write_text("{}")
-        self.assertIn("access.py install", hooks.access_offer(self.config, self.home, self.envs[1]))
-        self.assertEqual(hooks.access_offer(self.config, self.home, self.envs[1]), "")
-        self.assertFalse(install.offer_marker(self.home, mapping.PLUGIN_ACCESS).exists())
+        second = hooks.access_offer(self.config, self.home, self.envs[1])
+        self.assertIn("access.py install", second.text)
+        self.assertNotEqual(first.key, second.key)
+        self.assertTrue(install.offer_marker(self.home, first.key).exists())
+        self.assertFalse(install.offer_marker(self.home, second.key).exists())
+
+    def test_an_unwritable_offer_marker_is_tolerated_and_the_offer_repeats(self) -> None:
+        offer = hooks.access_offer(self.config, self.home, self.envs[0])
+        with patch.object(install, "record_offer", side_effect=OSError("read-only")):
+            hooks.settle_offer(self.home, frozenset({offer.key}))
+        self.assertIsNotNone(hooks.access_offer(self.config, self.home, self.envs[0]))
 
     def test_access_installs_and_uninstalls_independently_preserving_user_settings(self) -> None:
         originals = ['{\n "model": "opus"\n}', '{"permissions": {"allow": ["Bash(ls)"]}}']

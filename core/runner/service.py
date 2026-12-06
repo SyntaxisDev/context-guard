@@ -17,7 +17,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from core import config as config_mod, deadline, events, handoffs, policy
-from core.observation import BLOCK, NOTE, PROMPT, Decision, Observation
+from core.compose import Group
+from core.observation import PROMPT, Observation
 from core.runner import calibration, intent_labels, mechanical, prompt_services, provider as provider_mod
 
 SKIP_PREFIXES = ("!", handoffs.BOOKKEEPING_PREFIX)
@@ -35,11 +36,13 @@ class Routing:
 
     Attributes:
         blocked: Whether the prompt is answered here instead of reaching the model.
-        message: The block reason or the note added to the policy decision; empty for none.
+        message: The block reason or the mandatory note added to the policy decision; empty for none.
+        pending: The pending runner reports for the workspace, composed with the decision; None for none.
     """
 
     blocked: bool = False
     message: str = ""
+    pending: Group | None = None
 
 
 def time_to_schedule() -> bool:
@@ -119,23 +122,19 @@ def route(obs: Observation, config: dict, build: Callable[[], Services]) -> Rout
     return build().prompt(obs) if applies(obs, config) else Routing()
 
 
-def combine(decision: Decision, routing: Routing) -> Decision:
-    """Add the routing message to the policy decision; a routing block replaces it.
+def contribution(routing: Routing) -> policy.Contribution:
+    """Turn a non-blocking routing into the contribution composed with the policy decision.
 
     Args:
-        decision: The policy decision for the same observation.
-        routing: The prompt services' routing.
+        routing: The prompt services' routing; a block is answered before policy runs.
 
     Returns:
-        A block with the routing message when routing blocked; otherwise the decision with the
-        routing message appended, upgraded to a note unless it already blocks.
+        The routing note as mandatory text and the pending reports as a group.
     """
-    if routing.blocked:
-        return Decision(BLOCK, routing.message)
-    if not routing.message:
-        return decision
-    message = "\n\n".join(part for part in (decision.message, routing.message) if part)
-    return replace(decision, kind=BLOCK if decision.kind == BLOCK else NOTE, message=message)
+    return policy.Contribution(
+        mandatory=(routing.message,) if routing.message else (),
+        groups=(routing.pending,) if routing.pending is not None else (),
+    )
 
 
 class Services:
@@ -272,7 +271,7 @@ class Services:
             return Routing(message=MECHANICAL_NOTE)
         if label == "NEW_TASK":
             return Routing(message=NEW_TASK_NOTE)
-        return Routing(message=self.runner.reports(obs.cwd or None))
+        return Routing(pending=self.runner.reports(obs.cwd or None))
 
     def work(self, argv: list[str]) -> int:
         """Run a detached entry point: `--worker <job>` plans and executes one job, `--calibrate [--dry-run]`.

@@ -9,10 +9,6 @@
     "min_learned_window": 50000
   },
   "context_windows": [["[1m]", 1000000], ["claude-", 200000]],
-  "hook_output": {
-    "context_chars": 10000,
-    "tool_note_chars": 2000
-  },
   "subagents": {
     "silence_minutes": 10
   }

@@ -35,7 +35,9 @@ uv run --python 3.14 python cli.py package --runtime <rt|all> --out dist [--mark
 - Each runtime renders into its own `DIR/<rt>/`, so `--runtime all` builds every package side by
   side. `all` packages each runtime that has `adapters/<rt>/plugin.py` and prints a one-line note
   for the others; naming a runtime without a plugin spec is an error.
-- The version is `project.version` from `pyproject.toml`; a marketplace pins users to it until it changes.
+- The version is `project.version` from `pyproject.toml`, and every package records its build
+  identity in `build-info.json`; see [Versions and build identity](#versions-and-build-identity).
+  `--source-revision COMMIT` declares the revision of a source tree without Git metadata.
 - Every package carries the repository's `LICENSE` and `NOTICE`; packaging fails when either is missing.
 - An existing `marketplace.json` is merged: only the entry named like this plugin is replaced,
   other plugins' entries and the listing's own fields are kept. A file that is not a JSON object
@@ -61,7 +63,67 @@ Copilot packages use `.github/plugin/plugin.json`, flat native hook handlers and
 `.github/plugin/marketplace.json` for local catalogues. Packaged roles need an explicit,
 reversible per-profile preference setup for effort/context pins; see
 [Copilot packaging](copilot.md#plugin-package). This helper never registers duplicate hooks
-or changes trust. Source builds support the package; no Copilot release asset is claimed here.
+or changes trust. Releases attach the Copilot plugin and marketplace zips like every other runtime's.
+
+## Versions and build identity
+
+`project.version` in `pyproject.toml` is the only authored version. Every plugin manifest and
+every runtime's marketplace entry copy it, and the script installer records it in the kit manifest.
+The manifest version is the one runtimes install: with local marketplaces, Claude Code, Codex,
+Genie and Copilot CLI accepted the entry `version` and installed the manifest's (Claude Code
+warns when they differ). Cursor's use of the entry is unobserved. The listings carry no
+marketplace-level version. Versions follow semantic versioning within `0.x`:
+
+- The minor version increments for a breaking change to a compatibility contract or a significant
+  new capability. The contracts are user configuration keys and their precedence, the handoff
+  format and location, install manifests (an older install must still uninstall cleanly),
+  registered hook commands, and plugin and marketplace names.
+- The patch version increments for compatible corrections and incremental improvements.
+- Every published release has its own version; a published version is never reused. A change that
+  ships nothing, such as documentation alone, does not need a release.
+
+Runtimes that key plugin caches on the version (Claude Code, for one) cannot tell two builds with
+the same version apart, so a changed build reaches them only under a new version or by reinstalling.
+
+The revision is recorded separately from the version, so local development builds may keep the
+current version. Each plugin root holds `build-info.json`, and the kit install manifest carries the
+same fields beside its `source` path:
+
+```json
+{
+  "version": "0.1.0",
+  "commit": "<40-character commit hash>",
+  "dirty": false,
+  "provenance": "git"
+}
+```
+
+| `provenance` | when                                                                     | `commit`            | `dirty`                                                       |
+| ------------ | ------------------------------------------------------------------------ | ------------------- | ------------------------------------------------------------- |
+| `git`        | the source is the top level of a Git work tree and `git` answers in time | `HEAD`              | whether shipped inputs differ from `HEAD`                     |
+| `declared`   | no Git metadata, and `--source-revision` names the commit                | the declared commit | `false`: the declaration states the files are that commit's   |
+| `none`       | neither                                                                  | `null`              | `null`                                                        |
+
+Shipped inputs are `core/`, `content/`, `adapters/`, `cli.py`, `pyproject.toml`, `LICENSE` and
+`NOTICE`, minus the files packaging skips (tests, `__pycache__`, bytecode, `.venv`, `.DS_Store`).
+A shipped input that is modified, staged, deleted, untracked or Git-ignored makes the build dirty,
+because packaging copies ignored files too; changes elsewhere, such as documentation, leave a build
+clean. A source extracted inside another repository is not that repository's work tree and never
+takes its commit; inherited `GIT_DIR`-style variables are ignored. A dirty build's commit names its base revision, not its exact contents. In a Git
+work tree a declared revision must equal `HEAD`, otherwise packaging fails; a source with Git
+metadata that `git` cannot read refuses a declared revision, and a malformed revision is rejected. context-guard never derives a revision from anything else. `build-info.json` holds no timestamp, so the same source packages to
+the same bytes.
+
+To package an extracted source archive, which has no Git metadata, declare the commit it was
+archived from:
+
+```sh
+uv run --python 3.14 python cli.py package --runtime all --marketplace context-guard --out dist \
+    --source-revision <full commit hash>
+```
+
+`cli.py status` reports the kit's version, commit and clean, dirty or unknown state. A plugin's
+identity is the `build-info.json` in its installed root (the runtime pages give each root).
 
 ## Releases
 
@@ -81,12 +143,19 @@ uv run --python 3.14 python scripts/build_release.py --out dist [--tag v<version
   `claude --plugin-dir` and Cursor's local plugin directory.
 - `context-guard-<rt>-marketplace-<version>.zip`: the whole `dist/<rt>/` tree, the marketplace
   listing plus `plugins/context-guard`, for `claude plugin marketplace add <dir>` and
-  `codex plugin marketplace add <dir>` or `genie plugin marketplace add <dir>`. Codex and Genie
-  cannot install a bare plugin directory.
+  `codex plugin marketplace add <dir>`, `genie plugin marketplace add <dir>` and
+  `copilot plugin marketplace add <dir>`. Codex and Genie cannot install a bare plugin directory.
 
-A tree packaged without `--marketplace` is rejected before anything is written. Entries are
-sorted with a fixed timestamp, so the same tree zips to identical bytes. The same commands build
-the artifacts locally.
+Before writing anything, `build_release.py` rejects a tree packaged without `--marketplace` and
+requires release builds to be clean and attributable: every plugin's `build-info.json` must exist,
+name a commit, report `dirty: false` and the project version, and every plugin must share one commit.
+Entries are sorted with a fixed timestamp and fixed modes, so the same tree zips to identical bytes,
+and a clean checkout of one commit packages to the same tree. The same commands build the
+artifacts locally from a clean checkout.
+
+Release assets guarantee: one version for every runtime, the commit they were built from in each
+plugin's `build-info.json`, and `SHA256SUMS` over every zip. They are not signed, and release notes
+are generated by GitHub from the changes since the previous release.
 
 ## Claude plugin layout
 
@@ -96,7 +165,7 @@ the artifacts locally.
 | `hooks/hooks.json`                           | `SessionStart`, `UserPromptSubmit`, `PostToolUse` (`*`), `Stop`, `PreCompact`, `PostCompact`, each `sh "${CLAUDE_PLUGIN_ROOT}/hooks/context-guard-hook" adapters/claude/hooks.py <event>`.                                                                                                                                                   |
 | `hooks/context-guard-hook`                   | POSIX launcher, invoked through `sh` so a copy that lost its executable bit still runs. Not in `bin/`: claude.ai rejects uploaded plugins with a top-level `bin/`, which the CLI would add to `PATH`.                                                                                                                                        |
 | `policy/context-guard.md`                    | Rendered policy. Plugins cannot ship rules files, so `hooks.py` reads this file at `SessionStart` (also after compaction, `source: compact`) and places it ahead of the handoff listing; an installed kit has no such file and uses its rules file. Role names are rendered as `context-guard:<role>`, the names Claude gives plugin agents. |
-| `agents/<role>.md`, `skills/<name>/SKILL.md` | Rendered like the installer's. Claude namespaces them: `context-guard:scout`, `context-guard:handoff`. The `install-context-guard` skill is not shipped: it drives the script installer, which a plugin user does not need.                                                                                                                  |
+| `agents/<role>.md`, `skills/<name>/SKILL.md` | Rendered like the installer's. Claude namespaces each one: `context-guard:scout`, `context-guard:delegation`. The `install-context-guard` skill is not shipped: it drives the script installer, which a plugin user does not need.                                                                                                                  |
 | `core/`, `content/`, `adapters/claude/`      | Vendored code; no tests, caches or venv.                                                                                                                                                                                                                                                                                                     |
 
 The launcher resolves the package root from its own path, then finds Python 3.14+ with

@@ -3,19 +3,21 @@
 content/defaults.json, then the adapter's config.json, then the user's
 ~/.context-guard/config.json (top level, then its runtimes.<runtime> section),
 then CONTEXT_GUARD_<SECTION>_<KEY> environment variables. User and environment
-values must match the type of the shipped value they replace; malformed values
-are ignored. Unknown keys are kept, except that a new entry in a nested section of
-objects (tier profiles) must be an object too.
+values must match the type of the shipped value they replace and respect its
+minimum (MINIMUMS); malformed or below-minimum values are ignored. Unknown keys
+are kept, except that a new entry in a nested section of objects (tier profiles)
+must be an object too.
 """
 
 import copy
 import json
 import math
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from core import compose
 from core.state import file_lock, read_json, write_json
 
 DEFAULTS_FILE = Path(__file__).resolve().parent.parent / "content" / "defaults.json"
@@ -25,6 +27,9 @@ HOME_ENV = "CONTEXT_GUARD_HOME"
 RUNTIMES_KEY = "runtimes"
 TRUE_WORDS = {"1", "true", "yes", "on"}
 FALSE_WORDS = {"0", "false", "no", "off"}
+MINIMUMS = {
+    "context_budget": {"session_bytes": compose.MIN_SESSION_BYTES, "note_bytes": compose.MIN_NOTE_BYTES},
+}
 
 
 @dataclass(frozen=True)
@@ -257,6 +262,53 @@ def valid_override(value: object, default: object) -> bool:
     return type(value) is type(default)
 
 
+def minimum(section: str, key: str) -> int | None:
+    """Return the smallest value a setting accepts.
+
+    Args:
+        section: The setting's section.
+        key: The setting's key.
+
+    Returns:
+        The minimum, or None when the setting has none.
+    """
+    return MINIMUMS.get(section, {}).get(key)
+
+
+def below_minimum(section: str, key: str, value: object) -> bool:
+    """Tell whether a value is under its setting's minimum.
+
+    Args:
+        section: The setting's section.
+        key: The setting's key.
+        value: The candidate value.
+
+    Returns:
+        True when the setting has a minimum and `value` is a number below it.
+    """
+    floor = minimum(section, key)
+    return floor is not None and type(value) in (int, float) and value < floor
+
+
+def keeping_minimums(config: dict, apply: Callable[[], None]) -> None:
+    """Apply one override layer, then restore any value it set below its minimum.
+
+    Args:
+        config: Configuration the layer updates in place.
+        apply: Applies the layer.
+    """
+    before = {
+        (section, key): config[section][key]
+        for section, keys in MINIMUMS.items()
+        for key in keys
+        if isinstance(config.get(section), dict) and key in config[section]
+    }
+    apply()
+    for (section, key), value in before.items():
+        if isinstance(config.get(section), dict) and below_minimum(section, key, config[section].get(key)):
+            config[section][key] = value
+
+
 def holds_objects(section: dict) -> bool:
     """Tell whether a section is a nested section of objects only (tier profiles).
 
@@ -362,11 +414,11 @@ def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None
     schema = copy.deepcopy(config)
     user = read_json(sources.user)
     runtimes = user.pop(RUNTIMES_KEY, None)
-    merge_user_overrides(config, user)
+    keeping_minimums(config, lambda: merge_user_overrides(config, user))
     section = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
     if isinstance(section, dict):
-        merge_user_overrides(config, section)
-    apply_env(config, schema, os.environ if environ is None else environ)
+        keeping_minimums(config, lambda: merge_user_overrides(config, section))
+    keeping_minimums(config, lambda: apply_env(config, schema, os.environ if environ is None else environ))
     return config
 
 

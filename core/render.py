@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from core import compose
+
 CONTENT_DIR = Path(__file__).resolve().parent.parent / "content"
 TOKEN = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
 RUNTIME_SLOTS = frozenset(
@@ -282,13 +284,21 @@ def role_table(roles: Mapping[str, Role], mapping: RuntimeMapping) -> str:
 
     Returns:
         The table without a trailing newline.
+
+    Raises:
+        RenderError: A default tier has no native profile.
     """
+    missing = sorted({role.default_tier for role in roles.values()} - mapping.tiers.keys())
+    if missing:
+        msg = f"{mapping.runtime}: no native profile for tiers {missing}"
+        raise RenderError(msg)
     rows = [
-        f"| role | can do | limits {mapping.runtime_name} does not enforce | default tier | allowed tiers |",
+        f"| role | can do | limits {mapping.runtime_name} does not enforce | default tier/model | allowed tiers |",
         "| --- | --- | --- | --- | --- |",
     ]
     rows += [
-        f"| `{role.name}` | {can_do(role)} | {advisory_limits(role, mapping)} | {role.default_tier} "
+        f"| `{role.name}` | {can_do(role)} | {advisory_limits(role, mapping)} "
+        f"| {role.default_tier} ({mapping.describe_tier(mapping.tiers[role.default_tier])}) "
         f"| {', '.join(role.allowed_tiers)} |"
         for role in roles.values()
     ]
@@ -334,20 +344,17 @@ def subagent_delivery(mapping: RuntimeMapping) -> str:
         raise RenderError(msg)
     if mapping.parent_resume == "none":
         return (
-            "Spawn independent subagents together. When their results are required to complete the current task, "
-            "keep the parent turn active: after doing any useful local work, use one long `wait_agent` or equivalent "
-            "event wait that covers the running subagents. Do not end the turn, poll, or issue repeated short waits "
-            "while required work is outstanding. Fire-and-forget work may run in the background, but tell the user "
-            "explicitly that delivery is delayed until their next turn because an idle parent cannot be resumed. Use "
-            "a foreground subagent only for a short lookup (under ~2 minutes) whose answer your very next step needs."
+            "Spawn independent agents together. If their results are required, keep the parent turn active; "
+            "after useful local work use one long `wait_agent` or equivalent event wait. Do not end the turn "
+            "or poll. Fire-and-forget work may run in the background; tell the user delivery waits for their "
+            "next turn because idle parents cannot be resumed. Use foreground only for a short lookup whose "
+            "answer your next step needs."
         )
     return (
-        "Spawn every subagent in the background where the runtime supports it, launching independent ones together "
-        "in one message, since a user message stops the current turn's foreground subagents and a dropped connection "
-        "can orphan a long one. Tell the user what is running, end your turn, and pick up each result as it arrives as "
-        "a new turn; where the runtime does not start that turn itself, context-guard does with a short "
-        "`[context-guard]` message. Do not poll or wait on running subagents. Use a foreground subagent only for a "
-        "short lookup (under ~2 minutes) whose answer your very next step needs."
+        "Spawn independent agents together in the background when supported; foreground work may be stopped "
+        "by a user message or orphaned by a disconnect. Tell the user what is running, end your turn, and "
+        "pick up each result in a new turn; context-guard wakes an idle parent if the runtime does not. "
+        "Do not poll or wait on running agents. Use foreground only for a short lookup needed by your next step."
     )
 
 
@@ -405,6 +412,29 @@ def render_policy(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> str:
         The policy text, before `wrap_policy`.
     """
     return render(read_text(content / "policy" / "orchestrator.md"), slot_values(mapping, content))
+
+
+def injected_policy(text: str, session_bytes: int) -> str:
+    """Check a policy that hooks inject at session start against the portability ceiling and reserve.
+
+    Args:
+        text: The rendered policy.
+        session_bytes: The session context capacity it is injected into, in UTF-8 bytes.
+
+    Returns:
+        `text`, unchanged.
+
+    Raises:
+        RenderError: The policy exceeds POLICY_CEILING, or leaves less than RESERVE_BYTES of the capacity.
+    """
+    used = compose.size(text)
+    if used > compose.POLICY_CEILING or used + compose.RESERVE_BYTES > session_bytes:
+        msg = (
+            f"injected policy is {used} UTF-8 bytes; it must be at most {compose.POLICY_CEILING} and leave "
+            f"{compose.RESERVE_BYTES} of the {session_bytes}-byte session capacity"
+        )
+        raise RenderError(msg)
+    return text
 
 
 def render_skills(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> dict[str, str]:

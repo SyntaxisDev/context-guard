@@ -13,8 +13,9 @@ from pathlib import Path
 from typing import Never
 
 import cli
-from core import events, kit
+from core import events, install, kit
 from tests.test_install import fake_spec, snapshot
+from tests.test_kit_staleness import git
 
 USER_FILES = (
     ".context-guard/config.json",
@@ -137,6 +138,14 @@ class InstallCommandTests(CliCase):
         self.assertEqual(code, cli.EXIT_ERROR)
         self.assertIn("expects int", err)
 
+    def test_set_rejects_capacities_below_their_minimum_and_writes_nothing(self) -> None:
+        for setting in ("context_budget.session_bytes=6499", "context_budget.note_bytes=999"):
+            with self.subTest(setting=setting):
+                code, _, err = self.run_cli("status", "--runtime", "cursor", "--set", setting)
+                self.assertEqual(code, cli.EXIT_ERROR)
+                self.assertIn("must be at least", err)
+                self.assertFalse((self.home / ".context-guard" / "config.json").exists())
+
     def test_set_rejects_unknown_settings_and_writes_nothing(self) -> None:
         for setting in ("events.max_line=10", "custom.flag=true"):
             with self.subTest(setting=setting):
@@ -232,6 +241,37 @@ class LifecycleTests(CliCase):
         self.assertIn("version 9.9.9", out)
         self.assertIn("2 files, 1 merges, 1 edits; 1 events (last: note", out)
         self.assertIn("[codex] not installed", out)
+
+    def test_kit_manifest_and_status_report_the_build_identity(self) -> None:
+        self.run_cli("install", "--runtime", "cursor")
+        manifest = json.loads(install.manifest_path(self.home, kit.KIT_RUNTIME).read_text())
+        self.assertEqual(
+            {key: manifest[key] for key in ("source", "version", "commit", "dirty", "provenance")},
+            {"source": str(self.source), "version": "9.9.9", "commit": None, "dirty": None, "provenance": "none"},
+        )
+        self.assertIn(
+            f"[kit] source {self.source}, commit unknown, unknown", self.run_cli("status", "--runtime", "cursor")[1]
+        )
+        git(self.source, "init", "-q")
+        git(self.source, "add", ".")
+        git(self.source, "commit", "-q", "-m", "one")
+        self.run_cli("install", "--runtime", "cursor")
+        manifest = json.loads(install.manifest_path(self.home, kit.KIT_RUNTIME).read_text())
+        self.assertEqual((manifest["dirty"], manifest["provenance"]), (False, "git"))
+        out = self.run_cli("status", "--runtime", "cursor")[1]
+        self.assertIn(f"commit {manifest['commit'][:8]}, clean", out)
+        self.assertNotIn("behind", out)
+
+    def test_status_reads_a_manifest_without_dirty_or_provenance(self) -> None:
+        self.run_cli("install", "--runtime", "cursor")
+        path = install.manifest_path(self.home, kit.KIT_RUNTIME)
+        manifest = json.loads(path.read_text())
+        for key in ("dirty", "provenance"):
+            del manifest[key]
+        path.write_text(json.dumps(manifest | {"commit": "abcdef12" + "0" * 32}))
+        code, out, _ = self.run_cli("status", "--runtime", "cursor")
+        self.assertEqual(code, cli.EXIT_OK)
+        self.assertIn("commit abcdef12, unknown", out)
 
     def test_package_all_renders_each_runtime_into_its_own_directory(self) -> None:
         out = self.home / "dist"

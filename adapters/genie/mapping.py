@@ -172,9 +172,12 @@ def policy_text(config: dict) -> str:
         config: Loaded Genie adapter configuration.
 
     Returns:
-        The rendered policy markdown.
+        The rendered policy markdown; `render.injected_policy` raises RenderError when it exceeds
+        its ceiling or reserve.
     """
-    return render.render_policy(runtime_mapping(config))
+    return render.injected_policy(
+        render.render_policy(runtime_mapping(config)), config["context_budget"]["session_bytes"]
+    )
 
 
 def hook_groups(command: Callable[[str], str], context_limit: int) -> dict[str, dict]:
@@ -182,7 +185,8 @@ def hook_groups(command: Callable[[str], str], context_limit: int) -> dict[str, 
 
     Args:
         command: Builds an event's hook command: the installed kit's or the plugin launcher's.
-        context_limit: `additionalContextLimit` for SessionStart, in characters.
+        context_limit: `additionalContextLimit` for SessionStart, in the runtime's approximate
+            tokens (UTF-8 bytes / 4, rounded up); other events keep the native default.
 
     Returns:
         One group with one command handler per native event.

@@ -69,7 +69,7 @@ def native_files(config: Mapping) -> dict[str, str]:
         Text per path relative to the plugin root.
     """
     runtime = mapping.runtime_mapping(config)
-    files = {POLICY_FILE: plugin_policy(runtime)}
+    files = {POLICY_FILE: render.injected_policy(plugin_policy(runtime), config["context_budget"]["session_bytes"])}
     files |= {
         f"skills/{name}/SKILL.md": text
         for name, text in render.render_skills(runtime).items()

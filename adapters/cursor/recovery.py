@@ -3,11 +3,11 @@
 from dataclasses import replace
 from pathlib import Path
 
-from adapters.cursor import mapping
-from core import config as config_mod, policy, render, state as state_mod
-from core.observation import COMPACT, CONTEXT, NOTE, SESSION, SPAWN, TOOL, Decision, Observation
+from core import config as config_mod, policy, state as state_mod
+from core.observation import COMPACT, SESSION, Observation
 
 RECOVERY = "compaction_recovery"
+HEADER = "[context-guard] Recovery context after confirmed compaction. These are hook-provided handoff facts."
 
 
 def lifecycle(native: str, payload: dict, config: dict, home: Path) -> bool:
@@ -52,43 +52,45 @@ def lifecycle(native: str, payload: dict, config: dict, home: Path) -> bool:
         return True
 
 
-def deliver(obs: Observation, decision: Decision, state: dict, config: dict, home: Path) -> Decision:
-    """Compose recovery facts and rearm warnings only when the native response carries context.
+def contribution(obs: Observation, state: dict, config: dict, home: Path) -> policy.Contribution:
+    """Offer a confirmed compaction's recovery facts to one main-session response.
+
+    The caller decides that the response can carry model context. The recovery header is
+    mandatory; the open handoff listing and pending reports follow as groups, except on a session
+    start, whose own context already carries them. Cursor's policy lives in its rule file, so none
+    is injected. Consumption (and the rearm of warning tiers) happens in `mark`, only when the
+    response delivers.
 
     Args:
-        obs: Current observation.
-        decision: Policy decision, including any deferred warning.
-        state: Locked session state; consumption commits with the response.
+        obs: Current main-session observation.
+        state: Locked session state; read only here.
         config: Loaded configuration.
         home: Explicit install home.
 
     Returns:
-        The composed native-context decision, or the unchanged decision when delivery is unsupported.
+        The recovery contribution, at session capacity, or an empty one when none is ready.
     """
-    if obs.is_subagent or obs.event not in (TOOL, SESSION) or (obs.tool and obs.tool.action == SPAWN):
-        return decision
+    if not state.get("adapter", {}).get(RECOVERY, {}).get("ready"):
+        return policy.NO_CONTRIBUTION
+    ctx = policy.Context(config, config_mod.handoff_dir(config, home), home)
+    groups = () if obs.event == SESSION else policy.session_context(replace(obs, event=COMPACT), ctx).groups
+    return policy.Contribution(mandatory=(HEADER,), groups=groups, recovery=True, mark=consume)
+
+
+def consume(_selected: frozenset[str], state: dict) -> None:
+    """Retire the delivered recovery and rearm warning tiers.
+
+    A held tier note is dropped because the rearmed tier supersedes it; a held untiered note (a
+    runner report) stays for the next response that can carry it.
+
+    Args:
+        _selected: Selected item keys; the recovery header is mandatory, so they are not needed.
+        state: Locked session state.
+    """
     adapter = state.setdefault("adapter", {})
-    recovery = adapter.get(RECOVERY, {})
-    if not recovery.get("ready"):
-        return decision
-    text = render.render_policy(mapping.runtime_mapping(config))
-    ctx = policy.Context(config, config_mod.handoff_dir(config, home), home, text)
-    context = policy.session_context(replace(obs, event=COMPACT), ctx)
-    message = "\n\n".join(
-        part
-        for part in (
-            (
-                "[context-guard] Recovery context after confirmed compaction. "
-                "These are hook-provided policy and handoff facts."
-            ),
-            context.message,
-            decision.message,
-        )
-        if part
-    )
-    recovery.pop("ready")
+    adapter.get(RECOVERY, {}).pop("ready", None)
     for key in ("tier", "blocked_prompt"):
         state.pop(key, None)
-    for key in ("pending_note", "pending_tier"):
-        adapter.pop(key, None)
-    return replace(decision, kind=NOTE if obs.event == TOOL else CONTEXT, message=message)
+    if isinstance(adapter.get("pending_tier"), str):
+        for key in ("pending_note", "pending_tier"):
+            adapter.pop(key, None)

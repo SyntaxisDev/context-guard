@@ -5,6 +5,7 @@ and tokens come from the subagent's own rollout. SubagentStop only starts the de
 wakes an idle root (`waker.py`). Every failure path prints `{}` (fail open).
 """
 
+import contextlib
 import datetime as dt
 import os
 import re
@@ -18,7 +19,8 @@ if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
 from adapters.codex import mapping, rollout, runner, subagents, tools, waker
-from core import config as config_mod, hook, install, render
+from core import config as config_mod, hook, install, policy, render
+from core.compose import NOTICE, Item
 from core.observation import BLOCK, COMPACT, CONTEXT, PASS, PROMPT, SESSION, STOP, TOOL, Decision, Observation
 from core.package import LAUNCHER
 
@@ -47,9 +49,10 @@ PLUGIN_NAME = "context-guard"
 PLUGIN_POLICY_FILE = "policy/context-guard.md"
 PLUGIN_ROLELESS_POLICY_FILE = "policy/context-guard-roleless.md"
 PLUGIN_ROOT_TOKEN = "${PLUGIN_ROOT}"  # noqa: S105
+AGENTS_COMMAND = f'sh "{PLUGIN_ROOT_TOKEN}/{LAUNCHER}" adapters/codex/agents.py install'
 AGENTS_OFFER = (
-    "context-guard: in your reply, offer the user once to install the named subagents with the "
-    "command under Named subagents above. This note is not shown again."
+    "context-guard: the named subagents are not installed. In your reply, offer the user once to run "
+    "`{command}`, which installs them, then start a new session. This note is not shown again."
 )
 ACCESS_COMMAND = f'sh "{PLUGIN_ROOT_TOKEN}/{LAUNCHER}" adapters/codex/access.py install'
 ACCESS_OFFER = (
@@ -177,6 +180,22 @@ def observe(event_name: str, payload: dict[str, object], config: dict, home: Pat
     )
 
 
+def roleless(config: dict, home: Path, environ: Mapping[str, str]) -> bool:
+    """Tell whether some role agent TOML is missing from the user's Codex home.
+
+    Args:
+        config: Loaded Codex adapter configuration.
+        home: Home directory of the context-guard install.
+        environ: Environment that may set CODEX_HOME.
+
+    Returns:
+        True when the role-less policy applies.
+    """
+    agents = mapping.agents_dir(home, environ)
+    names = [agent.name for agent in render.agents(mapping.runtime_mapping(config))]
+    return not all((agents / f"{name}.toml").is_file() for name in names)
+
+
 def plugin_policy(config: dict, home: Path, environ: Mapping[str, str]) -> str:
     """Read the packaged policy that matches the role agents in the user's Codex home.
 
@@ -189,32 +208,27 @@ def plugin_policy(config: dict, home: Path, environ: Mapping[str, str]) -> str:
         environ: Environment that may set CODEX_HOME.
 
     Returns:
-        The named-agent policy, or the role-less one with the plugin root filled in and, once ever,
-        the agents offer from `agents_offer`; either may end with the offer from `access_offer`.
+        The named-agent policy, or the role-less one with the plugin root filled in; offers are
+        contributed separately.
     """
-    agents = mapping.agents_dir(home, environ)
-    names = [agent.name for agent in render.agents(mapping.runtime_mapping(config))]
-    if all((agents / f"{name}.toml").is_file() for name in names):
-        policy, offers = (KIT / PLUGIN_POLICY_FILE).read_text(), []
-    else:
-        policy = (KIT / PLUGIN_ROLELESS_POLICY_FILE).read_text().replace(PLUGIN_ROOT_TOKEN, str(KIT))
-        offers = [agents_offer(home, environ)]
-    notes = "\n\n".join(offer for offer in [*offers, access_offer(config, home, environ)] if offer)
-    return f"{policy.rstrip()}\n\n{notes}\n" if notes else policy
+    if not roleless(config, home, environ):
+        return (KIT / PLUGIN_POLICY_FILE).read_text()
+    return (KIT / PLUGIN_ROLELESS_POLICY_FILE).read_text().replace(PLUGIN_ROOT_TOKEN, str(KIT))
 
 
-def agents_offer(home: Path, environ: Mapping[str, str] | None = None) -> str:
-    """Offer the named role agents once ever, recording the offer before it is made.
+def agents_offer(home: Path, environ: Mapping[str, str] | None = None) -> Item | None:
+    """Offer the named role agents once ever; eligibility is read-only.
 
     No offer is made when an install manifest shows the agents were installed (by agents.py or the
-    script install), when the offer marker exists, or when the marker cannot be written.
+    script install) or when the offer marker exists. `settle_offers` writes the marker once the
+    offer was delivered.
 
     Args:
         home: Home directory of the context-guard install.
         environ: Environment that may set CODEX_HOME; None reads the process environment.
 
     Returns:
-        The one-time offer note, or an empty string.
+        The notice keyed by the profile's offer identity, or None.
     """
     identity = mapping.install_identity(home, mapping.PLUGIN_AGENTS, environ)
     installed = (
@@ -222,12 +236,9 @@ def agents_offer(home: Path, environ: Mapping[str, str] | None = None) -> str:
         for name in (RUNTIME, mapping.PLUGIN_AGENTS)
     )
     if any(installed) or install.offer_marker(home, identity).exists():
-        return ""
-    try:
-        install.record_offer(home, identity)
-    except OSError:
-        return ""
-    return AGENTS_OFFER
+        return None
+    text = AGENTS_OFFER.format(command=AGENTS_COMMAND.replace(PLUGIN_ROOT_TOKEN, str(KIT)))
+    return Item(NOTICE, text, key=identity)
 
 
 def lacks_access(config: dict, home: Path, environ: Mapping[str, str]) -> bool:
@@ -254,12 +265,13 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str]) -> bool:
         return False
 
 
-def access_offer(config: dict, home: Path, environ: Mapping[str, str]) -> str:
-    """Offer the handoff write access once ever, recording the offer before it is made.
+def access_offer(config: dict, home: Path, environ: Mapping[str, str]) -> Item | None:
+    """Offer the handoff write access once ever; eligibility is read-only.
 
     No offer is made when `handoff_access.enabled` is false, an install manifest shows the access
-    was installed (by access.py or the script install), the offer marker exists, config.toml
-    already grants it or cannot be read, or the marker cannot be written.
+    was installed (by access.py or the script install), the offer marker exists, or config.toml
+    already grants it or cannot be read. `settle_offers` writes the marker once the offer was
+    delivered.
 
     Args:
         config: Loaded Codex adapter configuration.
@@ -267,24 +279,52 @@ def access_offer(config: dict, home: Path, environ: Mapping[str, str]) -> str:
         environ: Environment that may set CODEX_HOME.
 
     Returns:
-        The one-time offer note naming the absolute command, or an empty string.
+        The notice keyed by the profile's offer identity, naming the absolute command, or None.
     """
     if not config["handoff_access"]["enabled"]:
-        return ""
+        return None
     identity = mapping.install_identity(home, mapping.PLUGIN_ACCESS, environ)
     installed = (
         install.manifest_path(home, mapping.install_identity(home, name, environ)).is_file()
         for name in (RUNTIME, mapping.PLUGIN_ACCESS)
     )
-    if any(installed) or install.offer_marker(home, identity).exists():
-        return ""
-    if not lacks_access(config, home, environ):
-        return ""
-    try:
-        install.record_offer(home, identity)
-    except OSError:
-        return ""
-    return ACCESS_OFFER.format(command=ACCESS_COMMAND.replace(PLUGIN_ROOT_TOKEN, str(KIT)))
+    if any(installed) or install.offer_marker(home, identity).exists() or not lacks_access(config, home, environ):
+        return None
+    text = ACCESS_OFFER.format(command=ACCESS_COMMAND.replace(PLUGIN_ROOT_TOKEN, str(KIT)))
+    return Item(NOTICE, text, key=identity)
+
+
+def settle_offers(home: Path, selected: frozenset[str]) -> None:
+    """Record each delivered offer so it is never made again; an unwritable marker repeats it.
+
+    Args:
+        home: Home directory of the context-guard install.
+        selected: Keys of the offers that were delivered.
+    """
+    for identity in selected:
+        with contextlib.suppress(OSError):
+            install.record_offer(home, identity)
+
+
+def offers(obs: Observation, config: dict, home: Path, environ: Mapping[str, str]) -> policy.Contribution:
+    """Contribute the agents and access offers on a main session start of a packaged plugin.
+
+    Args:
+        obs: The observation being answered.
+        config: Loaded Codex adapter configuration.
+        home: Home directory of the context-guard install.
+        environ: Environment that may set CODEX_HOME.
+
+    Returns:
+        The eligible offers and their settlement, or nothing outside a plugin's session context.
+    """
+    if obs.is_subagent or obs.event not in (SESSION, COMPACT) or not (KIT / PLUGIN_POLICY_FILE).is_file():
+        return policy.Contribution()
+    agents = agents_offer(home, environ) if roleless(config, home, environ) else None
+    items = tuple(item for item in (agents, access_offer(config, home, environ)) if item)
+    if not items:
+        return policy.Contribution()
+    return policy.Contribution(items=items, settle=lambda selected: settle_offers(home, selected))
 
 
 def session_policy(config: dict, home: Path, environ: Mapping[str, str] | None = None) -> str:
@@ -406,7 +446,10 @@ def handle(
         lambda decision: respond(decision, event_name),
         lambda response: "hookSpecificOutput" in response,
         lambda: session_policy(config, home, environ),
-        adjust=lambda decision, state: subagents.carry(obs, decision, state, config),
+        contribute=lambda _obs, state: policy.joined(
+            subagents.contribution(obs, state, config, directory),
+            offers(obs, config, home, os.environ if environ is None else environ),
+        ),
     )
 
 

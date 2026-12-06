@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest import mock
 
 from adapters.copilot import hooks, mapping
-from core import config as config_mod, deadline, state as state_mod
+from core import config as config_mod, deadline, render, state as state_mod
 from tests import harness
 
 
@@ -89,6 +89,11 @@ class HookTests(harness.RuntimeHookCase):
     def test_child_session_start_does_not_receive_root_policy(self) -> None:
         payload = self.payload("sessionStart-new", agentId="child", parentAgentId="root", agentType="scout")
         self.assertEqual(self.fire("sessionStart", payload), {})
+
+    def test_root_session_start_contains_complete_policy(self) -> None:
+        policy = render.render_policy(mapping.runtime_mapping(self.config))
+        response = self.fire("sessionStart", self.payload("sessionStart-new"))
+        self.assertIn(policy.rstrip(), response["additionalContext"])
 
     def test_spawn_details_and_successful_shell_write_credit(self) -> None:
         self.usage(170000)
@@ -186,7 +191,7 @@ class HookTests(harness.RuntimeHookCase):
         with self.assertRaisesRegex(ValueError, "absolute"):
             mapping.copilot_home(Path("/temporary"), {"COPILOT_HOME": "relative"})
 
-    def test_compaction_and_silence_complete_before_the_policy_commit(self) -> None:
+    def test_composed_recovery_and_silence_are_marked_before_the_policy_commit(self) -> None:
         start = self.payload("subagentStart-general-purpose", agentId="child", parentAgentId="root")
         with mock.patch("adapters.copilot.subagents.clock", return_value=100):
             self.fire("subagentStart", start)
@@ -212,6 +217,6 @@ class HookTests(harness.RuntimeHookCase):
             mock.patch("adapters.copilot.subagents.clock", return_value=700),
         ):
             response = self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root"))
-        self.assertIn("silent", response["additionalContext"])
-        self.assertIn("context-guard", response["additionalContext"])
+        context = response["additionalContext"]
+        self.assertLess(context.index("context-guard"), context.index("silent"))
         self.assertTrue(committed)

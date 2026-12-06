@@ -1,10 +1,12 @@
-"""Track child hook activity and deliver silence notes on the next root opportunity."""
+"""Track child hook activity and deliver silence notes on the next root opportunity, when they fit whole."""
 
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
-from core import events, state as state_mod, subagent_notes
-from core.observation import BLOCK, COMPACT, CONTEXT, PASS, PROMPT, SESSION, TOOL, Decision, Observation
+from core import events, policy, state as state_mod, subagent_notes
+from core.compose import RECOVERY, Item
+from core.observation import COMPACT, PROMPT, SESSION, TOOL, Observation
 
 RUNTIME = "genie"
 TRACKED = "children"
@@ -88,43 +90,84 @@ def refresh(record: dict, now: float) -> None:
         record.pop("warned", None)
 
 
-def carry(obs: Observation, decision: Decision, state: dict, config: dict) -> Decision:
-    """Compose silence notices and their markers in the pending policy transaction.
+@dataclass(frozen=True)
+class Due:
+    """A newly silent child's note and what to record once the note is delivered.
 
-    Blocked prompts keep pending notices for the next root opportunity. The caller
-    commits both policy and silence state once, after all activity reads finish.
+    Attributes:
+        item: The note as a once-only recovery item.
+        agent: The child's agent id.
+        mark: The inactivity mark the warning is for.
+        record: The `subagent_silent` event to log after delivery.
+    """
+
+    item: Item
+    agent: str
+    mark: float
+    record: dict
+
+
+def silent_items(obs: Observation, state: dict, config: dict, now: float) -> list[Due]:
+    """Refresh child activity in the locked state and word a note for each newly silent child.
+
+    Only activity bookkeeping is written; warned marks wait for delivery.
 
     Args:
-        obs: Root or child observation.
-        decision: Uncommitted policy decision.
-        state: Locked session state, updated in place.
+        obs: Root observation.
+        state: Locked session state; child activity is refreshed in place.
         config: Loaded runtime configuration.
+        now: Current epoch seconds.
 
     Returns:
-        Decision containing each newly due notice once per inactivity period.
+        One entry per child silent past the threshold and not yet warned for its mark.
     """
-    if obs.is_subagent or obs.event not in (PROMPT, TOOL, SESSION, COMPACT) or decision.kind == BLOCK:
-        return decision
-    now, notes, logged = clock(), [], []
-    if not state_mod.valid_field(now, float):
-        return decision
     threshold = config["subagents"]["silence_minutes"] * 60
     adapter = state.setdefault("adapter", {})
     children = tracked(adapter)
+    due = []
     for agent, record in children.items():
         refresh(record, now)
         mark = record["active"]
         if now - mark < threshold or record.get("warned") == mark:
             continue
         minutes = int(now - mark) // 60
-        notes.append(subagent_notes.silent_note(record.get("role"), agent, record.get("transcript"), minutes))
+        note = subagent_notes.silent_note(record.get("role"), agent, record.get("transcript"), minutes)
         detail = {"role": record.get("role"), "agent": agent, "minutes": minutes}
-        logged.append(events.record("subagent_silent", obs, detail=detail))
-        record["warned"] = mark
+        item = Item(RECOVERY, note, key=f"silent:{agent}:{mark}")
+        due.append(Due(item, agent, mark, events.record("subagent_silent", obs, detail=detail)))
     adapter[TRACKED] = children
-    if not notes:
-        return decision
-    message = "\n\n".join(value for value in (decision.message, *notes) if value)
-    return Decision(
-        CONTEXT if decision.kind == PASS else decision.kind, message, decision.tier, decision.events + logged
-    )
+    return due
+
+
+def contribution(obs: Observation, state: dict, config: dict, directory: Path) -> policy.Contribution:
+    """Contribute silence notes for the next root opportunity.
+
+    A child is marked warned in the locked state only when its note was selected and delivered,
+    and its `subagent_silent` event is logged then; an omitted note is offered again. A blocked
+    prompt selects nothing, so its notes wait for the next delivering hook.
+
+    Args:
+        obs: Root or child observation.
+        state: Locked session state.
+        config: Loaded runtime configuration.
+        directory: Runtime state directory, for the event log.
+
+    Returns:
+        The notes as recovery items with their marking and logging, or nothing when none are due.
+    """
+    now = clock()
+    if obs.is_subagent or obs.event not in (PROMPT, TOOL, SESSION, COMPACT) or not state_mod.valid_field(now, float):
+        return policy.Contribution()
+    due = {entry.item.key: entry for entry in silent_items(obs, state, config, now)}
+    if not due:
+        return policy.Contribution()
+
+    def mark(selected: frozenset[str], locked: dict) -> None:
+        children = tracked(locked.get("adapter", {}))
+        for key in selected & due.keys():
+            children[due[key].agent]["warned"] = due[key].mark
+
+    def settle(selected: frozenset[str]) -> None:
+        policy.log_events(config, directory, [entry.record for key, entry in due.items() if key in selected])
+
+    return policy.Contribution(items=tuple(entry.item for entry in due.values()), mark=mark, settle=settle)

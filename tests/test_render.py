@@ -1,5 +1,8 @@
 """Rendering parity: shipped content differs across runtimes only in declared slots."""
 
+import importlib
+import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -9,9 +12,9 @@ from pathlib import Path
 
 from adapters.claude import mapping as claude_mapping
 from adapters.codex import mapping as codex_mapping
-from adapters.cursor import mapping as cursor_mapping
+from adapters.cursor import mapping as cursor_mapping, subagents as cursor_subagents
 from adapters.genie import mapping as genie_mapping
-from core import render
+from core import config as config_mod, render, subagent_notes
 from core.render import Agent, RenderedFile, RenderError, RuntimeMapping
 
 
@@ -76,7 +79,7 @@ class ParityTests(unittest.TestCase):
         self.assertEqual(masked[0], masked[1])
         self.assertEqual(masked[0], masked[2])
         self.assertNotEqual(outputs[0][0], outputs[1][0])
-        self.assertEqual(set(outputs[0][1]), {"handoff", "install-context-guard"})
+        self.assertEqual(set(outputs[0][1]), {"delegation", "handoff", "install-context-guard"})
 
     def test_content_uses_only_declared_slots_and_renders_without_other_runtimes(self) -> None:
         for path in render.CONTENT_DIR.rglob("*.md"):
@@ -99,11 +102,14 @@ class ParityTests(unittest.TestCase):
                     for other in others:
                         self.assertNotIn(other, file.text.lower())
 
-    def test_policy_has_subagent_line_role_and_tier_tables(self) -> None:
+    def test_policy_has_role_defaults_and_skill_has_tier_details(self) -> None:
         policy = render.render_policy(MAPPINGS[0])
+        skill = render.render_skills(MAPPINGS[0])["delegation"]
         for heading in ("## Delegate heavy work", "## Watch your own context", "## Handoffs"):
             self.assertIn(heading, policy)
+        self.assertIn("`delegation` skill", policy)
         self.assertIn(MAPPINGS[0].override_syntax, policy)
+        self.assertNotIn("| deep | `alpha-deep-model` |", policy)
         rows = {
             line.split("|")[1].strip(" `"): [cell.strip() for cell in line.strip("|\n").split("|")]
             for line in policy.splitlines()
@@ -112,16 +118,23 @@ class ParityTests(unittest.TestCase):
         for name, role in render.load_roles().items():
             with self.subTest(role=name):
                 self.assertEqual(rows[name][0].strip("`"), name)
-                self.assertEqual(rows[name][-2:], [role.default_tier, ", ".join(role.allowed_tiers)])
-        self.assertIn("| deep | `alpha-deep-model` |", policy)
-        self.assertIn("the `alpha` spawn argument", policy)
+                self.assertEqual(
+                    rows[name][-2:],
+                    [f"{role.default_tier} (`alpha-{role.default_tier}-model`)", ", ".join(role.allowed_tiers)],
+                )
+        self.assertIn("| deep | `alpha-deep-model` |", skill)
+        self.assertNotIn(MAPPINGS[0].override_syntax, skill)
 
     def test_role_table_lists_only_limits_the_runtime_does_not_enforce(self) -> None:
         enforcing = replace(
             MAPPINGS[0], enforced_limits=lambda caps: frozenset() if caps["shell"] else frozenset({"shell", "write"})
         )
         policy = render.render_policy(enforcing)
-        self.assertIn("| `scout` | read and search only | network, MCP tools, git push / PRs | cheap | cheap |", policy)
+        self.assertIn(
+            "| `scout` | read and search only | network, MCP tools, git push / PRs "
+            "| cheap (`alpha-cheap-model`) | cheap |",
+            policy,
+        )
         self.assertIn(
             "| `reviewer` | read, shell, network; no edits (evidence only under /tmp) "
             "| edit files, MCP tools, git push / PRs |",
@@ -139,16 +152,16 @@ class ParityTests(unittest.TestCase):
     def test_parent_resume_capability_controls_completion_delivery(self) -> None:
         wake_policy = render.render_policy(fake_mapping("wake", parent_resume="adapter"))
         no_wake_policy = render.render_policy(fake_mapping("idle", parent_resume="none"))
-        self.assertIn("end your turn, and pick up each result", wake_policy)
-        self.assertIn("context-guard does with a short", wake_policy)
+        self.assertIn("end your turn", wake_policy)
+        self.assertIn("context-guard wakes an idle parent", wake_policy)
         self.assertIn("keep the parent turn active", no_wake_policy)
         self.assertIn("one long `wait_agent` or equivalent event wait", no_wake_policy)
         self.assertIn("Fire-and-forget work may run in the background", no_wake_policy)
-        self.assertNotIn("end your turn, and pick up each result", no_wake_policy)
+        self.assertNotIn("end your turn", no_wake_policy)
 
     def test_every_adapter_declares_its_parent_resume_capability(self) -> None:
         tiers = {tier: {"model": tier, "effort": "low", "call": tier} for tier in ("cheap", "standard", "deep")}
-        config = {"paths": {"handoff_dir": "/handoffs"}, "tiers": tiers}
+        config = {"paths": {"handoff_dir": "/handoffs"}, "tiers": tiers, "context_budget": {"session_bytes": 9000}}
         declared = {
             "cursor": cursor_mapping.runtime_mapping(config).parent_resume,
             "codex": codex_mapping.runtime_mapping(config).parent_resume,
@@ -159,10 +172,72 @@ class ParityTests(unittest.TestCase):
         self.assertTrue(set(declared.values()) <= render.PARENT_RESUMES)
         genie_policy = genie_mapping.policy_text(config)
         self.assertIn("keep the parent turn active", genie_policy)
-        self.assertNotIn("Tell the user what is running, end your turn", genie_policy)
+        self.assertNotIn("end your turn", genie_policy)
         for adapter in (cursor_mapping, codex_mapping, claude_mapping):
             policy = render.render_policy(adapter.runtime_mapping(config))
-            self.assertIn("end your turn, and pick up each result", policy)
+            self.assertIn("end your turn", policy)
+
+
+class ShippedContentTests(unittest.TestCase):
+    """Every runtime and package carries complete, bounded policy and skills."""
+
+    @staticmethod
+    def variants() -> list[tuple[str, render.RuntimeMapping, dict[str, str]]]:
+        """Render real adapter configs and their plugin-native files.
+
+        Returns:
+            One runtime mapping and package content per registered runtime.
+        """
+        variants = []
+        for name in ("claude", "codex", "genie", "cursor", "copilot"):
+            config = json.loads((render.CONTENT_DIR / "defaults.json").read_text())
+            adapter_config = render.CONTENT_DIR.parent / "adapters" / name / "config.json"
+            config_mod.deep_merge(config, json.loads(adapter_config.read_text()))
+            mapping = importlib.import_module(f"adapters.{name}.mapping").runtime_mapping(config)
+            packaged = importlib.import_module(f"adapters.{name}.plugin").native_files(config)
+            variants.append((name, mapping, packaged))
+        return variants
+
+    def test_every_injected_policy_variant_fits_and_plugin_variants_survive(self) -> None:
+        for name, mapping, packaged in self.variants():
+            native = render.render_policy(mapping)
+            with self.subTest(runtime=name, variant="script"):
+                self.assertLessEqual(len(native.encode()), 5_000)
+                self.assertIn("`delegation` skill", native)
+            if name == "copilot":
+                continue  # The Copilot plugin uses the same runtime policy at sessionStart.
+            for path, text in packaged.items():
+                if path.startswith("policy/") or path.endswith(".mdc"):
+                    with self.subTest(runtime=name, variant=path):
+                        if name != "cursor":  # Its static plugin rule includes the hooks bootstrap.
+                            self.assertLessEqual(len(text.encode()), 5_000)
+                        self.assertIn("`delegation` skill", text)
+            if name in ("codex", "genie"):
+                self.assertIn("omit `agent_type`", packaged["policy/context-guard-roleless.md"])
+            if name == "claude":
+                self.assertIn("| `context-guard:scout` |", packaged["policy/context-guard.md"])
+            if name == "cursor":
+                rule = packaged["rules/context-guard.mdc"]
+                self.assertIn("## Hooks", rule)
+                self.assertLessEqual(len(rule.encode()) - len(mapping.wrap_policy(native).encode()), 950)
+
+    def test_shipped_skill_sizes_and_named_references_hold_in_every_channel(self) -> None:
+        note_text = " ".join(
+            (subagent_notes.RECOVERY, cursor_subagents.unreturned_note({}), cursor_subagents.orphan_note({}))
+        )
+        for name, mapping, packaged in self.variants():
+            skills = render.render_skills(mapping)
+            script_paths = {file.path for file in render.rendered_files(mapping)}
+            plugin_paths = set(packaged)
+            sources = (render.render_policy(mapping), note_text)
+            cited = {match for source in sources for match in re.findall(r"`(delegation|handoff)` skill", source)}
+            self.assertEqual(cited, {"delegation", "handoff"})
+            for skill in cited:
+                with self.subTest(runtime=name, skill=skill):
+                    self.assertLessEqual(len(skills[skill].encode()), 8_000)
+                    self.assertIn(f"{mapping.skills_dir}/{skill}/SKILL.md", script_paths)
+                    self.assertIn(f"skills/{skill}/SKILL.md", plugin_paths)
+                    self.assertLessEqual(len(packaged[f"skills/{skill}/SKILL.md"].encode()), 8_000)
 
 
 class FailureTests(unittest.TestCase):
