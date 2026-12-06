@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Extract a release's marketplace zips into the trees that runtime-native git marketplaces serve.
+"""Extract a release's combined marketplace zip into the tree the `marketplace` branch holds.
 
-`--assets DIR` holds the assets `build_release.py` wrote: per runtime
-`<plugin>-<runtime>-marketplace-<version>.zip` and `SHA256SUMS`. Every marketplace zip must have
-the digest `SHA256SUMS` lists and is then extracted into `--out OUT/<runtime>/`, which must not
-exist yet. Nothing is rebuilt: each tree is the zip's content, and zipping it again with
-`build_release.write_zip` must reproduce that digest, so a tree that differs from its release asset
-in any byte, path or mode, or holds a file the zip writer skips, is refused. Every plugin in the
-trees must also carry one clean build identity of the release version, as `build_release.py`
-requires. Run it from a checkout of the release commit, so the zip writer is the one that built
-the assets. Prints one `<runtime> <tree>` line per tree.
+`--assets DIR` holds the assets `build_release.py` wrote: `context-guard-marketplace-<version>.zip`,
+one `context-guard-<runtime>-<version>.zip` per runtime and `SHA256SUMS`. Every zip must have the
+digest `SHA256SUMS` lists. The combined zip is extracted into `--out`, which must not exist yet.
+Nothing is rebuilt: zipping the tree again with `build_release.write_zip` must reproduce the combined
+zip's digest, so a tree that differs from its release asset in any byte, path or mode, or holds a
+file the zip writer skips, is refused. The tree must pass `marketplace_layout.check_tree`, and each
+`plugins/<runtime>/<plugin>` must zip to the digest of that runtime's plugin zip, which proves the
+tree holds the very packages that were released. Run it from a checkout of the release commit, so
+the zip writer is the one that built the assets. Prints the tree path.
 """
 
 import argparse
@@ -25,16 +25,16 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from scripts import build_release  # noqa: E402
+from scripts import build_release, marketplace_layout  # noqa: E402
 
-MARKETPLACE_ZIP = re.compile(r"(?P<plugin>.+)-(?P<runtime>[a-z0-9_]+)-marketplace-(?P<version>[^/]+)\.zip")
+ASSET_ZIP = re.compile(r"context-guard-(?P<kind>[a-z0-9_]+)-(?P<version>[^/]+)\.zip")
 REGULAR_FILE = 0o100000
 FILE_TYPE = 0o170000
 EXECUTABLE = 0o111
 
 
 class MarketplaceError(Exception):
-    """Release assets that cannot become marketplace trees; main prints it and exits 1."""
+    """Release assets that cannot become the marketplace tree; main prints it and exits 1."""
 
 
 def read_checksums(assets: Path) -> dict[str, str]:
@@ -65,31 +65,33 @@ def read_checksums(assets: Path) -> dict[str, str]:
     return sums
 
 
-def marketplace_zips(sums: dict[str, str]) -> tuple[str, dict[str, str]]:
-    """Select the marketplace zips a checksum list names and their shared version.
+def release_zips(sums: dict[str, str]) -> str:
+    """Check that a checksum list names the combined zip and every runtime's plugin zip of one version.
 
     Args:
         sums: Digest by asset name.
 
     Returns:
-        The release version and the marketplace zip name by runtime.
+        The release version.
 
     Raises:
-        MarketplaceError: No marketplace zip is listed, the zips name different versions or plugins,
-            or a runtime has two.
+        MarketplaceError: The list names no combined zip, zips of different versions, or lacks a runtime's
+            plugin zip.
     """
-    found = [(match, name) for name in sorted(sums) if (match := MARKETPLACE_ZIP.fullmatch(name))]
-    if not found:
-        msg = f"{build_release.CHECKSUMS} lists no <plugin>-<runtime>-marketplace-<version>.zip"
+    found = {match["kind"]: match["version"] for name in sums if (match := ASSET_ZIP.fullmatch(name))}
+    version = found.get(build_release.MARKETPLACE_ASSET)
+    if version is None:
+        msg = f"{build_release.CHECKSUMS} lists no context-guard-marketplace-<version>.zip"
         raise MarketplaceError(msg)
-    if len({(match["plugin"], match["version"]) for match, _ in found}) > 1:
-        msg = f"marketplace zips name different plugins or versions: {', '.join(name for _, name in found)}"
+    wanted = {
+        build_release.asset_name(kind, version)
+        for kind in (*marketplace_layout.LISTINGS, build_release.MARKETPLACE_ASSET)
+    }
+    stray = sorted(name for name in sums if ASSET_ZIP.fullmatch(name) and name not in wanted)
+    if stray or not wanted <= set(sums):
+        msg = f"zips must be exactly {sorted(wanted)} of one version; {build_release.CHECKSUMS} lists {sorted(sums)}"
         raise MarketplaceError(msg)
-    by_runtime = {match["runtime"]: name for match, name in found}
-    if len(by_runtime) != len(found):
-        msg = f"a runtime has more than one marketplace zip: {', '.join(name for _, name in found)}"
-        raise MarketplaceError(msg)
-    return found[0][0]["version"], by_runtime
+    return version
 
 
 def member_mode(info: zipfile.ZipInfo) -> int:
@@ -117,11 +119,11 @@ def member_mode(info: zipfile.ZipInfo) -> int:
 
 
 def extract(archive: Path, tree: Path) -> None:
-    """Extract a marketplace zip into a new directory, keeping each file's executable bit.
+    """Extract the combined marketplace zip into a new directory, keeping each file's executable bit.
 
     Args:
-        archive: The marketplace zip.
-        tree: The directory to create.
+        archive: The combined marketplace zip.
+        tree: The directory to extract into.
 
     Raises:
         MarketplaceError: The zip is unreadable or holds an unsafe or repeated member.
@@ -183,62 +185,76 @@ def check_round_trip(tree: Path, digest: str, name: str) -> None:
         raise MarketplaceError(msg)
 
 
-def build(assets: Path, out: Path) -> list[tuple[str, Path]]:
-    """Turn verified release assets into one marketplace tree per runtime.
+def verify_plugin_zips(assets: Path, tree: Path, sums: dict[str, str], version: str) -> None:
+    """Check that every runtime's package in the tree zips to that runtime's released plugin zip.
 
     Args:
         assets: The release assets directory.
-        out: The directory to create; it holds `<runtime>/` per marketplace zip.
+        tree: The extracted combined tree.
+        sums: Digest by asset name.
+        version: The release version.
+
+    A plugin zip with another digest than listed, or a package that does not reproduce its zip, raises
+    MarketplaceError through `check_digest` and `check_round_trip`.
+    """
+    for runtime, root in marketplace_layout.packages(tree).items():
+        name = build_release.asset_name(runtime, version)
+        check_digest(assets / name, sums[name])
+        check_round_trip(root, sums[name], name)
+
+
+def build(assets: Path, out: Path) -> Path:
+    """Turn verified release assets into the combined marketplace tree.
+
+    Args:
+        assets: The release assets directory.
+        out: The directory to create.
 
     Returns:
-        (runtime, tree) pairs sorted by runtime. Identity failures raise `build_release.ReleaseError`
-        through `build_release.check_identities` and `check_listings`; the partial `out` is removed.
+        `out`. Identity and layout failures raise `build_release.ReleaseError` through
+        `marketplace_layout.check_tree`; the partial `out` is removed.
 
     Raises:
         MarketplaceError: `out` exists, or the assets cannot be read, extracted or reproduced.
     """
     if out.exists():
-        msg = f"{out} already exists; marketplace trees are written to a new directory"
+        msg = f"{out} already exists; the marketplace tree is written to a new directory"
         raise MarketplaceError(msg)
     sums = read_checksums(assets)
-    version, zips = marketplace_zips(sums)
+    version = release_zips(sums)
+    name = build_release.asset_name(build_release.MARKETPLACE_ASSET, version)
     out.mkdir(parents=True)
     try:
-        trees = []
-        for runtime, name in sorted(zips.items()):
-            check_digest(assets / name, sums[name])
-            tree = out / runtime
-            extract(assets / name, tree)
-            check_round_trip(tree, sums[name], name)
-            trees.append((runtime, tree))
-        build_release.check_listings(out, [runtime for runtime, _ in trees])
-        build_release.check_identities(build_release.plugin_roots(out), version)
+        check_digest(assets / name, sums[name])
+        extract(assets / name, out)
+        check_round_trip(out, sums[name], name)
+        marketplace_layout.check_tree(out, version)
+        verify_plugin_zips(assets, out, sums, version)
     except BaseException:
         shutil.rmtree(out, ignore_errors=True)
         raise
-    return trees
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Build the marketplace trees and print each runtime and tree path.
+    """Build the combined marketplace tree and print its path.
 
     Args:
         argv: Command-line arguments, or None for `sys.argv`.
 
     Returns:
-        0 on success, 1 when the assets cannot become marketplace trees.
+        0 on success, 1 when the assets cannot become the marketplace tree.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--assets", type=Path, required=True, help="release assets directory with SHA256SUMS")
-    parser.add_argument("--out", type=Path, required=True, help="new directory for one tree per runtime")
+    parser.add_argument("--out", type=Path, required=True, help="new directory for the combined marketplace tree")
     args = parser.parse_args(argv)
     try:
-        trees = build(args.assets, args.out)
+        tree = build(args.assets, args.out)
     except (MarketplaceError, build_release.ReleaseError, OSError) as exc:
         print(f"build_marketplace: {exc}", file=sys.stderr)
         return 1
-    for runtime, tree in trees:
-        print(f"{runtime} {tree}")
+    print(tree)
     return 0
 
 

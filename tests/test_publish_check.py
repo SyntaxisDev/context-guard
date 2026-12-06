@@ -76,7 +76,7 @@ class PublishCheckTests(unittest.TestCase):
         self.assertEqual(self.run_check(), (1, ["release assets are not listed"]))
 
     def test_missing_unexpected_or_altered_assets_are_refused(self) -> None:
-        missing = next(self.assets.glob("*-codex-marketplace-*.zip"))
+        missing = self.assets / f"context-guard-marketplace-{self.version}.zip"
         missing.unlink()
         (self.assets / "notes.txt").write_text("stray")
         altered = next(self.assets.glob("*-claude-[0-9]*.zip"))
@@ -93,10 +93,10 @@ class PublishCheckTests(unittest.TestCase):
         shutil.copytree(self.built, other, ignore=shutil.ignore_patterns("*.zip", publish_check.CHECKSUMS))
         attest(other, commit="b" * 40)
         build_release.build(other, self.version)
-        shutil.copy(next(other.glob("*-genie-marketplace-*.zip")), self.assets)
+        shutil.copy(next(other.glob("*-genie-[0-9]*.zip")), self.assets)
         code, lines = self.run_check()
         self.assertEqual(code, 1)
-        self.assertTrue(any("genie-marketplace" in line and "'commit': 'bbbb" in line for line in lines), lines)
+        self.assertTrue(any("-genie-" in line and "'commit': 'bbbb" in line for line in lines), lines)
 
 
 if __name__ == "__main__":

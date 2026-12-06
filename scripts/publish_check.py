@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Check release assets and their draft release immediately before publication.
 
-The assets directory must hold exactly the zips `build_release.py` writes for every packaged
-runtime plus `SHA256SUMS`, every checksum must match, and every `build-info.json` inside every zip
-must name the release version, the authorized commit and `dirty: false`. The release, described by
+The assets directory must hold exactly the zips `build_release.py` writes (a plugin zip per packaged
+runtime and the combined marketplace zip) plus `SHA256SUMS`, every checksum must match, and every
+`build-info.json` inside every zip must name the release version, the authorized commit and
+`dirty: false`. The release, described by
 `gh release view <tag> --json tagName,isDraft,assets` and the commit its tag points at, must still
 be a draft whose tag is `v<version>` on that commit and that holds no asset outside the expected set,
 because publication uploads only the expected assets and leaves any other one in place.
@@ -43,9 +44,9 @@ def expected_assets(names: list[str], version: str) -> set[str]:
         version: The release version.
 
     Returns:
-        Per runtime the plugin and marketplace zips, plus SHA256SUMS.
+        Per runtime the plugin zip, the one combined marketplace zip, and SHA256SUMS.
     """
-    zips = {f"{PLUGIN}-{rt}{kind}-{version}.zip" for rt in names for kind in ("", "-marketplace")}
+    zips = {f"{PLUGIN}-{kind}-{version}.zip" for kind in (*names, "marketplace")}
     return {*zips, CHECKSUMS}
 
 
