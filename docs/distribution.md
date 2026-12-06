@@ -74,12 +74,12 @@ Genie and Copilot CLI accepted the entry `version` and installed the manifest's 
 warns when they differ). Cursor's use of the entry is unobserved. The listings carry no
 marketplace-level version. Versions follow semantic versioning within `0.x`:
 
-- The minor version increments for a breaking change to a compatibility contract or a significant
-  new capability. The contracts are user configuration keys and their precedence, the handoff
-  format and location, install manifests (an older install must still uninstall cleanly),
-  registered hook commands, and plugin and marketplace names.
-- The patch version increments for every other change to shipped files: compatible corrections,
-  incremental improvements and new compatible features.
+- The minor version increments for a significant new capability and, below 1.0, for a breaking
+  change to a compatibility contract. The contracts are user configuration keys and their
+  precedence, the handoff format and location, install manifests (an older install must still
+  uninstall cleanly), registered hook commands, and plugin and marketplace names.
+- The patch version increments for every other change to shipped files: compatible fixes,
+  incremental improvements, performance work and releasable refactoring.
 - The major version changes only by deliberate release intent.
 - Every published release has its own version; a published version is never reused or rebuilt
   with different contents. A change that ships nothing, such as contributor documentation, tests
@@ -88,29 +88,42 @@ marketplace-level version. Versions follow semantic versioning within `0.x`:
 
 ### Release intent
 
-Release intent is declared with [Conventional Commits](https://www.conventionalcommits.org/)
-headers, `<type>[(scope)][!]: <subject>`, on every commit that reaches `main` (pull requests are
-rebase-merged, so each commit counts) and on the pull request title (the commit of a squash merge):
+Pull requests are squash-merged: the title becomes the commit header on `main` and the description
+its body. The title declares the release intent of the pull request's whole change as a
+[Conventional Commits](https://www.conventionalcommits.org/) header, `<type>[(scope)][!]: <subject>`;
+intermediate commits on the branch are not classified.
 
-| type                                             | changes                   | release         |
-| ------------------------------------------------ | ------------------------- | --------------- |
-| `feat`, `fix`, `perf`, `refactor`, `revert`      | at least one shipped file | patch           |
-| any type with `!` or a `BREAKING CHANGE:` footer | at least one shipped file | minor below 1.0 |
-| `docs`, `test`, `ci`, `build`, `chore`, `style`  | no shipped file           | none            |
+| title type                                       | whole change              | release below 1.0 |
+| ------------------------------------------------ | ------------------------- | ----------------- |
+| `feat` (a significant new capability)            | at least one shipped file | minor             |
+| `fix`, `perf`, `refactor`, `revert`              | at least one shipped file | patch             |
+| any type with `!` or a `BREAKING CHANGE:` footer | at least one shipped file | minor             |
+| `docs`, `test`, `ci`, `build`, `chore`, `style`  | no shipped file           | none              |
 
-Shipped files are the shipped inputs above except `pyproject.toml`, whose only shipped field is the
-version the release tooling writes. `scripts/check_release_intent.py` enforces the table on every
-pull request (the `release-intent` workflow) and runs locally:
+Shipped files are the shipped inputs below except `pyproject.toml`, whose only shipped field is the
+version the release tooling writes. A deliberate version, such as a major version or a release that
+the types would number differently, is requested with a `Release-As: <version>` footer in the
+description; Release Please reads it from the squash commit body, under any type. The first release
+is `0.2.0`, requested this way. From 1.0 a breaking change proposes a major version, and merging
+the release pull request is the deliberate decision.
+
+`scripts/check_release_intent.py` checks the squash message on every pull request (the
+`release-intent` workflow, rerun when the title or description is edited) and locally:
 
 ```sh
-uv run --python 3.14 python scripts/check_release_intent.py --range origin/main..HEAD --title "<PR title>"
+uv run --python 3.14 python scripts/check_release_intent.py --range origin/main..HEAD \
+    --title "<PR title>" [--body "<PR description>"]
 ```
 
-A significant capability, or a major version, is requested with a `Release-As: <version>` footer
-on a releasing commit (`feat` or `fix`); Release Please takes the newest such footer since the last
-release. Below 1.0 a breaking change proposes the next minor version; from 1.0 Release Please
-proposes a major version for it, and merging the release pull request is the deliberate decision.
-A stacked pull request is checked against its own base, so each layer's commits are checked once.
+The title must be a valid header whose type matches the whole change since the merge base: a
+shipped change needs a releasing type and a releasing type needs a shipped change. The description
+must keep the metadata of the branch's commits, which the squash replaces: every `Release-As:`
+version (at most one) and any breaking change (`!` in a commit header or a `BREAKING CHANGE:`
+footer), which the title must then mark with `!` or the description with a footer. A stacked pull
+request is checked against its own base; when its parent merges, retarget it to `main`, and the
+check reruns against the new base. If a merged squash commit lost its metadata, add a
+`BEGIN_COMMIT_OVERRIDE` ... `END_COMMIT_OVERRIDE` section with the corrected message to the merged
+pull request's description; Release Please uses it at its next run.
 
 Runtimes that key plugin caches on the version (Claude Code, for one) cannot tell two builds with
 the same version apart, so a changed build reaches them only under a new version or by reinstalling.
@@ -164,26 +177,33 @@ Releases are automated by [Release Please](https://github.com/googleapis/release
 which runs on every push to `main`:
 
 1. **Version allocation.** Release Please keeps one release pull request open that collects every
-   releasing commit merged since the last release, so several pull requests can share a release.
+   releasing change merged since the last release, so several pull requests can share a release.
    It proposes the next version by the [release intent](#release-intent) rules and writes it to
-   `pyproject.toml`, the manifest and `CHANGELOG.md`; nothing else is versioned by hand. Commits
-   that ship nothing open no release pull request. Because pull requests created with
-   `GITHUB_TOKEN` start no workflow, the release workflow dispatches CI and the release-intent
-   check onto the release branch.
-2. **Release authorization.** Merging the release pull request makes Release Please create a
-   draft GitHub release and the tag `v<version>` on that merge commit. The draft and its tag name
-   the exact source revision; they publish nothing.
-3. **Validation and build.** In the same run, keyed to that commit: the full CI workflow, then two
-   independent clean checkouts of the commit each package every runtime and run
-   `build_release.py --tag v<version>`, and the two `SHA256SUMS` must be byte-identical. Only the
-   first build's assets are kept, as a workflow artifact. Validation jobs have read-only
-   repository permission.
-4. **Publication.** The `publish` job runs in the `release` environment, so it waits for a
-   required reviewer's approval. It then runs `scripts/publish_check.py`: the assets must be
-   exactly both zips for every packaged runtime plus `SHA256SUMS`, every checksum must match, every
-   `build-info.json` in every zip must name the version, the authorized commit and `dirty: false`,
-   and the release must still be a draft whose tag points at that commit. Only then are the assets
-   attached and the draft published. Only this job can write releases.
+   `pyproject.toml`, the manifest and `CHANGELOG.md`; nothing else is versioned by hand. Changes
+   that ship nothing open no release pull request. Because Release Please creates and updates the
+   pull request with `GITHUB_TOKEN`, GitHub creates its `ci` and `release-intent` runs in an
+   approval-required state: a maintainer starts them with "Approve workflows to run".
+2. **Release authorization.** Merging the release pull request authorizes the release of its
+   merge commit. The `plan` job, which holds `contents: write` and `pull-requests: write`, then has
+   Release Please create a draft GitHub release and the tag `v<version>` on that commit. The draft
+   publishes nothing.
+3. **Validation and build.** In the same run, keyed to that commit (the pull request checks ran on
+   the branch, not on the merge commit): the full CI workflow, then two independent clean
+   checkouts of the commit each package every runtime and run `build_release.py --tag v<version>`,
+   and the two `SHA256SUMS` must be byte-identical. Only the first build's assets are kept, as a
+   workflow artifact. These jobs have read-only repository permission and no deployment
+   environment.
+4. **Publication.** The `publish` job runs in the `release` environment with `contents: write`.
+   It runs `scripts/publish_check.py`: the assets must be exactly both zips for every packaged
+   runtime plus `SHA256SUMS`, every checksum must match, every `build-info.json` in every zip must
+   name the version, the authorized commit and `dirty: false`, and the release must still be a
+   draft whose tag points at that commit. Only then are the assets attached and the draft
+   published.
+
+Only `plan` and `publish` can write repository contents: `plan` creates the release pull request,
+the draft release and its tag; `publish` attaches assets and publishes. The workflow's default
+token has no permissions, pull request workflows hold read-only tokens, and `GITHUB_TOKEN` events
+from these jobs start no other workflow, so every step after the draft runs in this run.
 
 Planning runs one at a time (`release-plan`) and so does publication (`release-publish`), without
 cancelling a run in progress. A failure before publication leaves the draft unpublished; re-run
@@ -218,29 +238,42 @@ plugin's `build-info.json`, a reproducible build of that commit, and `SHA256SUMS
 They are not signed or attested, and nothing here proves to a downloader who built them; the
 release notes are the Release Please changelog for the version.
 
+### Authorization model
+
+context-guard has one maintainer, so authorization is that maintainer's write access: only someone
+with write access can approve the release pull request's checks, merge it, and so authorize the
+release of its merge commit, which every later job checks against. The `release` environment limits
+publication to `main` and gives one place to add a manual approval; with one maintainer, required
+reviewers would only make the maintainer approve their own merge, so they are optional. Outside
+contributors' pull requests run read-only workflows that cannot publish.
+
+With more maintainers, add required reviewers with "Prevent self-review" to the `release`
+environment, require an approving review on pull requests to `main`, and consider code owners for
+`.github/`, the release configuration and `pyproject.toml`, so one person cannot both change and
+release the workflow.
+
 ### Operator actions
 
-- Review and merge the release pull request when a release is wanted; edit nothing in it by hand.
-  To choose a version other than the proposal, merge a releasing commit with a `Release-As:`
-  footer first. The first release is `0.2.0`.
-- Approve the `publish` job of the release run after checking that its commit and version are the
-  ones intended.
-- If checks did not report on the release pull request, run the `ci` workflow on its branch from
-  the Actions tab, or close and reopen the pull request.
+- Approve the workflow runs on the release pull request, then review and merge it when a release
+  is wanted; edit nothing in it by hand. To choose a version other than the proposal, merge a pull
+  request whose description has a `Release-As:` footer first.
+- Merge with squash, keeping the validated title and description as the commit message.
+- After the release run, check that the published release names the intended version and commit.
 
 ### Required GitHub configuration
 
 Repository settings the workflow depends on, configured by a repository administrator:
 
+- Pull requests: allow squash merging only, with the default squash message "Pull request title
+  and description", so the validated title and footers reach `main`.
 - Actions: workflow permissions may stay read-only by default (every job declares its own), and
   "Allow GitHub Actions to create and approve pull requests" must be enabled for the release pull
   request.
-- An environment named `release` with required reviewers, deployment limited to `main`, and
-  "Prevent self-review" where more than one maintainer exists.
+- An environment named `release` with deployment limited to `main`.
 - A ruleset for tags `v*` that blocks deletion and updates, and release immutability (Settings,
   Releases), so a published version's tag and assets cannot change.
-- Branch protection for `main` requiring pull requests and the `ci` and `release-intent` checks.
-  On the release pull request both come from the runs the release workflow dispatches.
+- Branch protection for `main` requiring pull requests and the `ci` jobs and `release-intent`
+  checks.
 
 ## Claude plugin layout
 
