@@ -58,6 +58,10 @@ compaction recovery uses confirmed native generations, and its wake scenario ind
 replays a measured CLI lifecycle. Genie implements silence notes but retains runtime limits
 for starting an idle parent turn and isolated model-pinned runner calls.
 
+Copilot meets `HANDOFF_ACCESS` only through its explicit per-workspace helper: installation adds
+no grant, no session offers the helper and `doctor` does not check it
+([copilot.md](copilot.md#handoff-access)).
+
 Cursor's foreground unreturned and orphaned-result notes are runtime-specific: other runtimes do
 not have the same observed condition or implementation. Their existing adapter tests remain useful
 without making those notes a universal opt-out capability. Claude tracks silent background agents,

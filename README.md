@@ -173,3 +173,7 @@ Gap links explain the reason and kind; universal guarantees cannot be opted out.
 | `roles` | supported | supported | supported | supported | supported |
 | `runner` | supported | supported | supported | supported | [runtime_limit](docs/genie.md#unsupported) |
 <!-- END generated: declared-support -->
+
+Copilot's `handoff_access` needs its explicit per-workspace helper: installation adds no grant,
+no session offers the helper and `doctor` does not check it
+([Copilot handoff access](docs/copilot.md#handoff-access)).
