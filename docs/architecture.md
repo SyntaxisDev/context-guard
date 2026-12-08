@@ -278,6 +278,10 @@ never `~/.context-guard` (which also holds the kit and hook code). Cursor has no
 setting for it ([cursor.md](cursor.md#handoff-writes-outside-the-workspace)). With `false`,
 install adds nothing, no offer is made, and a reinstall or uninstall removes an unedited grant.
 
+Copilot grants directories per workspace, so its install adds no handoff grant and no session
+offers one; `adapters/copilot/access.py install --workspace <dir>` adds it explicitly, honouring
+`handoff_access.enabled` in the same way ([copilot.md](copilot.md#handoff-access)).
+
 Hooks delete session state files in `paths.state_dir/<runtime>/` untouched for
 `paths.prune_days` (30) days; each state file's lock goes with its json, and an orphaned lock
 of the same age goes too.

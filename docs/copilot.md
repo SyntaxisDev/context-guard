@@ -101,6 +101,11 @@ during ordinary offline conformance. Notification context also reached the model
 
 ## Handoff access
 
+Copilot grants directory access per workspace in `permissions-config.json`, so a profile-wide
+install cannot know which workspaces to grant. `cli.py install` and the plugin therefore add no
+handoff grant, no session offers the helper below, and `doctor` does not check for a grant.
+Without one, handoff writes rely on the native approval prompt described at the end of this section.
+
 Run the public helper explicitly for each workspace, using an existing user home, Copilot
 configuration root and configured handoff directory. Paths are resolved to canonical existing
 directories. The root is `$COPILOT_HOME`, defaulting to `<home>/.copilot`; the handoff store
@@ -122,6 +127,11 @@ pre-existing grants, foreign locations and intervening user edits. Unchanged ori
 round-trip byte for byte; dry runs write nothing. If the configured store changes, uninstall the
 previous grant before installing the new one; uninstall uses the recorded original directory.
 
+The helper honours `handoff_access.enabled`. With `false`, `install` adds nothing, retires an
+unedited grant its manifest owns for that workspace, prints that the setting is false and how to
+enable it, and exits 0, like the other runtimes' access helpers. `uninstall` works whatever the
+setting.
+
 Native Copilot CLI 1.0.107 observations established successful file creation in the granted
 directory, denial in a sibling and persistence across a new process, using canonical existing
 paths, with temporary-directory exemptions disabled and the same separate tool approval.
@@ -135,9 +145,10 @@ temporary homes.
 
 Shared policy and the handoff skill instruct agents to request native filesystem approval when
 a required handoff read or write is blocked, then retry after approval. In an interactive
-Copilot session, the file operation can trigger the native directory-access prompt. A denied
-request or a session without an approval flow must be reported as blocked; the handoff remains
-pending. This guidance does not itself install a grant or guarantee model compliance.
+Copilot session without a grant, the file operation can trigger the native directory-access
+prompt. A denied request or a session without an approval flow, such as an SDK or headless run,
+must be reported as blocked; the handoff remains pending. This guidance does not itself install
+a grant or guarantee model compliance.
 
 ## Roles
 
