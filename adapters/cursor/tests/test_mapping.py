@@ -101,7 +101,7 @@ class HooksMergeTests(MappingCase):
 
     def setUp(self) -> None:
         super().setUp()
-        [self.merge] = self.spec.json_merges
+        self.merge = self.spec.json_merges[0]
         self.unrelated = {"command": "afplay /System/Library/Sounds/Glass.aiff"}
         self.shell_guard = {"command": "./hooks/shell-guard.sh", "timeout": 3}
         self.doc = {

@@ -164,7 +164,8 @@ class HooksInstallTests(PluginTestCase):
         backups = install.backup_dir(self.home).parent.relative_to(self.home)
         marker = install.offer_marker(self.home, mapping.PLUGIN_HOOKS).relative_to(self.home)
         kept = {Path(path) for path in snapshot(self.home).keys() - before.keys()}
-        expected = (*backups.parents, *marker.parents, marker)
+        handoffs = Path(".context-guard/handoffs")
+        expected = (*backups.parents, *marker.parents, marker, handoffs)
         self.assertTrue(all(path in expected or backups in (path, *path.parents) for path in kept), kept)
         self.assertFalse(self.hooks_json.exists())
 
@@ -299,7 +300,7 @@ class PackagedHookTests(PluginTestCase):
         self.assertEqual((result.returncode, result.stderr), (0, ""), result.stdout)
         shutil.rmtree(root)
         handoffs = self.home / ".context-guard" / "handoffs"
-        handoffs.mkdir(parents=True)
+        handoffs.mkdir(parents=True, exist_ok=True)
         (handoffs / "task-0123456789abcdef.md").write_text(f"# Packaged task\nStatus: open\nWorkspace: {project}\n")
         [entry] = json.loads((self.home / mapping.HOOKS_FILE).read_text())["hooks"]["sessionStart"]
         payload = json.dumps(harness.payload("cursor", "sessionStart-root", self.home, project))

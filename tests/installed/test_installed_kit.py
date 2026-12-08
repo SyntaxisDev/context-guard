@@ -35,6 +35,10 @@ USER_FILES = {
         indent=2,
     )
     + "\n",
+    ".cursor/sandbox.json": json.dumps(
+        {"type": "workspace_readwrite", "additionalReadwritePaths": ["/opt/user-tools"]}, indent=2
+    )
+    + "\n",
     ".codex/hooks.json": json.dumps(
         {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}}, indent=2
     )
@@ -249,6 +253,10 @@ class InstallTests(unittest.TestCase):
         handoffs = Kit.home / ".context-guard" / "handoffs"
         self.assertEqual(
             (claude["model"], claude["permissions"]), ("sonnet", {"allow": ["Bash(ls:*)", f"Edit(/{handoffs}/**)"]})
+        )
+        sandbox = json.loads((Kit.home / ".cursor/sandbox.json").read_text())
+        self.assertEqual(
+            sandbox, {"type": "workspace_readwrite", "additionalReadwritePaths": ["/opt/user-tools", str(handoffs)]}
         )
         codex_config = (Kit.home / ".codex/config.toml").read_text()
         self.assertTrue(codex_config.startswith(USER_FILES[".codex/config.toml"]))
@@ -472,6 +480,18 @@ class UninstallTests(unittest.TestCase):
 
     def test_install_into_an_empty_home_leaves_nothing_after_uninstall(self) -> None:
         self.assert_restored(self.install_then_uninstall({}), {})
+
+    def test_cursor_sandbox_grant_is_added_then_removed_from_a_home_without_the_file(self) -> None:
+        files = {".cursor/hooks.json": USER_FILES[".cursor/hooks.json"]}
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        home = Path(temporary.name).resolve()
+        seed(home, files)
+        self.assertEqual(cli(home, "install", "--runtime", "cursor").returncode, 0)
+        grant = json.loads((home / ".cursor/sandbox.json").read_text())
+        self.assertEqual(grant, {"additionalReadwritePaths": [str(home / ".context-guard" / "handoffs")]})
+        self.assertEqual(cli(home, "uninstall", "--runtime", "cursor").returncode, 0)
+        self.assertFalse((home / ".cursor/sandbox.json").exists())
 
 
 if __name__ == "__main__":

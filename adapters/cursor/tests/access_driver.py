@@ -39,15 +39,37 @@ class AccessOperations:
         if result.returncode:
             raise AssertionError(result)
 
-    def access_grants(self) -> set[str]:
+    def cli_grants(self) -> set[str]:
         """Read exact Write subtree grants directly from the native project JSON.
 
         Returns:
             Directory paths granted by native Write subtree entries.
         """
-        data = json.loads((self.project.resolve() / ".cursor/cli.json").read_text())
+        path = self.project.resolve() / ".cursor/cli.json"
+        data = json.loads(path.read_text()) if path.is_file() else {}
         return {
             rule[6:-4]
             for rule in data.get("permissions", {}).get("allow", [])
             if rule.startswith("Write(") and rule.endswith("/**)")
         }
+
+    def sandbox_grants(self) -> set[str]:
+        """Read the sandboxed shell's extra read-write directories directly from the native file.
+
+        Returns:
+            Directory paths listed in `~/.cursor/sandbox.json` `additionalReadwritePaths`.
+        """
+        path = self.home / ".cursor/sandbox.json"
+        data = json.loads(path.read_text()) if path.is_file() else {}
+        return set(data.get("additionalReadwritePaths", []))
+
+    def access_grants(self) -> set[str]:
+        """Report the directories reachable by both Cursor mechanisms.
+
+        The CLI Write tool honours the project `cli.json` grant and the sandboxed shell honours
+        the `sandbox.json` grant; a directory counts only when both admit it.
+
+        Returns:
+            The intersection of `cli_grants` and `sandbox_grants`.
+        """
+        return self.cli_grants() & self.sandbox_grants()
