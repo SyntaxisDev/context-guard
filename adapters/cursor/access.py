@@ -16,7 +16,7 @@ KIT = Path(__file__).resolve().parents[2]
 if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
-from adapters.cursor import hooks  # noqa: E402
+from adapters.cursor import hooks, mapping  # noqa: E402
 from core import config as config_mod, install  # noqa: E402
 from core.install_spec import InstallSpec, JsonMerge  # noqa: E402
 
@@ -197,12 +197,10 @@ def disabled_plan(home: Path, identity: str, path: Path, manifest: dict) -> inst
         validate_writes(result)
     else:
         result = install.Plan(identity)
-    config_file = config_mod.user_config_file(home)
     message = (
         "handoff_access.enabled is false, so no handoff grant was added"
         f"{' and the grant this helper owned was retired' if isinstance(recorded, str) else ''}. "
-        f'To enable it, set "handoff_access": {{"enabled": true}} in {config_file} '
-        "(or pass --set handoff_access.enabled=true to cli.py), then rerun install."
+        + mapping.ENABLE_HINT.format(config=config_mod.user_config_file(home))
     )
     result.notes.append(install.Conflict(path, message))
     return result

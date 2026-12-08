@@ -161,7 +161,9 @@ removed by uninstall, an install-created file is deleted on uninstall, and malfo
 non-list `additionalReadwritePaths` is reported as a conflict and left untouched. To opt out,
 set `"handoff_access": {"enabled": false}` in `~/.context-guard/config.json` (or pass
 `--set handoff_access.enabled=false` to `cli.py`), then reinstall; both installers print how to turn it
-back on when it is false. `doctor` reports a missing grant like any other drifted merge.
+back on when it is false. A `runtimes.cursor.handoff_access` override and the
+`CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED` environment variable take precedence over the top-level
+setting, so the printed hint names both. `doctor` reports a missing grant like any other drifted merge.
 
 Limitations:
 
@@ -175,7 +177,9 @@ Limitations:
 
 Cursor CLI users can additionally install a project permission, which helps only the Cursor CLI
 Write tool (SDK runs ignore it) and respects `handoff_access.enabled`: with the flag false, `install`
-adds no grant, retires one this helper owns and prints how to enable it; `uninstall` always works.
+adds no grant, retires one this helper owns, prints how to enable it and exits 0, or 1 when
+retiring the grant reports a conflict such as malformed permission lists (ownership is kept for a
+retry); `uninstall` always works.
 
 ```sh
 uv run --python 3.14 python adapters/cursor/access.py install --workspace /absolute/project --home /explicit/home

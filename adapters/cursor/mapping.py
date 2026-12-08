@@ -32,10 +32,14 @@ HOOKS_LABEL = "hooks.json"
 SANDBOX_FILE = f"{CURSOR_DIR}/sandbox.json"
 SANDBOX_KEY = "additionalReadwritePaths"
 GRANT_RECORD = "handoff_grant"
+ENABLE_HINT = (
+    'To enable it, set "handoff_access": {{"enabled": true}} in {config} (or pass '
+    '--set handoff_access.enabled=true to cli.py), change or remove any "runtimes": {{"cursor": '
+    '{{"handoff_access": ...}}}} override there and unset CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED '
+    "if it is false, then rerun install."
+)
 DISABLED_NOTE = (
-    "Note: handoff_access.enabled is false, so no handoff directory was added to ~/.cursor/sandbox.json. "
-    'To enable it, set "handoff_access": {{"enabled": true}} in {config} '
-    "(or pass --set handoff_access.enabled=true to cli.py), then reinstall."
+    "Note: handoff_access.enabled is false, so no handoff directory was added to ~/.cursor/sandbox.json. " + ENABLE_HINT
 )
 AGENTS_DIR = f"{CURSOR_DIR}/agents"
 SKILLS_DIR = f"{CURSOR_DIR}/skills"

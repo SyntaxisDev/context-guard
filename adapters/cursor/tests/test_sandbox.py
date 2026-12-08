@@ -264,6 +264,7 @@ class ConformanceDriverTests(unittest.TestCase):
         self.assertEqual(self.driver.sandbox_grants(), set())
         self.assertIn("handoff_access.enabled is false", out.getvalue())
         self.assertIn("--set handoff_access.enabled=true", out.getvalue())
+        self.assertIn('"runtimes": {"cursor"', out.getvalue())
 
 
 if __name__ == "__main__":

@@ -220,9 +220,23 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.path.read_text(), original)
         self.assertIn("handoff_access.enabled is false", text)
         self.assertIn("--set handoff_access.enabled=true", text)
+        self.assertIn('"runtimes": {"cursor"', text)
+        self.assertIn("CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED", text)
         self.assertIn(str(self.home / ".context-guard/config.json"), text)
         self.assertEqual(self.run_helper("uninstall"), 0)
         self.assertEqual(self.path.read_text(), original)
+
+    def test_cursor_override_disables_the_helper_even_when_the_shared_setting_is_true(self) -> None:
+        (self.home / ".context-guard").mkdir(exist_ok=True)
+        (self.home / ".context-guard/config.json").write_text(
+            '{"handoff_access": {"enabled": true}, "runtimes": {"cursor": {"handoff_access": {"enabled": false}}}}'
+        )
+        original = '{"permissions": {"allow": ["Read(*)"]}}'
+        self.path.write_text(original)
+        code, text = self.install_output()
+        self.assertEqual(code, 0)
+        self.assertEqual(self.path.read_text(), original)
+        self.assertIn("handoff_access.enabled is false", text)
 
     def test_disabled_flag_retires_a_grant_this_helper_owns_and_uninstall_still_works(self) -> None:
         original = '{"permissions": {"allow": ["Read(*)"]}}\n'
@@ -240,6 +254,15 @@ class AccessTests(unittest.TestCase):
         self.disable()
         self.assertEqual(self.run_helper("uninstall"), 0)
         self.assertEqual(self.path.read_text(), original)
+
+    def test_disabled_flag_reports_a_malformed_grant_and_keeps_ownership_for_a_retry(self) -> None:
+        self.assertEqual(self.run_helper("install"), 0)
+        self.path.write_text('{"permissions": {"allow": "not a list"}}')
+        self.disable()
+        self.assertEqual(self.install_output()[0], 1)
+        self.path.write_text(json.dumps({"permissions": {"allow": [self.grant]}}))
+        self.assertEqual(self.install_output()[0], 0)
+        self.assertFalse(self.path.exists())
 
     def test_disabled_flag_keeps_a_preexisting_user_grant(self) -> None:
         original = json.dumps({"permissions": {"allow": [self.grant]}})
