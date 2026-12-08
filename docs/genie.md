@@ -139,9 +139,12 @@ five trusted handlers.
   waits for the user's next turn.
 - **Optional model runner:** `genie exec` exposes neither Codex's `-c` configuration overrides nor
   a `--model` flag. context-guard therefore cannot make an isolated, model-pinned classifier,
-  planner or calibration call without mutating the user's Genie profile. The Genie provider fails
-  open, so `classifier.enabled`, `runner.enabled` and calibration model calls have no effect. The
-  core warning, handoff and delegation policies do not depend on this optional subsystem.
+  planner or calibration call without mutating the user's Genie profile, and the Genie adapter
+  makes no model call at all: every classifier, planner and calibration request returns no answer.
+  With `runner.enabled`, `classifier.enabled` or `calibration.enabled` set, Genie does nothing for
+  them: no prompt is labelled, blocked, annotated or handed to the mechanical runner, and
+  calibration never proposes or applies a change. The core warning, handoff and delegation
+  policies do not depend on this optional subsystem.
 
 Host report prompts beginning with `[Subagent hand-back]`, `<task-notification>`, or
 `<agent-message from="…">` immediately followed by `[Subagent hand-back]` receive at
