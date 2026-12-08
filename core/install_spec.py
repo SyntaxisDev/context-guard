@@ -58,6 +58,8 @@ class InstallSpec:
         files: Fully owned files mapped to their rendered text.
         json_merges: Changes to shared JSON files.
         text_edits: Changes to shared text files.
+        directories: Directories an install creates when missing; they hold user data, so uninstall
+            leaves them in place.
         kit_signatures: For an owned file path, the lines whose joint presence marks
             unrecorded content as stale kit output that may be replaced without force.
     """
@@ -66,6 +68,7 @@ class InstallSpec:
     files: dict[Path, str] = field(default_factory=dict)
     json_merges: list[JsonMerge] = field(default_factory=list)
     text_edits: list[TextEdit] = field(default_factory=list)
+    directories: list[Path] = field(default_factory=list)
     kit_signatures: dict[Path, tuple[str, ...]] = field(default_factory=dict)
 
 

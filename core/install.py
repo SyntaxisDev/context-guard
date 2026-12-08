@@ -37,7 +37,7 @@ MANIFEST_NAME = "install-manifest.json"
 BACKUPS_DIR = "backups"
 OFFERS_DIR = "offers"
 DIFF_LINES = 40
-WRITE, REMOVE, REMOVE_TREE = "write", "remove", "remove-tree"
+WRITE, REMOVE, REMOVE_TREE, MKDIR = "write", "remove", "remove-tree", "mkdir"
 SECTIONS = ("files", "merges", "edits")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 # Build identity fields a kit manifest records (core.build_info); null means unknown.
@@ -94,7 +94,7 @@ class Change:
     """One planned file system change.
 
     Attributes:
-        kind: WRITE, REMOVE or REMOVE_TREE.
+        kind: WRITE, REMOVE, REMOVE_TREE or MKDIR.
         path: The path changed.
         text: The full new text for WRITE, None otherwise.
         reason: Why the change is planned, shown in the report.
@@ -508,6 +508,12 @@ class InstallPlanner(Planner):
         """
         return str(path) not in self.known and stale_kit_output(current, self.spec.kit_signatures.get(path, ()))
 
+    def directories(self) -> None:
+        """Plan creation of each missing directory the spec needs; uninstall never removes them."""
+        for path in self.spec.directories:
+            if not path.is_dir():
+                self.change(MKDIR, path, reason="directory", backup=False)
+
     def files(self) -> None:
         """Plan every owned file: write missing, owned or stale ones; others conflict unless forced."""
         for path, text in self.spec.files.items():
@@ -617,6 +623,7 @@ def plan(spec: InstallSpec, manifest: dict, *, force: bool = False, extra: dict 
         The plan, with its conflicts left out of the changes.
     """
     planner = InstallPlanner(spec, manifest, force=force)
+    planner.directories()
     planner.files()
     planner.stale_files()
     planner.merges()
@@ -913,7 +920,9 @@ def apply_change(change: Change, backup: Backup) -> list[str]:
         change.path.parent.mkdir(parents=True, exist_ok=True)
         replace_text(change.path, change.text)
         return created
-    if change.kind == REMOVE_TREE:
+    if change.kind == MKDIR:
+        change.path.mkdir(parents=True, exist_ok=True)
+    elif change.kind == REMOVE_TREE:
         shutil.rmtree(change.path)
     else:
         change.path.unlink(missing_ok=True)
@@ -978,7 +987,7 @@ def describe(plan: Plan, *, dry_run: bool) -> list[str]:
     """
     prefix = f"[{plan.runtime}]"
     verb = "would " if dry_run else ""
-    labels = {WRITE: "write", REMOVE: "remove", REMOVE_TREE: "remove directory"}
+    labels = {WRITE: "write", REMOVE: "remove", REMOVE_TREE: "remove directory", MKDIR: "create directory"}
     lines = [
         f"{prefix} {verb}{labels[c.kind]} {c.path} ({c.reason})" + (f"\n{c.diff}" if c.diff else "")
         for c in plan.changes

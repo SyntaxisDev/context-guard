@@ -131,10 +131,51 @@ The source-backed recipe fixtures are generated only with
 Their hashes identify the original hook JSONL capture, not original native database bytes;
 sanitized database snapshots are separate evidence and are not read by this recorder.
 
+## Policy size and fixed limits
+
+Cursor delivers the policy as the always-applied rule file `~/.cursor/rules/context-guard.mdc`
+(channel `rule_file`), not as injected session context. The install-time check that the policy fits
+`context_budget.session_bytes` (`render.injected_policy`, used for Claude Code, Codex, Genie and
+Copilot) therefore does not apply here: the rule does not consume the session context capacity.
+`mapping.POST_TOOL_CONTEXT_LIMIT` (10,000) is a fixed constant of the Cursor client's post-tool
+`additional_context` limit, not a setting; Codex and Genie instead read `hook_output.session_context_limit`.
+
 ## Handoff writes outside the workspace
 
 Handoffs live in `~/.context-guard/handoffs` (`paths.handoff_dir`), outside the workspace.
-Cursor CLI users can explicitly install a project permission with:
+
+Runs started from the Cursor SDK (for example T3 Code) ignore `Write` grants in `cli.json` and
+cannot request interactive approval, so the native Write tool rejects any path outside the
+workspace. The sandboxed `Shell` does honour `~/.cursor/sandbox.json`: with
+`handoff_access.enabled` (default `true`) both the script install and the plugin hook install
+append the canonical handoff directory (only that directory) to its `additionalReadwritePaths`,
+so the agent can save a handoff with a plain sandboxed shell command, without escalated
+permissions.
+Both installers first create the handoff directory (never in a dry run) because Cursor's sandbox can
+fail to start when a read-write path it is given does not exist (Linux; see the Cursor forum report
+"sandbox missing additional read write paths kill sandbox"); uninstall never deletes it, as it
+holds user data. The install records the granted directory in its manifest, so uninstall and a
+disabled reinstall remove that recorded entry even after `paths.handoff_dir` changed, and an
+enabled reinstall with a changed directory replaces the old entry with the new one. Other keys and entries are preserved, an existing entry is never duplicated or
+removed by uninstall, an install-created file is deleted on uninstall, and malformed JSON or a
+non-list `additionalReadwritePaths` is reported as a conflict and left untouched. To opt out,
+set `"handoff_access": {"enabled": false}` in `~/.context-guard/config.json` (or pass
+`--set handoff_access.enabled=false` to `cli.py`), then reinstall; both installers print how to turn it
+back on when it is false. `doctor` reports a missing grant like any other drifted merge.
+
+Limitations:
+
+- The grant covers only the sandboxed `Shell`. The native Write tool in SDK runs still rejects
+  out-of-workspace paths; the policy tells the agent to save with a plain sandboxed shell command.
+- IDE External-File Protection is unchanged, and whether it prompts for the IDE file tool is
+  unverified.
+- When both the script install and the plugin hook install are present, each records its own
+  baseline: uninstalling the one that added the entry removes it until the other is reinstalled.
+- There is no SessionStart offer for the helper below.
+
+Cursor CLI users can additionally install a project permission, which helps only the Cursor CLI
+Write tool (SDK runs ignore it) and respects `handoff_access.enabled`: with the flag false, `install`
+adds no grant, retires one this helper owns and prints how to enable it; `uninstall` always works.
 
 ```sh
 uv run --python 3.14 python adapters/cursor/access.py install --workspace /absolute/project --home /explicit/home
@@ -148,8 +189,8 @@ Configuration uses defaults, adapter config, the explicit home's user config (in
 then `CONTEXT_GUARD_PATHS_HANDOFF_DIR`. The helper adds only
 `Write(<canonical handoff directory>/**)` to `permissions.allow` in the project's
 `.cursor/cli.json`. `CURSOR_CONFIG_DIR` does not relocate this project file. It grants no Shell
-permission and changes neither global CLI settings nor hook trust. Ordinary installation and
-`handoff_access.enabled` do not install this optional project grant.
+permission and changes neither global CLI settings nor hook trust. Ordinary installation does not
+install this optional project grant, and the helper gets no SessionStart offer.
 
 Use `--dry-run` to inspect without writing, and `uninstall` with the same home and workspace
 to retire the recorded grant, even if configuration has since changed. A changed configured

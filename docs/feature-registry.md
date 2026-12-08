@@ -52,8 +52,10 @@ event logging, not the separate activity tracking needed for silence notes.
 Every gap has a kind (`runtime_limit`, `not_applicable`, or `not_implemented`), reason and link
 to its runtime's documentation. A missing implementation is not evidence that the runtime cannot
 support it. Cursor, Codex, Claude and Copilot implement every catalogue capability through their
-native adapter mechanisms or explicit setup helpers. Cursor CLI handoff access requires
-the project helper; IDE external-file approval remains outside that helper's scope. Cursor
+native adapter mechanisms or explicit setup helpers. Cursor's install adds the handoff
+directory to `~/.cursor/sandbox.json` for the sandboxed shell (the only path Cursor SDK runs honour); the
+optional project helper adds the CLI Write grant, and IDE external-file approval remains unverified and
+outside both. Cursor
 compaction recovery uses confirmed native generations, and its wake scenario independently
 replays a measured CLI lifecycle. Genie implements silence notes but retains runtime limits
 for starting an idle parent turn and isolated model-pinned runner calls.

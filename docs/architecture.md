@@ -266,7 +266,11 @@ value of the wrong type, so a typo fails instead of being silently ignored.
 
 `context_budget` (`session_bytes` 9000, `note_bytes` 2000) is the UTF-8 byte capacity of composed
 model-facing context; minimums and below-minimum behaviour are in
-[Context composition](#context-composition).
+[Context composition](#context-composition). Claude Code, Codex, Genie and Copilot inject the
+policy into session context, so their install checks it against the portability ceiling and the
+`session_bytes` reserve (`render.injected_policy`). Cursor delivers the policy as an always-applied
+rule file, not session context, so that check does not apply to it; its post-tool context is instead
+capped at the fixed client limit `POST_TOOL_CONTEXT_LIMIT` (10,000), see [cursor.md](cursor.md).
 
 `handoff_access.enabled` (default `true`) lets the agent write handoffs without a runtime
 approval: handoffs live in `paths.handoff_dir`, outside the workspace, where sandboxes and
@@ -274,8 +278,9 @@ permission modes ask before writing. Codex and Genie get the directory in
 `[sandbox_workspace_write].writable_roots` of `config.toml`, Claude Code an `Edit(//<dir>/**)`
 allow rule in `settings.json`; the script install includes it, and plugin users get a one-time
 SessionStart offer of `adapters/<rt>/access.py install`. Only the handoff directory is granted,
-never `~/.context-guard` (which also holds the kit and hook code). Cursor has no file-based
-setting for it ([cursor.md](cursor.md#handoff-writes-outside-the-workspace)). With `false`,
+never `~/.context-guard` (which also holds the kit and hook code). Cursor's script and plugin-hook
+installs add it to `~/.cursor/sandbox.json` `additionalReadwritePaths`, which only the sandboxed shell honours
+([cursor.md](cursor.md#handoff-writes-outside-the-workspace)). With `false`,
 install adds nothing, no offer is made, and a reinstall or uninstall removes an unedited grant.
 
 Hooks delete session state files in `paths.state_dir/<runtime>/` untouched for
@@ -306,7 +311,9 @@ the shared kit and the profiles selected by the command's environment; rerun ins
 with each profile's environment to refresh all installed policy and agent files.
 
 1. **Plan** compares the rendered spec with disk and the manifest: create, update, remove,
-   JSON merges (unrelated hooks and settings preserved) and text edits. `core/hookfile.py` holds
+   JSON merges (unrelated hooks and settings preserved) and text edits. `InstallSpec.directories`
+   are created when missing, before any merge that names them, and are never removed on uninstall
+   because they hold user data (Cursor's handoff directory). `core/hookfile.py` holds
    the hook command (`shlex`-joined python, script, event), hook ownership (the kit's hook script
    is one token of the command, so a wrapper or `hooks.py.bak` is not ours) and the grouped
    `{"hooks": {event: [{matcher?, hooks: [...]}]}}` merge used by Codex, Genie and Claude Code. A hook

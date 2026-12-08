@@ -144,7 +144,8 @@ def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str]) 
         environ: Configuration and native profile overrides.
 
     Returns:
-        A reversible installer plan without filesystem mutations.
+        A reversible installer plan without filesystem mutations. An install with
+        `handoff_access.enabled` false adds nothing, retires a grant this helper owns and carries a note.
 
     Raises:
         ValueError: A changed configured grant requires uninstalling the previous grant first.
@@ -154,10 +155,13 @@ def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str]) 
     path = workspace / PERMISSIONS_FILE
     manifest = install.read_manifest(install.manifest_path(home, identity))
     recorded = manifest.get("merges", {}).get(str(path), {}).get("directory")
+    config = hooks.load(home, environ)
+    if command == "install" and not config["handoff_access"]["enabled"]:
+        return disabled_plan(home, identity, path, manifest)
     if command == "uninstall" and isinstance(recorded, str):
         grant = recorded
     else:
-        grant = write_grant(config_mod.handoff_dir(hooks.load(home, environ), home))
+        grant = write_grant(config_mod.handoff_dir(config, home))
         if recorded is not None and recorded != grant:
             msg = "Configured handoff directory changed; uninstall the previous workspace grant first"
             raise ValueError(msg)
@@ -171,6 +175,36 @@ def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str]) 
     if result.manifest and str(path) in result.manifest["merges"]:
         result.manifest["merges"][str(path)]["directory"] = grant
     result.notes.extend(access_notes(path, grant))
+    return result
+
+
+def disabled_plan(home: Path, identity: str, path: Path, manifest: dict) -> install.Plan:
+    """Plan an install while `handoff_access.enabled` is false: no grant, and retire an owned one.
+
+    Args:
+        home: Explicit user home holding configuration and manifests.
+        identity: Manifest name of this workspace's grant.
+        path: The project's `.cursor/cli.json`.
+        manifest: This workspace's recorded ownership.
+
+    Returns:
+        A plan that retires the recorded grant when there is one, with a note saying how to enable it.
+    """
+    recorded = manifest.get("merges", {}).get(str(path), {}).get("directory")
+    if isinstance(recorded, str):
+        spec = InstallSpec(identity, json_merges=[access_merge(path, recorded, manifest)])
+        result = install.plan_uninstall(spec, manifest)
+        validate_writes(result)
+    else:
+        result = install.Plan(identity)
+    config_file = config_mod.user_config_file(home)
+    message = (
+        "handoff_access.enabled is false, so no handoff grant was added"
+        f"{' and the grant this helper owned was retired' if isinstance(recorded, str) else ''}. "
+        f'To enable it, set "handoff_access": {{"enabled": true}} in {config_file} '
+        "(or pass --set handoff_access.enabled=true to cli.py), then rerun install."
+    )
+    result.notes.append(install.Conflict(path, message))
     return result
 
 
