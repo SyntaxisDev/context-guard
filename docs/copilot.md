@@ -129,8 +129,10 @@ previous grant before installing the new one; uninstall uses the recorded origin
 
 The helper honours `handoff_access.enabled`. With `false`, `install` adds nothing, retires an
 unedited grant its manifest owns for that workspace, prints that the setting is false and how to
-enable it, and exits 0, like the other runtimes' access helpers. `uninstall` works whatever the
-setting.
+enable it (including the `runtimes.copilot` override and the environment override, which take
+precedence over the top-level setting), and exits 0 like the other runtimes' access helpers; if
+retiring the grant reports a conflict, such as a malformed `allowed_directories`, it exits 1 and
+keeps ownership for a retry. `uninstall` works whatever the setting.
 
 Native Copilot CLI 1.0.107 observations established successful file creation in the granted
 directory, denial in a sibling and persistence across a new process, using canonical existing

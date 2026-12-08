@@ -87,6 +87,17 @@ class AccessTests(unittest.TestCase):
                 self.assertEqual(self.snapshot(), before)
                 self.assertIn("handoff_access.enabled is false", out.getvalue())
                 self.assertIn(str(config), out.getvalue())
+                self.assertIn('"runtimes": {"copilot"', out.getvalue())
+
+    def test_runtime_override_disables_install_even_when_the_shared_setting_is_true(self) -> None:
+        (self.home / ".context-guard/config.json").write_text(
+            '{"handoff_access": {"enabled": true}, "runtimes": {"copilot": {"handoff_access": {"enabled": false}}}}'
+        )
+        out = io.StringIO()
+        code = access.main(["install", "--home", str(self.home), "--workspace", str(self.workspace)], {}, out)
+        self.assertEqual(code, 0)
+        self.assertFalse(self.path.exists())
+        self.assertIn("handoff_access.enabled is false", out.getvalue())
 
     def test_disabled_install_retires_owned_grant_and_keeps_user_entries(self) -> None:
         original = json.dumps({"locations": {"/foreign": {"allowed_directories": ["/foreign/store"]}}})

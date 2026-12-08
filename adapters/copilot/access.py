@@ -185,7 +185,8 @@ def disabled_notice(home: Path) -> str:
     return (
         "context-guard: handoff_access.enabled is false, so no handoff directory grant was added "
         "(an owned grant is retired). To grant it, set "
-        f'"handoff_access": {{"enabled": true}} in {config_mod.user_config_file(home)} and unset '
+        f'"handoff_access": {{"enabled": true}} in {config_mod.user_config_file(home)}, change or remove any '
+        '"runtimes": {"copilot": {"handoff_access": ...}} override there and unset '
         "CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED if it is false, then rerun install."
     )
 
