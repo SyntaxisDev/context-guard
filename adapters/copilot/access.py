@@ -128,14 +128,18 @@ def retire_grant(data: dict, baseline: dict, workspace: str, grant: str) -> dict
     return data
 
 
-def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str]) -> install.Plan:
+def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str], config: dict) -> install.Plan:
     """Plan access changes using independent profile and workspace ownership.
+
+    Uninstall, and install while `handoff_access.enabled` is false, retire only the grant
+    this workspace's manifest owns and add nothing.
 
     Args:
         command: Install or uninstall.
         home: Explicit user home holding configuration and manifests.
         workspace: Existing workspace directory.
         environ: Configuration and native profile overrides.
+        config: Loaded Copilot adapter configuration.
 
     Returns:
         A reversible installer plan without filesystem mutations.
@@ -149,15 +153,19 @@ def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str]) 
     path = root / PERMISSIONS_FILE
     manifest = install.read_manifest(install.manifest_path(home, identity))
     recorded = manifest.get("merges", {}).get(str(path), {}).get("directory")
-    if command == "uninstall" and isinstance(recorded, str):
+    enabled = config["handoff_access"]["enabled"]
+    retire = command == "uninstall" or not enabled
+    if retire and isinstance(recorded, str):
         grant = recorded
+    elif not enabled:
+        grant = str(config_mod.handoff_dir(config, home))
     else:
-        grant = str(directory(config_mod.handoff_dir(hooks.load_config(home, environ), home)))
+        grant = str(directory(config_mod.handoff_dir(config, home)))
         if recorded is not None and recorded != grant:
             msg = "Configured handoff directory changed; uninstall the previous workspace grant first"
             raise ValueError(msg)
     spec = InstallSpec(identity, json_merges=[access_merge(path, str(workspace), grant, manifest)])
-    if command == "uninstall":
+    if retire:
         return install.plan_uninstall(spec, manifest)
     result = install.plan(spec, manifest)
     if result.manifest and str(path) in result.manifest["merges"]:
@@ -165,8 +173,29 @@ def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str]) 
     return result
 
 
+def disabled_notice(home: Path) -> str:
+    """Explain that install added no grant because handoff access is disabled.
+
+    Args:
+        home: The user home whose configuration disabled the grant.
+
+    Returns:
+        One line naming the setting, the user configuration file and the environment override.
+    """
+    return (
+        "context-guard: handoff_access.enabled is false, so no handoff directory grant was added "
+        "(an owned grant is retired). To grant it, set "
+        f'"handoff_access": {{"enabled": true}} in {config_mod.user_config_file(home)}, change or remove any '
+        '"runtimes": {"copilot": {"handoff_access": ...}} override there and unset '
+        "CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED if it is false, then rerun install."
+    )
+
+
 def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None, out: TextIO | None = None) -> int:
     """Run explicit workspace setup, printing plans and expected failures.
+
+    Install while `handoff_access.enabled` is false succeeds, adds no grant and prints how to
+    enable it.
 
     Args:
         argv: Command-line arguments; None reads process arguments.
@@ -185,13 +214,17 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     environment = os.environ if environ is None else environ
     try:
         home = directory(args.home)
-        result = plan(args.command, home, args.workspace, environment)
+        config = hooks.load_config(home, environment)
+        result = plan(args.command, home, args.workspace, environment, config)
         if not args.dry_run:
             install.apply(result, install.manifest_path(home, result.runtime), install.backup_dir(home))
     except (ValueError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return 2
-    print("\n".join(install.describe(result, dry_run=args.dry_run)), file=out or sys.stdout)
+    lines = install.describe(result, dry_run=args.dry_run)
+    if args.command == "install" and not config["handoff_access"]["enabled"]:
+        lines.append(disabled_notice(home))
+    print("\n".join(lines), file=out or sys.stdout)
     return int(bool(result.conflicts))
 
 
