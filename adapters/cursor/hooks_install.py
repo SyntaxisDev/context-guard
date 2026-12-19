@@ -107,7 +107,12 @@ def hooks_spec(home: Path, source: Path, config: dict) -> InstallSpec:
         ),
         partial(mapping.unmerge_hooks, script=script),
     )
-    return InstallSpec(MANIFEST_RUNTIME, files=files, json_merges=[merge])
+    return InstallSpec(
+        MANIFEST_RUNTIME,
+        files=files,
+        json_merges=[merge, *mapping.access_merges(home, config, MANIFEST_RUNTIME)],
+        directories=mapping.access_directories(home, config),
+    )
 
 
 def plan(command: str, home: Path, environ: Mapping[str, str], *, force: bool) -> install.Plan:
@@ -176,6 +181,8 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     lines = install.describe(result, dry_run=args.dry_run)
     if args.command == "install" and install.manifest_path(home, mapping.RUNTIME).is_file():
         lines.append("Warning: the script install also registers Cursor hooks; uninstall one so hooks run once.")
+    if args.command == "install" and not hooks.load(home, environment)["handoff_access"]["enabled"]:
+        lines.append(mapping.DISABLED_NOTE.format(config=config_mod.user_config_file(home)))
     if args.dry_run:
         lines.append("Dry run: nothing was written.")
     elif result.changes:
