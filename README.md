@@ -62,12 +62,14 @@ call that interpreter. Start a new session afterwards (reload the window in Curs
 Codex and Genie, trust the new hooks in `/hooks`: context-guard never writes hook trust. `doctor` checks
 the install; after a prompt, `~/.context-guard/state/<runtime>/events.jsonl` ends with a `prompt`
 record. Unrelated hooks and settings are preserved; see
-[docs/architecture.md](docs/architecture.md#install-engine). For Codex, Genie and Claude Code the install
+[docs/architecture.md](docs/architecture.md#install-engine). For Codex, Genie, Claude Code and Cursor the install
 also lets the agent write handoffs without an approval prompt: the handoff directory (only that
-directory) goes into Codex and Genie's sandbox `writable_roots` and a Claude Code `Edit` allow rule. Opt out
+directory) goes into Codex and Genie's sandbox `writable_roots`, a Claude Code `Edit` allow rule and Cursor's
+`sandbox.json` `additionalReadwritePaths` (for the sandboxed shell). Opt out
 with `--set handoff_access.enabled=false`, then reinstall; details in
-[docs/codex.md](docs/codex.md#handoff-write-access), [docs/genie.md](docs/genie.md#handoff-write-access)
-and [docs/claude.md](docs/claude.md#handoff-write-access).
+[docs/codex.md](docs/codex.md#handoff-write-access), [docs/genie.md](docs/genie.md#handoff-write-access),
+[docs/claude.md](docs/claude.md#handoff-write-access) and
+[docs/cursor.md](docs/cursor.md#handoff-writes-outside-the-workspace).
 
 Copilot local packaging and namespaced role-preference setup are described in
 [Copilot packaging](docs/copilot.md#plugin-package). Durable handoff-directory access is configured
