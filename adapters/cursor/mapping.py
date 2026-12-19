@@ -41,6 +41,7 @@ ENABLE_HINT = (
 DISABLED_NOTE = (
     "Note: handoff_access.enabled is false, so no handoff directory was added to ~/.cursor/sandbox.json. " + ENABLE_HINT
 )
+SANDBOX_OPT_IN = "sandbox_shell"
 AGENTS_DIR = f"{CURSOR_DIR}/agents"
 SKILLS_DIR = f"{CURSOR_DIR}/skills"
 POLICY_FILE = f"{CURSOR_DIR}/rules/context-guard.mdc"
@@ -378,10 +379,26 @@ def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool, refus
     return JsonMerge(path, merge if enabled else unmerge, unmerge, owned=installed if enabled else None)
 
 
-def access_merges(home: Path, config: dict, manifest_runtime: str) -> list[JsonMerge]:
-    """Plan the sandbox.json handoff grant for one installer, gated on `handoff_access.enabled`.
+def sandbox_grant_wanted(config: dict) -> bool:
+    """Tell whether the sandbox.json grant is wanted: `handoff_access.enabled` and the `sandbox_shell` opt-in.
 
-    A disabled setting adds nothing, but keeps a retiring merge while this installer's manifest
+    The grant is opt-in because a per-user sandbox.json turns on sandboxing for every Cursor SDK run
+    that passes an API key, including host features that refuse to run under a custom policy.
+
+    Args:
+        config: Loaded Cursor adapter configuration.
+
+    Returns:
+        Whether both settings are true.
+    """
+    access = config["handoff_access"]
+    return bool(access["enabled"] and access[SANDBOX_OPT_IN])
+
+
+def access_merges(home: Path, config: dict, manifest_runtime: str) -> list[JsonMerge]:
+    """Plan the sandbox.json handoff grant for one installer, gated on `sandbox_grant_wanted`.
+
+    An unwanted grant adds nothing, but keeps a retiring merge while this installer's manifest
     still owns one so a reinstall retires the earlier grant.
 
     Args:
@@ -390,11 +407,11 @@ def access_merges(home: Path, config: dict, manifest_runtime: str) -> list[JsonM
         manifest_runtime: Manifest name of the installer asking.
 
     Returns:
-        One merge, or none when the grant is disabled and not owned.
+        One merge, or none when the grant is unwanted and not owned.
     """
     path = home / SANDBOX_FILE
     manifest = install.read_manifest(install.manifest_path(home, manifest_runtime))
-    enabled = config["handoff_access"]["enabled"]
+    enabled = sandbox_grant_wanted(config)
     if not enabled and str(path) not in manifest.get("merges", {}):
         return []
     root, refusal = grant_root(home, config)
@@ -411,9 +428,9 @@ def access_directories(home: Path, config: dict) -> list[Path]:
         config: Loaded Cursor adapter configuration.
 
     Returns:
-        The handoff directory, or nothing when handoff access is disabled or the directory is refused.
+        The handoff directory, or nothing when the grant is unwanted or the directory is refused.
     """
-    if not config["handoff_access"]["enabled"]:
+    if not sandbox_grant_wanted(config):
         return []
     root, refusal = grant_root(home, config)
     return [] if refusal else [Path(root)]

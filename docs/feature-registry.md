@@ -52,9 +52,9 @@ event logging, not the separate activity tracking needed for silence notes.
 Every gap has a kind (`runtime_limit`, `not_applicable`, or `not_implemented`), reason and link
 to its runtime's documentation. A missing implementation is not evidence that the runtime cannot
 support it. Cursor, Codex, Claude and Copilot implement every catalogue capability through their
-native adapter mechanisms or explicit setup helpers. Cursor's install adds the handoff
-directory to `~/.cursor/sandbox.json` for the sandboxed shell (per the SDK 1.5.0 source the only path Cursor SDK runs honour; an end-to-end
-SDK save is unverified, see [Cursor](cursor.md#handoff-writes-outside-the-workspace)); the
+native adapter mechanisms or explicit setup helpers. Cursor's install, when opted in with
+`handoff_access.sandbox_shell`, adds the handoff directory to `~/.cursor/sandbox.json` for the sandboxed
+shell, the path Cursor SDK runs honour (see [Cursor](cursor.md#handoff-writes-outside-the-workspace)); the
 optional project helper adds the CLI Write grant, and IDE external-file approval remains unverified and
 outside both. Cursor
 compaction recovery uses confirmed native generations, and its wake scenario independently

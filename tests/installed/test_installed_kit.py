@@ -254,10 +254,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(
             (claude["model"], claude["permissions"]), ("sonnet", {"allow": ["Bash(ls:*)", f"Edit(/{handoffs}/**)"]})
         )
-        sandbox = json.loads((Kit.home / ".cursor/sandbox.json").read_text())
-        self.assertEqual(
-            sandbox, {"type": "workspace_readwrite", "additionalReadwritePaths": ["/opt/user-tools", str(handoffs)]}
-        )
+        self.assertEqual((Kit.home / ".cursor/sandbox.json").read_text(), USER_FILES[".cursor/sandbox.json"])
         codex_config = (Kit.home / ".codex/config.toml").read_text()
         self.assertTrue(codex_config.startswith(USER_FILES[".codex/config.toml"]))
         self.assertEqual(tomllib.loads(codex_config)["sandbox_workspace_write"]["writable_roots"], [str(handoffs)])
@@ -481,13 +478,16 @@ class UninstallTests(unittest.TestCase):
     def test_install_into_an_empty_home_leaves_nothing_after_uninstall(self) -> None:
         self.assert_restored(self.install_then_uninstall({}), {})
 
-    def test_cursor_sandbox_grant_is_added_then_removed_from_a_home_without_the_file(self) -> None:
+    def test_cursor_sandbox_grant_is_opt_in_then_removed_from_a_home_without_the_file(self) -> None:
         files = {".cursor/hooks.json": USER_FILES[".cursor/hooks.json"]}
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         home = Path(temporary.name).resolve()
         seed(home, files)
         self.assertEqual(cli(home, "install", "--runtime", "cursor").returncode, 0)
+        self.assertFalse((home / ".cursor/sandbox.json").exists())
+        opt_in = ("--set", "handoff_access.sandbox_shell=true")
+        self.assertEqual(cli(home, "install", "--runtime", "cursor", *opt_in).returncode, 0)
         grant = json.loads((home / ".cursor/sandbox.json").read_text())
         self.assertEqual(grant, {"additionalReadwritePaths": [str(home / ".context-guard" / "handoffs")]})
         self.assertEqual(cli(home, "uninstall", "--runtime", "cursor").returncode, 0)

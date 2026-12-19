@@ -22,5 +22,8 @@
   },
   "subagents": {
     "silence_minutes": 10
+  },
+  "handoff_access": {
+    "sandbox_shell": false
   }
 }

@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from tests import harness
@@ -13,13 +14,17 @@ class AccessOperations:
 
     home: Path
     project: Path
+    cli: Callable[..., subprocess.CompletedProcess[str]]
 
     def configure_access(self) -> None:
-        """Run the public helper against only the driver's temporary project and home.
+        """Opt in to the sandbox.json grant, then run the public helper against the temporary project and home.
 
         Raises:
-            AssertionError: The public setup command fails.
+            AssertionError: A public setup command fails.
         """
+        result = self.cli("install", "--set", "handoff_access.sandbox_shell=true")
+        if result.returncode:
+            raise AssertionError(result)
         (self.home / ".context-guard/handoffs").mkdir(parents=True, exist_ok=True)
         result = subprocess.run(  # noqa: S603
             [

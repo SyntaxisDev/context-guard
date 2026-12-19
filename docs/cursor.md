@@ -145,26 +145,43 @@ Copilot) therefore does not apply here: the rule does not consume the session co
 Handoffs live in `~/.context-guard/handoffs` (`paths.handoff_dir`), outside the workspace.
 
 In runs started from the Cursor SDK (for example T3 Code), the native Write tool rejects any path
-outside the workspace. With `handoff_access.enabled` (default `true`) the install appends the
+outside the workspace. With `handoff_access.enabled` (default `true`) and the opt-in
+`handoff_access.sandbox_shell` (default `false`, a Cursor adapter setting) the install appends the
 canonical handoff directory (only that directory) to `additionalReadwritePaths` in
 `~/.cursor/sandbox.json`, so the agent can save a handoff with a plain sandboxed shell command,
-without escalated permissions. A configured directory that contains `~/.context-guard` (which
-covers `~/.context-guard` itself, the home, its ancestors and `/`) is refused as a conflict and
-nothing is written, because the grant would then cover the kit, hooks and state.
+without escalated permissions. Opt in with `--set handoff_access.sandbox_shell=true` (or
+`"handoff_access": {"sandbox_shell": true}` in `~/.context-guard/config.json`, or
+`CONTEXT_GUARD_HANDOFF_ACCESS_SANDBOX_SHELL=true` for the plugin hook install), then reinstall. A
+configured directory that contains `~/.context-guard` (which covers `~/.context-guard` itself, the
+home, its ancestors and `/`) is refused as a conflict and nothing is written, because the grant
+would then cover the kit, hooks and state.
 
-Evidence, and what is not verified:
+The grant is opt-in because the file is not scoped to context-guard: in SDK 1.5.5, an SDK run that
+passes an API key and does not disable sandboxing takes `~/.cursor/sandbox.json`, when it exists, as
+its default policy and turns sandboxing on even when the caller asked for none. Hosts can refuse
+that: T3 Code's Cursor-backed title and commit-message generation stops with "Cursor text generation
+cannot enforce workspace isolation with a custom ~/.cursor/sandbox.json" while the file exists. Opt
+in only where SDK runs need handoff saves and such host features can live with a custom policy.
 
-- From reading the bundled `@cursor/sdk` 1.5.0 source (T3 Code 0.1.13): the SDK permission
-  provider supplies no `Write` allow list and no approval channel, so `cli.json` grants do not
-  apply and out-of-workspace writes are rejected; it sets no `userSandboxDataFolderName`, so the
-  per-user policy is always `<HOME>/.cursor/sandbox.json`, whose `additionalReadwritePaths` are
-  folded into the shell policy. The workspace itself reaches the shell the same way.
-- Checked natively without authentication or model calls: the bundled `cursorsandbox` helper,
-  given a captured SDK shell policy plus the entries a real `cli.py install` wrote into a
-  throwaway home, allowed a write into the handoff directory and denied one into a sibling
-  directory, and without the entry denied the handoff directory as well.
-- Not verified: an end-to-end handoff save by an SDK agent. That needs an authenticated T3
-  Cursor run; later SDK versions can change any of the above.
+Evidence, and what is not verified (`@cursor/sdk` 1.5.5, as bundled by T3 Code 0.1.17):
+
+- Source: the SDK permission provider supplies no `Write` allow list and no approval channel, so
+  `cli.json` grants do not apply and out-of-workspace writes are rejected. The per-user policy is
+  always `<HOME>/.cursor/sandbox.json`; its `additionalReadwritePaths` are folded into each shell
+  command's policy, but its `disableTmpWrite` is dropped (a workspace `.cursor/sandbox.json` keeps it).
+- One authenticated SDK turn in a throwaway home under `/tmp`, with a plugin install and the grant:
+  the policy the SDK recorded for its shell commands lists exactly the handoff directory and the
+  workspace as read-write, and the handoff save succeeded. A write to a sibling directory also
+  succeeded, because the fixture lived under `/tmp`, which the shell may write unless
+  `disableTmpWrite` is set; a real handoff directory in the home is not under a temporary directory.
+- Without authentication or model calls, the recorded policy replayed through the SDK's own policy
+  conversion and `spawnInSandbox` with its bundled `cursorsandbox` reproduces that result; adding
+  only `disableTmpWrite` allows the workspace and the handoff directory and denies the sibling, and
+  removing the grant denies the handoff directory too. Running the SDK's own permission pipeline
+  shows the per-user grant folded in, and a workspace `disableTmpWrite` kept.
+- Not verified: a model turn with a handoff directory outside temporary directories, and the IDE;
+  later SDK versions can change any of the above.
+
 Use one installer per Cursor home: the plugin hook install (`hooks_install.py`) is the supported
 path, the script install (`cli.py install --runtime cursor`) the alternative. Each keeps its own
 manifest and retires only what it recorded, so to switch, uninstall the current one first;
@@ -178,10 +195,10 @@ holds user data. The install records the granted directory in its manifest, so u
 disabled reinstall remove that recorded entry even after `paths.handoff_dir` changed, and an
 enabled reinstall with a changed directory replaces the old entry with the new one. Other keys and entries are preserved, an existing entry is never duplicated or
 removed by uninstall, an install-created file is deleted on uninstall, and malformed JSON or a
-non-list `additionalReadwritePaths` is reported as a conflict and left untouched. To opt out,
-set `"handoff_access": {"enabled": false}` in `~/.context-guard/config.json` (or pass
-`--set handoff_access.enabled=false` to `cli.py`), then reinstall; either installer prints how to turn it
-back on when it is false. A `runtimes.cursor.handoff_access` override and the
+non-list `additionalReadwritePaths` is reported as a conflict and left untouched. Setting
+`handoff_access.sandbox_shell` back to `false`, or `handoff_access.enabled` to `false`, and
+reinstalling retires the recorded entry; with the opt-in on and `enabled` false, either installer
+prints how to turn it back on. A `runtimes.cursor.handoff_access` override and the
 `CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED` environment variable take precedence over the top-level
 setting, so the printed hint names both. `doctor` reports a missing grant like any other drifted merge.
 
