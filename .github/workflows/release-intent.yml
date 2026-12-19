@@ -2,13 +2,19 @@ name: release-intent
 
 # Pull requests are squash-merged: the title becomes the commit header and the description its
 # body. The title must declare release intent matching the pull request's whole change, and the
-# description must keep any Release-As or breaking-change footer its commits carry.
+# description must have text of its own and keep any Release-As or breaking-change footer its
+# commits carry. Editing the title, description or base reruns the check; the latest run per pull
+# request wins, so an earlier edit's result cannot outlive a later one.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
+
+concurrency:
+  group: release-intent-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   release-intent:
@@ -19,7 +25,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: The squash commit message declares the release intent of the change
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
