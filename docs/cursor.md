@@ -191,6 +191,16 @@ and either installer prints how to turn it back on. A `runtimes.cursor.handoff_a
 `CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED` environment variable take precedence over the top-level
 setting, so the printed hint names both. `doctor` reports a missing grant like any other drifted merge.
 
+The install records ownership of the `sandbox.json` entry before writing it, so an interrupted install
+stays revocable by a retry and `uninstall`. The one exception is an install interrupted while it swaps
+a recorded directory for a changed one: remove the stale entry from `~/.cursor/sandbox.json` by hand.
+A `config.json` that exists but cannot be read as a JSON object disables the grant (an environment
+override can still enable it), so a typo in an opt-out never re-publishes it; fix the file and reinstall.
+
+Before downgrading to a context-guard version that predates this grant, retire it with the current
+version (`uninstall`, or set `handoff_access.enabled` to `false` and reinstall): the older installer
+neither records nor retires it.
+
 Limitations:
 
 - The grant covers only the sandboxed `Shell`. The native Write tool in SDK runs still rejects

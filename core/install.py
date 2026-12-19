@@ -595,7 +595,7 @@ class InstallPlanner(Planner):
             self.record("edits", item.path, new, created=text is None)
 
     def record(self, section: str, path: Path, text: str, *, created: bool, original: str | None = None) -> None:
-        """Record a merge or edit result; an earlier entry's `created` and `original` win.
+        """Record a merge or edit result; an earlier entry's `created` and `original` (including its absence) win.
 
         Args:
             section: "merges" or "edits".
@@ -606,7 +606,7 @@ class InstallPlanner(Planner):
         """
         previous = self.manifest.get(section, {}).get(str(path), {})
         entry = {"sha": digest(text), "created": previous.get("created", created)}
-        original = previous.get("original", original)
+        original = previous.get("original") if previous else original
         self.recorded[section][str(path)] = entry | ({"original": original} if original is not None else {})
 
 
@@ -959,8 +959,46 @@ def record_manifest(plan: Plan, manifest_file: Path, created: list[str]) -> None
         write_json(manifest_file, manifest)
 
 
+def claim_before_applying(plan: Plan, manifest_file: Path) -> list[str]:
+    """Record ownership of newly merged or edited files before any change is applied.
+
+    A merge or edit alters a file the user owns. If the apply stops before the final manifest is
+    written, a change nobody recorded can never be reversed, and a retry would take it for the
+    user's own. Entries the manifest already holds keep their record; the final write replaces it.
+
+    Args:
+        plan: The plan about to be applied.
+        manifest_file: The runtime's manifest file.
+
+    Returns:
+        The directories this write created for the manifest, to be recorded with the final manifest.
+    """
+    if plan.manifest is None:
+        return []
+    previous = read_manifest(manifest_file)
+    claimed = {
+        section: {
+            path: entry
+            for path, entry in plan.manifest.get(section, {}).items()
+            if path not in previous.get(section, {})
+        }
+        for section in ("merges", "edits")
+    }
+    if not any(claimed.values()):
+        return []
+    parents = missing_parents(manifest_file)
+    pending = {**previous, "runtime": plan.runtime, "dirs": sorted(set(previous.get("dirs", [])) | set(parents))}
+    for section, entries in claimed.items():
+        pending[section] = {**previous.get(section, {}), **entries}
+    write_json(manifest_file, pending)
+    return parents
+
+
 def apply(plan: Plan, manifest_file: Path, backup_directory: Path) -> None:
     """Apply a plan (never call this for dry runs); conflicts were already left out of it.
+
+    New merge and edit ownership is recorded before the first change, so an interrupted apply
+    leaves every change it made revocable.
 
     Args:
         plan: The plan.
@@ -968,7 +1006,7 @@ def apply(plan: Plan, manifest_file: Path, backup_directory: Path) -> None:
         backup_directory: Where replaced and removed paths are backed up.
     """
     backup = Backup(backup_directory, plan.runtime)
-    created = []
+    created = claim_before_applying(plan, manifest_file)
     for change in plan.changes:
         created += apply_change(change, backup)
     record_manifest(plan, manifest_file, created)
@@ -1096,4 +1134,5 @@ def doctor(spec: InstallSpec, manifest: dict, kit: Path, python: Path) -> list[s
     """
     if not manifest:
         return ["not installed"]
-    return file_problems(spec, manifest) + change_problems(spec) + hook_problems(spec, kit, python)
+    missing = [f"missing directory {path}" for path in spec.directories if not path.is_dir()]
+    return file_problems(spec, manifest) + change_problems(spec) + hook_problems(spec, kit, python) + missing

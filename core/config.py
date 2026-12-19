@@ -396,10 +396,36 @@ def apply_env(config: dict, schema: dict, environ: Mapping[str, str]) -> None:
                 values[key] = value
 
 
+def unreadable_object(path: Path) -> bool:
+    """Tell whether a file exists but does not hold a readable JSON object.
+
+    Args:
+        path: The file to inspect.
+
+    Returns:
+        False for a missing or whitespace-only file or a JSON object; True for anything else.
+    """
+    try:
+        text = path.read_text()
+    except FileNotFoundError:
+        return False
+    except OSError, UnicodeDecodeError:
+        return True
+    if not text.strip():
+        return False
+    try:
+        return not isinstance(json.loads(text), dict)
+    except ValueError:
+        return True
+
+
 def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None) -> dict:
     """Load one runtime's configuration in precedence order.
 
-    Missing or malformed files count as empty.
+    Missing or malformed files count as empty, except that a user file that exists but cannot be
+    read as a JSON object disables `handoff_access`: a grant of filesystem access must not be
+    (re)applied because an opt-out in the file could not be read. Only an environment override
+    can enable it then.
 
     Args:
         sources: Files to merge.
@@ -412,6 +438,8 @@ def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None
     if sources.adapter is not None:
         deep_merge(config, read_json(sources.adapter))
     schema = copy.deepcopy(config)
+    if unreadable_object(sources.user):
+        config["handoff_access"] = {**config.get("handoff_access", {}), "enabled": False}
     user = read_json(sources.user)
     runtimes = user.pop(RUNTIMES_KEY, None)
     keeping_minimums(config, lambda: merge_user_overrides(config, user))

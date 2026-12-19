@@ -304,6 +304,22 @@ def retire_entry(data: dict, entry: str, original: dict | None, *, added: bool |
     return data
 
 
+def recorded_original(path: Path, recorded: dict) -> dict | None:
+    """Read the sandbox.json object as it was before the install first merged into it.
+
+    Args:
+        path: The user's sandbox.json.
+        recorded: The manifest's merge entry for the file (empty when none).
+
+    Returns:
+        The original object; an empty one for a file the install created; None when not recorded.
+    """
+    original = install.original_object(path, recorded.get("original"))
+    if original is None and recorded.get("created"):
+        return {}
+    return original
+
+
 def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool, refusal: str | None = None) -> JsonMerge:
     """Describe the reversible sandbox.json entry that lets the sandboxed shell write the handoff directory.
 
@@ -327,10 +343,7 @@ def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool, refus
     """
     recorded = manifest.get("merges", {}).get(str(path), {})
     previous, previous_added = recorded_grant(manifest, path)
-    held = previous or root
-    original = install.original_object(path, recorded.get("original"))
-    if original is None and recorded.get("created"):
-        original = {}
+    original = recorded_original(path, recorded)
     added = previous_added if previous == root else None
 
     def merge(data: dict) -> dict:
@@ -361,7 +374,7 @@ def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool, refus
         return data
 
     def unmerge(data: dict) -> dict:
-        """Retire the recorded directory (else the current one).
+        """Retire the recorded directory; without a record nothing is owned.
 
         Args:
             data: Current sandbox.json object.
@@ -369,7 +382,9 @@ def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool, refus
         Returns:
             The object without the owned entry.
         """
-        return retire_entry(data, held, original, added=previous_added if previous else None)
+        if previous is None:
+            return data
+        return retire_entry(data, previous, original, added=previous_added)
 
     def installed(_before: dict, _after: dict) -> dict:
         """Record the granted directory.

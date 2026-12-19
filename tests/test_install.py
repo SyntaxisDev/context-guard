@@ -265,6 +265,94 @@ class MergeAndEditTests(EngineCase):
         self.assertEqual(config.read_text(), "model = 'x'\n")
 
 
+class InterruptedApplyTests(EngineCase):
+    """Ownership of a merge or edit is recorded before the change, so an interrupted apply stays reversible."""
+
+    def interrupted_install(self) -> None:
+        plan = install.plan(self.spec(), self.manifest())
+        with (
+            mock.patch.object(install, "record_manifest", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            install.apply(plan, self.manifest_file, self.backups)
+
+    def test_interrupted_apply_records_new_merges_and_edits_with_their_true_origin(self) -> None:
+        self.write("settings.json", '{"theme": "dark"}')
+        self.write("config.toml", "model = 'x'\n")
+        self.interrupted_install()
+        manifest = self.manifest()
+        merge = manifest["merges"][str(self.base / "settings.json")]
+        self.assertEqual((merge["created"], merge["original"]), (False, '{"theme": "dark"}'))
+        edit = manifest["edits"][str(self.base / "config.toml")]
+        self.assertFalse(edit["created"])
+
+    def test_retry_after_an_interrupted_apply_uninstalls_to_the_original_files(self) -> None:
+        text = '{"theme":   "dark"}\n'
+        settings = self.write("settings.json", text)
+        config = self.write("config.toml", "model = 'x'\n")
+        self.interrupted_install()
+        self.install()
+        self.uninstall()
+        self.assertEqual((settings.read_text(), config.read_text()), (text, "model = 'x'\n"))
+        self.assertFalse((self.base / "agents" / "scout.md").exists())
+
+    def test_interrupted_apply_of_created_targets_records_them_as_created(self) -> None:
+        self.interrupted_install()
+        manifest = self.manifest()
+        self.assertTrue(manifest["merges"][str(self.base / "settings.json")]["created"])
+        self.assertTrue(manifest["edits"][str(self.base / "config.toml")]["created"])
+
+    def test_manifest_directories_created_by_the_pending_write_stay_recorded_after_a_retry(self) -> None:
+        self.interrupted_install()
+        self.install()
+        self.assertIn(str(self.manifest_file.parent), self.manifest()["dirs"])
+        self.uninstall()
+        self.assertFalse(self.manifest_file.parent.exists())
+
+    def test_an_entry_already_in_the_manifest_keeps_its_record_until_the_final_write(self) -> None:
+        self.install()
+        before = self.manifest_file.read_bytes()
+        settings = self.base / "settings.json"
+        settings.write_text("{}")
+        plan = install.plan(self.spec(), self.manifest())
+        self.assertIn(settings, [change.path for change in plan.changes])
+        with (
+            mock.patch.object(install, "record_manifest", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            install.apply(plan, self.manifest_file, self.backups)
+        self.assertEqual(self.manifest_file.read_bytes(), before)
+
+    def test_a_created_merge_target_is_removed_after_a_reinstall_that_changed_it(self) -> None:
+        self.install()
+        other = self.home / "other-kit"
+        merge, unmerge = merge_hooks(hook_command(other, self.python, "fake"))
+        target = self.base / "settings.json"
+        self.install(self.spec(json_merges=[JsonMerge(target, merge, unmerge)]))
+        self.assertIn(str(other), target.read_text())
+        self.uninstall()
+        self.assertFalse(target.exists())
+
+    def test_doctor_reports_a_spec_directory_that_is_missing(self) -> None:
+        directory = self.home / "store"
+        spec = self.spec(directories=[directory])
+        self.install(spec)
+        self.assertNotIn(f"missing directory {directory}", install.doctor(spec, self.manifest(), self.kit, self.python))
+        directory.rmdir()
+        self.assertIn(f"missing directory {directory}", install.doctor(spec, self.manifest(), self.kit, self.python))
+
+    def test_uninstall_records_nothing_before_applying(self) -> None:
+        self.install()
+        before = self.manifest_file.read_bytes()
+        plan = install.plan_uninstall(self.spec(), self.manifest())
+        with (
+            mock.patch.object(install, "record_manifest", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            install.apply(plan, self.manifest_file, self.backups)
+        self.assertEqual(self.manifest_file.read_bytes(), before)
+
+
 class UninstallTests(EngineCase):
     """Uninstall restores the home and keeps user-edited files in a residual manifest."""
 

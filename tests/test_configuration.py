@@ -178,7 +178,9 @@ class ConfigurationTests(unittest.TestCase):
         for contents, error in ((b"{", ValueError), (b"[]", TypeError), (b"\xff", UnicodeDecodeError)):
             with self.subTest(contents=contents):
                 user.write_bytes(contents)
-                self.assertEqual(loader.load(refresh=True), {"policy": {"value": 1}})
+                loaded = loader.load(refresh=True)
+                self.assertEqual(loaded["policy"], {"value": 1})
+                self.assertFalse(loaded["handoff_access"]["enabled"])
                 with self.assertRaises(error):
                     loader.update_user_config({"policy": {"value": 2}})
                 self.assertEqual(user.read_bytes(), contents)
@@ -200,6 +202,51 @@ class ConfigurationTests(unittest.TestCase):
             _, error = child.communicate(timeout=15)
             self.assertEqual(child.returncode, 0, error)
         self.assertEqual(json.loads(user.read_text()), {"policy": {"existing": "keep", **{key: key for key in keys}}})
+
+
+class HandoffAccessFailClosedTests(unittest.TestCase):
+    """An unreadable user config disables the handoff grant instead of re-publishing it."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        self.defaults = root / "defaults.json"
+        self.defaults.write_text(json.dumps({"handoff_access": {"enabled": True}, "policy": {"a": 1}}))
+        self.user = root / "user.json"
+
+    def load(self, runtime: str = "codex", environ: dict[str, str] | None = None) -> dict:
+        return config.load_config(ConfigSources(runtime, self.defaults, None, self.user), environ or {})
+
+    def test_an_unreadable_user_file_disables_the_grant_and_keeps_other_defaults(self) -> None:
+        unreadable = {
+            "invalid JSON": b'{"handoff_access": {"enabled": false},}',
+            "non-object JSON": b"[]",
+            "undecodable bytes": b"\xff\xfe{",
+        }
+        for name, content in unreadable.items():
+            for runtime in ("codex", "cursor"):
+                with self.subTest(name=name, runtime=runtime):
+                    self.user.write_bytes(content)
+                    loaded = self.load(runtime)
+                    self.assertFalse(loaded["handoff_access"]["enabled"])
+                    self.assertEqual(loaded["policy"], {"a": 1})
+
+    def test_a_missing_or_blank_user_file_keeps_the_default(self) -> None:
+        self.assertTrue(self.load()["handoff_access"]["enabled"])
+        self.user.write_text("  \n")
+        self.assertTrue(self.load()["handoff_access"]["enabled"])
+
+    def test_a_valid_user_file_can_explicitly_enable_the_grant(self) -> None:
+        self.defaults.write_text(json.dumps({"handoff_access": {"enabled": False}}))
+        self.user.write_text(json.dumps({"handoff_access": {"enabled": True}}))
+        self.assertTrue(self.load()["handoff_access"]["enabled"])
+
+    def test_the_environment_overrides_the_fail_closed_default(self) -> None:
+        self.user.write_text("{not json")
+        self.assertTrue(
+            self.load(environ={"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "true"})["handoff_access"]["enabled"]
+        )
 
 
 if __name__ == "__main__":

@@ -279,7 +279,10 @@ Precedence, low to high: `content/defaults.json`, `adapters/<rt>/config.json`,
 `~/.context-guard/config.json` top level, its `runtimes.<rt>` section, then environment
 `CONTEXT_GUARD_<SECTION>_<KEY>`. User and environment values must match the type of the
 shipped value; malformed values are ignored, unknown keys kept, except that a new entry in a
-nested section of objects (tier profiles) must be an object. The user file is
+nested section of objects (tier profiles) must be an object. A user file that exists but is not a JSON
+object (invalid JSON, another JSON type, undecodable bytes) counts as empty, with one exception: it
+disables `handoff_access`, because a grant of filesystem access must not be applied when an opt-out may
+have been unreadable; only an environment override enables it then. A missing or blank file is absent. The user file is
 written by `cli.py ... --set section.key=value`, which rejects a `section.key` absent from the
 defaults and every adapter config (except a new object entry in a section of objects) and a
 value of the wrong type, so a typo fails instead of being silently ignored.
@@ -356,7 +359,8 @@ with each profile's environment to refresh all installed policy and agent files.
    **Notes.** A text edit may leave out a part it cannot apply safely and say so through
    `TextEdit.notice`; the plan prints it as `[<rt>] note: <path>: <message>`, which is not a
    conflict and does not change the exit code.
-3. **Apply** writes each file to a temporary file beside it and renames it into place (through a
+3. **Apply** first records ownership of each new JSON merge and text edit (not yet in the manifest) in a
+   pending manifest, so an interrupted apply leaves every change to a user file revocable. It writes each file to a temporary file beside it and renames it into place (through a
    symlink to its target, keeping the existing mode), so a hook importing a kit module during an
    install reads the old or the new file, never a partial one. It then records `state/<rt>/install-manifest.json` (sha256 of
    files, merges, edits, and the original text of a user JSON file a merge rewrote; merges
