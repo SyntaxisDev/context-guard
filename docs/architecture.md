@@ -53,8 +53,8 @@ unknown tokens fail open.
 - **Once per tier.** State records the highest tier fired; a jump fires only the highest.
 - **Block** happens only on prompt events. The message states tokens and limit. An identical
   (stripped) resend passes, is logged as `resend`, and is followed by silence until a higher tier.
-  Session state keeps a sha256 of the blocked prompt and only the slug of the first prompt
-  (the handoff name), never prompt text. A prompt a host injects to hand back a subagent's report
+  Session state keeps a sha256 of the blocked prompt, never prompt text; no prompt text reaches
+  the handoff path or hook messages. A prompt a host injects to hand back a subagent's report
   (`[Subagent hand-back]`, `<task-notification>`) is never blocked, since nobody resends it; the
   block tier fires as firm instead, as for tool calls.
 - **Re-arm.** Compaction (`compacted` or the `compact` event), or live context back under the
@@ -72,8 +72,8 @@ unknown tokens fail open.
   `mv` or `install`; a write wins over a read in the same command. Notes ask for the write in the same turn and forbid claiming an update not written.
 - **Stop refresh.** At or above the note threshold, at most once per turn and never in a turn
   that wrote the handoff. A turn whose note or handoff request got no write is refreshed at
-  once, saying the handoff file was not modified this turn and naming it (`source:
-unwritten`). Otherwise the stop hook asks for an update when tokens grew by `refresh_tokens`
+  once, saying the handoff was not written this turn and naming the saved path or first-save
+  pattern (`source: unwritten`). Otherwise the stop hook asks for an update when tokens grew by `refresh_tokens`
   since the last write or refresh request and `min_seconds` passed since that request
   (`source: refresh`), so an ignored refresh is not repeated without growth.
 - **Leaf mode** (`is_subagent`): no policy text, handoff list, notes or refresh. Once at the
@@ -147,13 +147,33 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
 
 ## Handoffs
 
-`core.handoffs.listing_group` ranks and never filters by relevance: same-workspace entries first
-with the likely match marked `(likely match)`, duplicates removed (path and identity),
+`core.handoffs.listing_group` ranks and never filters by relevance: entries whose `Workspace:` or
+optional `Project:` header matches the session first, with the likely match marked `(likely match)`, duplicates removed (path and identity),
 `Status: done` hidden, `handoff_list.limit` (5) candidates, each with a complete path and a
 display title bounded to 80 characters (shortened with `…`), then "N more in <dir>; search by
 keyword" for entries the capacity omits. Outside a git project, home or scratch directories a single pointer line replaces
-the list. Files live in `~/.context-guard/handoffs/` with semantic slug names plus an
-identity suffix. Writes and reads inside the store are detected from tool events.
+the list. Writes and reads inside the store are detected from tool events.
+
+**Naming.** Files live flat in `~/.context-guard/handoffs/` as `<task-slug>-<suffix>.md`. The suffix
+is the first 16 hex digits of the sha256 of the runtime name and session id. Until a file exists,
+the session's provisional path is the neutral `task-<suffix>.md`, derived from that identity alone,
+and note, firm and refresh messages present the pattern `<dir>/<task-slug>-<suffix>.md` with the
+first-save rule shared with the handoff policy and skill: the model chooses a 3–6-word lowercase
+slug describing the task, never copied from the opening prompt, keeps the directory and the
+exact suffix, and falls back to `task-<suffix>.md` when the subject is unclear. Once saved, messages
+name the saved path and ask to keep it. `saved_task_path` adopts the single regular file carrying
+the session's suffix whatever its slug, so a semantic first save is found by suffix and listed once;
+with two or more such files, the requested path is kept. A written store file becomes the session's
+handoff path while it exists; a remembered path with no file falls back to the provisional one.
+Pending runner reports resolve their optional `handoff` target through `saved_task_path`.
+
+**Project.** A handoff may carry `Project: <absolute path or name>` next to `Workspace:`. Ranking
+treats a matching project like the same workspace; without the header ranking uses `Workspace:`
+alone. An absolute path matches a session whose project root or working directory equals it or is
+inside it. A bare name (no `/`) matches only the final component of the session's git project root,
+so a worktree whose directory has another name does not match it, and two checkouts with the same
+folder name both do; use an absolute path to tell them apart. Relative and `~` paths, substrings and
+other paths sharing a basename never match. Pending report lookup stays keyed by exact workspace.
 
 ## Roles, capabilities, tiers
 

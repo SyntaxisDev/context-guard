@@ -32,10 +32,26 @@ class StoreFixture(unittest.TestCase):
         self.workspace = self.home / "dev" / "project"
         (self.workspace / ".git").mkdir(parents=True)
 
-    def handoff(self, name: str, title: str, workspace: Path, age: int, status: str = "open") -> Path:
+    def handoff(
+        self, name: str, title: str, workspace: Path, age: int, status: str = "open", project: str | None = None
+    ) -> Path:
+        """Write a handoff with the template headers and a fixed modification time.
+
+        Args:
+            name: File name inside the store.
+            title: The `# ` heading.
+            workspace: The `Workspace:` value.
+            age: Seconds before a fixed epoch for the modification time.
+            status: The `Status:` value.
+            project: The optional `Project:` value; None omits the header.
+
+        Returns:
+            The written file.
+        """
         path = self.store / name
+        extra = "" if project is None else f"Project: {project}\n"
         path.write_text(
-            f"# {title}\nStatus: {status} · Updated: now\nWorkspace: {workspace}\n\n## Goal\nGoal of {title}\n"
+            f"# {title}\nStatus: {status} · Updated: now\nWorkspace: {workspace}\n{extra}\n## Goal\nGoal of {title}\n"
         )
         stamp = 1_800_000_000 - age
         os.utime(path, (stamp, stamp))
@@ -43,24 +59,34 @@ class StoreFixture(unittest.TestCase):
 
 
 class NamingTests(StoreFixture):
-    """Handoff paths, adoption of first saves, label capture and write detection."""
+    """Handoff paths, adoption of first saves and write detection."""
 
-    def test_task_path_has_bounded_slug_and_disambiguates_full_identity(self) -> None:
-        paths = [
-            handoffs.session_handoff_path({}, identity, self.store, "../Fix Billing! " * 20)
-            for identity in ("cursor\0parent", "cursor\0child")
-        ]
-        self.assertNotEqual(paths[0], paths[1])
-        for path in paths:
+    def test_provisional_path_is_neutral_stable_per_identity_and_disambiguates_full_identity(self) -> None:
+        paths = {}
+        for identity in ("cursor\0parent", "cursor\0child"):
+            state = {}
+            paths[identity] = handoffs.session_handoff_path(state, identity, self.store)
+            self.assertEqual(handoffs.session_handoff_path({}, identity, self.store), paths[identity])
+            self.assertEqual(state["handoff_path"], paths[identity])
+            self.assertTrue(handoffs.awaiting_first_save(paths[identity], identity, self.store))
+        self.assertNotEqual(paths["cursor\0parent"], paths["cursor\0child"])
+        for path in paths.values():
             self.assertEqual(Path(path).parent, self.store)
-            slug, suffix = Path(path).stem.rsplit("-", 1)
-            self.assertLessEqual(len(slug), 40)
-            self.assertTrue(slug.startswith("fix-billing"))
-            self.assertRegex(slug, r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-            self.assertRegex(suffix, r"^[0-9a-f]{16}$")
+            self.assertRegex(Path(path).name, r"^task-[0-9a-f]{16}\.md$")
+
+    def test_semantic_first_save_is_adopted_by_suffix_and_then_reused(self) -> None:
+        state = {}
+        provisional = Path(handoffs.session_handoff_path(state, "claude\0chat", self.store))
+        suffix = provisional.name.removeprefix("task-")
+        saved = self.store / f"fix-invoice-currency-rounding-{suffix}"
+        saved.write_text("# Task\n")
+        self.assertEqual(handoffs.session_handoff_path(state, "claude\0chat", self.store), str(saved))
+        self.assertFalse(handoffs.awaiting_first_save(str(saved), "claude\0chat", self.store))
+        (self.store / f"review-invoice-rounding-{suffix}").write_text("# Second\n")
+        self.assertEqual(handoffs.session_handoff_path(state, "claude\0chat", self.store), str(saved))
 
     def test_semantic_first_save_is_adopted_and_existing_path_wins(self) -> None:
-        original = self.store / "opening-prompt-0123456789abcdef.md"
+        original = self.store / "task-0123456789abcdef.md"
         saved = self.store / "fix-invoice-currency-rounding-0123456789abcdef.md"
         saved.write_text("# Task\n")
         self.assertEqual(handoffs.saved_task_path(str(original)), str(saved))
@@ -68,7 +94,7 @@ class NamingTests(StoreFixture):
         self.assertEqual(handoffs.saved_task_path(str(original)), str(original))
 
     def test_missing_ambiguous_symlink_and_short_suffix_paths_are_not_adopted(self) -> None:
-        original = self.store / "opening-prompt-0123456789abcdef.md"
+        original = self.store / "task-0123456789abcdef.md"
         first = self.store / "fix-invoice-rounding-0123456789abcdef.md"
         second = self.store / "review-invoice-rounding-0123456789abcdef.md"
         self.assertEqual(handoffs.saved_task_path(str(original)), str(original))
@@ -80,16 +106,9 @@ class NamingTests(StoreFixture):
         first.write_text("# Task\n")
         second.write_text("# Task\n")
         self.assertEqual(handoffs.saved_task_path(str(original)), str(original))
-        short = self.store / "opening-01234567.md"
+        short = self.store / "task-01234567.md"
         (self.store / "semantic-01234567.md").write_text("# Task\n")
         self.assertEqual(handoffs.saved_task_path(str(short)), str(short))
-
-    def test_label_capture_ignores_placeholders_and_bookkeeping(self) -> None:
-        state = {}
-        handoffs.capture_label(state, "New chat")
-        handoffs.capture_label(state, "[context-guard] refresh")
-        self.assertEqual(handoffs.capture_label(state, "Fix billing"), "fix-billing")
-        self.assertEqual(handoffs.capture_label(state, "Something else"), "fix-billing")
 
     def test_tee_options_and_copy_destinations_are_writes(self) -> None:
         handoff = str(self.store / "task-0123456789abcdef.md")
@@ -135,7 +154,7 @@ class ListingTests(StoreFixture):
         self.assertNotIn("(likely match)", entries[0])
 
     def test_duplicates_by_identity_and_path_are_listed_once(self) -> None:
-        self.handoff("opening-prompt-0123456789abcdef.md", "Provisional", self.workspace, age=50)
+        self.handoff("task-0123456789abcdef.md", "Provisional", self.workspace, age=50)
         self.handoff("fix-rounding-0123456789abcdef.md", "Semantic", self.workspace, age=5)
         target = self.handoff("plain.md", "Plain", self.workspace, age=100)
         (self.store / "alias.md").symlink_to(target)
@@ -199,6 +218,62 @@ class ListingTests(StoreFixture):
                 self.assertEqual(len(text.splitlines()), 1)
                 self.assertIn(str(self.store), text)
                 self.assertIn("search it by keyword", text)
+
+
+class ProjectRankingTests(StoreFixture):
+    """An optional `Project:` header ranks a handoff for the project's sessions; matching is exact."""
+
+    def titles(self, cwd: Path | None = None) -> list[str]:
+        """List the offered titles for a session.
+
+        Args:
+            cwd: The session's working directory; defaults to the git workspace.
+
+        Returns:
+            The listed titles in ranking order, with any likely-match marker kept on its line.
+        """
+        group = handoffs.listing_group(self.store, str(cwd or self.workspace), self.home, 10)
+        return [
+            line.split(" — ")[0][2:] + (" *" if "(likely match)" in line else "")
+            for line in full(group).splitlines()
+            if line.startswith("- ")
+        ]
+
+    def test_project_path_or_root_name_ranks_like_the_same_workspace(self) -> None:
+        elsewhere = self.home / "dev" / "notes"
+        elsewhere.mkdir(parents=True)
+        self.handoff("unrelated-aaaaaaaaaaaaaaaa.md", "Unrelated", elsewhere, age=1)
+        self.handoff("by-path-bbbbbbbbbbbbbbbb.md", "By path", elsewhere, age=20, project=str(self.workspace))
+        self.handoff("by-name-cccccccccccccccc.md", "By name", elsewhere, age=30, project="project")
+        self.handoff("parent-dddddddddddddddd.md", "Parent", elsewhere, age=40, project=f"{self.workspace.parent}/")
+        self.assertEqual(self.titles(), ["By path *", "By name", "Parent", "Unrelated"])
+
+    def test_absent_project_keeps_workspace_ranking(self) -> None:
+        elsewhere = self.home / "dev" / "notes"
+        elsewhere.mkdir(parents=True)
+        self.handoff("other-aaaaaaaaaaaaaaaa.md", "Other", elsewhere, age=1)
+        self.handoff("mine-bbbbbbbbbbbbbbbb.md", "Mine", self.workspace, age=20)
+        prose = self.handoff("prose-cccccccccccccccc.md", "Prose", elsewhere, age=10)
+        stamp = prose.stat().st_mtime
+        with prose.open("a") as handle:
+            handle.write(f"Notes on the project: {self.workspace}\n")
+        os.utime(prose, (stamp, stamp))
+        self.assertEqual(self.titles(), ["Mine *", "Other", "Prose"])
+
+    def test_substrings_same_basenames_relative_paths_and_cwd_names_do_not_match(self) -> None:
+        elsewhere = self.home / "dev" / "notes"
+        elsewhere.mkdir(parents=True)
+        sub = self.workspace / "sub"
+        sub.mkdir()
+        self.handoff("recent-aaaaaaaaaaaaaaaa.md", "Recent", elsewhere, age=1)
+        for index, project in enumerate(
+            ("proj", "Project", str(self.home / "other" / "project"), f"{self.workspace}-old", "dev/project", "sub")
+        ):
+            name = f"case-{index:016x}.md"
+            self.handoff(name, f"Case {index}", elsewhere, age=10 + index, project=project)
+        titles = self.titles(sub)
+        self.assertEqual(titles[0], "Recent")
+        self.assertNotIn("*", "".join(titles))
 
 
 class PendingTests(StoreFixture):

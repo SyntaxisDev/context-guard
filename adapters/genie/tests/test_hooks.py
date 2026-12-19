@@ -134,6 +134,7 @@ class StopTests(HookCase):
         self.context(self.event("UserPromptSubmit", prompt="task"), "UserPromptSubmit")
         self.store.mkdir(parents=True)
         handoff = self.store / "existing-task-0123456789abcdef.md"
+        handoff.write_text("# T\n")
         self.event("PostToolUse", tool_name="exec_command", tool_input={"cmd": f"cat > {handoff} <<'EOF'\n# T\nEOF"})
         self.assertEqual(self.event("Stop", stop_hook_active=False), {})
         self.write_rollout(self.rollout, 200000)
