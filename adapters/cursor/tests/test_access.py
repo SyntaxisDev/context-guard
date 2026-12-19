@@ -247,7 +247,7 @@ class AccessTests(unittest.TestCase):
         code, text = self.install_output()
         self.assertEqual(code, 0)
         self.assertEqual(self.path.read_text(), original)
-        self.assertIn("this install retires the grant", text)
+        self.assertIn("this plan retires the grant", text)
         self.assertEqual(self.run_helper("uninstall"), 0)
         self.path.write_text(original)
         self.assertEqual(self.run_helper("install"), 0)

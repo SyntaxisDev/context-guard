@@ -202,7 +202,7 @@ def disabled_plan(home: Path, identity: str, path: Path, manifest: dict) -> inst
         retirement = (
             " and the grant this helper owned could not be retired; fix the reported conflict and rerun"
             if result.conflicts
-            else " and this install retires the grant this helper owned"
+            else " and this plan retires the grant this helper owned"
         )
     message = (
         f"handoff_access.enabled is false, so no handoff grant was added{retirement}. "
