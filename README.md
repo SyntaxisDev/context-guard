@@ -64,9 +64,8 @@ the install; after a prompt, `~/.context-guard/state/<runtime>/events.jsonl` end
 record. Unrelated hooks and settings are preserved; see
 [docs/architecture.md](docs/architecture.md#install-engine). For Codex, Genie, Claude Code and Cursor the install
 also lets the agent write handoffs without an approval prompt: the handoff directory (only that
-directory) goes into Codex and Genie's sandbox `writable_roots` and a Claude Code `Edit` allow rule.
-Cursor's `sandbox.json` `additionalReadwritePaths` grant (for the sandboxed shell) is opt-in with
-`--set handoff_access.sandbox_shell=true`. Opt out
+directory) goes into Codex and Genie's sandbox `writable_roots`, a Claude Code `Edit` allow rule and Cursor's
+`sandbox.json` `additionalReadwritePaths` (for the sandboxed shell). Opt out
 with `--set handoff_access.enabled=false`, then reinstall; details in
 [docs/codex.md](docs/codex.md#handoff-write-access), [docs/genie.md](docs/genie.md#handoff-write-access),
 [docs/claude.md](docs/claude.md#handoff-write-access) and

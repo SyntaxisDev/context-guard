@@ -279,9 +279,8 @@ permission modes ask before writing. Codex and Genie get the directory in
 allow rule in `settings.json`; the script install includes it, and plugin users get a one-time
 SessionStart offer of `adapters/<rt>/access.py install`. Only the handoff directory is granted,
 never `~/.context-guard` (which also holds the kit and hook code). Cursor's script and plugin-hook
-installs add it to `~/.cursor/sandbox.json` `additionalReadwritePaths`, which only the sandboxed shell honours,
-only with the Cursor adapter setting `handoff_access.sandbox_shell` (default `false`), because that file
-changes every Cursor SDK run on the machine ([cursor.md](cursor.md#handoff-writes-outside-the-workspace)). With `false`,
+installs add it to `~/.cursor/sandbox.json` `additionalReadwritePaths`, which only the sandboxed shell honours
+([cursor.md](cursor.md#handoff-writes-outside-the-workspace)). With `false`,
 install adds nothing, no offer is made, and a reinstall or uninstall removes an unedited grant.
 
 Copilot grants directories per workspace, so its install adds no handoff grant and no session

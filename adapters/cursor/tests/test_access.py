@@ -190,7 +190,7 @@ class AccessTests(unittest.TestCase):
         driver = Driver(self.home, self.workspace, "access-contract")
         driver.configure_access()
         self.assertEqual(driver.cli_grants(), {str(self.store)})
-        self.assertEqual(driver.access_grants(), {str(self.store)})
+        self.assertEqual(driver.access_grants(), set())
         data = json.loads(self.path.read_text())
         data["permissions"]["allow"] += ["Read(/foreign/**)", "Write(/foreign/file)"]
         self.path.write_text(json.dumps(data))

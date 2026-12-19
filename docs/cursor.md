@@ -145,23 +145,20 @@ Copilot) therefore does not apply here: the rule does not consume the session co
 Handoffs live in `~/.context-guard/handoffs` (`paths.handoff_dir`), outside the workspace.
 
 In runs started from the Cursor SDK (for example T3 Code), the native Write tool rejects any path
-outside the workspace. With `handoff_access.enabled` (default `true`) and the opt-in
-`handoff_access.sandbox_shell` (default `false`, a Cursor adapter setting) the install appends the
+outside the workspace. With `handoff_access.enabled` (default `true`) the install appends the
 canonical handoff directory (only that directory) to `additionalReadwritePaths` in
-`~/.cursor/sandbox.json`, so the agent can save a handoff with a plain sandboxed shell command,
-without escalated permissions. Opt in with `--set handoff_access.sandbox_shell=true` (or
-`"handoff_access": {"sandbox_shell": true}` in `~/.context-guard/config.json`, or
-`CONTEXT_GUARD_HANDOFF_ACCESS_SANDBOX_SHELL=true` for the plugin hook install), then reinstall. A
+`~/.cursor/sandbox.json`, so the agent can save a handoff into the shared handoff directory with a
+plain sandboxed shell command, without escalated permissions. A
 configured directory that contains `~/.context-guard` (which covers `~/.context-guard` itself, the
 home, its ancestors and `/`) is refused as a conflict and the grant is not written (the rest of the
 install still applies and is recorded), because the grant would then cover the kit, hooks and state.
 
-The grant is opt-in because the file is not scoped to context-guard: in SDK 1.5.5, an SDK run that
-passes an API key and does not disable sandboxing takes `~/.cursor/sandbox.json`, when it exists, as
-its default policy and turns sandboxing on even when the caller asked for none. Hosts can refuse
-that: T3 Code's Cursor-backed title and commit-message generation stops with "Cursor text generation
-cannot enforce workspace isolation with a custom ~/.cursor/sandbox.json" while the file exists. Opt
-in only where SDK runs need handoff saves and such host features can live with a custom policy.
+The file is not scoped to context-guard. In SDK 1.5.5, an SDK run that passes an API key and does
+not disable sandboxing takes `~/.cursor/sandbox.json`, when it exists, as its default policy and turns
+sandboxing on even when the caller asked for none. T3 Code's Cursor-backed title and commit-message
+generation refuses to run while the file exists ("Cursor text generation cannot enforce workspace
+isolation with a custom ~/.cursor/sandbox.json"); choose another text-generation provider in T3 or
+set `handoff_access.enabled` to `false`.
 
 How `@cursor/sdk` 1.5.5 (bundled by T3 Code 0.1.17) applies it:
 
@@ -187,10 +184,10 @@ holds user data. The install records the granted directory in its manifest, so u
 disabled reinstall remove that recorded entry even after `paths.handoff_dir` changed, and an
 enabled reinstall with a changed directory replaces the old entry with the new one. Other keys and entries are preserved, an existing entry is never duplicated or
 removed by uninstall, an install-created file is deleted on uninstall, and malformed JSON or a
-non-list `additionalReadwritePaths` is reported as a conflict and left untouched. Setting
-`handoff_access.sandbox_shell` back to `false`, or `handoff_access.enabled` to `false`, and
-reinstalling retires the recorded entry; with the opt-in on and `enabled` false, either installer
-prints how to turn it back on. A `runtimes.cursor.handoff_access` override and the
+non-list `additionalReadwritePaths` is reported as a conflict and left untouched. To opt out,
+set `"handoff_access": {"enabled": false}` in `~/.context-guard/config.json` (or pass
+`--set handoff_access.enabled=false` to `cli.py`), then reinstall; that retires the recorded entry,
+and either installer prints how to turn it back on. A `runtimes.cursor.handoff_access` override and the
 `CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED` environment variable take precedence over the top-level
 setting, so the printed hint names both. `doctor` reports a missing grant like any other drifted merge.
 

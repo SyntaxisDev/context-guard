@@ -11,9 +11,6 @@ from adapters.cursor import hooks, hooks_install, mapping
 from adapters.cursor.tests.driver import Driver
 from core import config as config_mod, install
 
-OPT_IN = "handoff_access.sandbox_shell=true"
-OPT_IN_ENV = {"CONTEXT_GUARD_HANDOFF_ACCESS_SANDBOX_SHELL": "true"}
-
 
 class SandboxGrantCase(unittest.TestCase):
     """The sandbox.json handoff grant of the script install, in a temporary home."""
@@ -24,7 +21,7 @@ class SandboxGrantCase(unittest.TestCase):
         self.home = Path(temporary.name).resolve()
         self.kit = self.home / ".context-guard" / "kit"
         self.python = self.kit / ".venv" / "bin" / "python"
-        self.config = hooks.load(self.home, OPT_IN_ENV)
+        self.config = hooks.load(self.home, {})
         self.path = self.home / ".cursor" / "sandbox.json"
         self.root = str(config_mod.handoff_dir(self.config, self.home))
         self.manifest_file = install.manifest_path(self.home, mapping.RUNTIME)
@@ -99,23 +96,6 @@ class SandboxGrantTests(SandboxGrantCase):
                 self.assertTrue(any(conflict.path == self.path for conflict in plan.conflicts))
                 self.assertTrue(all(change.path != self.path for change in plan.changes))
                 self.assertEqual(self.path.read_text(), text)
-
-    def test_the_grant_is_opt_in_and_the_default_install_leaves_no_sandbox_file_or_directory(self) -> None:
-        self.config = hooks.load(self.home, {})
-        self.assertFalse(self.config["handoff_access"][mapping.SANDBOX_OPT_IN])
-        self.run_install()
-        self.assertFalse(self.path.exists())
-        self.assertFalse(Path(self.root).exists())
-
-    def test_dropping_the_opt_in_retires_the_owned_entry_and_keeps_foreign_settings(self) -> None:
-        original = json.dumps({"type": "workspace_readwrite", mapping.SANDBOX_KEY: ["/opt/x"]}) + "\n"
-        self.seed(original)
-        self.run_install()
-        self.assertEqual(self.listed(), ["/opt/x", self.root])
-        self.config = copy.deepcopy(self.config)
-        self.config["handoff_access"][mapping.SANDBOX_OPT_IN] = False
-        self.run_install()
-        self.assertEqual(json.loads(self.path.read_text()), json.loads(original))
 
     def test_disabled_access_adds_nothing(self) -> None:
         self.config = copy.deepcopy(self.config)
@@ -245,14 +225,12 @@ class PluginSandboxTests(SandboxGrantCase):
         install.apply(plan, plugin_manifest, install.backup_dir(self.home))
         return plan
 
-    def test_plugin_spec_carries_the_grant_only_when_opted_in_and_enabled(self) -> None:
+    def test_plugin_spec_carries_the_grant_unless_disabled(self) -> None:
         paths = [merge.path for merge in self.plugin_spec().json_merges]
         self.assertIn(self.path, paths)
-        for key in ("enabled", mapping.SANDBOX_OPT_IN):
-            with self.subTest(key=key):
-                self.config = hooks.load(self.home, OPT_IN_ENV)
-                self.config["handoff_access"][key] = False
-                self.assertNotIn(self.path, [merge.path for merge in self.plugin_spec().json_merges])
+        self.config = copy.deepcopy(self.config)
+        self.config["handoff_access"]["enabled"] = False
+        self.assertNotIn(self.path, [merge.path for merge in self.plugin_spec().json_merges])
 
     def test_plugin_lifecycle_scopes_gates_and_retires_its_grant_and_keeps_user_data(self) -> None:
         original = json.dumps({"type": "workspace_readwrite", mapping.SANDBOX_KEY: ["/opt/x"], "other": 1}) + "\n"
@@ -284,24 +262,8 @@ class ConformanceDriverTests(unittest.TestCase):
         self.driver = Driver(self.home, self.project, "sandbox-grant")
         self.root = str(self.home / ".context-guard" / "handoffs")
 
-    def opted_in_install(self, *settings: str) -> None:
-        result = self.driver.cli("install", "--set", OPT_IN, *settings)
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_default_install_leaves_a_foreign_sandbox_file_and_no_handoff_directory(self) -> None:
-        original = '{"type": "workspace_readwrite", "additionalReadwritePaths": ["/opt/x"]}\n'
-        path = self.home / ".cursor/sandbox.json"
-        path.parent.mkdir(parents=True)
-        path.write_text(original)
+    def test_install_grants_exactly_the_handoff_directory_and_uninstall_reverses_it(self) -> None:
         self.assertEqual(self.driver.install().returncode, 0)
-        self.assertEqual(path.read_text(), original)
-        self.assertFalse(Path(self.root).exists())
-        self.assertEqual(self.driver.doctor().returncode, 0)
-        self.assertEqual(self.driver.uninstall().returncode, 0)
-        self.assertEqual(path.read_text(), original)
-
-    def test_opted_in_install_grants_exactly_the_handoff_directory_and_uninstall_reverses_it(self) -> None:
-        self.opted_in_install()
         self.assertEqual(self.driver.sandbox_grants(), {self.root})
         self.assertEqual(self.driver.doctor().returncode, 0)
         self.assertEqual(self.driver.uninstall().returncode, 0)
@@ -309,48 +271,41 @@ class ConformanceDriverTests(unittest.TestCase):
         self.assertFalse((self.home / ".cursor/sandbox.json").exists())
 
     def test_disabled_install_grants_nothing_and_a_later_disabled_install_retires_the_grant(self) -> None:
-        self.opted_in_install("--set", "handoff_access.enabled=false")
+        result = self.driver.cli("install", "--set", "handoff_access.enabled=false")
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.driver.sandbox_grants(), set())
         self.assertEqual(self.driver.doctor().returncode, 0)
-        self.opted_in_install("--set", "handoff_access.enabled=true")
+        self.assertEqual(self.driver.cli("install", "--set", "handoff_access.enabled=true").returncode, 0)
         self.assertEqual(self.driver.sandbox_grants(), {self.root})
-        self.opted_in_install("--set", "handoff_access.enabled=false")
-        self.assertEqual(self.driver.sandbox_grants(), set())
-
-    def test_a_later_install_without_the_opt_in_retires_the_grant(self) -> None:
-        self.opted_in_install()
-        result = self.driver.cli("install", "--set", "handoff_access.sandbox_shell=false")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.driver.cli("install", "--set", "handoff_access.enabled=false").returncode, 0)
         self.assertEqual(self.driver.sandbox_grants(), set())
 
     def test_doctor_reports_a_missing_grant(self) -> None:
-        self.opted_in_install()
+        self.assertEqual(self.driver.install().returncode, 0)
         (self.home / ".cursor/sandbox.json").write_text("{}")
         result = self.driver.doctor()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("sandbox.json lacks the context-guard settings", result.stdout)
 
-    def test_plugin_install_grants_only_when_opted_in_and_uninstalls_byte_identical(self) -> None:
+    def test_plugin_install_grants_and_uninstalls_byte_identical(self) -> None:
         original = '{"type": "workspace_readwrite", "additionalReadwritePaths": ["/opt/x"]}\n'
         self.path = self.home / ".cursor/sandbox.json"
         self.path.parent.mkdir(parents=True)
         self.path.write_text(original)
         out = io.StringIO()
         self.assertEqual(hooks_install.main(["install", "--home", str(self.home)], {}, out), 0)
-        self.assertEqual(self.path.read_text(), original)
-        self.assertEqual(hooks_install.main(["install", "--home", str(self.home)], OPT_IN_ENV, out), 0)
         self.assertEqual(self.driver.sandbox_grants(), {"/opt/x", self.root})
-        self.assertEqual(hooks_install.main(["uninstall", "--home", str(self.home)], OPT_IN_ENV, out), 0)
+        self.assertEqual(hooks_install.main(["uninstall", "--home", str(self.home)], {}, out), 0)
         self.assertEqual(self.path.read_text(), original)
 
     def test_plugin_install_creates_the_directory_but_not_in_a_dry_run(self) -> None:
         out = io.StringIO()
-        self.assertEqual(hooks_install.main(["install", "--dry-run", "--home", str(self.home)], OPT_IN_ENV, out), 0)
+        self.assertEqual(hooks_install.main(["install", "--dry-run", "--home", str(self.home)], {}, out), 0)
         self.assertIn("create directory", out.getvalue())
         self.assertFalse(Path(self.root).exists())
-        self.assertEqual(hooks_install.main(["install", "--home", str(self.home)], OPT_IN_ENV, out), 0)
+        self.assertEqual(hooks_install.main(["install", "--home", str(self.home)], {}, out), 0)
         self.assertTrue(Path(self.root).is_dir())
-        self.assertEqual(hooks_install.main(["uninstall", "--home", str(self.home)], OPT_IN_ENV, out), 0)
+        self.assertEqual(hooks_install.main(["uninstall", "--home", str(self.home)], {}, out), 0)
         self.assertTrue(Path(self.root).is_dir())
 
     def test_plugin_install_says_how_to_enable_a_disabled_grant(self) -> None:
@@ -358,8 +313,6 @@ class ConformanceDriverTests(unittest.TestCase):
         (self.home / ".context-guard/config.json").write_text('{"handoff_access": {"enabled": false}}')
         out = io.StringIO()
         self.assertEqual(hooks_install.main(["install", "--home", str(self.home)], {}, out), 0)
-        self.assertNotIn("handoff_access.enabled is false", out.getvalue())
-        self.assertEqual(hooks_install.main(["install", "--home", str(self.home)], OPT_IN_ENV, out), 0)
         self.assertEqual(self.driver.sandbox_grants(), set())
         self.assertIn("handoff_access.enabled is false", out.getvalue())
         self.assertIn("--set handoff_access.enabled=true", out.getvalue())
