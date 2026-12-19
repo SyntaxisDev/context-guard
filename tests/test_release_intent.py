@@ -3,6 +3,7 @@
 import io
 import json
 import tempfile
+import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -172,14 +173,18 @@ class ReleasePleaseConfigTests(unittest.TestCase):
         self.assertEqual({s["type"] for s in sections if not s.get("hidden")}, set(intent.RELEASING))
         self.assertEqual({s["type"] for s in sections if s.get("hidden")}, set(intent.NON_RELEASING))
 
-    def test_pyproject_is_the_one_versioned_file_and_the_manifest_tracks_it(self) -> None:
+    def test_pyproject_is_the_one_authored_version_and_release_please_mirrors_it(self) -> None:
         [package] = self.config["packages"].values()
-        self.assertEqual(
-            package["extra-files"], [{"type": "toml", "path": "pyproject.toml", "jsonpath": "$.project.version"}]
-        )
+        self.assertEqual({file["path"] for file in package["extra-files"]}, {"pyproject.toml", "uv.lock"})
         self.assertEqual(package["release-type"], "simple")
         manifest = json.loads((intent.ROOT / ".release-please-manifest.json").read_text())
         self.assertEqual(manifest, {".": build_release.project_version(intent.ROOT)})
+
+    def test_lockfile_records_the_project_version(self) -> None:
+        lock = tomllib.loads((intent.ROOT / "uv.lock").read_text())
+        name = tomllib.loads((intent.ROOT / "pyproject.toml").read_text())["project"]["name"]
+        [entry] = [package for package in lock["package"] if package["name"] == name]
+        self.assertEqual(entry["version"], build_release.project_version(intent.ROOT))
 
     def test_pre_1_0_breaking_and_features_are_minor_and_releases_are_tagged_drafts(self) -> None:
         expected = {

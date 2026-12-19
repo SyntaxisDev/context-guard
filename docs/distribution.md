@@ -185,10 +185,12 @@ which runs on every push to `main`:
 1. **Version allocation.** Release Please keeps one release pull request open that collects every
    releasing change merged since the last release, so several pull requests can share a release.
    It proposes the next version by the [release intent](#release-intent) rules and writes it to
-   `pyproject.toml`, the manifest and `CHANGELOG.md`; nothing else is versioned by hand. Changes
-   that ship nothing open no release pull request. Because Release Please creates and updates the
-   pull request with `GITHUB_TOKEN`, GitHub creates its `ci` and `release-intent` runs in an
-   approval-required state: a maintainer starts them with "Approve workflows to run".
+   `pyproject.toml`, the project entry of `uv.lock`, the manifest and `CHANGELOG.md`; nothing else
+   is versioned by hand. CI's `lint` job runs `uv lock --check`, which fails rather than repairs a
+   lockfile that disagrees with `pyproject.toml`. Changes that ship nothing open no release pull
+   request. Because Release Please creates and updates the pull request with `GITHUB_TOKEN`, GitHub
+   creates its `ci` and `release-intent` runs in an approval-required state: a maintainer starts
+   them with "Approve workflows to run".
 2. **Release authorization.** Merging the release pull request authorizes the release of its
    merge commit. The `plan` job has Release Please create a draft GitHub release and the tag
    `v<version>` on that commit. The draft publishes nothing.
