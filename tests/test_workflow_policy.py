@@ -42,6 +42,14 @@ class WorkflowPolicyTests(unittest.TestCase):
     def test_no_workflow_runs_on_pull_request_target(self) -> None:
         self.assertEqual([(n, i) for n, i, line in workflow_lines() if "pull_request_target" in line], [])
 
+    def test_release_intent_reruns_when_the_title_or_description_is_edited(self) -> None:
+        lines = [line.strip() for name, _, line in workflow_lines() if name == "release-intent.yml"]
+        self.assertIn("types: [opened, synchronize, reopened, edited]", lines)
+        self.assertIn("group: release-intent-${{ github.event.pull_request.number }}", lines)
+        self.assertIn("cancel-in-progress: true", lines)
+        for field in ("title", "body"):
+            self.assertIn(f"{field.upper()}: ${{{{ github.event.pull_request.{field} }}}}", lines)
+
     def grants(self, pattern: str) -> list[tuple[str, str | None]]:
         """List the workflow and job of every line matching a permission pattern.
 
