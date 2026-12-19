@@ -111,6 +111,52 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.run_helper("install"), 0)
         self.assertEqual(self.access_grants(), [str(self.store)])
 
+    def disabled_install_output(self, *args: str) -> tuple[int, str]:
+        """Run a disabled install, returning its exit status and printed text.
+
+        Args:
+            *args: Additional CLI arguments.
+
+        Returns:
+            The exit status and output.
+        """
+        out = io.StringIO()
+        env = {"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "false"}
+        code = access.main(["install", "--home", str(self.home), "--workspace", str(self.workspace), *args], env, out)
+        return code, out.getvalue()
+
+    def test_disabled_install_without_owned_grant_claims_no_retirement(self) -> None:
+        _, text = self.disabled_install_output()
+        self.assertIn("handoff_access.enabled is false", text)
+        self.assertNotIn("retire", text)
+
+    def test_disabled_install_reports_retirement_of_owned_grant(self) -> None:
+        self.assertEqual(self.run_helper("install"), 0)
+        code, text = self.disabled_install_output()
+        self.assertEqual(code, 0)
+        self.assertIn("the grant this helper owned was retired", text)
+        self.assertFalse(self.path.exists())
+
+    def test_disabled_dry_run_with_owned_grant_only_previews_retirement(self) -> None:
+        self.assertEqual(self.run_helper("install"), 0)
+        before = self.snapshot()
+        code, text = self.disabled_install_output("--dry-run")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.snapshot(), before)
+        self.assertIn("would retire the grant this helper owned", text)
+        self.assertNotIn("was retired", text)
+
+    def test_disabled_install_conflict_states_grant_was_not_retired(self) -> None:
+        self.assertEqual(self.run_helper("install"), 0)
+        malformed = json.dumps({"locations": {str(self.workspace): {"allowed_directories": "broken"}}})
+        self.path.write_text(malformed)
+        code, text = self.disabled_install_output()
+        self.assertEqual(code, 1)
+        self.assertEqual(self.path.read_text(), malformed)
+        self.assertIn("could not be retired", text)
+        self.assertNotIn("was retired", text)
+        self.assertNotIn("would retire", text)
+
     def test_uninstall_while_disabled_retires_the_grant(self) -> None:
         self.assertEqual(self.run_helper("install"), 0)
         self.assertEqual(self.run_helper("uninstall", env={"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "false"}), 0)

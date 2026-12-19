@@ -173,18 +173,33 @@ def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str], 
     return result
 
 
-def disabled_notice(home: Path) -> str:
+def disabled_notice(home: Path, result: install.Plan, *, dry_run: bool) -> str:
     """Explain that install added no grant because handoff access is disabled.
+
+    While disabled, a plan only ever retires the grant this workspace's manifest owns, so its
+    changes or conflicts are the evidence that such a grant exists.
 
     Args:
         home: The user home whose configuration disabled the grant.
+        result: The disabled install plan.
+        dry_run: Whether the plan was only previewed.
 
     Returns:
-        One line naming the setting, the user configuration file and the environment override.
+        One line naming the setting, the state of any owned grant, the user configuration file and
+        the environment override.
     """
+    retirement = ""
+    if result.conflicts:
+        retirement = " and the grant this helper owned could not be retired; fix the reported conflict and rerun"
+    elif result.changes:
+        retirement = (
+            " and this plan would retire the grant this helper owned"
+            if dry_run
+            else " and the grant this helper owned was retired"
+        )
     return (
-        "context-guard: handoff_access.enabled is false, so no handoff directory grant was added "
-        "(an owned grant is retired). To grant it, set "
+        f"context-guard: handoff_access.enabled is false, so no handoff directory grant was added{retirement}. "
+        "To grant it, set "
         f'"handoff_access": {{"enabled": true}} in {config_mod.user_config_file(home)}, change or remove any '
         '"runtimes": {"copilot": {"handoff_access": ...}} override there and unset '
         "CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED if it is false, then rerun install."
@@ -223,7 +238,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
         return 2
     lines = install.describe(result, dry_run=args.dry_run)
     if args.command == "install" and not config["handoff_access"]["enabled"]:
-        lines.append(disabled_notice(home))
+        lines.append(disabled_notice(home, result, dry_run=args.dry_run))
     print("\n".join(lines), file=out or sys.stdout)
     return int(bool(result.conflicts))
 
