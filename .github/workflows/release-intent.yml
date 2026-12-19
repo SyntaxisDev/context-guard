@@ -2,13 +2,19 @@ name: release-intent
 
 # Pull requests are squash-merged: the title becomes the commit header and the description its
 # body. The title must declare release intent matching the pull request's whole change, and the
-# description must keep any Release-As or breaking-change footer its commits carry.
+# description must have text of its own and keep any Release-As or breaking-change footer its
+# commits carry. Editing the title, description or base reruns the check; the latest run per pull
+# request wins, so an earlier edit's result cannot outlive a later one.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
+
+concurrency:
+  group: release-intent-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   release-intent:

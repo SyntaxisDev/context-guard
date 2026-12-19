@@ -2,7 +2,8 @@
 """Check that a pull request's squash commit message declares the release intent of its change.
 
 Pull requests are squash-merged, so the title becomes the commit header and the description its
-body. The title must be a Conventional Commits header, `<type>[(scope)][!]: <subject>`, judged
+body. The description must hold text beyond template headings and comments; its quality is for
+review. The title must be a Conventional Commits header, `<type>[(scope)][!]: <subject>`, judged
 against the whole change since the merge base: a change to a shipped file needs a releasable type,
 and a releasable type needs a shipped change, so Release Please proposes a release exactly when
 packages change. Intermediate commits are not classified, but the squash message must keep the
@@ -35,6 +36,9 @@ BREAKING_FOOTER = re.compile(r"^BREAKING[ -]CHANGE: \S", re.MULTILINE)
 BREAKING_HEADER = re.compile(r"\w+(?:\([^)\n]*\))?!: ")
 # Release Please reads this footer case-insensitively anywhere in a commit body.
 RELEASE_AS = re.compile(r"^release-as:\s*v?(\S+)", re.MULTILINE | re.IGNORECASE)
+# What a pull request template leaves behind when it is not filled in: comments and headings.
+COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+HEADING = re.compile(r"^[ \t]*#{1,6}(?:[ \t].*)?$", re.MULTILINE)
 RELEASED_INPUTS = tuple(name for name in build_info.INPUTS if name != "pyproject.toml")
 GIT_SECONDS = 30
 LISTED = 3
@@ -112,6 +116,24 @@ def problems(message: str, paths: list[str]) -> list[str]:
     if intent.releases and not shipped:
         return [f"{intent.type!r} releases but changes no shipped file; use {', '.join(NON_RELEASING)}"]
     return []
+
+
+def description_problems(body: str) -> list[str]:
+    """Check that a description holds text of its own.
+
+    Template headings, comments and `Release-As:` footers do not count, and no wording or length is
+    required: whether the text is accurate and sufficient is a review judgement.
+
+    Args:
+        body: The pull request description (squash commit body).
+
+    Returns:
+        A problem when no alphanumeric text remains; empty otherwise.
+    """
+    text = RELEASE_AS.sub("", HEADING.sub("", COMMENT.sub("", body)))
+    if re.search(r"[^\W_]", text):
+        return []
+    return ["description has no text beyond template headings and comments; summarize the change and its validation"]
 
 
 def git(root: Path, *args: str) -> str:
@@ -205,7 +227,7 @@ def carried_problems(message: str, commits: list[str]) -> list[str]:
     return found
 
 
-def check_range(root: Path, base: str, head: str, message: str) -> list[str]:
+def check_range(root: Path, base: str, head: str, title: str, body: str) -> list[str]:
     """Check a squash commit message against everything `head` changes since its merge base with `base`.
 
     A git failure raises GitError through `git`.
@@ -214,15 +236,18 @@ def check_range(root: Path, base: str, head: str, message: str) -> list[str]:
         root: The repository.
         base: The pull request's base revision.
         head: The pull request's head revision.
-        message: The squash commit message (title, blank line, description).
+        title: The pull request title (squash commit header).
+        body: The pull request description (squash commit body).
 
     Returns:
         One problem per line.
     """
+    message = f"{title}\n\n{body}".rstrip()
     commits = [
         git(root, "log", "-1", "--format=%B", commit) for commit in git(root, "rev-list", f"{base}..{head}").split()
     ]
-    return problems(message, changed(root, base, head)) + carried_problems(message, commits)
+    found = problems(message, changed(root, base, head)) + carried_problems(message, commits)
+    return found + description_problems(body)
 
 
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
@@ -238,13 +263,13 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--range", required=True, metavar="BASE..HEAD", help="pull request base and head")
     parser.add_argument("--title", required=True, help="pull request title (squash commit header)")
-    parser.add_argument("--body", default="", help="pull request description (squash commit body)")
+    parser.add_argument("--body", required=True, help="pull request description (squash commit body)")
     args = parser.parse_args(argv)
     base, separator, head = args.range.partition("..")
     if not separator or not base or not head or head.startswith("."):
         parser.error("--range must be BASE..HEAD")
     try:
-        found = check_range(root, base, head, f"{args.title}\n\n{args.body}".rstrip())
+        found = check_range(root, base, head, args.title, args.body)
     except GitError as exc:
         print(f"check_release_intent: {exc}", file=sys.stderr)
         return 1
