@@ -71,6 +71,61 @@ class AccessTests(unittest.TestCase):
                     self.assertEqual(self.run_helper(command), 0)
                 self.assertEqual(self.path.read_text(), original)
 
+    def test_disabled_install_adds_nothing_and_says_how_to_enable(self) -> None:
+        config = self.home / ".context-guard/config.json"
+        config.write_text('{"handoff_access": {"enabled": false}}')
+        self.path.write_text('{"other": true}')
+        missing_store = {"CONTEXT_GUARD_PATHS_HANDOFF_DIR": str(self.home / "missing")}
+        for args, env in (((), {}), (("--dry-run",), {}), ((), missing_store)):
+            with self.subTest(args=args, env=env):
+                before = self.snapshot()
+                out = io.StringIO()
+                code = access.main(
+                    ["install", "--home", str(self.home), "--workspace", str(self.workspace), *args], env, out
+                )
+                self.assertEqual(code, 0)
+                self.assertEqual(self.snapshot(), before)
+                self.assertIn("handoff_access.enabled is false", out.getvalue())
+                self.assertIn(str(config), out.getvalue())
+                self.assertIn('"runtimes": {"copilot"', out.getvalue())
+
+    def test_runtime_override_disables_install_even_when_the_shared_setting_is_true(self) -> None:
+        (self.home / ".context-guard/config.json").write_text(
+            '{"handoff_access": {"enabled": true}, "runtimes": {"copilot": {"handoff_access": {"enabled": false}}}}'
+        )
+        out = io.StringIO()
+        code = access.main(["install", "--home", str(self.home), "--workspace", str(self.workspace)], {}, out)
+        self.assertEqual(code, 0)
+        self.assertFalse(self.path.exists())
+        self.assertIn("handoff_access.enabled is false", out.getvalue())
+
+    def test_disabled_install_retires_owned_grant_and_keeps_user_entries(self) -> None:
+        original = json.dumps({"locations": {"/foreign": {"allowed_directories": ["/foreign/store"]}}})
+        self.path.write_text(original)
+        self.assertEqual(self.run_helper("install"), 0)
+        self.assertEqual(self.access_grants(), [str(self.store)])
+        disabled = {"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "false"}
+        self.assertEqual(self.run_helper("install", env=disabled), 0)
+        self.assertEqual(self.path.read_text(), original)
+        self.assertEqual(list(self.home.rglob("install-manifest.json")), [])
+        self.assertEqual(self.run_helper("install"), 0)
+        self.assertEqual(self.access_grants(), [str(self.store)])
+
+    def test_uninstall_while_disabled_retires_the_grant(self) -> None:
+        self.assertEqual(self.run_helper("install"), 0)
+        self.assertEqual(self.run_helper("uninstall", env={"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "false"}), 0)
+        self.assertFalse(self.path.exists())
+        self.assertEqual(list(self.home.rglob("install-manifest.json")), [])
+
+    def access_grants(self) -> list[str]:
+        """Read this workspace's native directory grants.
+
+        Returns:
+            The workspace's allowed directories, empty when it has none.
+        """
+        data = json.loads(self.path.read_text())
+        return data.get("locations", {}).get(str(self.workspace), {}).get("allowed_directories", [])
+
     def test_dryrun_install_and_uninstall_write_nothing(self) -> None:
         for installed in (False, True):
             if installed:

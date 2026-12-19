@@ -139,7 +139,8 @@ description its body. The title uses a Conventional Commits header whose type ma
 change: `feat` (a significant capability), `fix`, `perf`, `refactor` or `revert` (or `!` for a
 breaking change) when it changes a shipped file, `docs`, `test`, `ci`, `build`, `chore` or `style`
 otherwise; shipped `content/` (principles, skills, policies, roles) is product content. Split a
-pull request rather than mislabel it. Any `Release-As:` or `BREAKING CHANGE:` footer on a branch
+pull request rather than mislabel it. The description follows `.github/pull_request_template.md`
+(summary, validation, compatibility or operational impact where applicable). Any `Release-As:` or `BREAKING CHANGE:` footer on a branch
 commit must also be in the description. Check a branch with
 `uv run --python 3.14 python scripts/check_release_intent.py --range origin/main..HEAD --title "<title>" --body "<description>"`.
 Never edit the version in `pyproject.toml` or the Release Please manifest by hand; the release
