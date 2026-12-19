@@ -146,6 +146,19 @@ class AccessTests(unittest.TestCase):
         self.assertIn("would retire the grant this helper owned", text)
         self.assertNotIn("was retired", text)
 
+    def test_disabled_install_with_grant_already_removed_claims_no_retirement(self) -> None:
+        for dry_run in (False, True):
+            with self.subTest(dry_run=dry_run):
+                self.assertEqual(self.run_helper("install"), 0)
+                self.path.write_text("{}")
+                code, text = self.disabled_install_output(*(("--dry-run",) if dry_run else ()))
+                self.assertEqual(code, 0)
+                self.assertIn("already absent", text)
+                self.assertNotIn("was retired", text)
+                self.assertNotIn("would retire", text)
+                self.assertEqual(self.path.exists(), dry_run)
+                self.run_helper("uninstall", env={"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "false"})
+
     def test_disabled_install_conflict_states_grant_was_not_retired(self) -> None:
         self.assertEqual(self.run_helper("install"), 0)
         malformed = json.dumps({"locations": {str(self.workspace): {"allowed_directories": "broken"}}})
