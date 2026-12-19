@@ -197,9 +197,15 @@ def disabled_plan(home: Path, identity: str, path: Path, manifest: dict) -> inst
         validate_writes(result)
     else:
         result = install.Plan(identity)
+    retirement = ""
+    if isinstance(recorded, str):
+        retirement = (
+            " and the grant this helper owned could not be retired; fix the reported conflict and rerun"
+            if result.conflicts
+            else " and this install retires the grant this helper owned"
+        )
     message = (
-        "handoff_access.enabled is false, so no handoff grant was added"
-        f"{' and the grant this helper owned was retired' if isinstance(recorded, str) else ''}. "
+        f"handoff_access.enabled is false, so no handoff grant was added{retirement}. "
         + mapping.ENABLE_HINT.format(config=config_mod.user_config_file(home))
     )
     result.notes.append(install.Conflict(path, message))

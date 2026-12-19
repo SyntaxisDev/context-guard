@@ -240,18 +240,19 @@ def registrations(command: Callable[[str], str]) -> dict[str, dict]:
     }
 
 
-def recorded_root(manifest: dict, path: Path) -> str | None:
-    """Read the directory the install recorded as granted in a sandbox.json merge.
+def recorded_grant(manifest: dict, path: Path) -> tuple[str | None, bool | None]:
+    """Read the directory the install recorded as granted in a sandbox.json merge, and whether it added it.
 
     Args:
         manifest: Persisted ownership of the install.
         path: The user's sandbox.json.
 
     Returns:
-        The granted directory, or None when none was recorded.
+        The granted directory (None when none was recorded), and whether the install added the
+        entry (None when unrecorded).
     """
     grant = manifest.get("merges", {}).get(str(path), {}).get("installed", {}).get(GRANT_RECORD, {})
-    return grant.get("directory")
+    return grant.get("directory"), {"added": True, "preexisting": False}.get(grant.get("ownership"))
 
 
 def grant_root(home: Path, config: dict) -> tuple[str, str | None]:
@@ -277,15 +278,17 @@ def grant_root(home: Path, config: dict) -> tuple[str, str | None]:
     return str(root), None
 
 
-def retire_entry(data: dict, entry: str, original: dict | None) -> dict:
-    """Remove an owned sandbox entry unless it was listed before the install.
+def retire_entry(data: dict, entry: str, original: dict | None, *, added: bool | None = None) -> dict:
+    """Remove a sandbox entry the install added.
 
     A malformed `additionalReadwritePaths` raises ValueError from `install.object_lists`.
 
     Args:
         data: Current sandbox.json object.
         entry: The directory to retire.
-        original: The object before the install, or None when unrecorded (the entry is then kept).
+        original: The object before the install, or None when unrecorded (the entry is then kept
+            unless `added` says otherwise).
+        added: Whether the install added the entry; None falls back to its absence from `original`.
 
     Returns:
         The object without the entry, and without an emptied key the install created.
@@ -293,7 +296,9 @@ def retire_entry(data: dict, entry: str, original: dict | None) -> dict:
     baseline = data if original is None else original
     install.object_lists(data, (), (SANDBOX_KEY,))
     paths = data.get(SANDBOX_KEY, [])
-    if entry in paths and entry not in baseline.get(SANDBOX_KEY, []):
+    if added is None:
+        added = entry not in baseline.get(SANDBOX_KEY, [])
+    if entry in paths and added:
         paths.remove(entry)
         if not paths and SANDBOX_KEY not in baseline:
             del data[SANDBOX_KEY]
@@ -305,11 +310,11 @@ def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool, refus
 
     A malformed file, a non-list `additionalReadwritePaths` or a refused directory raises ValueError
     from the merge, which the installer reports as a conflict without writing; retiring never needs
-    the refused directory. The granted directory is recorded in the manifest, so
+    the refused directory. The granted directory, and whether this install added it, are recorded in the manifest, so
     uninstall and a disabled reinstall retire the recorded directory even after the configuration
     changed, and an enabled reinstall with a changed directory swaps the old entry for the new one.
-    Uninstall keeps an entry the file already held before this install (no original is recorded
-    then) and removes only an entry it added.
+    Uninstall keeps an entry the file already held when it became the grant and removes only an
+    entry this install added.
 
     Args:
         path: The user's sandbox.json.
@@ -322,11 +327,12 @@ def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool, refus
         A merge preserving every foreign key and entry.
     """
     recorded = manifest.get("merges", {}).get(str(path), {})
-    previous = recorded_root(manifest, path)
+    previous, previous_added = recorded_grant(manifest, path)
     held = previous or root
     original = install.original_object(path, recorded.get("original"))
     if original is None and recorded.get("created"):
         original = {}
+    added = previous_added if previous == root else None
 
     def merge(data: dict) -> dict:
         """Swap a changed recorded directory for the current one, then list it once.
@@ -340,15 +346,17 @@ def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool, refus
         Raises:
             ValueError: The current directory is refused.
         """
-        nonlocal original
+        nonlocal original, added
         if refusal:
             raise ValueError(refusal)
         if original is None:
             original = json.loads(json.dumps(data))
         if previous and previous != root:
-            retire_entry(data, previous, original)
+            retire_entry(data, previous, original, added=previous_added)
         install.object_lists(data, (), (SANDBOX_KEY,))
         paths = data.setdefault(SANDBOX_KEY, [])
+        if added is None:
+            added = root not in (original if previous == root else data).get(SANDBOX_KEY, [])
         if root not in paths:
             paths.append(root)
         return data
@@ -362,7 +370,7 @@ def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool, refus
         Returns:
             The object without the owned entry.
         """
-        return retire_entry(data, held, original)
+        return retire_entry(data, held, original, added=previous_added if previous else None)
 
     def installed(_before: dict, _after: dict) -> dict:
         """Record the granted directory.
@@ -372,9 +380,9 @@ def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool, refus
             _after: The object after the merge; unused.
 
         Returns:
-            The manifest record naming the directory.
+            The manifest record naming the directory and whether this install added it.
         """
-        return {GRANT_RECORD: {"directory": root}}
+        return {GRANT_RECORD: {"directory": root, "ownership": "added" if added else "preexisting"}}
 
     return JsonMerge(path, merge if enabled else unmerge, unmerge, owned=installed if enabled else None)
 

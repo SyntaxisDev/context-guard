@@ -153,8 +153,8 @@ without escalated permissions. Opt in with `--set handoff_access.sandbox_shell=t
 `"handoff_access": {"sandbox_shell": true}` in `~/.context-guard/config.json`, or
 `CONTEXT_GUARD_HANDOFF_ACCESS_SANDBOX_SHELL=true` for the plugin hook install), then reinstall. A
 configured directory that contains `~/.context-guard` (which covers `~/.context-guard` itself, the
-home, its ancestors and `/`) is refused as a conflict and nothing is written, because the grant
-would then cover the kit, hooks and state.
+home, its ancestors and `/`) is refused as a conflict and the grant is not written (the rest of the
+install still applies and is recorded), because the grant would then cover the kit, hooks and state.
 
 The grant is opt-in because the file is not scoped to context-guard: in SDK 1.5.5, an SDK run that
 passes an API key and does not disable sandboxing takes `~/.cursor/sandbox.json`, when it exists, as
@@ -163,24 +163,16 @@ that: T3 Code's Cursor-backed title and commit-message generation stops with "Cu
 cannot enforce workspace isolation with a custom ~/.cursor/sandbox.json" while the file exists. Opt
 in only where SDK runs need handoff saves and such host features can live with a custom policy.
 
-Evidence, and what is not verified (`@cursor/sdk` 1.5.5, as bundled by T3 Code 0.1.17):
+How `@cursor/sdk` 1.5.5 (bundled by T3 Code 0.1.17) applies it:
 
-- Source: the SDK permission provider supplies no `Write` allow list and no approval channel, so
-  `cli.json` grants do not apply and out-of-workspace writes are rejected. The per-user policy is
-  always `<HOME>/.cursor/sandbox.json`; its `additionalReadwritePaths` are folded into each shell
-  command's policy, but its `disableTmpWrite` is dropped (a workspace `.cursor/sandbox.json` keeps it).
-- One authenticated SDK turn in a throwaway home under `/tmp`, with a plugin install and the grant:
-  the policy the SDK recorded for its shell commands lists exactly the handoff directory and the
-  workspace as read-write, and the handoff save succeeded. A write to a sibling directory also
-  succeeded, because the fixture lived under `/tmp`, which the shell may write unless
-  `disableTmpWrite` is set; a real handoff directory in the home is not under a temporary directory.
-- Without authentication or model calls, the recorded policy replayed through the SDK's own policy
-  conversion and `spawnInSandbox` with its bundled `cursorsandbox` reproduces that result; adding
-  only `disableTmpWrite` allows the workspace and the handoff directory and denies the sibling, and
-  removing the grant denies the handoff directory too. Running the SDK's own permission pipeline
-  shows the per-user grant folded in, and a workspace `disableTmpWrite` kept.
-- Not verified: a model turn with a handoff directory outside temporary directories, and the IDE;
-  later SDK versions can change any of the above.
+- The SDK permission provider supplies no `Write` allow list and no approval channel, so `cli.json`
+  grants do not apply and the native Write tool rejects out-of-workspace paths.
+- The per-user policy is always `<HOME>/.cursor/sandbox.json`. Its `additionalReadwritePaths` are
+  added to each shell command's policy, which `cursorsandbox` enforces: the shell may write the
+  workspace and the granted directory, and not sibling directories in the home.
+- The per-user `disableTmpWrite` is ignored (a workspace `.cursor/sandbox.json` keeps it), so the
+  shell may still write temporary directories; a handoff directory under one is not confined to the grant.
+- The IDE is not covered, and later SDK versions can change any of the above.
 
 Use one installer per Cursor home: the plugin hook install (`hooks_install.py`) is the supported
 path, the script install (`cli.py install --runtime cursor`) the alternative. Each keeps its own

@@ -144,7 +144,7 @@ class SandboxGrantTests(SandboxGrantCase):
     def test_install_records_the_granted_directory(self) -> None:
         self.run_install()
         entry = install.read_manifest(self.manifest_file)["merges"][str(self.path)]
-        self.assertEqual(entry["installed"], {mapping.GRANT_RECORD: {"directory": self.root}})
+        self.assertEqual(entry["installed"], {mapping.GRANT_RECORD: {"directory": self.root, "ownership": "added"}})
 
     def test_uninstall_after_the_store_setting_changed_removes_the_recorded_directory(self) -> None:
         self.run_install()
@@ -160,6 +160,18 @@ class SandboxGrantTests(SandboxGrantCase):
         self.assertEqual(self.listed(), ["/opt/x", new])
         self.run_uninstall()
         self.assertEqual(self.listed(), ["/opt/x"])
+
+    def test_a_user_listed_directory_that_becomes_the_store_is_kept_on_uninstall(self) -> None:
+        self.run_install()
+        new = str(self.home / "elsewhere" / "handoffs")
+        data = json.loads(self.path.read_text())
+        data[mapping.SANDBOX_KEY].append(new)
+        self.path.write_text(json.dumps(data))
+        self.change_store()
+        self.run_install()
+        self.assertEqual(self.listed(), [new])
+        self.run_uninstall()
+        self.assertEqual(self.listed(), [new])
 
     def test_disabled_reinstall_after_the_store_setting_changed_retires_the_recorded_directory(self) -> None:
         self.run_install()
