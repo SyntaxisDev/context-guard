@@ -192,10 +192,16 @@ and either installer prints how to turn it back on. A `runtimes.cursor.handoff_a
 setting, so the printed hint names both. `doctor` reports a missing grant like any other drifted merge.
 
 The install records ownership of the `sandbox.json` entry before writing it, so an interrupted install
-stays revocable by a retry and `uninstall`. The one exception is an install interrupted while it swaps
-a recorded directory for a changed one: remove the stale entry from `~/.cursor/sandbox.json` by hand.
-A `config.json` that exists but cannot be read as a JSON object disables the grant (an environment
-override can still enable it), so a typo in an opt-out never re-publishes it; fix the file and reinstall.
+stays revocable by a retry and `uninstall`. If a first install is interrupted and you then list the same
+directory in `sandbox.json` yourself, `uninstall` removes that entry too: recording ownership first
+accepts this, because the alternative leaves a writable grant that nobody can revoke. The one exception is
+an install interrupted while it swaps a recorded directory A for a changed one B: `sandbox.json` then lists
+B while the manifest still records A, so remove B by hand, unless it was already there before the install added it.
+A `config.json` that exists but cannot be read (invalid JSON, a JSON value that is not an object, or
+undecodable bytes) disables the grant (an environment override can still enable it), so a typo in an
+opt-out never re-publishes it; fix the file and reinstall. This covers only an unreadable file: a blank
+file counts as absent, and a readable object with a mistyped setting, such as
+`"handoff_access": {"enabled": "false"}` (a string, not a boolean), is ignored and keeps the enabled default.
 
 Before downgrading to a context-guard version that predates this grant, retire it with the current
 version (`uninstall`, or set `handoff_access.enabled` to `false` and reinstall): the older installer

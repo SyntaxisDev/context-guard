@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from core import config
 from core.config import ConfigLoader, ConfigSources
@@ -247,6 +248,38 @@ class HandoffAccessFailClosedTests(unittest.TestCase):
         self.assertTrue(
             self.load(environ={"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "true"})["handoff_access"]["enabled"]
         )
+
+    def load_with_file_changing(self, first: str, later: str) -> dict:
+        """Load while the user file reads as `first`, then as `later` if it is read again.
+
+        Args:
+            first: The text of the first read.
+            later: The text of every further read.
+
+        Returns:
+            The loaded configuration.
+        """
+        original = Path.read_text
+        texts = iter([first])
+
+        def read_text(path: Path, *args: object, **kwargs: object) -> str:
+            if path == self.user:
+                return next(texts, later)
+            return original(path, *args, **kwargs)
+
+        self.user.write_text(first)
+        with mock.patch.object(Path, "read_text", read_text):
+            return self.load()
+
+    def test_a_user_file_replaced_during_loading_cannot_enable_the_grant(self) -> None:
+        enabling = '{"handoff_access": {"enabled": true}}'
+        loaded = self.load_with_file_changing("{not json", enabling)
+        self.assertFalse(loaded["handoff_access"]["enabled"])
+
+    def test_a_user_file_replaced_during_loading_is_used_as_first_read(self) -> None:
+        loaded = self.load_with_file_changing('{"policy": {"a": 2}}', "{not json")
+        self.assertEqual(loaded["policy"], {"a": 2})
+        self.assertTrue(loaded["handoff_access"]["enabled"])
 
 
 if __name__ == "__main__":

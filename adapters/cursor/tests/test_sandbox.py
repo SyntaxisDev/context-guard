@@ -118,6 +118,40 @@ class SandboxGrantTests(SandboxGrantCase):
         self.run_uninstall()
         self.assertEqual(self.path.read_text(), original)
 
+    def interrupted_reenable_after_a_disabled_reinstall(self, original: str) -> None:
+        """Install, retire the grant by a disabled reinstall, then stop a re-enabling install early.
+
+        Args:
+            original: The seeded sandbox.json text.
+        """
+        self.seed(original)
+        self.run_install()
+        enabled = self.config
+        self.config = copy.deepcopy(enabled)
+        self.config["handoff_access"]["enabled"] = False
+        self.run_install()
+        self.config = enabled
+        plan = install.plan(self.spec(), install.read_manifest(self.manifest_file))
+        with (
+            mock.patch.object(install, "record_manifest", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            install.apply(plan, self.manifest_file, install.backup_dir(self.home))
+        self.assertEqual(self.listed(), [self.root])
+
+    def test_an_interrupted_reenable_after_a_disabled_reinstall_is_removed_by_uninstall(self) -> None:
+        original = '{"type": "workspace_readwrite"}\n'
+        self.interrupted_reenable_after_a_disabled_reinstall(original)
+        self.run_uninstall()
+        self.assertEqual(self.path.read_text(), original)
+
+    def test_a_retry_after_an_interrupted_reenable_still_owns_the_grant(self) -> None:
+        original = '{"type": "workspace_readwrite"}\n'
+        self.interrupted_reenable_after_a_disabled_reinstall(original)
+        self.run_install()
+        self.run_uninstall()
+        self.assertEqual(self.path.read_text(), original)
+
     def test_an_interrupted_install_of_a_new_file_is_removed_by_uninstall(self) -> None:
         plan = install.plan(self.spec(), install.read_manifest(self.manifest_file))
         with (

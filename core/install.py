@@ -964,7 +964,8 @@ def claim_before_applying(plan: Plan, manifest_file: Path) -> list[str]:
 
     A merge or edit alters a file the user owns. If the apply stops before the final manifest is
     written, a change nobody recorded can never be reversed, and a retry would take it for the
-    user's own. Entries the manifest already holds keep their record; the final write replaces it.
+    user's own. A path the manifest already holds keeps its record, gaining only keys it lacks (such
+    as a grant a disabled install had retired); the final write replaces the record.
 
     Args:
         plan: The plan about to be applied.
@@ -976,14 +977,15 @@ def claim_before_applying(plan: Plan, manifest_file: Path) -> list[str]:
     if plan.manifest is None:
         return []
     previous = read_manifest(manifest_file)
-    claimed = {
-        section: {
-            path: entry
-            for path, entry in plan.manifest.get(section, {}).items()
-            if path not in previous.get(section, {})
-        }
-        for section in ("merges", "edits")
-    }
+    claimed: dict[str, dict] = {}
+    for section in ("merges", "edits"):
+        held = previous.get(section, {})
+        entries = {}
+        for path, entry in plan.manifest.get(section, {}).items():
+            added = {key: value for key, value in entry.items() if key not in held.get(path, {})}
+            if added:
+                entries[path] = {**held.get(path, {}), **added}
+        claimed[section] = entries
     if not any(claimed.values()):
         return []
     parents = missing_parents(manifest_file)

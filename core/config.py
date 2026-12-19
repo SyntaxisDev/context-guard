@@ -396,27 +396,29 @@ def apply_env(config: dict, schema: dict, environ: Mapping[str, str]) -> None:
                 values[key] = value
 
 
-def unreadable_object(path: Path) -> bool:
-    """Tell whether a file exists but does not hold a readable JSON object.
+def read_user_file(path: Path) -> tuple[dict, bool]:
+    """Read the user file once, telling an absent file from an unreadable one.
 
     Args:
-        path: The file to inspect.
+        path: The file to read.
 
     Returns:
-        False for a missing or whitespace-only file or a JSON object; True for anything else.
+        The JSON object and False; or an empty object and False for a missing or whitespace-only
+        file; or an empty object and True for a file that exists but is not a readable JSON object.
     """
     try:
         text = path.read_text()
     except FileNotFoundError:
-        return False
+        return {}, False
     except OSError, UnicodeDecodeError:
-        return True
+        return {}, True
     if not text.strip():
-        return False
+        return {}, False
     try:
-        return not isinstance(json.loads(text), dict)
+        data = json.loads(text)
     except ValueError:
-        return True
+        return {}, True
+    return (data, False) if isinstance(data, dict) else ({}, True)
 
 
 def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None) -> dict:
@@ -438,9 +440,9 @@ def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None
     if sources.adapter is not None:
         deep_merge(config, read_json(sources.adapter))
     schema = copy.deepcopy(config)
-    if unreadable_object(sources.user):
+    user, unreadable = read_user_file(sources.user)
+    if unreadable:
         config["handoff_access"] = {**config.get("handoff_access", {}), "enabled": False}
-    user = read_json(sources.user)
     runtimes = user.pop(RUNTIMES_KEY, None)
     keeping_minimums(config, lambda: merge_user_overrides(config, user))
     section = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
