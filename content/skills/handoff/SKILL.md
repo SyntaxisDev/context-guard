@@ -13,7 +13,7 @@ A handoff is a short file that lets a new chat, in {{runtime_name}} or any other
 
 ## Writing a handoff
 
-1. Path: use the hook-provided path or keep the existing task file, following the rules above. Example name: `handoff-task-naming-<suffix>.md` for a task about improving handoff filenames.
+1. Path: keep the task's existing file. For a first save, follow the naming rule above with the directory and suffix from the hook message. Example name: `handoff-file-naming-<suffix>.md` for a task about improving handoff filenames.
 2. Write from what is already in your context. Don't re-read files or re-run commands just for the handoff.
 3. Keep it under ~40 lines, using this template:
 
@@ -22,6 +22,7 @@ A handoff is a short file that lets a new chat, in {{runtime_name}} or any other
 
 Status: open · Updated: <date time> · Source runtime: {{runtime_name}} · Source chat: <chat name or id>
 Workspace: <absolute workspace root; for worktree tasks the worktree path>
+Project: <optional, when the task is about another project than the workspace: its absolute path or its repository folder name>
 
 ## Goal
 

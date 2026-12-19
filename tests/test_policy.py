@@ -6,7 +6,7 @@ import time
 import unittest
 from pathlib import Path
 
-from core import compose, config, deadline, events, handoffs, hook, policy
+from core import compose, config, deadline, events, handoffs, hook, policy, state as state_mod
 from core.observation import Decision, Observation, ToolUse
 
 KIT = Path(__file__).resolve().parent.parent
@@ -240,6 +240,79 @@ class LeafTests(PolicyFixture):
         self.assertEqual((decision.kind, decision.message), ("context", "POLICY"))
 
 
+class HandoffNamingTests(PolicyFixture):
+    """Hook messages carry the first-save rule; no prompt text reaches paths, messages or state."""
+
+    PROMPTS = (
+        "",
+        "   ",
+        "please could you maybe just fix the quokka billing thing for me",
+        "Пожалуйста исправь квокка счёт",
+        "שלום זברה תקן את החשבון",
+        "🦘🦘 kangaroo émoji ünïcode",
+        "<pasted-content>xylophone wrapper</pasted-content> $(rm -rf ~) `whoami` marmoset",
+        "longsentinel " + "y" * 5000,
+    )
+    SENTINELS = ("quokka", "квокка", "זברה", "🦘", "kangaroo", "xylophone", "pasted", "marmoset", "longsentinel")
+
+    def test_no_prompt_text_reaches_paths_messages_or_persisted_state(self) -> None:
+        paths = set()
+        for prompt in self.PROMPTS:
+            with self.subTest(prompt=prompt[:40]):
+                self.state = {}
+                note = self.prompt(prompt, 160_000)
+                refresh = self.stop(165_000)
+                self.assertEqual((note.kind, refresh.kind), ("note", "context"))
+                persisted = json.dumps(state_mod.validated(self.state), ensure_ascii=False)
+                for text in (note.message, refresh.message, persisted):
+                    for sentinel in self.SENTINELS:
+                        self.assertNotIn(sentinel, text)
+                paths.add(self.state["handoff_path"])
+        self.assertEqual(len(paths), 1)
+        self.assertRegex(Path(paths.pop()).name, r"^task-[0-9a-f]{16}\.md$")
+
+    def test_note_firm_and_refresh_share_the_first_save_rule_until_a_file_is_saved(self) -> None:
+        note = self.prompt("a", 160_000).message
+        firm = self.prompt("b", 210_000).message
+        refresh = self.stop(211_000).message
+        suffix = Path(self.state["handoff_path"]).name.removeprefix("task-").removesuffix(".md")
+        rule = policy.handoff_target(self.state["handoff_path"], first_save=True)
+        for message in (note, firm, refresh):
+            self.assertIn(rule, message)
+            self.assertIn(f"{self.store}/<task-slug>-{suffix}.md", message)
+            self.assertIn(f"task-{suffix}.md if the subject is unclear", message)
+            self.assertNotIn(self.state["handoff_path"], message)
+        saved = self.store / f"invoice-rounding-fix-{suffix}.md"
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text("# Invoice rounding\n")
+        self.state["turn"] += 1
+        self.now += 400
+        later = self.stop(400_000).message
+        self.assertIn(str(saved), later)
+        self.assertNotIn("<task-slug>", later)
+
+    def test_a_stale_remembered_path_falls_back_to_the_first_save_pattern_until_its_file_exists(self) -> None:
+        neutral = self.store / handoffs.task_filename("test\0session-1")
+        suffix = neutral.name.removeprefix("task-").removesuffix(".md")
+        stale = self.store / f"please-fix-the-quokka-billing-{suffix}.md"
+        self.state["handoff_path"] = str(stale)
+        note = self.prompt("b", 160_000).message
+        refresh = self.stop(165_000).message
+        for message in (note, refresh):
+            self.assertIn(f"{self.store}/<task-slug>-{suffix}.md", message)
+            self.assertNotIn("quokka", message)
+        self.assertEqual(self.state["handoff_path"], str(neutral))
+        stale.parent.mkdir(parents=True, exist_ok=True)
+        stale.write_text("# Billing\n")
+        self.state["handoff_path"] = str(stale)
+        self.state["turn"] += 1
+        self.now += 400
+        later = self.stop(400_000).message
+        self.assertIn(str(stale), later)
+        self.assertNotIn("<task-slug>", later)
+        self.assertEqual(self.state["handoff_path"], str(stale))
+
+
 class RefreshTests(PolicyFixture):
     """Stop-time refreshes follow unwritten handoffs, token growth and the throttle."""
 
@@ -253,7 +326,8 @@ class RefreshTests(PolicyFixture):
         refresh = self.stop(165_000)
         self.assertEqual(refresh.kind, "context")
         self.assertTrue(refresh.message.startswith("[context-guard]"))
-        self.assertIn(self.state["handoff_path"], refresh.message)
+        suffix = Path(self.state["handoff_path"]).name.removeprefix("task-").removesuffix(".md")
+        self.assertIn(f"{self.store}/<task-slug>-{suffix}.md", refresh.message)
         self.assertEqual(refresh.events[0]["detail"], {"source": "unwritten"})
         self.assertEqual(self.stop(166_000).kind, "pass")
 
