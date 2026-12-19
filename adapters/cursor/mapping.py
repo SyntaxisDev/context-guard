@@ -253,6 +253,29 @@ def recorded_root(manifest: dict, path: Path) -> str | None:
     return grant.get("directory")
 
 
+def grant_root(home: Path, config: dict) -> tuple[str, str | None]:
+    """Resolve the handoff directory the sandbox grant names, and say why it is unsafe to grant.
+
+    A directory containing the context-guard home (the kit, hooks and state), which includes the
+    home itself, its ancestors and `/`, would hand the sandboxed shell far more than the handoff store.
+
+    Args:
+        home: The user home that `~` in the configured path stands for.
+        config: Loaded Cursor adapter configuration.
+
+    Returns:
+        The canonical directory, and the refusal reason or None when it may be granted.
+    """
+    root = config_mod.handoff_dir(config, home).resolve()
+    kit = config_mod.kit_root(home).resolve()
+    if kit.is_relative_to(root):
+        return str(root), (
+            f"paths.handoff_dir {root} contains {kit}; "
+            "set it to a dedicated directory such as ~/.context-guard/handoffs"
+        )
+    return str(root), None
+
+
 def retire_entry(data: dict, entry: str, original: dict | None) -> dict:
     """Remove an owned sandbox entry unless it was listed before the install.
 
@@ -276,11 +299,12 @@ def retire_entry(data: dict, entry: str, original: dict | None) -> dict:
     return data
 
 
-def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool) -> JsonMerge:
+def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool, refusal: str | None = None) -> JsonMerge:
     """Describe the reversible sandbox.json entry that lets the sandboxed shell write the handoff directory.
 
-    A malformed file or a non-list `additionalReadwritePaths` raises ValueError from the merge,
-    which the installer reports as a conflict. The granted directory is recorded in the manifest, so
+    A malformed file, a non-list `additionalReadwritePaths` or a refused directory raises ValueError
+    from the merge, which the installer reports as a conflict without writing; retiring never needs
+    the refused directory. The granted directory is recorded in the manifest, so
     uninstall and a disabled reinstall retire the recorded directory even after the configuration
     changed, and an enabled reinstall with a changed directory swaps the old entry for the new one.
     Uninstall keeps an entry the file already held before this install (no original is recorded
@@ -291,6 +315,7 @@ def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool) -> Js
         root: The canonical handoff directory the configuration names now.
         manifest: Persisted ownership of this install's merge.
         enabled: Whether the grant is wanted; false only retires.
+        refusal: Why `root` must not be granted, or None.
 
     Returns:
         A merge preserving every foreign key and entry.
@@ -310,8 +335,13 @@ def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool) -> Js
 
         Returns:
             The object with the current directory listed.
+
+        Raises:
+            ValueError: The current directory is refused.
         """
         nonlocal original
+        if refusal:
+            raise ValueError(refusal)
         if original is None:
             original = json.loads(json.dumps(data))
         if previous and previous != root:
@@ -367,8 +397,8 @@ def access_merges(home: Path, config: dict, manifest_runtime: str) -> list[JsonM
     enabled = config["handoff_access"]["enabled"]
     if not enabled and str(path) not in manifest.get("merges", {}):
         return []
-    root = str(config_mod.handoff_dir(config, home))
-    return [sandbox_merge(path, root, manifest, enabled=enabled)]
+    root, refusal = grant_root(home, config)
+    return [sandbox_merge(path, root, manifest, enabled=enabled, refusal=refusal)]
 
 
 def access_directories(home: Path, config: dict) -> list[Path]:
@@ -381,9 +411,12 @@ def access_directories(home: Path, config: dict) -> list[Path]:
         config: Loaded Cursor adapter configuration.
 
     Returns:
-        The handoff directory, or nothing when handoff access is disabled.
+        The handoff directory, or nothing when handoff access is disabled or the directory is refused.
     """
-    return [config_mod.handoff_dir(config, home)] if config["handoff_access"]["enabled"] else []
+    if not config["handoff_access"]["enabled"]:
+        return []
+    root, refusal = grant_root(home, config)
+    return [] if refusal else [Path(root)]
 
 
 def install_spec(home: Path, kit: Path, python: Path, config: dict) -> InstallSpec:

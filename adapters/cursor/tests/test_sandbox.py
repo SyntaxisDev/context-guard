@@ -4,6 +4,7 @@ import json
 import shutil
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 from adapters.cursor import hooks, hooks_install, mapping
@@ -171,12 +172,46 @@ class SandboxGrantTests(SandboxGrantCase):
         self.run_install()
         self.assertFalse(Path(self.root).exists())
 
+    def test_a_directory_containing_the_context_guard_home_is_refused_without_writing(self) -> None:
+        for store in ("/", str(self.home.parent), "~", "~/.context-guard", "~/.context-guard/handoffs/.."):
+            with self.subTest(store=store):
+                self.config = copy.deepcopy(self.config)
+                self.config["paths"]["handoff_dir"] = store
+                plan = install.plan(self.spec(), {})
+                self.assertTrue(any(conflict.path == self.path for conflict in plan.conflicts))
+                self.assertTrue(all(change.path != self.path for change in plan.changes))
+                self.assertNotIn(install.MKDIR, [change.kind for change in plan.changes])
+                self.assertFalse(self.path.exists())
+
+    def test_the_grant_names_the_canonical_directory_behind_an_alias(self) -> None:
+        real = self.home / "real" / "handoffs"
+        real.mkdir(parents=True)
+        (self.home / "alias").symlink_to(self.home / "real")
+        self.config = copy.deepcopy(self.config)
+        self.config["paths"]["handoff_dir"] = "~/alias/handoffs"
+        self.run_install()
+        self.assertEqual(self.listed(), [str(real)])
+
+    def test_uninstall_retires_the_grant_after_the_store_setting_became_refused(self) -> None:
+        self.run_install()
+        self.config = copy.deepcopy(self.config)
+        self.config["paths"]["handoff_dir"] = "~"
+        plan = self.run_uninstall()
+        self.assertEqual(plan.conflicts, [])
+        self.assertFalse(self.path.exists())
+
 
 class PluginSandboxTests(SandboxGrantCase):
-    """The plugin hook install records its own baseline for the same file."""
+    """The plugin hook install, the supported rollout path, owns the grant through its own manifest."""
 
     def plugin_spec(self) -> install.InstallSpec:
         return hooks_install.hooks_spec(self.home, hooks_install.KIT, self.config)
+
+    def plugin_run(self, planner: Callable[[install.InstallSpec, dict], install.Plan]) -> install.Plan:
+        plugin_manifest = install.manifest_path(self.home, hooks_install.MANIFEST_RUNTIME)
+        plan = planner(self.plugin_spec(), install.read_manifest(plugin_manifest))
+        install.apply(plan, plugin_manifest, install.backup_dir(self.home))
+        return plan
 
     def test_plugin_spec_carries_the_grant_unless_disabled(self) -> None:
         paths = [merge.path for merge in self.plugin_spec().json_merges]
@@ -185,17 +220,22 @@ class PluginSandboxTests(SandboxGrantCase):
         self.config["handoff_access"]["enabled"] = False
         self.assertNotIn(self.path, [merge.path for merge in self.plugin_spec().json_merges])
 
-    def test_uninstalling_the_second_installer_keeps_the_first_ones_entry(self) -> None:
-        self.run_install()
-        plugin_manifest = install.manifest_path(self.home, hooks_install.MANIFEST_RUNTIME)
-        plan = install.plan(self.plugin_spec(), {})
-        install.apply(plan, plugin_manifest, install.backup_dir(self.home))
-        self.assertEqual(self.listed(), [self.root])
-        plan = install.plan_uninstall(self.plugin_spec(), install.read_manifest(plugin_manifest))
-        install.apply(plan, plugin_manifest, install.backup_dir(self.home))
-        self.assertEqual(self.listed(), [self.root])
-        self.run_uninstall()
-        self.assertFalse(self.path.exists())
+    def test_plugin_lifecycle_scopes_gates_and_retires_its_grant_and_keeps_user_data(self) -> None:
+        original = json.dumps({"type": "workspace_readwrite", mapping.SANDBOX_KEY: ["/opt/x"], "other": 1}) + "\n"
+        self.seed(original)
+        self.plugin_run(install.plan)
+        self.assertEqual(self.listed(), ["/opt/x", self.root])
+        (Path(self.root) / "task.md").write_text("# data")
+        self.config = copy.deepcopy(self.config)
+        self.config["handoff_access"]["enabled"] = False
+        self.plugin_run(install.plan)
+        self.assertEqual(self.listed(), ["/opt/x"])
+        self.config["handoff_access"]["enabled"] = True
+        self.plugin_run(install.plan)
+        self.assertEqual(self.listed(), ["/opt/x", self.root])
+        self.plugin_run(install.plan_uninstall)
+        self.assertEqual(self.path.read_text(), original)
+        self.assertEqual((Path(self.root) / "task.md").read_text(), "# data")
 
 
 class ConformanceDriverTests(unittest.TestCase):
