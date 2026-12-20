@@ -20,9 +20,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from core.config import KIT_NAME, kit_root
-from core.install import MANIFEST_NAME, manifest_path
+from core.install import MANIFEST_NAME, manifest_path, read_manifest
 from core.install_spec import InstallSpec
-from core.state import file_lock, read_json
+from core.state import file_lock
 
 KIT_RUNTIME = "kit"
 SOURCE_ROOT = Path(__file__).resolve().parent.parent
@@ -50,6 +50,7 @@ GIT_REPOSITORY_VARIABLES = frozenset(
 )
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 VERSION_PROBE = "import sys; print('%d.%d' % sys.version_info[:2])"
+PROFILE_SUFFIX = re.compile(r"-[0-9a-f]{32}$")
 UPDATE_LOG = "kit-update.log"
 UPDATE_RETRY_SECONDS = 600
 
@@ -278,18 +279,40 @@ def update_log(home: Path) -> Path:
     return kit_root(home) / UPDATE_LOG
 
 
-def installed_runtimes(home: Path) -> list[str]:
-    """List the runtimes that have an install manifest.
+def source_runtimes(source: Path) -> frozenset[str]:
+    """List the runtimes a source checkout's installer can install.
+
+    Args:
+        source: The source checkout whose cli.py would run.
+
+    Returns:
+        The names of its adapter packages that declare a runtime.
+    """
+    return frozenset(marker.parent.name for marker in (source / "adapters").glob("*/adapter.py"))
+
+
+def installed_runtimes(home: Path, source: Path) -> list[str]:
+    """List the runtimes installed by the installer, as `install --runtime` names them.
+
+    Auxiliary manifests (plugin helpers, workspace access) are not runtime installs. A runtime
+    counts when its own manifest directory is named for it, optionally with a profile suffix, and
+    holds a valid manifest; a manifest's `runtime` field is not trusted.
 
     Args:
         home: The user home.
+        source: The source checkout whose installer runs the update.
 
     Returns:
         Runtime names, sorted, without the kit itself.
     """
-    manifests = manifest_path(home, KIT_RUNTIME).parent.parent.glob(f"*/{MANIFEST_NAME}")
-    names = (read_json(path).get("runtime", path.parent.name) for path in manifests)
-    return sorted({name for name in names if isinstance(name, str) and name != KIT_RUNTIME})
+    known = source_runtimes(source)
+    directories = manifest_path(home, KIT_RUNTIME).parent.parent
+    names = {
+        PROFILE_SUFFIX.sub("", path.parent.name)
+        for path in directories.glob(f"*/{MANIFEST_NAME}")
+        if read_manifest(path)
+    }
+    return sorted(names & known)
 
 
 def update_argv(home: Path, source: Path, runtimes: list[str]) -> list[str]:
@@ -324,7 +347,7 @@ def update_command(home: Path, source: Path) -> str:
     Returns:
         The quoted command for the installed runtimes, or for all when none is installed.
     """
-    return shlex.join(update_argv(home, source, installed_runtimes(home) or ["all"]))
+    return shlex.join(update_argv(home, source, installed_runtimes(home, source) or ["all"]))
 
 
 def spawn_update(argv: list[str], log: Path) -> bool:
@@ -398,11 +421,13 @@ def auto_update(home: Path, manifest: dict) -> str | None:
         installed, an attempt is recent, or the update could not start.
     """
     found = behind(manifest)
-    runtimes = installed_runtimes(home)
     log = update_log(home)
-    if found is None or not runtimes or not claim_update(log):
+    if found is None:
         return None
     source, recorded, current = found
+    runtimes = installed_runtimes(home, source)
+    if not runtimes or not claim_update(log):
+        return None
     if not spawn_update(update_argv(home, source, runtimes), log):
         return None
     return (

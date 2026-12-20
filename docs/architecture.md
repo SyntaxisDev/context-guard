@@ -383,7 +383,12 @@ with each profile's environment to refresh all installed policy and agent files.
    `kit_check.enabled` is false, `policy.session_context` adds one line when `git rev-parse HEAD`
    (1 s timeout) in `source` differs from the recorded commit; a missing source, commit or git
    failure adds nothing. The line names the update command for this home: `<kit python>
-   <source>/cli.py install --runtime <each installed runtime> --home <home>`.
+   <source>/cli.py install --runtime <each installed runtime> --home <home>` (`--runtime all`
+   when none is installed). An installed runtime is a directory under `~/.context-guard/state`
+   named for an adapter package in `<source>/adapters` (plus an optional `-<32 hex>` profile
+   suffix, which the update inherits from the hook's environment) that holds a valid manifest.
+   Auxiliary manifests such as plugin helpers and workspace access are not runtime installs, and a
+   manifest's own `runtime` field is not trusted, so a plugin-only home updates and installs nothing.
    With `kit_check.auto_update` (default false) the hook instead spawns
    `<kit python> <source>/cli.py install --runtime <each installed runtime> --home <home>` in
    its own session without waiting, writes its output to `~/.context-guard/kit-update.log`, and
