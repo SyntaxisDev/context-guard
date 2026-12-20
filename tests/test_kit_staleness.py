@@ -47,7 +47,7 @@ class RepoCase(unittest.TestCase):
         self.repo = self.root / "repo"
         self.repo.mkdir()
         git(self.repo, "init", "-q")
-        for runtime in ("claude", "cursor"):
+        for runtime in ("claude", "codex", "copilot", "cursor", "genie"):
             marker = self.repo / "adapters" / runtime / "adapter.py"
             marker.parent.mkdir(parents=True)
             marker.write_text("")
@@ -108,6 +108,7 @@ class KitStalenessTests(RepoCase):
         self.assertEqual(kit.installed_runtimes(home, self.repo), ["cursor"])
 
     def manifest_behind(self) -> dict:
+        """Return the kit manifest recorded before the source moves one commit ahead."""
         manifest = self.manifest()
         self.commit("two")
         return manifest

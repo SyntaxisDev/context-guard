@@ -296,7 +296,7 @@ def installed_runtimes(home: Path, source: Path) -> list[str]:
 
     Auxiliary manifests (plugin helpers, workspace access) are not runtime installs. A runtime
     counts when its own manifest directory is named for it, optionally with a profile suffix, and
-    holds a valid manifest; a manifest's `runtime` field is not trusted.
+    holds a non-empty manifest; a manifest's `runtime` field is not trusted.
 
     Args:
         home: The user home.
