@@ -53,6 +53,24 @@ def file_lock(path: Path, *, blocking: bool = True) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+@contextlib.contextmanager
+def directory_lock(path: Path) -> Iterator[None]:
+    """Serialize mutations associated with an existing directory without leaving a lock file.
+
+    Args:
+        path: The directory to lock.
+
+    Yields:
+        None, while the lock is held.
+    """
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def write_json(path: Path, data: dict) -> None:
     """Write a JSON object atomically through a temporary file in the same directory.
 
