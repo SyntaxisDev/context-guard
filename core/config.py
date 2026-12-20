@@ -25,6 +25,7 @@ KIT_DIRNAME = ".context-guard"
 KIT_NAME = "kit"
 HOME_ENV = "CONTEXT_GUARD_HOME"
 RUNTIMES_KEY = "runtimes"
+FAIL_CLOSED_KEY = "fail_closed_on_unreadable_user_config"
 TRUE_WORDS = {"1", "true", "yes", "on"}
 FALSE_WORDS = {"0", "false", "no", "off"}
 MINIMUMS = {
@@ -424,10 +425,11 @@ def read_user_file(path: Path) -> tuple[dict, bool]:
 def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None) -> dict:
     """Load one runtime's configuration in precedence order.
 
-    Missing or malformed files count as empty, except that a user file that exists but cannot be
-    read as a JSON object disables `handoff_access`: a grant of filesystem access must not be
-    (re)applied because an opt-out in the file could not be read. Only an environment override
-    can enable it then.
+    Missing or malformed files count as empty. The one exception is opt-in: an adapter config may
+    list top-level sections under FAIL_CLOSED_KEY, and when the user file exists but cannot be read
+    as a JSON object, those sections get `enabled: false` (an opt-out in the file may have been
+    lost, so a grant must not be re-applied). Only an environment override enables them then.
+    FAIL_CLOSED_KEY is removed from the returned configuration and cannot be set by the user.
 
     Args:
         sources: Files to merge.
@@ -439,16 +441,20 @@ def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None
     config = read_json(sources.defaults)
     if sources.adapter is not None:
         deep_merge(config, read_json(sources.adapter))
+    listed = config.pop(FAIL_CLOSED_KEY, [])
+    fail_closed = [name for name in listed if isinstance(config.get(name), dict)] if isinstance(listed, list) else []
     schema = copy.deepcopy(config)
     user, unreadable = read_user_file(sources.user)
     if unreadable:
-        config["handoff_access"] = {**config.get("handoff_access", {}), "enabled": False}
+        for name in fail_closed:
+            config[name] = {**config[name], "enabled": False}
     runtimes = user.pop(RUNTIMES_KEY, None)
     keeping_minimums(config, lambda: merge_user_overrides(config, user))
     section = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
     if isinstance(section, dict):
         keeping_minimums(config, lambda: merge_user_overrides(config, section))
     keeping_minimums(config, lambda: apply_env(config, schema, os.environ if environ is None else environ))
+    config.pop(FAIL_CLOSED_KEY, None)
     return config
 
 

@@ -199,7 +199,11 @@ an install interrupted while it swaps a recorded directory A for a changed one B
 B while the manifest still records A, so remove B by hand, unless it was already there before the install added it.
 A `config.json` that exists but cannot be read (invalid JSON, a JSON value that is not an object, or
 undecodable bytes) disables the grant (an environment override can still enable it), so a typo in an
-opt-out never re-publishes it; fix the file and reinstall. This covers only an unreadable file: a blank
+opt-out never re-publishes it; fix the file and reinstall. This is specific to Cursor: its adapter config
+lists `handoff_access` under `fail_closed_on_unreadable_user_config`, because its grant is
+ownership-tracked and retired only when the installer added it. Other runtimes treat an unreadable
+file as empty: a disabled install there withdraws any matching entry, including one the user
+added, so failing closed would remove it. This covers only an unreadable file: a blank
 file counts as absent, and a readable object with a mistyped setting, such as
 `"handoff_access": {"enabled": "false"}` (a string, not a boolean), is ignored and keeps the enabled default.
 

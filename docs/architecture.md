@@ -280,9 +280,12 @@ Precedence, low to high: `content/defaults.json`, `adapters/<rt>/config.json`,
 `CONTEXT_GUARD_<SECTION>_<KEY>`. User and environment values must match the type of the
 shipped value; malformed values are ignored, unknown keys kept, except that a new entry in a
 nested section of objects (tier profiles) must be an object. A user file that exists but is not a JSON
-object (invalid JSON, another JSON type, undecodable bytes) counts as empty, with one exception: it
-disables `handoff_access`, because a grant of filesystem access must not be applied when an opt-out may
-have been unreadable; only an environment override enables it then. A missing or blank file is absent. The user file is
+object (invalid JSON, another JSON type, undecodable bytes) counts as empty for every runtime, with one
+opt-in exception: an adapter config may list sections under the top-level key
+`fail_closed_on_unreadable_user_config` (Cursor lists `handoff_access`), and those get `enabled: false`
+then, because a grant of filesystem access must not be applied when an opt-out may have been unreadable;
+only an environment override enables them. The key is read from the adapter config alone and is not part of
+the loaded configuration. A missing or blank file is absent. The user file is
 written by `cli.py ... --set section.key=value`, which rejects a `section.key` absent from the
 defaults and every adapter config (except a new object entry in a section of objects) and a
 value of the wrong type, so a typo fails instead of being silently ignored.
