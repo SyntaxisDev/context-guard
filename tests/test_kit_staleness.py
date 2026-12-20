@@ -11,6 +11,23 @@ from pathlib import Path
 from core import build_info, config, install, kit, policy
 from core.observation import COMPACT, CONTEXT, SESSION, Decision, Observation
 
+HELPER_MANIFESTS = (
+    "claude-handoff-access",
+    "claude-handoff-access-" + "c" * 32,
+    "codex-agents",
+    "genie-agents",
+    "copilot-plugin-profiles",
+    "cursor-hooks",
+    "cursor-workspace-access-" + "d" * 32,
+)
+
+
+def write_manifest(home: Path, name: str, **fields: object) -> None:
+    """Write a valid install manifest under the manifest directory `name`."""
+    path = install.manifest_path(home, name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"runtime": name, "files": {}, "installed_at": "t", **fields}))
+
 
 def git(repo: Path, *args: str) -> None:
     subprocess.run(
@@ -30,6 +47,11 @@ class RepoCase(unittest.TestCase):
         self.repo = self.root / "repo"
         self.repo.mkdir()
         git(self.repo, "init", "-q")
+        for runtime in ("claude", "codex", "copilot", "cursor", "genie"):
+            marker = self.repo / "adapters" / runtime / "adapter.py"
+            marker.parent.mkdir(parents=True)
+            marker.write_text("")
+        git(self.repo, "add", "adapters")
         self.commit("one")
 
     def commit(self, name: str) -> None:
@@ -55,9 +77,7 @@ class KitStalenessTests(RepoCase):
 
     def test_update_hint_names_the_installed_runtimes_and_home(self) -> None:
         home = self.root / "sandbox"
-        path = install.manifest_path(home, "cursor")
-        path.parent.mkdir(parents=True)
-        path.write_text("{}")
+        write_manifest(home, "cursor")
         manifest = self.manifest()
         self.commit("two")
         message = kit.staleness(home, manifest)
@@ -67,11 +87,31 @@ class KitStalenessTests(RepoCase):
     def test_update_hint_uses_runtime_names_and_deduplicates_profiles(self) -> None:
         home = self.root / "sandbox"
         for name in ("claude", "claude-" + "a" * 32):
-            path = install.manifest_path(home, name)
-            path.parent.mkdir(parents=True)
-            path.write_text(json.dumps({"runtime": "claude"}))
-        self.assertEqual(kit.installed_runtimes(home), ["claude"])
+            write_manifest(home, name)
+        self.assertEqual(kit.installed_runtimes(home, self.repo), ["claude"])
         self.assertIn("--runtime claude --home", kit.update_command(home, self.repo))
+
+    def test_helper_manifests_are_not_runtime_installs(self) -> None:
+        home = self.root / "sandbox"
+        for name in (*HELPER_MANIFESTS, "cursor"):
+            write_manifest(home, name)
+        self.assertEqual(kit.installed_runtimes(home, self.repo), ["cursor"])
+        self.assertIn(f"install --runtime cursor --home {home}`", kit.staleness(home, self.manifest_behind()))
+
+    def test_manifest_contents_cannot_name_a_runtime_that_is_not_installed(self) -> None:
+        home = self.root / "sandbox"
+        write_manifest(home, "codex-agents", runtime="claude")
+        write_manifest(home, "cursor", runtime="claude")
+        install.manifest_path(home, "claude-" + "b" * 32).parent.mkdir(parents=True)
+        install.manifest_path(home, "claude-" + "b" * 32).write_text("{not json")
+        write_manifest(home, "gemini")
+        self.assertEqual(kit.installed_runtimes(home, self.repo), ["cursor"])
+
+    def manifest_behind(self) -> dict:
+        """Return the kit manifest recorded before the source moves one commit ahead."""
+        manifest = self.manifest()
+        self.commit("two")
+        return manifest
 
     def test_unchanged_missing_or_non_git_sources_stay_silent(self) -> None:
         self.assertIsNone(kit.staleness(self.root, self.manifest()))
@@ -113,14 +153,9 @@ class KitAutoUpdateTests(RepoCase):
         python.parent.mkdir(parents=True)
         python.write_text(f'#!/bin/sh\necho "$*" > "{self.calls}"\n')
         python.chmod(0o755)
-        for runtime, stored in (
-            (kit.KIT_RUNTIME, self.manifest()),
-            ("cursor", {}),
-            ("claude", {}),
-        ):
-            path = install.manifest_path(self.home, runtime)
-            path.parent.mkdir(parents=True)
-            path.write_text(json.dumps({"runtime": runtime, "files": {}, **stored}))
+        write_manifest(self.home, kit.KIT_RUNTIME, **self.manifest())
+        for runtime in ("cursor", "claude", *HELPER_MANIFESTS):
+            write_manifest(self.home, runtime)
 
     def session(self, *, auto_update: bool) -> str:
         cfg = config.load_config(config.sources_for("test", self.home, None), {})
@@ -155,6 +190,17 @@ class KitAutoUpdateTests(RepoCase):
             ],
         )
         self.assertTrue(kit.update_log(self.home).exists())
+
+    def test_home_with_only_helper_manifests_installs_nothing(self) -> None:
+        for runtime in ("cursor", "claude"):
+            install.manifest_path(self.home, runtime).unlink()
+        self.commit("two")
+        message = self.session(auto_update=True)
+        self.assertIn("behind its source", message)
+        self.assertNotIn("updating", message)
+        time.sleep(0.3)
+        self.assertFalse(self.calls.exists())
+        self.assertFalse(kit.update_log(self.home).exists())
 
     def test_recent_attempt_falls_back_to_the_notice(self) -> None:
         self.commit("two")
