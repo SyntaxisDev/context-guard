@@ -7,7 +7,8 @@ from pathlib import Path
 from scripts import gen_docs
 
 ROOT = Path(__file__).resolve().parent.parent
-LINK = re.compile(r"\]\(([^)\s]+)\)")
+# Inline destinations (optionally <...>-wrapped and titled) and reference definitions.
+LINK = re.compile(r"\]\(\s*<?([^)\s<>]+)>?(?:\s+\"[^\"]*\")?\s*\)|^ {0,3}\[[^\]]+\]:\s*<?([^\s<>]+)>?", re.MULTILINE)
 EXTERNAL = ("http://", "https://", "mailto:")
 
 
@@ -22,7 +23,8 @@ class DocsTests(unittest.TestCase):
     def test_relative_link_targets_in_entry_points_exist(self) -> None:
         for name in ("AGENTS.md", "README.md"):
             document = ROOT / name
-            for target in LINK.findall(document.read_text(encoding="utf-8")):
+            for inline, reference in LINK.findall(document.read_text(encoding="utf-8")):
+                target = inline or reference
                 path = target.split("#", 1)[0]
                 if not path or target.startswith(EXTERNAL):
                     continue
