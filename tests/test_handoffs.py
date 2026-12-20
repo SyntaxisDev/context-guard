@@ -276,6 +276,42 @@ class ProjectRankingTests(StoreFixture):
         self.assertNotIn("*", "".join(titles))
 
 
+class WorkspaceFieldTests(StoreFixture):
+    """The workspace is read only from a `Workspace:` header field, never from prose that mentions it."""
+
+    TEMPLATE_PROJECT = (
+        "Project: <optional, when the task is about another project than the workspace: "
+        "its absolute path or its repository folder name>\n"
+    )
+
+    def entry(self, header: str) -> handoffs.Entry:
+        """Write a handoff with the given header lines and read it back.
+
+        Args:
+            header: The lines between the title and the goal.
+
+        Returns:
+            The parsed entry.
+        """
+        path = self.store / "entry-aaaaaaaaaaaaaaaa.md"
+        path.write_text(f"# Title\n{header}\n## Goal\nGoal\n")
+        return handoffs.read_entry(path)
+
+    def test_verbatim_template_project_line_does_not_replace_the_workspace(self) -> None:
+        path = self.handoff("mine-aaaaaaaaaaaaaaaa.md", "Mine", self.workspace, age=1)
+        path.write_text(path.read_text().replace("\n## Goal", f"{self.TEMPLATE_PROJECT}\n## Goal"))
+        self.assertEqual(handoffs.read_entry(path).workspace, str(self.workspace))
+        text = full(handoffs.listing_group(self.store, str(self.workspace), self.home, 5))
+        self.assertIn("(likely match)", text)
+        self.assertNotIn("workspace missing", text)
+
+    def test_list_marker_and_header_field_shapes_still_parse(self) -> None:
+        for marker in ("-", "*", "+", "1.", "12)"):
+            self.assertEqual(self.entry(f"{marker} Workspace: {self.workspace}/").workspace, str(self.workspace))
+        shaped = self.entry(f"Status: open · Workspace: {self.workspace}")
+        self.assertEqual((shaped.status, shaped.workspace), ("open", str(self.workspace)))
+
+
 class PendingTests(StoreFixture):
     """Pending runner reports resolve to saved handoffs and damaged ones are skipped."""
 
