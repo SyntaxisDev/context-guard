@@ -2,7 +2,7 @@ Handoffs live in `{{handoff_dir}}`, one file per task, named `<task-slug>-<suffi
 
 Routine task handoff saves have standing user authorization. Save them without requesting permission again; reapproval is a regression. Test-home isolation is separate. Respect enforced filesystem approval decisions.
 
-If the file-writing tool is rejected for `{{handoff_dir}}` but the sandboxed shell can write there, save with a plain shell command inside the sandbox (no escalated permissions) before asking for approval.
+If the file-writing tool refuses `{{handoff_dir}}` as outside the workspace, without an approval prompt or a denial, and the sandboxed shell can write there, save with a plain shell command inside the sandbox (no escalated permissions) before asking for approval. A denied approval is an enforced decision: do not retry it through another tool.
 
 When a required handoff read or write is blocked by a filesystem permission gate, request access to `{{handoff_dir}}` through the runtime's native approval flow, then retry after approval. This filesystem approval is separate from conversational confirmation of the task. Never silently skip a required handoff or claim an unsuccessful save succeeded. If access is denied or no approval flow is available, report the blocked operation and leave the handoff pending; do not bypass the gate or delete unsaved runner reports.
 
