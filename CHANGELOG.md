@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/SyntaxisDev/context-guard/compare/v0.2.1...v0.3.0) (2026-12-20)
+
+
+### Features
+
+* **kit:** discover and install published releases ([621a19b](https://github.com/SyntaxisDev/context-guard/commit/621a19bade5baa7f78c22caf61fc18e88bc2221b)), refs [#28](https://github.com/SyntaxisDev/context-guard/issues/28)
+
 ## [0.2.1](https://github.com/SyntaxisDev/context-guard/compare/v0.2.0...v0.2.1) (2026-12-20)
 
 
