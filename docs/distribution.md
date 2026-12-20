@@ -184,6 +184,32 @@ uv run --python 3.14 python cli.py package --runtime all --marketplace context-g
 `cli.py status` reports the kit's version, commit and clean, dirty or unknown state. A plugin's
 identity is the `build-info.json` in its installed root (the runtime pages give each root).
 
+### Updating script installs from a published release
+
+Use the installed kit's CLI to check or apply a release. This works for script installs
+whose recorded source checkout has a public GitHub `origin`.
+
+```sh
+~/.context-guard/kit/.venv/bin/python ~/.context-guard/kit/cli.py update
+~/.context-guard/kit/.venv/bin/python ~/.context-guard/kit/cli.py update --apply
+```
+
+The check reports the newest published stable version only if it is newer than the
+installed version. It writes nothing. Applying stages the release under
+`~/.context-guard/release-sources/`, verifies the tag commit and project version, and
+checks the installer plan for conflicts before changing the kit or runtime files.
+The update refreshes script-installed runtimes in the active profiles. For a separate
+Claude profile, run the staged checkout's regular install command with its
+`CLAUDE_CONFIG_DIR` to refresh its runtime files. Marketplace plugins use their host's
+update mechanism. Open a new session to load the updated hooks.
+
+Release discovery runs only on the CLI. An unavailable or rate-limited GitHub API
+stops the command before installation. If installation is interrupted or blocked by a conflict, `update` reports the
+pending runtimes. Fix the reported conflict if present, then rerun `update --apply`
+with the same active profiles. It uses the verified local checkout and skips any
+runtime uninstalled in the meantime. Older staged checkouts remain available for
+manual rollback.
+
 ## Releases
 
 Releases are automated by [Release Please](https://github.com/googleapis/release-please)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""context-guard install|uninstall|doctor|status|package for Cursor, Codex, Genie and Claude Code.
+"""context-guard install|uninstall|doctor|status|package|update for Cursor, Codex, Genie and Claude Code.
 
 Exit codes: 0 success, 1 conflicts were skipped or doctor found problems, 2 the command
 could not run (bad arguments, missing adapter mapping, no usable interpreter, I/O error).
@@ -13,7 +13,10 @@ import datetime as dt
 import importlib
 import json
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,13 +24,13 @@ from types import ModuleType
 from typing import TextIO
 
 from adapters.registry import discover
-from core import build_info, config, events, install, kit, package
+from core import build_info, config, events, install, kit, package, releases
 from core.install_spec import InstallSpec
-from core.state import read_json
+from core.state import directory_lock, file_lock, read_json, write_json
 
 ROOT = Path(__file__).resolve().parent
 RUNTIMES = tuple(discover())
-COMMANDS = ("install", "uninstall", "doctor", "status", "package")
+COMMANDS = ("install", "uninstall", "doctor", "status", "package", "update")
 EXIT_OK, EXIT_ISSUES, EXIT_ERROR = 0, 1, 2
 
 
@@ -230,7 +233,9 @@ def install_plans(ctx: Context, specs: dict[str, InstallSpec], *, force: bool) -
     return plans
 
 
-def cmd_install(ctx: Context, runtimes: tuple[str, ...], *, dry_run: bool, force: bool) -> int:
+def cmd_install(
+    ctx: Context, runtimes: tuple[str, ...], *, dry_run: bool, force: bool, require_clean: bool = False
+) -> int:
     """Install the kit, its venv and the given runtimes.
 
     Args:
@@ -238,6 +243,7 @@ def cmd_install(ctx: Context, runtimes: tuple[str, ...], *, dry_run: bool, force
         runtimes: The runtimes to install.
         dry_run: Whether to only print the plan.
         force: Whether to replace user-edited files, keeping backups.
+        require_clean: Whether any conflict prevents all writes.
 
     Returns:
         EXIT_ISSUES when conflicts were skipped, otherwise EXIT_OK.
@@ -245,6 +251,8 @@ def cmd_install(ctx: Context, runtimes: tuple[str, ...], *, dry_run: bool, force
     specs = {runtime: runtime_spec(ctx, runtime) for runtime in runtimes}
     plans = install_plans(ctx, specs, force=force)
     conflicts = report(ctx, plans, dry_run=dry_run)
+    if require_clean and conflicts:
+        return EXIT_ISSUES
     base = kit.venv_base(ctx.kit, ctx.toolchain)
     if dry_run:
         venv = f"would create {kit.venv_dir(ctx.kit)} from {base}" if base else "kit venv is usable"
@@ -747,8 +755,204 @@ def cmd_package(ctx: Context, runtimes: tuple[str, ...], args: argparse.Namespac
     return EXIT_OK
 
 
+def update_receipt(ctx: Context) -> Path:
+    """Locate the pending release receipt for the shared kit.
+
+    Args:
+        ctx: The command context.
+
+    Returns:
+        The recovery file inside the release source directory.
+    """
+    return ctx.kit.parent / "release-sources" / "pending.json"
+
+
+def pending_update(ctx: Context) -> dict:
+    """Read the recovery file, refusing to forget an unreadable operation.
+
+    Args:
+        ctx: The command context.
+
+    Returns:
+        The recovery data, or an empty mapping when no update is pending.
+
+    Raises:
+        CliError: The recovery file does not describe a supported update.
+    """
+    path = update_receipt(ctx)
+    pending = read_json(path)
+    source, profiles = pending.get("source"), pending.get("profiles")
+    if not pending and not path.exists():
+        return {}
+    if (
+        not isinstance(source, str)
+        or Path(source).resolve().parent != path.parent.resolve()
+        or not isinstance(profiles, dict)
+        or not profiles
+        or not all(rt in RUNTIMES and isinstance(profile, str) for rt, profile in profiles.items())
+        or not isinstance(pending.get("commit"), str)
+        or not kit.COMMIT.fullmatch(pending["commit"])
+    ):
+        msg = f"cannot read the pending release update at {path}"
+        raise CliError(msg)
+    return pending
+
+
+def apply_staged_update(ctx: Context) -> int:
+    """Apply the pending release under the same home lock as install and uninstall.
+
+    Args:
+        ctx: The staged installer's command context.
+
+    Returns:
+        The installer exit code, or success if all selected runtimes were removed.
+
+    Raises:
+        CliError: The staged checkout, target profiles or installed version changed.
+    """
+    pending = pending_update(ctx)
+    commit = pending.get("commit")
+    if (
+        pending.get("source") != str(ctx.source.resolve())
+        or kit.source_commit(ctx.source) != commit
+        or build_info.inputs_dirty(ctx.source) is not False
+    ):
+        msg = "the staged release checkout no longer matches the pending update"
+        raise CliError(msg)
+    profiles = pending["profiles"]
+    if any(ctx.manifest_file(runtime).parent.name != profile for runtime, profile in profiles.items()):
+        msg = "resume the update with the same runtime profiles used when it started"
+        raise CliError(msg)
+    runtimes = tuple(runtime for runtime in profiles if ctx.manifest(runtime))
+    if not runtimes:
+        ctx.say("The selected script runtimes have been removed.")
+        return EXIT_OK
+    installed = ctx.manifest(kit.KIT_RUNTIME)
+    current = releases.version_tuple(installed.get("version"))
+    target = releases.version_tuple(kit.source_version(ctx.source))
+    if current > target or (current == target and installed.get("commit") != commit):
+        msg = "the installed kit has changed since this release update started"
+        raise CliError(msg)
+    return cmd_install(ctx, runtimes, dry_run=False, force=False, require_clean=True)
+
+
+def run_pending_update(ctx: Context, pending: dict) -> int:
+    """Run the pending installer and retire the receipt once it succeeds.
+
+    Args:
+        ctx: The command context.
+        pending: The validated recovery data.
+
+    Returns:
+        The installer exit code.
+
+    Raises:
+        CliError: The staged checkout changed or its installer timed out.
+    """
+    source = Path(pending["source"])
+    if kit.source_commit(source) != pending["commit"] or build_info.inputs_dirty(source) is not False:
+        msg = "the staged release checkout no longer matches the pending update"
+        raise CliError(msg)
+    argv = kit.update_argv(ctx.home, source, list(pending["profiles"]))
+    if not Path(argv[0]).is_file():
+        argv[0] = str(ctx.toolchain.find_python())
+    try:
+        result = subprocess.run([*argv, "--release-update"], timeout=kit.TOOL_SECONDS, check=False)  # noqa: S603
+    except subprocess.TimeoutExpired as exc:
+        msg = "release installer timed out; run update --apply to resume it"
+        raise CliError(msg) from exc
+    if result.returncode == EXIT_OK:
+        update_receipt(ctx).unlink()
+    return result.returncode
+
+
+def stage_update(ctx: Context, release: releases.Release) -> int:
+    """Stage a published release and record the selected installations before applying.
+
+    Args:
+        ctx: The command context.
+        release: The newer stable release.
+
+    Returns:
+        The installer exit code.
+
+    Raises:
+        CliError: No script-installed runtimes are active.
+        OSError: The staged release could not be recorded.
+        ReleaseError: The release could not be staged or verified.
+    """
+    profiles = {rt: ctx.manifest_file(rt).parent.name for rt in RUNTIMES if ctx.manifest(rt)}
+    if not profiles:
+        msg = "no script-installed runtimes in the active profiles"
+        raise CliError(msg)
+    path = update_receipt(ctx)
+    source = Path(tempfile.mkdtemp(prefix=f"{release.tag}-", dir=path.parent)).resolve()
+    try:
+        releases.stage(release, source)
+        pending = {"source": str(source), "commit": kit.source_commit(source), "profiles": profiles}
+        write_json(path, pending)
+    except OSError, releases.ReleaseError:
+        shutil.rmtree(source)
+        raise
+    return run_pending_update(ctx, pending)
+
+
+def cmd_update(ctx: Context, *, apply: bool) -> int:
+    """Check for a newer published release and install it only when requested.
+
+    Args:
+        ctx: The command context.
+        apply: Whether to stage or resume release application.
+
+    Returns:
+        The command's exit code.
+    """
+    if apply:
+        with file_lock(update_receipt(ctx).parent / "update.lock"):
+            pending = pending_update(ctx)
+            if pending:
+                return run_pending_update(ctx, pending)
+            release = releases.available(ctx.manifest(kit.KIT_RUNTIME))
+            if release:
+                return stage_update(ctx, release)
+    else:
+        pending = pending_update(ctx)
+        if pending:
+            names = ", ".join(pending["profiles"])
+            ctx.say(f"Context Guard update pending for {names}. Run update --apply to resume it.")
+            return EXIT_OK
+        release = releases.available(ctx.manifest(kit.KIT_RUNTIME))
+        if release:
+            ctx.say(f"Context Guard {release.tag} is available. Run update --apply to install it.")
+            return EXIT_OK
+    ctx.say("No newer stable Context Guard release is available.")
+    return EXIT_OK
+
+
+def mutate_installation(ctx: Context, runtimes: tuple[str, ...], args: argparse.Namespace) -> int:
+    """Serialize installer changes without writing during a preview.
+
+    Args:
+        ctx: The command context.
+        runtimes: The selected runtimes.
+        args: The installer's parsed arguments.
+
+    Returns:
+        The install or uninstall exit code.
+    """
+    if args.dry_run:
+        command = cmd_install if args.command == "install" else cmd_uninstall
+        return command(ctx, runtimes, dry_run=True, force=args.force)
+    ctx.home.mkdir(parents=True, exist_ok=True)
+    with directory_lock(ctx.home):
+        if args.release_update:
+            return apply_staged_update(ctx)
+        command = cmd_install if args.command == "install" else cmd_uninstall
+        return command(ctx, runtimes, dry_run=False, force=args.force)
+
+
 def dispatch(ctx: Context, runtimes: tuple[str, ...], args: argparse.Namespace) -> int:
-    """Run the requested command; every command but package applies `--set` to the user config first.
+    """Run the requested command with its supported settings and flags.
 
     Args:
         ctx: The command context.
@@ -757,15 +961,27 @@ def dispatch(ctx: Context, runtimes: tuple[str, ...], args: argparse.Namespace) 
 
     Returns:
         The command's exit code.
+
+    Raises:
+        CliError: The command does not accept a supplied flag.
     """
+    if args.release_update and (args.command != "install" or args.dry_run or args.force or args.settings):
+        msg = "invalid flags for staged release installation"
+        raise CliError(msg)
+    if args.command == "update":
+        if args.runtime or args.force or args.settings or args.out or args.marketplace or args.source_revision:
+            msg = "update accepts --home, --apply and --dry-run"
+            raise CliError(msg)
+        return cmd_update(ctx, apply=args.apply and not args.dry_run)
+    if args.apply:
+        msg = "--apply is only supported by update"
+        raise CliError(msg)
     if args.command == "package":
         return cmd_package(ctx, runtimes, args)
     if args.settings:
         apply_settings(ctx, args.settings, dry_run=args.dry_run)
-    if args.command == "install":
-        return cmd_install(ctx, runtimes, dry_run=args.dry_run, force=args.force)
-    if args.command == "uninstall":
-        return cmd_uninstall(ctx, runtimes, dry_run=args.dry_run, force=args.force)
+    if args.command in {"install", "uninstall"}:
+        return mutate_installation(ctx, runtimes, args)
     if args.command == "doctor":
         return cmd_doctor(ctx, runtimes)
     return cmd_status(ctx, runtimes)
@@ -781,12 +997,14 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("command", choices=COMMANDS)
     result.add_argument(
         "--runtime",
-        required=True,
+        default=[],
         action="append",
         choices=(*RUNTIMES, "all"),
         help="repeatable; all selects every runtime",
     )
     result.add_argument("--home", type=Path, default=Path.home(), help="home directory to install into")
+    result.add_argument("--release-update", action="store_true", help=argparse.SUPPRESS)
+    result.add_argument("--apply", action="store_true", help="update: install the newer published release")
     result.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
     result.add_argument("--force", action="store_true", help="replace conflicting files, keeping backups")
     result.add_argument(
@@ -828,14 +1046,17 @@ def main(
     Returns:
         EXIT_OK, EXIT_ISSUES or EXIT_ERROR.
     """
-    args = parser().parse_args(argv)
+    arguments = parser()
+    args = arguments.parse_args(argv)
+    if args.command != "update" and not args.runtime:
+        arguments.error("the following arguments are required: --runtime")
     ctx = Context(
         args.home.expanduser().absolute(), source, toolchain or kit.Toolchain(), load_mapping, out or sys.stdout
     )
     runtimes = RUNTIMES if "all" in args.runtime else tuple(dict.fromkeys(args.runtime))
     try:
         return dispatch(ctx, runtimes, args)
-    except (CliError, kit.ToolchainError, OSError) as exc:
+    except (CliError, kit.ToolchainError, releases.ReleaseError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR
 
