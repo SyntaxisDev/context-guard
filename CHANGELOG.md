@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.2.1](https://github.com/SyntaxisDev/context-guard/compare/v0.2.0...v0.2.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **copilot:** report accurately whether a disabled install retired its grant ([#24](https://github.com/SyntaxisDev/context-guard/issues/24)) ([2b7548f](https://github.com/SyntaxisDev/context-guard/commit/2b7548f7e1aad1715b510ff3597dd2507d5319bf))
+* **copilot:** respect handoff_access in the access helper and document its limits ([#15](https://github.com/SyntaxisDev/context-guard/issues/15)) ([b0dfbb8](https://github.com/SyntaxisDev/context-guard/commit/b0dfbb8f0b0f81a816564aee97b612f41cfa6e86))
+* **cursor:** let the sandboxed shell write handoffs in SDK runs ([#17](https://github.com/SyntaxisDev/context-guard/issues/17)) ([a63e4e6](https://github.com/SyntaxisDev/context-guard/commit/a63e4e6c22cdda93f38fbaff0d1cce9c2bab9fb7))
+* **handoff:** correct first-save naming and project-aware retrieval ([#23](https://github.com/SyntaxisDev/context-guard/issues/23)) ([5be315b](https://github.com/SyntaxisDev/context-guard/commit/5be315b07906f84492ebf1d753cbfd1129c4c1b7))
+* **handoff:** read a handoff's workspace only from its header field ([#26](https://github.com/SyntaxisDev/context-guard/issues/26)) ([cd774ea](https://github.com/SyntaxisDev/context-guard/commit/cd774ea639024c7f5fc0e8f45a2c5a711bdd9670))
+* **install:** keep handoff grants revocable and fail closed on a corrupt config ([#25](https://github.com/SyntaxisDev/context-guard/issues/25)) ([c17eeef](https://github.com/SyntaxisDev/context-guard/commit/c17eeef7fc7010d5146b68e6db1f3a523f947f31))
+* **kit:** update only script-installed runtimes, not auxiliary manifests ([#29](https://github.com/SyntaxisDev/context-guard/issues/29)) ([3a2e6a4](https://github.com/SyntaxisDev/context-guard/commit/3a2e6a4841aa7dda881996475eef37e3cbe625f5))
+
+
+### Code Refactoring
+
+* **genie:** remove the unreachable runner invocation ([#16](https://github.com/SyntaxisDev/context-guard/issues/16)) ([529e563](https://github.com/SyntaxisDev/context-guard/commit/529e5633ea774db6ffcce9f67dc8ee33327bfebe))
+
 ## [0.2.0](https://github.com/SyntaxisDev/context-guard/compare/v0.1.0...v0.2.0) (2026-12-06)
 
 
