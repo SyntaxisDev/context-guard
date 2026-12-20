@@ -83,6 +83,17 @@ class PreservationTests(unittest.TestCase):
                     self.finish(spec, manifest)
                     self.assertEqual(json.loads(path.read_text()), original | {"font": 14})
 
+    def test_claude_keeps_a_matching_allow_rule_when_the_user_config_is_malformed(self) -> None:
+        user = self.home / ".context-guard" / "config.json"
+        user.parent.mkdir(parents=True)
+        user.write_text('{"handoff_access": {"enabled": true},}')
+        rule = f"Edit(/{(self.home / '.context-guard' / 'handoffs').as_posix()}/**)"
+        original = {"permissions": {"allow": ["Bash(ls)", rule]}, "theme": "dark"}
+        _, path, _ = self.start("claude", original)
+        installed = json.loads(path.read_text())
+        self.assertEqual(installed["permissions"]["allow"], ["Bash(ls)", rule])
+        self.assertEqual(installed["theme"], "dark")
+
     def test_user_deleted_event_is_not_resurrected(self) -> None:
         for runtime in RUNTIMES:
             with self.subTest(runtime=runtime):

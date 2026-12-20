@@ -1,4 +1,5 @@
 {
+  "fail_closed_on_unreadable_user_config": ["handoff_access"],
   "tiers": {
     "cheap": {"call": "claude-haiku-5-5-thinking-low"},
     "standard": {"call": "claude-sonnet-5-5-medium"},

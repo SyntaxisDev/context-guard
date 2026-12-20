@@ -104,8 +104,8 @@ helper; other adapters may configure access during ordinary installation. The sh
 independently reads native configuration and requires the exact handoff-directory grant in either case.
 Cursor has two mechanisms, so its driver's `access_grants` is the intersection of the project
 `cli.json` Write grant (from its helper) and the installed `~/.cursor/sandbox.json`
-`additionalReadwritePaths` entry; the scenario passes only when both admit exactly the handoff directory.
-Adapter tests additionally observe, through the driver's native readers, that a disabled
+`additionalReadwritePaths` entry; the scenario passes when the handoff directory is the only directory both mechanisms admit; adapter
+tests assert each mechanism's exact grant and additionally observe, through the driver's native readers, that a disabled
 `handoff_access.enabled` adds no sandbox entry and a later disabled install retires it, that uninstall
 reverses it, that `doctor` reports a missing grant, and that the helper honours the flag.
 

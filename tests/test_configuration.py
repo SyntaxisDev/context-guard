@@ -6,7 +6,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
+from adapters.registry import discover
 from core import config
 from core.config import ConfigLoader, ConfigSources
 
@@ -178,7 +180,8 @@ class ConfigurationTests(unittest.TestCase):
         for contents, error in ((b"{", ValueError), (b"[]", TypeError), (b"\xff", UnicodeDecodeError)):
             with self.subTest(contents=contents):
                 user.write_bytes(contents)
-                self.assertEqual(loader.load(refresh=True), {"policy": {"value": 1}})
+                loaded = loader.load(refresh=True)
+                self.assertEqual(loaded["policy"], {"value": 1})
                 with self.assertRaises(error):
                     loader.update_user_config({"policy": {"value": 2}})
                 self.assertEqual(user.read_bytes(), contents)
@@ -200,6 +203,121 @@ class ConfigurationTests(unittest.TestCase):
             _, error = child.communicate(timeout=15)
             self.assertEqual(child.returncode, 0, error)
         self.assertEqual(json.loads(user.read_text()), {"policy": {"existing": "keep", **{key: key for key in keys}}})
+
+
+FAIL_CLOSED = "fail_closed_on_unreadable_user_config"
+UNREADABLE_USER_FILES = {
+    "invalid JSON": b'{"handoff_access": {"enabled": false},}',
+    "non-object JSON": b"[]",
+    "undecodable bytes": b"\xff\xfe{",
+}
+
+
+class HandoffAccessFailClosedTests(unittest.TestCase):
+    """An unreadable user config disables the handoff grant only where the adapter config opts in."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        self.defaults = root / "defaults.json"
+        self.defaults.write_text(json.dumps({"handoff_access": {"enabled": True}, "policy": {"a": 1}}))
+        self.adapter = root / "adapter.json"
+        self.adapter.write_text(json.dumps({FAIL_CLOSED: ["handoff_access"]}))
+        self.user = root / "user.json"
+
+    def load(self, environ: dict[str, str] | None = None, *, opted_in: bool = True) -> dict:
+        adapter = self.adapter if opted_in else None
+        return config.load_config(ConfigSources("cursor", self.defaults, adapter, self.user), environ or {})
+
+    def test_an_unreadable_user_file_disables_an_opted_in_grant_and_keeps_other_defaults(self) -> None:
+        for name, content in UNREADABLE_USER_FILES.items():
+            with self.subTest(name=name):
+                self.user.write_bytes(content)
+                loaded = self.load()
+                self.assertFalse(loaded["handoff_access"]["enabled"])
+                self.assertEqual(loaded["policy"], {"a": 1})
+                self.assertNotIn(FAIL_CLOSED, loaded)
+
+    def test_an_unreadable_user_file_leaves_the_grant_enabled_without_the_opt_in(self) -> None:
+        for name, content in UNREADABLE_USER_FILES.items():
+            with self.subTest(name=name):
+                self.user.write_bytes(content)
+                self.assertTrue(self.load(opted_in=False)["handoff_access"]["enabled"])
+
+    def test_the_opt_in_cannot_be_set_by_the_user(self) -> None:
+        self.adapter.write_text("{}")
+        self.user.write_text(
+            json.dumps({FAIL_CLOSED: ["handoff_access"], "runtimes": {"cursor": {FAIL_CLOSED: ["x"]}}})
+        )
+        loaded = self.load()
+        self.assertTrue(loaded["handoff_access"]["enabled"])
+        self.assertNotIn(FAIL_CLOSED, loaded)
+
+    def test_malformed_opt_in_entries_are_ignored_without_adding_sections(self) -> None:
+        self.adapter.write_text(json.dumps({FAIL_CLOSED: [1, None, "missing", "policy"]}))
+        self.user.write_bytes(UNREADABLE_USER_FILES["invalid JSON"])
+        loaded = self.load()
+        self.assertTrue(loaded["handoff_access"]["enabled"])
+        self.assertNotIn("missing", loaded)
+        self.assertNotIn(FAIL_CLOSED, loaded)
+
+    def test_shipped_runtimes_fail_closed_only_where_the_adapter_opts_in(self) -> None:
+        self.user.write_bytes(UNREADABLE_USER_FILES["invalid JSON"])
+        for runtime in discover():
+            with self.subTest(runtime=runtime):
+                adapter = ROOT / "adapters" / runtime / "config.json"
+                loaded = config.load_config(ConfigSources(runtime, config.DEFAULTS_FILE, adapter, self.user), {})
+                self.assertEqual(loaded["handoff_access"]["enabled"], runtime != "cursor")
+                self.assertNotIn(FAIL_CLOSED, loaded)
+
+    def test_a_missing_or_blank_user_file_keeps_the_default(self) -> None:
+        self.assertTrue(self.load()["handoff_access"]["enabled"])
+        self.user.write_text("  \n")
+        self.assertTrue(self.load()["handoff_access"]["enabled"])
+
+    def test_a_valid_user_file_can_explicitly_enable_the_grant(self) -> None:
+        self.defaults.write_text(json.dumps({"handoff_access": {"enabled": False}}))
+        self.user.write_text(json.dumps({"handoff_access": {"enabled": True}}))
+        self.assertTrue(self.load()["handoff_access"]["enabled"])
+
+    def test_the_environment_overrides_the_fail_closed_default(self) -> None:
+        self.user.write_text("{not json")
+        self.assertTrue(
+            self.load(environ={"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "true"})["handoff_access"]["enabled"]
+        )
+
+    def load_with_file_changing(self, first: str, later: str) -> dict:
+        """Load while the user file reads as `first`, then as `later` if it is read again.
+
+        Args:
+            first: The text of the first read.
+            later: The text of every further read.
+
+        Returns:
+            The loaded configuration.
+        """
+        original = Path.read_text
+        texts = iter([first])
+
+        def read_text(path: Path, *args: object, **kwargs: object) -> str:
+            if path == self.user:
+                return next(texts, later)
+            return original(path, *args, **kwargs)
+
+        self.user.write_text(first)
+        with mock.patch.object(Path, "read_text", read_text):
+            return self.load()
+
+    def test_a_user_file_replaced_during_loading_cannot_enable_the_grant(self) -> None:
+        enabling = '{"handoff_access": {"enabled": true}}'
+        loaded = self.load_with_file_changing("{not json", enabling)
+        self.assertFalse(loaded["handoff_access"]["enabled"])
+
+    def test_a_user_file_replaced_during_loading_is_used_as_first_read(self) -> None:
+        loaded = self.load_with_file_changing('{"policy": {"a": 2}}', "{not json")
+        self.assertEqual(loaded["policy"], {"a": 2})
+        self.assertTrue(loaded["handoff_access"]["enabled"])
 
 
 if __name__ == "__main__":

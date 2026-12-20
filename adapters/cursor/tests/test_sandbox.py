@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from collections.abc import Callable
 from pathlib import Path
+from unittest import mock
 
 from adapters.cursor import hooks, hooks_install, mapping
 from adapters.cursor.tests.driver import Driver
@@ -101,6 +102,103 @@ class SandboxGrantTests(SandboxGrantCase):
         self.config = copy.deepcopy(self.config)
         self.config["handoff_access"]["enabled"] = False
         self.run_install()
+        self.assertFalse(self.path.exists())
+
+    def test_an_interrupted_install_stays_revocable_after_a_retry(self) -> None:
+        original = '{"type": "workspace_readwrite"}\n'
+        self.seed(original)
+        plan = install.plan(self.spec(), install.read_manifest(self.manifest_file))
+        with (
+            mock.patch.object(install, "record_manifest", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            install.apply(plan, self.manifest_file, install.backup_dir(self.home))
+        self.assertEqual(self.listed(), [self.root])
+        self.run_install()
+        self.run_uninstall()
+        self.assertEqual(self.path.read_text(), original)
+
+    def interrupted_reenable_after_a_disabled_reinstall(self, original: str) -> None:
+        """Install, retire the grant by a disabled reinstall, then stop a re-enabling install early.
+
+        Args:
+            original: The seeded sandbox.json text.
+        """
+        self.seed(original)
+        self.run_install()
+        enabled = self.config
+        self.config = copy.deepcopy(enabled)
+        self.config["handoff_access"]["enabled"] = False
+        self.run_install()
+        self.config = enabled
+        plan = install.plan(self.spec(), install.read_manifest(self.manifest_file))
+        with (
+            mock.patch.object(install, "record_manifest", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            install.apply(plan, self.manifest_file, install.backup_dir(self.home))
+        self.assertEqual(self.listed(), [self.root])
+
+    def test_an_interrupted_reenable_after_a_disabled_reinstall_is_removed_by_uninstall(self) -> None:
+        original = '{"type": "workspace_readwrite"}\n'
+        self.interrupted_reenable_after_a_disabled_reinstall(original)
+        self.run_uninstall()
+        self.assertEqual(self.path.read_text(), original)
+
+    def test_a_retry_after_an_interrupted_reenable_still_owns_the_grant(self) -> None:
+        original = '{"type": "workspace_readwrite"}\n'
+        self.interrupted_reenable_after_a_disabled_reinstall(original)
+        self.run_install()
+        self.run_uninstall()
+        self.assertEqual(self.path.read_text(), original)
+
+    def test_an_interrupted_install_of_a_new_file_is_removed_by_uninstall(self) -> None:
+        plan = install.plan(self.spec(), install.read_manifest(self.manifest_file))
+        with (
+            mock.patch.object(install, "record_manifest", side_effect=KeyboardInterrupt),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            install.apply(plan, self.manifest_file, install.backup_dir(self.home))
+        self.run_install()
+        self.run_uninstall()
+        self.assertFalse(self.path.exists())
+
+    def test_doctor_reports_a_missing_handoff_directory(self) -> None:
+        self.run_install()
+        Path(self.root).rmdir()
+        problems = install.doctor(self.spec(), install.read_manifest(self.manifest_file), self.kit, self.python)
+        self.assertIn(f"missing directory {self.root}", problems)
+
+    def test_a_malformed_user_config_with_an_opt_out_grants_nothing(self) -> None:
+        user = config_mod.user_config_file(self.home)
+        user.parent.mkdir(parents=True, exist_ok=True)
+        user.write_text('{"handoff_access": {"enabled": false},}')
+        self.config = hooks.load(self.home, {})
+        self.assertFalse(any(merge.path == self.path for merge in self.spec().json_merges))
+        self.assertEqual(self.spec().directories, [])
+        self.run_install()
+        self.assertFalse(self.path.exists())
+
+    def test_a_directory_the_user_lists_after_a_disabled_reinstall_is_never_removed(self) -> None:
+        self.seed("{}\n")
+        self.run_install()
+        self.config = copy.deepcopy(self.config)
+        self.config["handoff_access"]["enabled"] = False
+        self.run_install()
+        self.assertEqual(json.loads(self.path.read_text()), {})
+        self.path.write_text(json.dumps({mapping.SANDBOX_KEY: [self.root]}))
+        self.run_install()
+        self.assertEqual(self.listed(), [self.root])
+        self.run_uninstall()
+        self.assertEqual(self.listed(), [self.root])
+
+    def test_an_install_created_file_is_deleted_after_a_disable_and_enable_cycle(self) -> None:
+        self.run_install()
+        for enabled in (False, True):
+            self.config = copy.deepcopy(self.config)
+            self.config["handoff_access"]["enabled"] = enabled
+            self.run_install()
+        self.run_uninstall()
         self.assertFalse(self.path.exists())
 
     def test_disabling_then_reinstalling_retires_the_owned_entry(self) -> None:
