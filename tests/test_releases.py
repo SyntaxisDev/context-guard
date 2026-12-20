@@ -3,6 +3,7 @@
 import io
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stderr
@@ -84,6 +85,52 @@ class ReleaseUpdateTests(unittest.TestCase):
         self.assertEqual(
             self.run_cli("update", "--apply"), (0, "No newer stable Context Guard release is available.\n")
         )
+
+    def test_interrupted_apply_can_resume_without_network(self) -> None:
+        real_run = subprocess.run
+
+        def interrupt(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+            if "--release-update" in argv:
+                receipt = self.manifest.parents[2] / "release-sources" / "pending.json"
+                pending = json.loads(receipt.read_bytes())
+                installed = json.loads(self.manifest.read_bytes())
+                write_json(self.manifest, {**installed, **pending, "version": "0.3.0"})
+                return subprocess.CompletedProcess(argv, 2)
+            return real_run(argv, **kwargs)
+
+        with patch.object(cli.subprocess, "run", side_effect=interrupt):
+            self.assertEqual(self.run_cli("update", "--apply")[0], 2)
+        with patch.object(releases, "published_tag", side_effect=AssertionError("unexpected network lookup")):
+            self.assertIn("update pending for cursor", self.run_cli("update")[1])
+            self.assertEqual(self.run_cli("update", "--apply")[0], 0)
+        self.assertIn("No newer stable", self.run_cli("update")[1])
+
+    def test_uninstall_while_staging_does_not_recreate_runtime(self) -> None:
+        git(self.source, "checkout", "--detach", "v0.2.1")
+        self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
+        git(self.source, "checkout", "--detach", "v0.3.0")
+        real_stage = releases.stage
+
+        def stage_after_uninstall(release: releases.Release, destination: Path) -> None:
+            code, out = self.run_cli("uninstall", "--runtime", "cursor")
+            self.assertEqual(code, cli.EXIT_OK, out)
+            self.assertFalse(install.manifest_path(self.home, "cursor").exists(), out)
+            real_stage(release, destination)
+
+        with patch.object(releases, "stage", side_effect=stage_after_uninstall):
+            self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_OK)
+        self.assertFalse(install.manifest_path(self.home, "cursor").exists())
+        self.assertEqual(json.loads(self.manifest.read_bytes())["version"], "0.3.0")
+
+    def test_conflict_detected_at_apply_leaves_kit_manifest_unchanged(self) -> None:
+        before = self.manifest.read_bytes()
+        manifest = json.loads(install.manifest_path(self.home, "cursor").read_bytes())
+        managed = Path(next(iter(manifest["files"])))
+        managed.write_text("custom file\n")
+        self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_ISSUES)
+        self.assertEqual(self.manifest.read_bytes(), before)
+        self.assertEqual(managed.read_text(), "custom file\n")
+        self.assertIn("update pending for cursor", self.run_cli("update")[1])
 
     def test_commit_mismatch_leaves_installed_version_in_place(self) -> None:
         before = self.manifest.read_bytes()

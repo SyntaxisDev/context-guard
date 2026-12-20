@@ -197,17 +197,18 @@ whose recorded source checkout has a public GitHub `origin`.
 The check reports the newest published stable version only if it is newer than the
 installed version. It writes nothing. Applying stages the release under
 `~/.context-guard/release-sources/`, verifies the tag commit and project version, and
-previews the installer before applying. Installer conflicts stop the upgrade.
+checks the installer plan for conflicts before changing the kit or runtime files.
 The update refreshes script-installed runtimes in the active profiles. For a separate
 Claude profile, run the staged checkout's regular install command with its
 `CLAUDE_CONFIG_DIR` to refresh its runtime files. Marketplace plugins use their host's
 update mechanism. Open a new session to load the updated hooks.
 
 Release discovery runs only on the CLI. An unavailable or rate-limited GitHub API
-stops the command before installation. If an install itself is interrupted, consult
-`status` and rerun `install` from the staged checkout for the affected runtimes.
-Older staged checkouts are retained so the recorded source and manual rollback remain
-available.
+stops the command before installation. If installation is interrupted or blocked by a conflict, `update` reports the
+pending runtimes. Fix the reported conflict if present, then rerun `update --apply`
+with the same active profiles. It uses the verified local checkout and skips any
+runtime uninstalled in the meantime. Older staged checkouts remain available for
+manual rollback.
 
 ## Releases
 
