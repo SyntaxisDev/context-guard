@@ -459,7 +459,6 @@ What this establishes and what it does not:
 - A repository administrator can change rulesets, environments and Actions settings, and so weaken
   these controls; the controls protect against mistakes and other actors, not against the
   administrator.
-- The attested pipeline and the configuration below have not yet been accepted by a live release.
 
 ### Operator actions
 

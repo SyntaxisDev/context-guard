@@ -45,14 +45,17 @@ rules; it is not shipped to users.
 The intended technical debt framework weighs consequences (impact, recurring interest,
 propagation, exposure, repair and opportunity cost) rather than numerical scores, and makes
 deferral a recorded decision with a reconsideration trigger. Debt does not automatically expand
-a task's scope, and a convention that spreads debt is corrected at its source. context-guard has
-no deferred-work register yet; handoffs serve as the interim record. `AGENTS.md` and the
+a task's scope, and a convention that spreads debt is corrected at its source. GitHub issues are
+context-guard's deferred-work register and GitHub milestones track active
+[milestones](#milestones). Handoffs carry session continuity, and `AGENTS.md` and the
 architecture documents are not backlogs.
 
 ### Engineering capabilities
 
 Capabilities are responsibilities, not one skill each and not mandatory stages for every
-task. They use the existing skill format: triggers and hard rules first, loaded on demand
+task, and they work without delegation or specialized agent identities; native roles and
+execution configurations remain only where a capability justifies them. They use the existing
+skill format: triggers and hard rules first, loaded on demand
 rather than growing the always-loaded policy, and within the 8,000-byte shipped skill limit
 that the render tests enforce. Investigation and testing review procedures come first; the
 others follow observed need. Behavioural
@@ -61,20 +64,52 @@ that can answer it.
 
 ## Independent and modular adoption
 
-The intent is that users can adopt the context infrastructure alone, the complete stack, or
-individual principles, skills and references. Portable content should stay useful without
-hooks wherever its responsibilities allow.
+Accepted direction: one source repository delivers engineering, orchestration and continuity
+capabilities that users adopt independently or together. Engineering principles and reusable
+knowledge have one authoritative source in `content/`, and context-guard's own contributor
+guidance consumes it. Portable content stays useful without hooks, delegation or role agents
+wherever its responsibilities allow.
 
 Today, infrastructure and orchestration ship together for each runtime. Modularity is partial:
 configuration toggles such as `handoff_list`, `handoff_access` and the runner, and Codex and
 Genie plugins that work without their optional role agents and handoff access. Content packs, per-pack policy composition and
-pack selection are not implemented. They are built when real shipped content and adoption needs
-justify them, not to realize the layer table. Every pack combination multiplies the
-five-runtime verification matrix, so packs must earn that cost.
+pack selection are not implemented. Their boundaries follow capabilities that actually ship, not
+the layer table, and every pack combination multiplies the five-runtime verification matrix, so
+packs must earn that cost.
 
 Runtime-specific mechanisms stay in adapters, and shared meaning stays in `content/` and `core/`
-([runtime parity](../AGENTS.md#runtime-parity)). Personal and organizational instructions and
-authorization boundaries belong to the user. context-guard grants no authority.
+([runtime parity](../AGENTS.md#runtime-parity)). Personal and organizational instructions,
+policies and standing authorizations belong to the user. context-guard grants no authority.
+
+## Static guidance and dynamic runtime
+
+Accepted direction, not yet implemented:
+
+- Static engineering and orchestration guidance reaches agents through each runtime's native
+  instruction mechanism: an owned drop-in file where the runtime supports one, otherwise a small,
+  reversible integration with a user-owned instruction file. The native entry stays concise and
+  refers to managed resources installed under `~/.context-guard`, which the agent reads when the
+  guidance applies, rather than inlining all of them.
+- Skills are discovered and invoked natively.
+- Hooks deliver dynamic information and lifecycle events: context warnings and the
+  pre-compaction block, handoff listing and recovery, update notices, and subagent tracking and
+  result delivery.
+- Installation preserves user-owned files, valuable user state and security boundaries, and
+  remains reversible.
+
+Today, Claude Code and Cursor script installs and the Cursor plugin already deliver their policy
+as a static rules file; every other installation injects it from a session-start hook, and no installation delivers
+engineering guidance. Plugin-only installations on Claude Code, Codex and Genie cannot ship
+instruction files, so their static delivery path is open.
+
+Native delivery, model retrieval of a referenced file and behavioural application are separate
+guarantees. Isolated verification against a mock model endpoint observed static instructions
+delivered to the primary agent and re-injected after automatic compaction on Codex, Genie and
+Copilot CLI, and found that none of the three expands absolute `@` imports, which Claude Code
+documents. An explicit instruction
+to read a referenced file works on every runtime but depends on the model following it. Delivery
+to subagents differs by runtime and agent type. That verification tooling is not part of this
+repository.
 
 ## Evidence-driven evolution of guidance
 
@@ -109,26 +144,36 @@ states; validate at the boundary that owns each guarantee.
 - Releases need a version that changes whenever shipped content changes, traceability to a clean
   revision, and a supported update path for each runtime, preferring runtime-native mechanisms
   over a custom updater. Updates happen only with the user's consent and preserve settings,
-  handoffs and user edits. A single version source with a versioning policy, consistent package
-  metadata, build identity (commit and clean or dirty state) in every package and kit install,
-  release automation (release intent in Conventional Commits pull request titles, Release Please
-  release pull requests, checked publication of clean, reproducible builds) and update notices for the script-installed
-  kit exist ([distribution.md](distribution.md#releases),
-  [architecture.md](architecture.md#install-engine)), and a generator that turns the release assets
-  into one combined marketplace tree for a `marketplace` branch. No release has been published; that
-  branch is not yet published automatically; release signing and attestation are not implemented; and native
-  update discovery and documented plugin update and recovery paths for every runtime do not exist
-  yet. They are the next prerequisite before shipping new engineering content.
+  handoffs and user edits. Releases are published from `main` through Release Please and an
+  attested release workflow, and the `marketplace` branch is generated from the release assets
+  ([distribution.md](distribution.md#releases)). Script installs whose source is a GitHub checkout
+  check for and apply published releases with the kit's `update` command
+  ([distribution.md](distribution.md#updating-script-installs-from-a-published-release)). Plugins
+  use their host's marketplace update first, then the runtime-specific steps on the runtime pages,
+  such as a restart, a role-agent reinstall or a hook review; the Cursor flow is unverified
+  ([distribution.md](distribution.md#marketplace-branch)).
+- A release delivers something users can install and use. Shipped content that no installation
+  delivers yet waits for the increment that does.
 
-## Strategic priorities
+## Milestones
 
-Intended direction in priority order; none of it is implemented, and it is not a schedule or
-implementation plan:
+Product outcomes in intended order. They are not pull request boundaries or a schedule; active
+milestones and their work are tracked as GitHub milestones and issues.
 
-1. Release identity and the update lifecycle for all five runtimes.
-2. Engineering foundations shipped from established principles, with the technical debt reference
-   and an owner for deferred work.
-3. Investigation and testing review capabilities, validated on real work; further capabilities,
-   including agent guidance review, as evidence warrants.
-4. Modular distribution, as content and adoption needs become concrete.
-5. Behavioural evaluation and resource accounting, when a concrete question justifies the cost.
+1. **Authoritative engineering foundations.** The engineering principles and project foundations
+   live in `content/`, and context-guard's contributor guidance reads them directly.
+2. **Independently adoptable engineering foundations.** Users install them through managed
+   native integration, without hooks or delegation.
+3. **Engineering capabilities.** Cohesive procedures derived from established engineering practice
+   and observed engineering outcomes, starting with investigation and testing review.
+4. **Static orchestration guidance.** Orchestration policy moves to native static delivery; hooks
+   keep only dynamic information and lifecycle events.
+5. **Task-driven orchestration.** Delegation is driven by the task and the shared engineering
+   knowledge rather than fixed agent identities.
+6. **A sustainable engineering stack.** Technical debt and deferred-work management, agent
+   guidance review and the continuity lifecycle.
+7. **Public product readiness.** Reliable installation, documentation, examples and demonstrated
+   outcomes.
+
+Behavioural evaluation and resource accounting wait for a concrete question that justifies their
+cost.
