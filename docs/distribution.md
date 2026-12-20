@@ -399,8 +399,9 @@ checks, so only an archive verified as above carries these guarantees.
 ### Recovery
 
 The marketplace planning rules, atomic push and retry behaviour are verified locally against scratch
-git repositories (`tests/test_publish_marketplace.py`). Everything else below is operational guidance
-that no live release has exercised yet.
+git repositories (`tests/test_publish_marketplace.py`). A manual `marketplace.yml` run for an already
+published release has completed live as a no-op. The other paths below are operational guidance that
+no live release has exercised yet.
 
 - **`ci`, `attest` or `publish` failed:** re-run the failed jobs of the same workflow run. They
   rebuild the same commit to the same bytes, and the draft checks accept a draft that already holds
