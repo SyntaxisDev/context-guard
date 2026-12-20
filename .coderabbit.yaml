@@ -16,12 +16,12 @@ reviews:
     - path: "**"
       instructions: |
         Prioritise consistency with the project's documented practices, architecture and
-        established patterns. Consult AGENTS.md, docs/principles.md, docs/architecture.md,
+        established patterns. Consult AGENTS.md, content/engineering/*.md, docs/architecture.md,
         docs/conformance.md, docs/feature-registry.md and the docs/<runtime>.md page for any
         adapter touched. Review responsibility placement, state ownership, lifecycle handling,
         interfaces and tests, not just whether the changed code works in isolation. Flag changes
         that bypass existing abstractions, duplicate responsibilities or introduce competing
-        patterns. Weigh tradeoffs by the priority order in docs/principles.md (correct, safe,
+        patterns. Weigh tradeoffs by the priority order in content/engineering/good-code.md (correct, safe,
         minimal, clear, focused, predictable, verifiable, composable, observable, efficient) and
         flag speculative abstractions, safeguards or tests that no requirement or meaningful risk
         justifies. Recommend the smallest change that fits the existing architecture, citing the
@@ -138,7 +138,7 @@ knowledge_base:
     enabled: true
     filePatterns:
       - "AGENTS.md"
-      - "docs/principles.md"
+      - "content/engineering/*.md"
       - "docs/architecture.md"
 chat:
   auto_reply: true

@@ -6,6 +6,7 @@ Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 
 ```text
 content/   policy, roles.json + role bodies, skills, defaults.json   (what users receive)
+           engineering/ principles and project foundations           (packaged, not yet installed)
 core/      config, observation, policy, compose, handoffs, state, events,     (runtime-neutral logic)
            render, install, install_spec, kit, package, deadline, processes, runner/
 adapters/<runtime>/  hooks.py, mapping.py, config.json, runner.py, tests/
