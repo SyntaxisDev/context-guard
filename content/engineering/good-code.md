@@ -4,10 +4,8 @@ Good code reliably fulfills its purpose while minimizing the complexity of
 understanding, changing, and operating it.
 
 Apply these principles when designing, implementing, refactoring, and reviewing
-context-guard. The order expresses priorities for tradeoffs, not independent
-checkboxes or an inflexible algorithm. `AGENTS.md` states the concrete project rules
-that apply them; Ruff and `tests/test_architecture.py`
-enforce the mechanical ones.
+code. The order expresses priorities for tradeoffs, not independent checkboxes
+or an inflexible algorithm.
 
 ## Priority order
 

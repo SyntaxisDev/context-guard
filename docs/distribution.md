@@ -443,8 +443,9 @@ environment, require an approving review on pull requests to `main`, and conside
 `.github/`, `content/`, the release configuration and `pyproject.toml`, so one person cannot both
 change and release the workflow or the shipped instructions.
 
-Shipped agent instructions are product content: `content/` (policies, roles, skills and principles)
-is rendered into every package and installed into users' agent runtimes. A change to it is
+Shipped agent instructions are product content: `content/` (policies, roles, skills and engineering
+principles) is included in every package and kit, and its policies, roles and skills are installed
+into users' agent runtimes. A change to it is
 classified as shipped by the release-intent check, reaches `main` only through a pull request with
 the required checks, gets a CodeRabbit path instruction that flags text broadening agent authority,
 weakening safeguards or authorization rules, or instructing exfiltration or credential use, and

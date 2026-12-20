@@ -3,8 +3,9 @@
 This page states what context-guard is for, what it currently provides, and the principles
 that guide its evolution. It separates implemented capabilities from intended direction.
 Current behaviour is specified in [architecture.md](architecture.md), the runtime pages and
-[distribution.md](distribution.md); contributor rules are in [AGENTS.md](../AGENTS.md) and
-[principles.md](principles.md). This page does not repeat them and is not a backlog.
+[distribution.md](distribution.md); contributor rules are in [AGENTS.md](../AGENTS.md) and the
+engineering foundations in [content/engineering](../content/engineering/). This page does not
+repeat them and is not a backlog.
 
 ## Purpose
 
@@ -30,15 +31,16 @@ The layers below describe responsibilities, not a directory or package structure
 | --- | --- | --- |
 | Context infrastructure | Context warnings and the pre-compaction block, handoffs, session context and recovery, subagent tracking and result delivery, runtime adapters and the optional runner. | Implemented for all five runtimes, with gaps declared in the [feature registry](feature-registry.md). |
 | Orchestration | Delegation policy, roles with capabilities and model tiers, briefs, isolation, recovery, and the orchestrator's ownership of integration and the final result. | Implemented as the shipped policy, roles and the `delegation` and `handoff` skills. |
-| Engineering foundations | Principles for code, testing and documentation; project foundations; a technical debt decision framework. | Intended. The repository holds only the code principles, as contributor guidance (`docs/principles.md`); nothing ships to users. |
+| Engineering foundations | Principles for code, testing and documentation; project foundations; a technical debt decision framework. | Partly implemented. The code, testing and documentation principles and the project foundations are authoritative in `content/engineering/` and read by contributor guidance; packages include them, but no installation delivers them to users yet. The technical debt framework is intended. |
 | Engineering capabilities | Reusable procedures for investigation, testing review, architecture and documentation review, planning, implementation, review and integration, deferred work, and agent guidance review. | Intended. The `delegation` skill's modes and the shipped roles cover how such work is dispatched; no standalone engineering procedure ships. |
 
 ### Engineering foundations
 
-Shipped foundations are intended to be refined from established principles, not written as a
-new manifesto. The priority order in [principles.md](principles.md) and its proportionality
-rules stay. Contributor guidance for developing context-guard stays distinct
-from guidance shipped to users, even where the two share principles.
+The shipped foundations are established principles, not a new manifesto, and change only through
+the review that applies to all shipped content. The priority order in
+[good-code.md](../content/engineering/good-code.md) and its proportionality rules stay.
+context-guard's contributor guidance reads these files directly and adds only project-specific
+rules; it is not shipped to users.
 
 The intended technical debt framework weighs consequences (impact, recurring interest,
 propagation, exposure, repair and opportunity cost) rather than numerical scores, and makes
