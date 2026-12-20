@@ -306,7 +306,8 @@ class WorkspaceFieldTests(StoreFixture):
         self.assertNotIn("workspace missing", text)
 
     def test_list_marker_and_header_field_shapes_still_parse(self) -> None:
-        self.assertEqual(self.entry(f"- Workspace: {self.workspace}/").workspace, str(self.workspace))
+        for marker in ("-", "*", "+", "1.", "12)"):
+            self.assertEqual(self.entry(f"{marker} Workspace: {self.workspace}/").workspace, str(self.workspace))
         shaped = self.entry(f"Status: open · Workspace: {self.workspace}")
         self.assertEqual((shaped.status, shaped.workspace), ("open", str(self.workspace)))
 
