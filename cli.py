@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""context-guard install|uninstall|doctor|status|package for Cursor, Codex, Genie and Claude Code.
+"""context-guard install|uninstall|doctor|status|package|update for Cursor, Codex, Genie and Claude Code.
 
 Exit codes: 0 success, 1 conflicts were skipped or doctor found problems, 2 the command
 could not run (bad arguments, missing adapter mapping, no usable interpreter, I/O error).
@@ -13,7 +13,10 @@ import datetime as dt
 import importlib
 import json
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -21,13 +24,13 @@ from types import ModuleType
 from typing import TextIO
 
 from adapters.registry import discover
-from core import build_info, config, events, install, kit, package
+from core import build_info, config, events, install, kit, package, releases
 from core.install_spec import InstallSpec
-from core.state import read_json
+from core.state import file_lock, read_json
 
 ROOT = Path(__file__).resolve().parent
 RUNTIMES = tuple(discover())
-COMMANDS = ("install", "uninstall", "doctor", "status", "package")
+COMMANDS = ("install", "uninstall", "doctor", "status", "package", "update")
 EXIT_OK, EXIT_ISSUES, EXIT_ERROR = 0, 1, 2
 
 
@@ -747,8 +750,68 @@ def cmd_package(ctx: Context, runtimes: tuple[str, ...], args: argparse.Namespac
     return EXIT_OK
 
 
+def update_install(ctx: Context, release: releases.Release) -> int:
+    """Stage a release and use its installer for the active script installations.
+
+    Args:
+        ctx: The command context.
+        release: The newer stable release.
+
+    Returns:
+        The installer exit code.
+
+    Raises:
+        CliError: No script installs are active or the installer could not finish.
+    """
+    runtimes = [runtime for runtime in RUNTIMES if ctx.manifest(runtime)]
+    if not runtimes:
+        msg = "no script-installed runtimes in the active profiles"
+        raise CliError(msg)
+    cache = ctx.kit.parent / "release-sources"
+    source = Path(tempfile.mkdtemp(prefix=f"{release.tag}-", dir=cache))
+    retained = False
+    try:
+        releases.stage(release, source)
+        argv = kit.update_argv(ctx.home, source, runtimes)
+        preview = subprocess.run([*argv, "--dry-run"], timeout=kit.TOOL_SECONDS, check=False)  # noqa: S603
+        if preview.returncode:
+            return preview.returncode
+        retained = True  # A partial install may already record this path for recovery.
+        return subprocess.run(argv, timeout=kit.TOOL_SECONDS, check=False).returncode  # noqa: S603
+    except subprocess.TimeoutExpired as exc:
+        msg = "release installer timed out; inspect status and rerun install from the staged checkout if needed"
+        raise CliError(msg) from exc
+    finally:
+        if not retained:
+            shutil.rmtree(source)
+
+
+def cmd_update(ctx: Context, *, apply: bool) -> int:
+    """Check for a newer published release and install it only when requested.
+
+    Args:
+        ctx: The command context.
+        apply: Whether to stage and install the new release.
+
+    Returns:
+        The command's exit code.
+    """
+    if apply:
+        with file_lock(ctx.kit.parent / "release-sources" / "update.lock"):
+            release = releases.available(ctx.manifest(kit.KIT_RUNTIME))
+            if release:
+                return update_install(ctx, release)
+    else:
+        release = releases.available(ctx.manifest(kit.KIT_RUNTIME))
+        if release:
+            ctx.say(f"Context Guard {release.tag} is available. Run update --apply to install it.")
+            return EXIT_OK
+    ctx.say("No newer stable Context Guard release is available.")
+    return EXIT_OK
+
+
 def dispatch(ctx: Context, runtimes: tuple[str, ...], args: argparse.Namespace) -> int:
-    """Run the requested command; every command but package applies `--set` to the user config first.
+    """Run the requested command with its supported settings and flags.
 
     Args:
         ctx: The command context.
@@ -757,7 +820,18 @@ def dispatch(ctx: Context, runtimes: tuple[str, ...], args: argparse.Namespace) 
 
     Returns:
         The command's exit code.
+
+    Raises:
+        CliError: The command does not accept a supplied flag.
     """
+    if args.command == "update":
+        if args.runtime or args.force or args.settings or args.out or args.marketplace or args.source_revision:
+            msg = "update accepts --home, --apply and --dry-run"
+            raise CliError(msg)
+        return cmd_update(ctx, apply=args.apply and not args.dry_run)
+    if args.apply:
+        msg = "--apply is only supported by update"
+        raise CliError(msg)
     if args.command == "package":
         return cmd_package(ctx, runtimes, args)
     if args.settings:
@@ -781,12 +855,13 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("command", choices=COMMANDS)
     result.add_argument(
         "--runtime",
-        required=True,
+        default=[],
         action="append",
         choices=(*RUNTIMES, "all"),
         help="repeatable; all selects every runtime",
     )
     result.add_argument("--home", type=Path, default=Path.home(), help="home directory to install into")
+    result.add_argument("--apply", action="store_true", help="update: install the newer published release")
     result.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
     result.add_argument("--force", action="store_true", help="replace conflicting files, keeping backups")
     result.add_argument(
@@ -828,14 +903,17 @@ def main(
     Returns:
         EXIT_OK, EXIT_ISSUES or EXIT_ERROR.
     """
-    args = parser().parse_args(argv)
+    arguments = parser()
+    args = arguments.parse_args(argv)
+    if args.command != "update" and not args.runtime:
+        arguments.error("the following arguments are required: --runtime")
     ctx = Context(
         args.home.expanduser().absolute(), source, toolchain or kit.Toolchain(), load_mapping, out or sys.stdout
     )
     runtimes = RUNTIMES if "all" in args.runtime else tuple(dict.fromkeys(args.runtime))
     try:
         return dispatch(ctx, runtimes, args)
-    except (CliError, kit.ToolchainError, OSError) as exc:
+    except (CliError, kit.ToolchainError, releases.ReleaseError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR
 

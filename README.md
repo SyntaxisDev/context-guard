@@ -77,10 +77,14 @@ per workspace through an explicit helper; [the Copilot contract](docs/copilot.md
 
 ### Updating
 
-The kit is a copy: rerun `install` from the repository to update. At session start the hook
-tells you when the checkout has a newer commit, and `status`/`doctor` report it. Set
-`--set kit_check.auto_update=true` to update in the background. Details are in the Kit
-section of [docs/architecture.md](docs/architecture.md#install-engine).
+For a script install from GitHub, check for a published release with
+`~/.context-guard/kit/.venv/bin/python ~/.context-guard/kit/cli.py update`. Add
+`--apply` to install it. See [script release updates](docs/distribution.md#updating-script-installs-from-a-published-release).
+
+For updates from a local checkout, rerun `install` from that checkout. The session-start
+notice and `status`/`doctor` report when the checkout has a newer commit. Set
+`--set kit_check.auto_update=true` to reinstall from that checkout in the background.
+See the Kit section of [docs/architecture.md](docs/architecture.md#install-engine).
 
 ### Plugins from GitHub Releases
 
