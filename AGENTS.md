@@ -15,8 +15,8 @@ that context-guard ships:
 - [Good documentation](content/engineering/good-documentation.md): documentation.
 - [Project foundations](content/engineering/project-foundations.md): tooling and automated enforcement.
 
-These files are the single source for contributors and users alike, so a change to them is a change
-to shipped content. The sections below are the concrete rules that apply them here; they win where
+These files are the single source of the engineering foundations context-guard ships, so a change to
+them is a change to shipped content. The sections below are the concrete rules that apply them here; they win where
 they are more specific. Ruff and `tests/test_architecture.py` enforce the mechanical ones.
 
 ## Runtime parity
