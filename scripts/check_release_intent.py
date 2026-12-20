@@ -40,8 +40,10 @@ RELEASE_AS = re.compile(r"^release-as:\s*v?(\S+)", re.MULTILINE | re.IGNORECASE)
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 HEADING = re.compile(r"^[ \t]*#{1,6}(?:[ \t].*)?$", re.MULTILINE)
 # CodeRabbit writes its generated sections between paired markers of one kind; that text is not the author's.
+# A section never spans another start marker, so author text after an unpaired start is kept.
+CODERABBIT_START = r"<!-- This is an auto-generated comment: "
 CODERABBIT_BLOCK = re.compile(
-    r"<!-- This is an auto-generated comment: ([^>]*?) by coderabbit\.ai -->.*?"
+    rf"{CODERABBIT_START}([^>]*?) by coderabbit\.ai -->(?:(?!{CODERABBIT_START}).)*?"
     r"<!-- end of auto-generated comment: \1 by coderabbit\.ai -->",
     re.DOTALL,
 )

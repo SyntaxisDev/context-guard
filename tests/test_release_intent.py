@@ -150,6 +150,11 @@ class DescriptionTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertEqual(intent.description_problems(body), [])
 
+    def test_an_unpaired_start_marker_does_not_hide_author_text_before_a_generated_block(self) -> None:
+        unpaired = "<!-- This is an auto-generated comment: release notes by coderabbit.ai -->\n"
+        self.assertEqual(intent.description_problems(unpaired + "Bound the note.\n" + CODERABBIT_SUMMARY), [])
+        self.assertNotEqual(intent.description_problems(TEMPLATE.read_text() + unpaired + CODERABBIT_SUMMARY), [])
+
     def test_the_template_declares_no_release_metadata(self) -> None:
         text = TEMPLATE.read_text()
         self.assertEqual(intent.release_as(text), set())
