@@ -128,8 +128,8 @@ round-trip byte for byte; dry runs write nothing. If the configured store change
 previous grant before installing the new one; uninstall uses the recorded original directory.
 
 The helper honours `handoff_access.enabled`. With `false`, `install` adds nothing, retires an
-unedited grant its manifest owns for that workspace, prints that the setting is false and how to
-enable it (including the `runtimes.copilot` override and the environment override, which take
+unedited grant its manifest owns for that workspace, prints that the setting is false, whether an owned grant was retired (or would be, on a dry run)
+and how to enable it (including the `runtimes.copilot` override and the environment override, which take
 precedence over the top-level setting), and exits 0 like the other runtimes' access helpers; if
 retiring the grant reports a conflict, such as a malformed `allowed_directories`, it exits 1 and
 keeps ownership for a retry. `uninstall` works whatever the setting.
