@@ -37,7 +37,7 @@ MANIFEST_NAME = "install-manifest.json"
 BACKUPS_DIR = "backups"
 OFFERS_DIR = "offers"
 DIFF_LINES = 40
-WRITE, REMOVE, REMOVE_TREE = "write", "remove", "remove-tree"
+WRITE, REMOVE, REMOVE_TREE, MKDIR = "write", "remove", "remove-tree", "mkdir"
 SECTIONS = ("files", "merges", "edits")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 # Build identity fields a kit manifest records (core.build_info); null means unknown.
@@ -94,7 +94,7 @@ class Change:
     """One planned file system change.
 
     Attributes:
-        kind: WRITE, REMOVE or REMOVE_TREE.
+        kind: WRITE, REMOVE, REMOVE_TREE or MKDIR.
         path: The path changed.
         text: The full new text for WRITE, None otherwise.
         reason: Why the change is planned, shown in the report.
@@ -508,6 +508,12 @@ class InstallPlanner(Planner):
         """
         return str(path) not in self.known and stale_kit_output(current, self.spec.kit_signatures.get(path, ()))
 
+    def directories(self) -> None:
+        """Plan creation of each missing directory the spec needs; uninstall never removes them."""
+        for path in self.spec.directories:
+            if not path.is_dir():
+                self.change(MKDIR, path, reason="directory", backup=False)
+
     def files(self) -> None:
         """Plan every owned file: write missing, owned or stale ones; others conflict unless forced."""
         for path, text in self.spec.files.items():
@@ -589,7 +595,7 @@ class InstallPlanner(Planner):
             self.record("edits", item.path, new, created=text is None)
 
     def record(self, section: str, path: Path, text: str, *, created: bool, original: str | None = None) -> None:
-        """Record a merge or edit result; an earlier entry's `created` and `original` win.
+        """Record a merge or edit result; an earlier entry's `created` and `original` (including its absence) win.
 
         Args:
             section: "merges" or "edits".
@@ -600,7 +606,7 @@ class InstallPlanner(Planner):
         """
         previous = self.manifest.get(section, {}).get(str(path), {})
         entry = {"sha": digest(text), "created": previous.get("created", created)}
-        original = previous.get("original", original)
+        original = previous.get("original") if previous else original
         self.recorded[section][str(path)] = entry | ({"original": original} if original is not None else {})
 
 
@@ -617,6 +623,7 @@ def plan(spec: InstallSpec, manifest: dict, *, force: bool = False, extra: dict 
         The plan, with its conflicts left out of the changes.
     """
     planner = InstallPlanner(spec, manifest, force=force)
+    planner.directories()
     planner.files()
     planner.stale_files()
     planner.merges()
@@ -913,7 +920,9 @@ def apply_change(change: Change, backup: Backup) -> list[str]:
         change.path.parent.mkdir(parents=True, exist_ok=True)
         replace_text(change.path, change.text)
         return created
-    if change.kind == REMOVE_TREE:
+    if change.kind == MKDIR:
+        change.path.mkdir(parents=True, exist_ok=True)
+    elif change.kind == REMOVE_TREE:
         shutil.rmtree(change.path)
     else:
         change.path.unlink(missing_ok=True)
@@ -950,8 +959,48 @@ def record_manifest(plan: Plan, manifest_file: Path, created: list[str]) -> None
         write_json(manifest_file, manifest)
 
 
+def claim_before_applying(plan: Plan, manifest_file: Path) -> list[str]:
+    """Record ownership of newly merged or edited files before any change is applied.
+
+    A merge or edit alters a file the user owns. If the apply stops before the final manifest is
+    written, a change nobody recorded can never be reversed, and a retry would take it for the
+    user's own. A path the manifest already holds keeps its record, gaining only keys it lacks (such
+    as a grant a disabled install had retired); the final write replaces the record.
+
+    Args:
+        plan: The plan about to be applied.
+        manifest_file: The runtime's manifest file.
+
+    Returns:
+        The directories this write created for the manifest, to be recorded with the final manifest.
+    """
+    if plan.manifest is None:
+        return []
+    previous = read_manifest(manifest_file)
+    claimed: dict[str, dict] = {}
+    for section in ("merges", "edits"):
+        held = previous.get(section, {})
+        entries = {}
+        for path, entry in plan.manifest.get(section, {}).items():
+            added = {key: value for key, value in entry.items() if key not in held.get(path, {})}
+            if added:
+                entries[path] = {**held.get(path, {}), **added}
+        claimed[section] = entries
+    if not any(claimed.values()):
+        return []
+    parents = missing_parents(manifest_file)
+    pending = {**previous, "runtime": plan.runtime, "dirs": sorted(set(previous.get("dirs", [])) | set(parents))}
+    for section, entries in claimed.items():
+        pending[section] = {**previous.get(section, {}), **entries}
+    write_json(manifest_file, pending)
+    return parents
+
+
 def apply(plan: Plan, manifest_file: Path, backup_directory: Path) -> None:
     """Apply a plan (never call this for dry runs); conflicts were already left out of it.
+
+    New merge and edit ownership is recorded before the first change, so an interrupted apply
+    leaves every change it made revocable.
 
     Args:
         plan: The plan.
@@ -959,7 +1008,7 @@ def apply(plan: Plan, manifest_file: Path, backup_directory: Path) -> None:
         backup_directory: Where replaced and removed paths are backed up.
     """
     backup = Backup(backup_directory, plan.runtime)
-    created = []
+    created = claim_before_applying(plan, manifest_file)
     for change in plan.changes:
         created += apply_change(change, backup)
     record_manifest(plan, manifest_file, created)
@@ -978,7 +1027,7 @@ def describe(plan: Plan, *, dry_run: bool) -> list[str]:
     """
     prefix = f"[{plan.runtime}]"
     verb = "would " if dry_run else ""
-    labels = {WRITE: "write", REMOVE: "remove", REMOVE_TREE: "remove directory"}
+    labels = {WRITE: "write", REMOVE: "remove", REMOVE_TREE: "remove directory", MKDIR: "create directory"}
     lines = [
         f"{prefix} {verb}{labels[c.kind]} {c.path} ({c.reason})" + (f"\n{c.diff}" if c.diff else "")
         for c in plan.changes
@@ -1087,4 +1136,5 @@ def doctor(spec: InstallSpec, manifest: dict, kit: Path, python: Path) -> list[s
     """
     if not manifest:
         return ["not installed"]
-    return file_problems(spec, manifest) + change_problems(spec) + hook_problems(spec, kit, python)
+    missing = [f"missing directory {path}" for path in spec.directories if not path.is_dir()]
+    return file_problems(spec, manifest) + change_problems(spec) + hook_problems(spec, kit, python) + missing

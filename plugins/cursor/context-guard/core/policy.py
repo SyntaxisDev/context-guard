@@ -39,6 +39,12 @@ BUDGET_MESSAGE = (
     "a few steps away."
 )
 NO_FALSE_CLAIM = "Never say the handoff is updated unless you wrote it in this turn."
+SAVED_TARGET = "the handoff file {path} (keep this saved path; never start a second file for this task)"
+FIRST_SAVE_TARGET = (
+    "a new handoff file {directory}/<task-slug>-{suffix}.md, where <task-slug> is 3–6 lowercase hyphenated words "
+    "you choose to describe the task, not words copied from the opening prompt; keep this directory and the "
+    "suffix {suffix} exactly, use {fallback} if the subject is unclear, and reuse the saved path afterwards"
+)
 
 
 @dataclass(frozen=True)
@@ -137,7 +143,26 @@ def k(tokens: int) -> int:
     return tokens // 1000
 
 
-def note_message(tier: str, tokens: int, limits: Thresholds, window: int | None, path: str) -> str:
+def handoff_target(path: str, *, first_save: bool) -> str:
+    """Describe where the handoff goes: the saved file, or the first-save naming rule for a new one.
+
+    Args:
+        path: The session's saved or neutral provisional handoff path.
+        first_save: Whether `path` is the unsaved neutral provisional path.
+
+    Returns:
+        For a first save, the `<task-slug>-<suffix>.md` pattern in the path's directory with the neutral
+        fallback name; otherwise the saved path with the reuse rule.
+    """
+    match = handoffs.IDENTITY_SUFFIX.search(path)
+    if not first_save or match is None:
+        return SAVED_TARGET.format(path=path)
+    suffix = match[1]
+    fallback = f"{handoffs.NEUTRAL_STEM}-{suffix}.md"
+    return FIRST_SAVE_TARGET.format(directory=Path(path).parent, suffix=suffix, fallback=fallback)
+
+
+def note_message(tier: str, tokens: int, limits: Thresholds, window: int | None, target: str) -> str:
     """Render the context note for the note or firm tier.
 
     Args:
@@ -145,7 +170,7 @@ def note_message(tier: str, tokens: int, limits: Thresholds, window: int | None,
         tokens: Estimated live context tokens.
         limits: The session's tier levels; the firm note names the block level.
         window: The model's context window in tokens, or None when unknown.
-        path: The session's handoff file.
+        target: Where to write the handoff, from `handoff_target`.
 
     Returns:
         The note for the model.
@@ -153,13 +178,13 @@ def note_message(tier: str, tokens: int, limits: Thresholds, window: int | None,
     size = f"~{k(tokens)}k tokens" + (f" of a {k(window)}k window" if window else "")
     if tier == "note":
         return (
-            f"Context check: estimated live context {size}. Update the handoff file {path} in this same turn "
+            f"Context check: estimated live context {size}. Write {target}, in this same turn "
             f"with a file-writing tool (handoff skill), then answer the user as if this note were not there: "
             f"do not mention the handoff or its path. {NO_FALSE_CLAIM}"
         )
     return (
-        f"Context check: estimated live context {size}; the chat blocks at ~{k(limits.block)}k. Update the "
-        f"handoff file {path} now, in this same turn, with a file-writing tool (handoff skill), then answer "
+        f"Context check: estimated live context {size}; the chat blocks at ~{k(limits.block)}k. Write "
+        f"{target}, now, in this same turn, with a file-writing tool (handoff skill), then answer "
         "the user and end with one short line suggesting a fresh chat, which picks the handoff up by itself; "
         f"do not name the path. {NO_FALSE_CLAIM} Chat length is never a reason to abandon the task."
     )
@@ -183,43 +208,40 @@ def block_message(tokens: int, limits: Thresholds, window: int | None) -> str:
     )
 
 
-def refresh_message(path: str, tokens: int, *, unwritten: bool = False) -> str:
+def refresh_message(target: str, tokens: int, *, unwritten: bool = False) -> str:
     """Render the bookkeeping follow-up that asks the model to write or update the handoff.
 
     Args:
-        path: The session's handoff file.
+        target: Where to write the handoff, from `handoff_target`.
         tokens: Estimated live context tokens.
         unwritten: Say that this turn's note or handoff request got no write.
 
     Returns:
         The follow-up message, starting with the bookkeeping prefix.
     """
-    lead = f"The handoff file was not modified this turn: {path}. " if unwritten else ""
+    lead = "The handoff was not written this turn. " if unwritten else ""
     return (
-        f"[context-guard] Estimated context ~{k(tokens)}k tokens. {lead}Write or update the handoff at {path} "
-        f"with a file-writing tool, using the handoff skill. {NO_FALSE_CLAIM} If this file does not exist, "
-        "choose a short descriptive 3–6-word task "
-        "slug from context for its first save (at most 40 slug characters), keeping this directory and the "
-        "exact identity suffix. Never copy the opening prompt; use task if unclear. Keep an existing "
-        "file's path. Write from what is already in context. Do not re-read files or re-run checks for "
-        "this. Keep it under ~40 lines, record the exact Workspace, and then end without reply text. "
-        "This is a bookkeeping continuation, not a new task."
+        f"[context-guard] Estimated context ~{k(tokens)}k tokens. {lead}Write {target}, with a file-writing "
+        f"tool, using the handoff skill. {NO_FALSE_CLAIM} Write from what is already in context. Do not "
+        "re-read files or re-run checks for this. Keep it under ~40 lines, record the exact Workspace, and "
+        "then end without reply text. This is a bookkeeping continuation, not a new task."
     )
 
 
-def handoff_path(obs: Observation, state: dict, ctx: Context) -> str:
-    """Return the session's handoff path, remembering it in the state once it is meaningful.
+def session_target(obs: Observation, state: dict, ctx: Context) -> str:
+    """Resolve the session's handoff path, remember it in the state and describe where to write.
 
     Args:
-        obs: The observation; its runtime and session id form the identity, its prompt the label.
+        obs: The observation; its runtime and session id form the identity.
         state: Session state, updated in place.
         ctx: Policy inputs.
 
     Returns:
-        The handoff file path.
+        The handoff target from `handoff_target`.
     """
     identity = obs.runtime + "\0" + obs.session_id
-    return handoffs.session_handoff_path(state, identity, ctx.handoff_dir, obs.prompt or "")
+    path = handoffs.session_handoff_path(state, identity, ctx.handoff_dir)
+    return handoff_target(path, first_save=handoffs.awaiting_first_save(path, identity, ctx.handoff_dir))
 
 
 def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
@@ -380,7 +402,7 @@ def fire_tier(obs: Observation, state: dict, ctx: Context, tier: str, limits: Th
         message = block_message(obs.tokens, limits, obs.window)
         return Decision(BLOCK, message, tier, [events.record("block", obs, tier)])
     state["asked_turn"] = state.get("turn", 0)
-    message = note_message(tier, obs.tokens, limits, obs.window, handoff_path(obs, state, ctx))
+    message = note_message(tier, obs.tokens, limits, obs.window, session_target(obs, state, ctx))
     return Decision(NOTE, message, tier, [events.record("note", obs, tier)])
 
 
@@ -393,7 +415,7 @@ def on_prompt(obs: Observation, state: dict, ctx: Context) -> Decision:
 
     Args:
         obs: A prompt observation.
-        state: Session state; advances the turn and captures the task label.
+        state: Session state; advances the turn.
         ctx: Policy inputs.
 
     Returns:
@@ -403,7 +425,6 @@ def on_prompt(obs: Observation, state: dict, ctx: Context) -> Decision:
     if prompt.startswith(handoffs.BOOKKEEPING_PREFIX):
         return Decision(PASS)
     state["turn"] = state.get("turn", 0) + 1
-    handoffs.capture_label(state, prompt)
     logged = [events.record("prompt", obs)]
     blocked = state.pop("blocked_prompt", None)
     if blocked is not None and blocked == prompt_digest(prompt):
@@ -479,7 +500,7 @@ def request_refresh(obs: Observation, state: dict, ctx: Context, *, unwritten: b
     Returns:
         A context decision carrying the bookkeeping follow-up.
     """
-    path = handoff_path(obs, state, ctx)
+    target = session_target(obs, state, ctx)
     state.update(
         pending_handoff_tokens=obs.tokens,
         handoff_requested_at=ctx.time(),
@@ -488,7 +509,7 @@ def request_refresh(obs: Observation, state: dict, ctx: Context, *, unwritten: b
     source = "unwritten" if unwritten else "refresh"
     return Decision(
         CONTEXT,
-        refresh_message(path, obs.tokens, unwritten=unwritten),
+        refresh_message(target, obs.tokens, unwritten=unwritten),
         events=[events.record("handoff_requested", obs, detail={"source": source})],
     )
 

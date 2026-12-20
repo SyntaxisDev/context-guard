@@ -6,6 +6,7 @@ Tool approval and hook trust remain separate native controls.
 
 import argparse
 import copy
+import json
 import os
 import sys
 from collections.abc import Mapping
@@ -128,14 +129,18 @@ def retire_grant(data: dict, baseline: dict, workspace: str, grant: str) -> dict
     return data
 
 
-def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str]) -> install.Plan:
+def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str], config: dict) -> install.Plan:
     """Plan access changes using independent profile and workspace ownership.
+
+    Uninstall, and install while `handoff_access.enabled` is false, retire only the grant
+    this workspace's manifest owns and add nothing.
 
     Args:
         command: Install or uninstall.
         home: Explicit user home holding configuration and manifests.
         workspace: Existing workspace directory.
         environ: Configuration and native profile overrides.
+        config: Loaded Copilot adapter configuration.
 
     Returns:
         A reversible installer plan without filesystem mutations.
@@ -149,15 +154,19 @@ def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str]) 
     path = root / PERMISSIONS_FILE
     manifest = install.read_manifest(install.manifest_path(home, identity))
     recorded = manifest.get("merges", {}).get(str(path), {}).get("directory")
-    if command == "uninstall" and isinstance(recorded, str):
+    enabled = config["handoff_access"]["enabled"]
+    retire = command == "uninstall" or not enabled
+    if retire and isinstance(recorded, str):
         grant = recorded
+    elif not enabled:
+        grant = str(config_mod.handoff_dir(config, home))
     else:
-        grant = str(directory(config_mod.handoff_dir(hooks.load_config(home, environ), home)))
+        grant = str(directory(config_mod.handoff_dir(config, home)))
         if recorded is not None and recorded != grant:
             msg = "Configured handoff directory changed; uninstall the previous workspace grant first"
             raise ValueError(msg)
     spec = InstallSpec(identity, json_merges=[access_merge(path, str(workspace), grant, manifest)])
-    if command == "uninstall":
+    if retire:
         return install.plan_uninstall(spec, manifest)
     result = install.plan(spec, manifest)
     if result.manifest and str(path) in result.manifest["merges"]:
@@ -165,8 +174,78 @@ def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str]) 
     return result
 
 
+def grant_listed(home: Path, workspace: Path, environ: Mapping[str, str]) -> bool:
+    """Report whether the grant this workspace's manifest owns is still in the native file.
+
+    Call before applying a plan, which may remove the file. Unreadable or malformed native
+    data counts as not listed; planning reports that as a conflict.
+
+    Args:
+        home: Explicit user home holding manifests.
+        workspace: Existing workspace directory.
+        environ: Native profile overrides.
+
+    Returns:
+        True when the recorded grant is in the workspace's allowed directories.
+    """
+    workspace = directory(workspace)
+    path = directory(mapping.copilot_home(home, environ)) / PERMISSIONS_FILE
+    identity = install.profile_name(mapping.install_identity(home, MANIFEST_RUNTIME, environ), workspace, home)
+    manifest = install.read_manifest(install.manifest_path(home, identity))
+    recorded = manifest.get("merges", {}).get(str(path), {}).get("directory")
+    try:
+        data = json.loads(path.read_text())
+        allowed = data["locations"][str(workspace)]["allowed_directories"]
+    except OSError, ValueError, KeyError, TypeError:
+        return False
+    return isinstance(recorded, str) and isinstance(allowed, list) and recorded in allowed
+
+
+def disabled_notice(home: Path, result: install.Plan, *, dry_run: bool, listed: bool) -> str:
+    """Explain that install added no grant because handoff access is disabled.
+
+    While disabled, a plan only ever retires the grant this workspace's manifest owns, so its
+    changes or conflicts are the evidence that such a record exists.
+
+    Args:
+        home: The user home whose configuration disabled the grant.
+        result: The disabled install plan.
+        dry_run: Whether the plan was only previewed.
+        listed: Whether the owned grant was in the native file before the plan applied.
+
+    Returns:
+        One line naming the setting, the state of any owned grant, the user configuration file and
+        the environment override.
+    """
+    retirement = ""
+    if result.conflicts:
+        retirement = " and the grant this helper owned could not be retired; fix the reported conflict and rerun"
+    elif result.changes and listed:
+        retirement = (
+            " and this plan would retire the grant this helper owned"
+            if dry_run
+            else " and the grant this helper owned was retired"
+        )
+    elif result.changes:
+        retirement = (
+            " and the grant this helper owned was already absent; its record would be cleared"
+            if dry_run
+            else " and the grant this helper owned was already absent; its record was cleared"
+        )
+    return (
+        f"context-guard: handoff_access.enabled is false, so no handoff directory grant was added{retirement}. "
+        "To grant it, set "
+        f'"handoff_access": {{"enabled": true}} in {config_mod.user_config_file(home)}, change or remove any '
+        '"runtimes": {"copilot": {"handoff_access": ...}} override there and unset '
+        "CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED if it is false, then rerun install."
+    )
+
+
 def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None, out: TextIO | None = None) -> int:
     """Run explicit workspace setup, printing plans and expected failures.
+
+    Install while `handoff_access.enabled` is false succeeds, adds no grant and prints how to
+    enable it.
 
     Args:
         argv: Command-line arguments; None reads process arguments.
@@ -185,13 +264,18 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     environment = os.environ if environ is None else environ
     try:
         home = directory(args.home)
-        result = plan(args.command, home, args.workspace, environment)
+        config = hooks.load_config(home, environment)
+        result = plan(args.command, home, args.workspace, environment, config)
+        listed = grant_listed(home, args.workspace, environment)
         if not args.dry_run:
             install.apply(result, install.manifest_path(home, result.runtime), install.backup_dir(home))
     except (ValueError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return 2
-    print("\n".join(install.describe(result, dry_run=args.dry_run)), file=out or sys.stdout)
+    lines = install.describe(result, dry_run=args.dry_run)
+    if args.command == "install" and not config["handoff_access"]["enabled"]:
+        lines.append(disabled_notice(home, result, dry_run=args.dry_run, listed=listed))
+    print("\n".join(lines), file=out or sys.stdout)
     return int(bool(result.conflicts))
 
 

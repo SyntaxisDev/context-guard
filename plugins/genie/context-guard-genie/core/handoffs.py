@@ -14,7 +14,6 @@ from core.compose import HANDOFF, PENDING, Group
 from core.config import expand_path
 from core.observation import READ, WRITE
 
-PLACEHOLDER_LABELS = {"new chat", "new conversation", "untitled", "untitled chat", "untitled conversation"}
 BOOKKEEPING_PREFIX = "[context-guard]"
 # Prompts a host injects to hand a subagent's report back (T3 Code, Claude Code). Nobody resends
 # them, so blocking one would drop the report.
@@ -30,6 +29,9 @@ HANDOFF_REQUEST = re.compile(
     re.IGNORECASE,
 )
 IDENTITY_SUFFIX = re.compile(r"-([0-9a-f]{16})\.md$")
+NEUTRAL_STEM = "task"
+WORKSPACE_FIELD = re.compile(r"(?:^|·)\s*(?:(?:[-*+]|\d+[.)])\s+)?[*_]*workspace:[*_]*\s*([^·]+)", re.IGNORECASE)
+PROJECT_FIELD = re.compile(r"(?:^|·)\s*project:\s*([^·]+)", re.IGNORECASE)
 SCRATCH_DIRS = ("", "Documents", "Desktop", "Downloads")
 FINAL_JOB_STATUSES = ("done", "failed", "timed out")
 MAX_PENDING_BYTES = 65536
@@ -41,30 +43,19 @@ COMMAND_WRAPPERS = {"sudo", "env", "command", "nohup", "time"}
 ENV_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 
 
-def task_slug(label: str) -> str:
-    """Turn a task label into a file name slug.
+def task_filename(identity: str) -> str:
+    """Render the neutral provisional file name for a chat identity.
+
+    The name never depends on prompt text; the model replaces the neutral stem at first save.
 
     Args:
-        label: Free-text task label.
-
-    Returns:
-        Lowercase hyphen-separated alphanumerics, at most 40 characters, or "task" when nothing is left.
-    """
-    return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")[:40].rstrip("-") or "task"
-
-
-def task_filename(label: str, identity: str) -> str:
-    """Render a provisional label and the caller's complete chat identity digest.
-
-    Args:
-        label: Task label for the slug.
         identity: The chat's complete identity; its digest is the file's identity suffix.
 
     Returns:
-        `<slug>-<16 hex digits>.md`.
+        `task-<16 hex digits>.md`.
     """
     suffix = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
-    return f"{task_slug(label)}-{suffix}.md"
+    return f"{NEUTRAL_STEM}-{suffix}.md"
 
 
 def saved_task_path(path: str) -> str:
@@ -100,45 +91,40 @@ def saved_task_path(path: str) -> str:
     return str(candidates[0]) if len(candidates) == 1 else path
 
 
-def capture_label(state: dict, label: str) -> str:
-    """Keep the first task label's slug, ignoring empty titles and bookkeeping turns.
+def session_handoff_path(state: dict, identity: str, directory: Path) -> str:
+    """Return the session's handoff path and remember it in the state.
+
+    A remembered path (the last handoff written) is kept while it, or the single file adopting its
+    identity suffix through `saved_task_path`, exists. Otherwise the session gets the neutral
+    provisional path, resolved the same way, so a semantic first save carrying the suffix is adopted.
 
     Args:
-        state: Session state; `handoff_label` is set once.
-        label: Candidate label, usually the prompt.
-
-    Returns:
-        The session's label slug, or empty when none has been captured.
-    """
-    label = label.strip()
-    if label and label.casefold() not in PLACEHOLDER_LABELS and not label.startswith(BOOKKEEPING_PREFIX):
-        state.setdefault("handoff_label", task_slug(label))
-    return state.get("handoff_label", "")
-
-
-def session_handoff_path(state: dict, identity: str, directory: Path, label: str = "") -> str:
-    """Return the session's handoff path, remembering it once it is meaningful.
-
-    A path is remembered once the session has a label or a saved file with its identity exists.
-
-    Args:
-        state: Session state; `handoff_path` and `handoff_label` are updated.
+        state: Session state; `handoff_path` is updated.
         identity: The chat's complete identity.
         directory: The handoff store.
-        label: Candidate task label.
 
     Returns:
         The saved or provisional handoff path.
     """
-    if state.get("handoff_path"):
-        state["handoff_path"] = saved_task_path(state["handoff_path"])
-        return state["handoff_path"]
-    label = capture_label(state, label)
-    provisional = str(directory / task_filename(label, identity))
-    path = saved_task_path(provisional)
-    if label or path != provisional:
-        state["handoff_path"] = path
+    remembered = saved_task_path(state.get("handoff_path") or "")
+    path = remembered if remembered and Path(remembered).is_file() else ""
+    path = path or saved_task_path(str(directory / task_filename(identity)))
+    state["handoff_path"] = path
     return path
+
+
+def awaiting_first_save(path: str, identity: str, directory: Path) -> bool:
+    """Tell whether a session's handoff path is still the unsaved neutral provisional path.
+
+    Args:
+        path: The session's handoff path from `session_handoff_path`.
+        identity: The chat's complete identity.
+        directory: The handoff store.
+
+    Returns:
+        True when `path` is the identity's provisional path and no file exists there.
+    """
+    return path == str(directory / task_filename(identity)) and not Path(path).is_file()
 
 
 def in_store(path: str | None, directory: Path, home: Path) -> bool:
@@ -308,6 +294,7 @@ class Entry:
         title: Its first `# ` heading, else the file stem.
         status: Its `Status:` value, "open" when absent.
         workspace: Its `Workspace:` value without a trailing slash, or empty.
+        project: Its optional `Project:` header value without a trailing slash, or empty.
         goal: The first line under `## Goal`, at most 160 characters, or empty.
     """
 
@@ -316,11 +303,16 @@ class Entry:
     title: str
     status: str
     workspace: str
+    project: str
     goal: str
 
 
 def read_entry(path: Path) -> Entry:
-    """Read a handoff's title, status, workspace and goal from its first 30 lines.
+    """Read a handoff's title, status, workspace, project and goal from its first 30 lines.
+
+    `Workspace:` counts only at the start of a line (after an optional bullet or numbered list
+    marker and emphasis) or of a `·`-separated header field; `Project:` counts only at the start of
+    a line or of a `·` field, without a list marker. Template prose that mentions either is ignored.
 
     Args:
         path: The handoff file.
@@ -328,18 +320,20 @@ def read_entry(path: Path) -> Entry:
     Returns:
         The entry; undecodable bytes are ignored.
     """
-    title, status, workspace, goal = path.stem, "open", "", ""
+    title, status, workspace, project, goal = path.stem, "open", "", "", ""
     lines = path.read_text(errors="ignore").splitlines()[:30]
     for index, line in enumerate(lines):
         if line.startswith("# ") and title == path.stem:
             title = line[2:].strip()
         if match := re.search(r"\bstatus:\s*([^·]+)", line, re.IGNORECASE):
             status = match[1].strip()
-        if match := re.search(r"\bworkspace:\s*([^·]+)", line, re.IGNORECASE):
+        if match := WORKSPACE_FIELD.search(line):
             workspace = match[1].strip().rstrip("/")
+        if match := PROJECT_FIELD.search(line):
+            project = match[1].strip().rstrip("/")
         if line.strip().lower() == "## goal" and index + 1 < len(lines):
             goal = lines[index + 1].strip()[:160]
-    return Entry(path, path.stat().st_mtime, title, status, workspace, goal)
+    return Entry(path, path.stat().st_mtime, title, status, workspace, project, goal)
 
 
 def open_entries(directory: Path) -> list[Entry]:
@@ -425,18 +419,18 @@ def project_root(cwd: str, home: Path) -> Path | None:
 
 
 def workspace_rank(entry: Entry, roots: tuple[str, ...]) -> int:
-    """Rank how closely a handoff's workspace matches the session's.
+    """Rank how closely a handoff's workspace or project matches the session's.
 
     Args:
         entry: The handoff entry.
-        roots: The session's project root and working directory.
+        roots: The session's project root first, then its working directory.
 
     Returns:
-        0 for the same workspace, 1 for a parent or child, 2 for another existing or unnamed workspace,
-        3 for a missing one.
+        0 for the same workspace or a matching project, 1 for a parent or child workspace, 2 for
+        another existing or unnamed workspace, 3 for a missing one.
     """
     workspace = entry.workspace
-    if workspace and workspace in roots:
+    if (workspace and workspace in roots) or project_matches(entry.project, roots):
         return 0
     if workspace and any(workspace.startswith(root + "/") or root.startswith(workspace + "/") for root in roots):
         return 1
@@ -445,12 +439,31 @@ def workspace_rank(entry: Entry, roots: tuple[str, ...]) -> int:
     return 3
 
 
+def project_matches(project: str, roots: tuple[str, ...]) -> bool:
+    """Tell whether a handoff's `Project:` value names the session's project.
+
+    An absolute path matches a session root equal to it or inside it. A bare name (no `/`) matches
+    only the final component of the session's project root, never its working directory or a part
+    of a name. Other values, including relative paths and `~` paths, match nothing.
+
+    Args:
+        project: The handoff's project value, or empty.
+        roots: The session's project root first, then its working directory.
+
+    Returns:
+        True when the project matches.
+    """
+    if project.startswith("/"):
+        return any(root == project or root.startswith(project + "/") for root in roots)
+    return bool(project) and "/" not in project and bool(roots) and Path(roots[0]).name == project
+
+
 def ranked(entries: list[Entry], roots: tuple[str, ...]) -> list[tuple[int, Entry]]:
-    """Same workspace first, then related, other, and missing workspaces; newest first within each.
+    """Same workspace or project first, then related, other, and missing workspaces; newest first within each.
 
     Args:
         entries: Open handoff entries.
-        roots: The session's project root and working directory.
+        roots: The session's project root first, then its working directory.
 
     Returns:
         (rank, entry) pairs in listing order.
