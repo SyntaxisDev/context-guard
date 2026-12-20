@@ -39,6 +39,12 @@ RELEASE_AS = re.compile(r"^release-as:\s*v?(\S+)", re.MULTILINE | re.IGNORECASE)
 # What a pull request template leaves behind when it is not filled in: comments and headings.
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 HEADING = re.compile(r"^[ \t]*#{1,6}(?:[ \t].*)?$", re.MULTILINE)
+# CodeRabbit writes its generated sections between paired markers of one kind; that text is not the author's.
+CODERABBIT_BLOCK = re.compile(
+    r"<!-- This is an auto-generated comment: ([^>]*?) by coderabbit\.ai -->.*?"
+    r"<!-- end of auto-generated comment: \1 by coderabbit\.ai -->",
+    re.DOTALL,
+)
 RELEASED_INPUTS = tuple(name for name in build_info.INPUTS if name != "pyproject.toml")
 GIT_SECONDS = 30
 LISTED = 3
@@ -121,8 +127,9 @@ def problems(message: str, paths: list[str]) -> list[str]:
 def description_problems(body: str) -> list[str]:
     """Check that a description holds text of its own.
 
-    Template headings, comments and `Release-As:` footers do not count, and no wording or length is
-    required: whether the text is accurate and sufficient is a review judgement.
+    Template headings, comments, `Release-As:` footers and CodeRabbit's generated sections (an
+    unpaired start marker is not one) do not count, and no wording or length is required: whether the
+    text is accurate and sufficient is a review judgement.
 
     Args:
         body: The pull request description (squash commit body).
@@ -130,7 +137,7 @@ def description_problems(body: str) -> list[str]:
     Returns:
         A problem when no alphanumeric text remains; empty otherwise.
     """
-    text = RELEASE_AS.sub("", HEADING.sub("", COMMENT.sub("", body)))
+    text = RELEASE_AS.sub("", HEADING.sub("", COMMENT.sub("", CODERABBIT_BLOCK.sub("", body))))
     if re.search(r"[^\W_]", text):
         return []
     return ["description has no text beyond template headings and comments; summarize the change and its validation"]

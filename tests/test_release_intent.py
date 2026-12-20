@@ -95,6 +95,14 @@ class CarriedMetadataTests(unittest.TestCase):
         self.assertIn("several versions", problem)
 
 
+CODERABBIT_SUMMARY = (
+    "\n<!-- This is an auto-generated comment: release notes by coderabbit.ai -->\n"
+    "<!-- coderabbit-ai-generated:v1 -->\n"
+    "## Summary by CodeRabbit\n\n* **Bug Fixes**\n  * The check now ignores generated text.\n"
+    "<!-- end of auto-generated comment: release notes by coderabbit.ai -->\n"
+)
+
+
 class DescriptionTests(unittest.TestCase):
     """A description must hold text of its own, whatever its wording or length."""
 
@@ -118,6 +126,26 @@ class DescriptionTests(unittest.TestCase):
             "Fixes #12",
             "Tests pass.\n\nRelease-As: 0.3.0",
             "## Impact\nBREAKING CHANGE: `warn_at` is now `warn_percent`.",
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(intent.description_problems(body), [])
+
+    def test_a_coderabbit_summary_is_not_the_authors_description(self) -> None:
+        template = TEMPLATE.read_text()
+        for body in (
+            template + CODERABBIT_SUMMARY,
+            template + CODERABBIT_SUMMARY.replace("release notes", "summarize"),
+        ):
+            with self.subTest(body=body):
+                [problem] = intent.description_problems(body)
+                self.assertIn("no text beyond template headings and comments", problem)
+
+    def test_human_text_passes_beside_a_coderabbit_summary(self) -> None:
+        for body in (
+            "## Summary\nBound the note.\n" + CODERABBIT_SUMMARY,
+            CODERABBIT_SUMMARY + "\nBound the note.",
+            "Bound the note.\n" + CODERABBIT_SUMMARY.replace("release notes", "summarize"),
+            "Bound the note.\n\nRelease-As: 0.3.0\n" + CODERABBIT_SUMMARY,
         ):
             with self.subTest(body=body):
                 self.assertEqual(intent.description_problems(body), [])

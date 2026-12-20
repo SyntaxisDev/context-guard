@@ -121,8 +121,10 @@ uv run --python 3.14 python scripts/check_release_intent.py --range origin/main.
 
 The title must be a valid header whose type matches the whole change since the merge base: a
 shipped change needs a releasing type and a releasing type needs a shipped change. The description
-must have text beyond headings, comments and `Release-As:` footers, so a pull request cannot merge
-with the unfilled `.github/pull_request_template.md`; no wording or length is required, and whether
+must have text beyond headings, comments, `Release-As:` footers and CodeRabbit's generated
+sections (the summary it writes into the description between its `auto-generated comment` markers),
+so a pull request cannot merge with the unfilled `.github/pull_request_template.md`, with or without
+that summary; no wording or length is required, and whether
 it is accurate and complete is a review judgement. The template asks for a summary, the validation
 performed and, where applicable, compatibility or operational impact. Release Please and Dependabot
 pull requests pass with their generated titles and descriptions; no author is exempt, and a
