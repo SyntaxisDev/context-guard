@@ -30,6 +30,7 @@ HANDOFF_REQUEST = re.compile(
 )
 IDENTITY_SUFFIX = re.compile(r"-([0-9a-f]{16})\.md$")
 NEUTRAL_STEM = "task"
+WORKSPACE_FIELD = re.compile(r"(?:^|·)\s*(?:(?:[-*+]|\d+[.)])\s+)?[*_]*workspace:[*_]*\s*([^·]+)", re.IGNORECASE)
 PROJECT_FIELD = re.compile(r"(?:^|·)\s*project:\s*([^·]+)", re.IGNORECASE)
 SCRATCH_DIRS = ("", "Documents", "Desktop", "Downloads")
 FINAL_JOB_STATUSES = ("done", "failed", "timed out")
@@ -309,7 +310,9 @@ class Entry:
 def read_entry(path: Path) -> Entry:
     """Read a handoff's title, status, workspace, project and goal from its first 30 lines.
 
-    `Project:` counts only at the start of a line or of a `·`-separated header field.
+    `Workspace:` counts only at the start of a line (after an optional bullet or numbered list
+    marker and emphasis) or of a `·`-separated header field; `Project:` counts only at the start of
+    a line or of a `·` field, without a list marker. Template prose that mentions either is ignored.
 
     Args:
         path: The handoff file.
@@ -324,7 +327,7 @@ def read_entry(path: Path) -> Entry:
             title = line[2:].strip()
         if match := re.search(r"\bstatus:\s*([^·]+)", line, re.IGNORECASE):
             status = match[1].strip()
-        if match := re.search(r"\bworkspace:\s*([^·]+)", line, re.IGNORECASE):
+        if match := WORKSPACE_FIELD.search(line):
             workspace = match[1].strip().rstrip("/")
         if match := PROJECT_FIELD.search(line):
             project = match[1].strip().rstrip("/")
