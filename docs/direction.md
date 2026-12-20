@@ -95,8 +95,8 @@ Accepted direction, not yet implemented:
 - Installation preserves user-owned files, valuable user state and security boundaries, and
   remains reversible.
 
-Today, Claude Code and Cursor script installs already write their policy as a static rules file;
-every other installation injects it from a session-start hook, and no installation delivers
+Today, Claude Code and Cursor script installs and the Cursor plugin already deliver their policy
+as a static rules file; every other installation injects it from a session-start hook, and no installation delivers
 engineering guidance. Plugin-only installations on Claude Code, Codex and Genie cannot ship
 instruction files, so their static delivery path is open.
 
@@ -144,9 +144,12 @@ states; validate at the boundary that owns each guarantee.
   over a custom updater. Updates happen only with the user's consent and preserve settings,
   handoffs and user edits. Releases are published from `main` through Release Please and an
   attested release workflow, and the `marketplace` branch is generated from the release assets
-  ([distribution.md](distribution.md#releases)). Script installs check for and apply published
-  releases with the kit's `update` command; plugins use their host's marketplace update, verified
-  for every runtime except Cursor ([distribution.md](distribution.md#marketplace-branch)).
+  ([distribution.md](distribution.md#releases)). Script installs whose source is a GitHub checkout
+  check for and apply published releases with the kit's `update` command
+  ([distribution.md](distribution.md#updating-script-installs-from-a-published-release)). Plugins
+  use their host's marketplace update first, then the runtime-specific steps on the runtime pages,
+  such as a restart, a role-agent reinstall or a hook review; the Cursor flow is unverified
+  ([distribution.md](distribution.md#marketplace-branch)).
 - A release delivers something users can install and use. Shipped content that no installation
   delivers yet waits for the increment that does.
 
