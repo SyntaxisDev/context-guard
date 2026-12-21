@@ -38,8 +38,7 @@ uv run --python 3.14 python cli.py uninstall --runtime all
 
 Options: `--runtime` (repeatable; `cursor`, `codex`, `genie`, `claude`, `copilot` or `all`), `--home DIR` (install into
 another home, for testing), `--component orchestration` (install and uninstall; the only component
-and the default), `--dry-run`, `--force` (replace conflicting kit files, keeping
-backups), `--set section.key=value` (write the user config; the key must exist in
+and the default), `--dry-run`, `--set section.key=value` (write the user config; the key must exist in
 `content/defaults.json` or an adapter `config.json`).
 Exit codes: 0 ok, 1 conflicts, doctor problems or (doctor) nothing installed, 2 the command could not run.
 

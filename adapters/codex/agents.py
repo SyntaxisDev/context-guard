@@ -4,7 +4,7 @@ Codex plugins cannot ship agents, so a plugin user who wants the named roles run
 packaged launcher. It writes only the role agent TOMLs, rendered as the script installer renders
 them, into `$CODEX_HOME/agents` (else `~/.codex/agents`), and records them as this helper's
 entry of the installation record so uninstall removes only what it wrote. Edited files conflict and
-are kept unless forced; agent files another recorded install owns (the script install) are left to it.
+are kept; agent files another recorded install owns (the script install) are left to it.
 Install also creates the profile-specific offer marker, so the SessionStart
 hook never offers the step again.
 """
@@ -55,7 +55,6 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("command", choices=COMMANDS)
     result.add_argument("--home", type=Path, help="home directory to act on (default: the user home)")
     result.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
-    result.add_argument("--force", action="store_true", help="replace or remove edited agent files, keeping backups")
     return result
 
 
@@ -77,7 +76,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
         profile = mapping.profile_dir(home, environment)
         spec = agents_spec(hooks.load_config(home, environment), profile)
         key = install.helper_key(HELPER, mapping.RUNTIME, profile)
-        build = partial(install.helper_plan, args.command, spec, key=key, force=args.force)
+        build = partial(install.helper_plan, args.command, spec, key=key)
         result, _ = install.run_helper(home, build, dry_run=args.dry_run)
         if not args.dry_run and args.command == install.INSTALL:
             install.record_offer(home, hooks.offer_identity(home, profile, HELPER))

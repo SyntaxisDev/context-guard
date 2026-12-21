@@ -185,7 +185,7 @@ class UnrecordedFileTests(MappingCase):
         plan = self.plan()
         self.assertEqual(sorted(c.path for c in plan.conflicts), sorted(self.paths.values()))
         self.assertNotIn(scout, [conflict.path for conflict in plan.conflicts])
-        install.apply(plan, self.home, self.home / "backups")
+        install.apply(plan, self.home)
         self.assertEqual(self.paths["runner"].read_text(), OLD_RUNNER)
         self.assertIn(str(scout), installation.find(installation.load(self.home), self.key)["files"])
 

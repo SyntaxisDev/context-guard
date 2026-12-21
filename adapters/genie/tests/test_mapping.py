@@ -47,7 +47,7 @@ class SpecCase(unittest.TestCase):
 
     def install(self, spec: InstallSpec) -> None:
         """Plan and apply an install of the spec as the target."""
-        install.apply(self.plan(spec), self.home, self.home / "backups")
+        install.apply(self.plan(spec), self.home)
 
     def uninstall(self, spec: InstallSpec) -> install.Plan:
         """Plan and apply the reversal of the target; return the plan.
@@ -56,7 +56,7 @@ class SpecCase(unittest.TestCase):
             The install plan.
         """
         plan = install.plan_uninstall(spec, installation.load(self.home), self.key)
-        install.apply(plan, self.home, self.home / "backups")
+        install.apply(plan, self.home)
         return plan
 
 
@@ -146,7 +146,7 @@ class ConfigTomlTests(SpecCase):
         spec = InstallSpec(mapping.RUNTIME, text_edits=[self.registrations])
         first = self.plan(spec)
         self.assertFalse(first.conflicts)
-        install.apply(first, self.home, self.home / "backups")
+        install.apply(first, self.home)
         installed = install.read_text(path)
         path.write_bytes(installed.replace("\r\n", "\n").replace("\n", "\r\n").encode())
         again = self.plan(spec)

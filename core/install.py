@@ -5,10 +5,11 @@ Every install (a script target, a plugin helper or the kit) owns one entry of
 install created it, the default keys and list elements (grants) it added and the values it last
 wrote, per shared text file whether the install created it, and the directories it created.
 An owned file whose current hash differs from the record was edited by the user: it is reported
-as a conflict and kept unless forced, as is an unrecorded file that differs from the rendering.
-A file another entry owns is left to that entry. Every replaced or removed user path is backed
-up first. Reversing a merge writes the reversed object; a file the install created is removed
-when reversing empties it. Planning never writes; dry runs only describe the plan.
+as a conflict and kept, as are an unrecorded file that differs from the rendering and an owned
+path that is a symlink. A file another entry owns is left to that entry. Nothing is backed up:
+the only user files an install rewrites are shared JSON and text files, whose merges and marked
+sections it owns. Reversing a merge writes the reversed object; a file the install created is
+removed when reversing empties it. Planning never writes; dry runs only describe the plan.
 
 JsonMerge.merge and TextEdit.apply must be idempotent: doctor treats merge(current) ==
 current as installed, and reinstalling an unchanged home plans no changes.
@@ -33,14 +34,13 @@ from core.config import kit_root
 from core.install_spec import Grant, InstallSpec, JsonMerge
 from core.state import directory_lock
 
-BACKUPS_DIR = "backups"
 OFFERS_DIR = "offers"
 DIFF_LINES = 40
 WRITE, REMOVE, REMOVE_TREE, MKDIR = "write", "remove", "remove-tree", "mkdir"
 SECTIONS = installation.SECTIONS
 OWNERSHIP = (*SECTIONS, "dirs", "installed_at")
 PENDING = "pending"
-FORCE_HINT = "rerun with --force to replace it (a backup is kept)"
+RESOLVE_HINT = "edit or remove it by hand, then rerun"
 SYMLINK = "is a symlink; kept"
 
 
@@ -95,19 +95,14 @@ class Change:
         path: The path changed.
         text: The full new text for WRITE, None otherwise.
         reason: Why the change is planned, shown in the report.
-        backup: Whether to back up the current path first.
         diff: A diff shown with the change, empty for none.
-        through_link: Whether a WRITE to a symlink replaces its target (shared files) rather than
-            the link itself (owned files).
     """
 
     kind: str
     path: Path
     text: str | None = None
     reason: str = ""
-    backup: bool = True
     diff: str = ""
-    through_link: bool = True
 
 
 @dataclass(frozen=True)
@@ -151,7 +146,7 @@ class Plan:
 
     Attributes:
         key: The entry's installation record key.
-        runtime: Label of the install in reports and backup names.
+        runtime: Label of the install in reports.
         changes: Changes to apply, in order.
         conflicts: Paths skipped, reported to the user.
         entry: The entry to record, or None to drop it.
@@ -209,18 +204,6 @@ def offer_key(name: str, root: Path, default: Path) -> str:
     if resolved == default.resolve():
         return name
     return f"{name}-{hashlib.sha256(str(resolved).encode()).hexdigest()[:32]}"
-
-
-def backup_dir(home: Path) -> Path:
-    """Name a fresh backup directory for one install or uninstall run.
-
-    Args:
-        home: The user home.
-
-    Returns:
-        A directory named after the current local time, not created.
-    """
-    return kit_root(home) / BACKUPS_DIR / dt.datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
 
 
 def offer_marker(home: Path, name: str) -> Path:
@@ -497,12 +480,10 @@ class Planner:
         spec: The spec being installed or reversed.
         record: The installation record as loaded.
         key: The entry's installation record key.
-        force: Whether to replace or remove user-edited paths instead of reporting conflicts.
 
     Attributes:
         spec: The spec being installed or reversed.
         key: The entry's installation record key.
-        force: Whether user-edited paths are replaced or removed.
         entry: A copy of the entry as recorded; empty when there is none.
         others: Copies of every other record entry, by key.
         taken: The files other entries own.
@@ -510,8 +491,8 @@ class Planner:
         recorded: Per ownership section, what the new entry will hold.
     """
 
-    def __init__(self, spec: InstallSpec, record: dict, key: tuple, *, force: bool) -> None:
-        self.spec, self.key, self.force = spec, key, force
+    def __init__(self, spec: InstallSpec, record: dict, key: tuple) -> None:
+        self.spec, self.key = spec, key
         self.entry = copy.deepcopy(installation.find(record, key) or {})
         self.others = [(other, copy.deepcopy(entry)) for other, entry in installation.others(record, key)]
         self.taken = owned_elsewhere(record, key)
@@ -530,32 +511,19 @@ class Planner:
         """
         return self.entry.get(section, {}).get(str(path), {})
 
-    def change(
-        self,
-        kind: str,
-        path: Path,
-        text: str | None = None,
-        reason: str = "",
-        *,
-        backup: bool = True,
-        diff: str = "",
-        through_link: bool = True,
-    ) -> None:
-        """Queue a change; unmodified owned files skip the backup because they are re-renderable.
+    def change(self, kind: str, path: Path, text: str | None = None, reason: str = "") -> None:
+        """Queue a change.
 
         Args:
-            kind: WRITE, REMOVE or REMOVE_TREE.
+            kind: WRITE, REMOVE, REMOVE_TREE or MKDIR.
             path: The path changed.
             text: The full new text for WRITE.
             reason: Why the change is planned.
-            backup: Whether to back up the current path first.
-            diff: A diff shown with the change.
-            through_link: Whether a WRITE to a symlink replaces its target instead of the link.
         """
-        self.plan.changes.append(Change(kind, path, text, reason, backup, diff, through_link))
+        self.plan.changes.append(Change(kind, path, text, reason))
 
     def kept_link(self, path: Path, message: str) -> bool:
-        """Report an owned file path that is a symlink as a conflict unless forced.
+        """Report an owned file path that is a symlink as a conflict.
 
         Owned files are never written or removed through a link: the target may be anything.
 
@@ -564,9 +532,9 @@ class Planner:
             message: The conflict message.
 
         Returns:
-            True when the path is a symlink and is left alone; a forced run replaces or removes the link itself.
+            True when the path is a symlink and is left alone.
         """
-        if path.is_symlink() and not self.force:
+        if path.is_symlink():
             self.conflict(path, message, "files")
             return True
         return False
@@ -668,42 +636,37 @@ class InstallPlanner(Planner):
         spec: The spec to install.
         record: The installation record as loaded.
         key: The entry's installation record key.
-        force: Whether to replace user-edited files instead of reporting conflicts.
 
     Attributes:
         known: Recorded digests of owned files by path.
     """
 
-    def __init__(self, spec: InstallSpec, record: dict, key: tuple, *, force: bool) -> None:
-        super().__init__(spec, record, key, force=force)
+    def __init__(self, spec: InstallSpec, record: dict, key: tuple) -> None:
+        super().__init__(spec, record, key)
         self.known = self.entry.get("files", {})
 
     def directories(self) -> None:
         """Plan creation of each missing directory the spec needs; uninstall never removes them."""
         for path in self.spec.directories:
             if not path.is_dir():
-                self.change(MKDIR, path, reason="directory", backup=False)
+                self.change(MKDIR, path, reason="directory")
 
     def files(self) -> None:
         """Plan every owned file another entry does not own: write missing or owned ones, conflict on others."""
         for path, text in self.spec.files.items():
-            if str(path) in self.taken or self.kept_link(path, f"{SYMLINK}; {FORCE_HINT}"):
+            if str(path) in self.taken or self.kept_link(path, f"{SYMLINK}; {RESOLVE_HINT}"):
                 continue
             try:
-                current = None if path.is_symlink() else read_text(path)
+                current = read_text(path)
             except ValueError as exc:
                 self.conflict(path, str(exc), "files")
                 continue
-            if path.is_symlink():
-                self.change(WRITE, path, text, "file (forced, replaces a symlink)", through_link=False)
-            elif current is None or (current != text and self.known.get(str(path)) == digest(current)):
-                self.change(WRITE, path, text, "file", backup=False, through_link=False)
-            elif current != text and self.force:
-                self.change(WRITE, path, text, "file (forced)", through_link=False)
+            if current is None or (current != text and self.known.get(str(path)) == digest(current)):
+                self.change(WRITE, path, text, "file")
             elif current != text:
                 self.conflict(
                     path,
-                    f"edited or not installed by context-guard; {FORCE_HINT}\n" + text_diff(path, current, text),
+                    f"edited or not installed by context-guard; {RESOLVE_HINT}\n" + text_diff(path, current, text),
                     "files",
                 )
                 continue
@@ -715,21 +678,17 @@ class InstallPlanner(Planner):
             path = Path(name)
             if path in self.spec.files or name in self.taken:
                 continue
-            if self.kept_link(path, f"no longer installed but {SYMLINK}; remove it yourself or {FORCE_HINT}"):
+            if self.kept_link(path, f"no longer installed but {SYMLINK}; {RESOLVE_HINT}"):
                 continue
             try:
-                current = None if path.is_symlink() else read_text(path)
+                current = read_text(path)
             except ValueError as exc:
                 self.conflict(path, str(exc), "files")
                 continue
-            if path.is_symlink():
-                self.change(REMOVE, path, reason="stale (forced, a symlink)")
-            elif current is not None and digest(current) == recorded:
-                self.change(REMOVE, path, reason="stale", backup=False)
-            elif current is not None and self.force:
-                self.change(REMOVE, path, reason="stale (forced)")
+            if current is not None and digest(current) == recorded:
+                self.change(REMOVE, path, reason="stale")
             elif current is not None:
-                self.conflict(path, f"no longer installed but edited; remove it yourself or {FORCE_HINT}", "files")
+                self.conflict(path, f"no longer installed but edited; {RESOLVE_HINT}", "files")
 
     def merges(self) -> None:
         """Plan every JSON merge and list grant, one change per file, retiring grants no longer wanted."""
@@ -834,20 +793,19 @@ class InstallPlanner(Planner):
             }
 
 
-def plan(spec: InstallSpec, record: dict, key: tuple, *, force: bool = False, extra: dict | None = None) -> Plan:
+def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = None) -> Plan:
     """Plan an install of one record entry without writing anything.
 
     Args:
         spec: The spec to install.
         record: The installation record as loaded.
         key: The entry's installation record key.
-        force: Whether to replace user-edited files instead of reporting conflicts.
         extra: Further entry fields such as components or the kit version.
 
     Returns:
         The plan, with its conflicts left out of the changes.
     """
-    planner = InstallPlanner(spec, record, key, force=force)
+    planner = InstallPlanner(spec, record, key)
     planner.directories()
     planner.files()
     planner.stale_files()
@@ -863,24 +821,20 @@ class UninstallPlanner(Planner):
     """Plan the reversal of a record entry."""
 
     def files(self) -> None:
-        """Plan removal of every recorded file another entry does not own; edited ones conflict unless forced."""
+        """Plan removal of every recorded file another entry does not own; edited ones and symlinks conflict."""
         for name, recorded in self.entry.get("files", {}).items():
             path = Path(name)
-            if name in self.taken or self.kept_link(path, f"{SYMLINK} (rerun with --force to remove the link)"):
+            if name in self.taken or self.kept_link(path, f"{SYMLINK}; {RESOLVE_HINT}"):
                 continue
             try:
-                current = None if path.is_symlink() else read_text(path)
+                current = read_text(path)
             except ValueError as exc:
                 self.conflict(path, str(exc), "files")
                 continue
-            if path.is_symlink():
-                self.change(REMOVE, path, reason="file (forced, a symlink)")
-            elif current is not None and digest(current) == recorded:
-                self.change(REMOVE, path, reason="file", backup=False)
-            elif current is not None and self.force:
-                self.change(REMOVE, path, reason="file (forced)")
+            if current is not None and digest(current) == recorded:
+                self.change(REMOVE, path, reason="file")
             elif current is not None:
-                self.conflict(path, "edited since install; kept (rerun with --force to remove it)", "files")
+                self.conflict(path, f"edited since install; kept; {RESOLVE_HINT}", "files")
 
     def merges(self) -> None:
         """Plan the reversal of every recorded merge and grant; a file reversing empties is removed if created."""
@@ -952,19 +906,18 @@ class UninstallPlanner(Planner):
                 self.change(WRITE, path, restored, "edits")
 
 
-def plan_uninstall(spec: InstallSpec, record: dict, key: tuple, *, force: bool = False) -> Plan:
-    """Reverse a record entry; conflicted parts stay in a residual entry for a later --force.
+def plan_uninstall(spec: InstallSpec, record: dict, key: tuple) -> Plan:
+    """Reverse a record entry; conflicted parts stay in a residual entry for a later run.
 
     Args:
         spec: The spec as currently rendered, which knows how to reverse merges and edits.
         record: The installation record as loaded.
         key: The entry's installation record key.
-        force: Whether to remove user-edited files instead of reporting conflicts.
 
     Returns:
         The plan; its entry is None when nothing is left, and the recorded directories are pruned.
     """
-    planner = UninstallPlanner(spec, record, key, force=force)
+    planner = UninstallPlanner(spec, record, key)
     planner.files()
     planner.merges()
     planner.edits()
@@ -973,41 +926,6 @@ def plan_uninstall(spec: InstallSpec, record: dict, key: tuple, *, force: bool =
         result.entry = None
     result.prune = list(planner.entry.get("dirs", []))
     return result
-
-
-class Backup:
-    """Copy each path before it is replaced or removed; the directory is created lazily.
-
-    Args:
-        directory: The backup directory for this run.
-        runtime: Prefix for backup names.
-
-    Attributes:
-        directory: The backup directory for this run.
-        runtime: Prefix for backup names.
-        count: Backups saved so far, used to keep names unique.
-    """
-
-    def __init__(self, directory: Path, runtime: str) -> None:
-        self.directory, self.runtime, self.count = directory, runtime, 0
-
-    def save(self, path: Path) -> None:
-        """Copy a file, symlink or directory and log its original path in `paths.jsonl`.
-
-        Args:
-            path: The path to back up; a missing path is skipped.
-        """
-        if not path.exists() and not path.is_symlink():
-            return
-        self.directory.mkdir(parents=True, exist_ok=True)
-        name = f"{self.runtime}-{self.count}-{path.name}"
-        self.count += 1
-        if path.is_dir() and not path.is_symlink():
-            shutil.copytree(path, self.directory / name, symlinks=True)
-        else:
-            shutil.copy2(path, self.directory / name, follow_symlinks=path.is_file())
-        with (self.directory / "paths.jsonl").open("a") as handle:
-            handle.write(json.dumps({"path": str(path), "backup": name}) + "\n")
 
 
 def missing_parents(path: Path) -> list[str]:
@@ -1027,18 +945,16 @@ def missing_parents(path: Path) -> list[str]:
     return missing
 
 
-def replace_text(path: Path, text: str, *, through_link: bool = True) -> None:
+def replace_text(path: Path, text: str) -> None:
     """Write beside the file and rename over it: a hook importing it mid-install never reads a partial file.
 
-    An existing file keeps its mode.
+    An existing file keeps its mode, and a symlink is replaced at its target so the link survives.
 
     Args:
         path: The file to write.
         text: Its complete new text.
-        through_link: Whether a symlink is replaced at its target, so the link survives, rather than
-            replaced itself by a regular file.
     """
-    target = path.resolve() if through_link and path.is_symlink() else path
+    target = path.resolve() if path.is_symlink() else path
     temporary = target.with_name(f".{target.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
         with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), "w", newline="") as handle:
@@ -1050,22 +966,19 @@ def replace_text(path: Path, text: str, *, through_link: bool = True) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def apply_change(change: Change, backup: Backup) -> list[str]:
-    """Apply one change, backing up the path first when the change asks for it.
+def apply_change(change: Change) -> list[str]:
+    """Apply one change.
 
     Args:
         change: The change.
-        backup: The run's backup.
 
     Returns:
         The directories the change created.
     """
-    if change.backup:
-        backup.save(change.path)
     if change.kind == WRITE:
         created = missing_parents(change.path)
         change.path.parent.mkdir(parents=True, exist_ok=True)
-        replace_text(change.path, change.text, through_link=change.through_link)
+        replace_text(change.path, change.text)
         return created
     if change.kind == MKDIR:
         change.path.mkdir(parents=True, exist_ok=True)
@@ -1195,7 +1108,7 @@ def record_entry(plan: Plan, home: Path, created: list[str]) -> None:
     installation.save(home, record)
 
 
-def apply(plan: Plan, home: Path, backup_directory: Path) -> None:
+def apply(plan: Plan, home: Path) -> None:
     """Apply a plan and record its entry (never call this for dry runs); conflicts were already left out of it.
 
     New merge, grant and edit ownership is recorded before the first change, so an interrupted
@@ -1204,15 +1117,13 @@ def apply(plan: Plan, home: Path, backup_directory: Path) -> None:
     Args:
         plan: The plan.
         home: The user home holding the installation record.
-        backup_directory: Where replaced and removed paths are backed up.
 
     An unreadable installation record raises `installation.RecordError` before anything changes.
     """
-    backup = Backup(backup_directory, plan.runtime)
     claim(plan, home)
     created: list[str] = []
     for change in plan.changes:
-        created += apply_change(change, backup)
+        created += apply_change(change)
     record_entry(plan, home, created)
     prune_dirs(plan.prune)
 
@@ -1236,7 +1147,7 @@ def helper_key(name: str, runtime: str, profile: Path, workspace: Path | None = 
     return installation.entry_key(installation.HELPERS, {**identity, "workspace": workspace and str(workspace)})
 
 
-def helper_plan(command: str, spec: InstallSpec, record: dict, key: tuple, *, force: bool = False) -> Plan:
+def helper_plan(command: str, spec: InstallSpec, record: dict, key: tuple) -> Plan:
     """Plan a helper's install or uninstall against its record entry without writing anything.
 
     Args:
@@ -1244,14 +1155,13 @@ def helper_plan(command: str, spec: InstallSpec, record: dict, key: tuple, *, fo
         spec: The helper's spec.
         record: The installation record as loaded.
         key: The helper's record key from `helper_key`.
-        force: Whether to replace or remove user-edited files instead of reporting conflicts.
 
     Returns:
         The plan.
     """
     if command == INSTALL:
-        return plan(spec, record, key, force=force)
-    return plan_uninstall(spec, record, key, force=force)
+        return plan(spec, record, key)
+    return plan_uninstall(spec, record, key)
 
 
 def run_helper(home: Path, build: Callable[[dict], Plan], *, dry_run: bool) -> tuple[Plan, dict]:
@@ -1275,7 +1185,7 @@ def run_helper(home: Path, build: Callable[[dict], Plan], *, dry_run: bool) -> t
         record = installation.load(home)
         result = build(record)
         if not dry_run:
-            apply(result, home, backup_dir(home))
+            apply(result, home)
     return result, record
 
 

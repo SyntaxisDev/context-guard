@@ -386,12 +386,13 @@ target with its recorded profile and components ([distribution.md](distribution.
    Genie and Claude Code. A hook event that is not a list is a conflict; user groups and events are
    kept even when empty, and only what removing our handlers emptied goes.
 2. **Conflicts.** An owned file whose hash differs from the record (user edited) is reported and
-   skipped unless `--force`, as is an unrecorded file that differs from the rendering; an
-   unrecorded file identical to the rendering is adopted. Replaced and removed user paths are
-   backed up under `~/.context-guard/backups/<ts>/`. A file another record entry owns is left to
-   that entry, so removing one install never deletes a file another still needs. An owned file path
-   that is a symlink (dangling or not) is never written or removed through the link: it is a
-   conflict, and `--force` replaces or removes the link itself. JSON merges leave
+   kept, as is an unrecorded file that differs from the rendering; an unrecorded file identical to
+   the rendering is adopted. An owned file path that is a symlink (dangling or not) is never
+   written or removed through the link: it is a conflict too. Conflicts are never overridden: the
+   user edits or removes the path, then reruns. Nothing is backed up, because the only user
+   files an install rewrites are shared JSON and text files, and the merges and marked sections it
+   rewrites in them are installer-owned. A file another record entry owns is left to
+   that entry, so removing one install never deletes a file another still needs. JSON merges leave
    a file that already holds exactly our entries untouched, so user hooks added after ours keep
    their place. **Notes.** A text edit may leave out a part it cannot apply safely and say so
    through `TextEdit.notice`; the plan prints it as `[<rt>] note: <path>: <message>`, which is not
@@ -417,7 +418,8 @@ target with its recorded profile and components ([distribution.md](distribution.
 5. **Uninstall** reverses the entry: owned files are removed unless edited, merges and grants are
    unmerged semantically (the reversed object is written; a file the install created is removed
    when reversing empties it) and text edits revert exactly, including a missing final newline in
-   `config.toml`. Conflicted parts stay in the entry for a later run or `--force`.
+   `config.toml`. Conflicted parts stay in the entry for a later run. The uninstall also retires
+   the operational resources only the removed install needed ([Resource retirement](#resource-retirement)).
 6. **Doctor** re-renders, diffs against disk, checks hook commands and the interpreter.
 
 **Atomicity and recovery.** Each file and the record are replaced atomically, but an install,
@@ -426,10 +428,26 @@ anything changes, an interrupted operation leaves every change it made revocable
 the same command converges without losing ownership or removing user content. A replaced owned
 file keeps its old digest in the record until the final write, so after an interrupted update it
 reads as edited: `uninstall` then reports a conflict and names the recovery (rerun `install` or
-`update --apply` to complete the interrupted operation, or use `--force`). A merge that records the
+`update --apply` to complete the interrupted operation, or remove the kept file by hand). A merge that records the
 values it wrote (Copilot CLI's agent preferences) claims the values it is about to write in the
 entry's `pending` list, so the recorded and the new values both count as owned until the final
 write: a rerun completes the update and `uninstall` removes either.
+
+### Resource retirement
+
+An uninstall plans these removals as ordinary changes, so dry runs list them:
+
+- **Session state.** `paths.state_dir/<runtime>/` is removed when the run removes the runtime's
+  last orchestration, no other profile of the runtime keeps orchestration, no plugin helper of
+  the runtime is recorded, the directory is a real directory (not a symlink) inside
+  `~/.context-guard`, and the configured handoff store neither equals, contains nor lies inside
+  it. Otherwise it is left alone. Offer markers (`state/offers/`) are never removed. A plugin
+  used without a recorded helper is invisible to the record: its state is removed with the last
+  script target and recreated on demand.
+- **Kit residue.** Removing the kit entry also removes `kit-update.log`, its lock and the
+  `release-sources/` update staging directory.
+
+`config.json`, its lock and `handoffs/` are never removed.
 
 ### Kit
 
@@ -438,9 +456,9 @@ One shared copy at `~/.context-guard/kit` (`core/`, `content/`, `adapters/`, `cl
 `<kit>/.venv/bin/python <kit>/adapters/<rt>/hooks.py <event>`.
 
 The kit is retained while any script target remains; helpers never retain it. Removing the last
-script target removes the kit files, the venv, bytecode caches and the `kit` section, and keeps
-`config.json`, `handoffs/`, `state/`, `backups/`, `plugins/`, `release-sources/` and helper
-entries. Script installs run hooks from the kit; plugin helpers belong to an externally managed
+script target removes the kit files, the venv, bytecode caches, the update log and its lock, the
+`release-sources/` update staging directory and the `kit` section, and keeps `config.json`,
+`handoffs/`, `plugins/` and helper entries. Script installs run hooks from the kit; plugin helpers belong to an externally managed
 plugin, which `install` and `uninstall` never change.
 
 On the `session` event (not `compact`), unless `kit_check.enabled` is false,
@@ -450,7 +468,7 @@ The line names the update command for this home: `<kit python> <source>/cli.py u
 --home <home>`. With `kit_check.auto_update` (default false) and at least one recorded script
 target, the hook instead spawns that command in its own session without waiting, writes its output
 to `~/.context-guard/kit-update.log`, and says the update starts in the next session. It runs
-without `--force`, so edited files are skipped and listed in that log. A log younger than 10
+like any install, so edited files are skipped and listed in that log. A log younger than 10
 minutes means an update is running or just failed; the hook then shows the manual notice instead.
 The age check and touching the log happen under one lock (`kit-update.log.lock`), so sessions
 starting together launch one update. `status` prints source, commit and `clean`/`dirty`/`unknown`,

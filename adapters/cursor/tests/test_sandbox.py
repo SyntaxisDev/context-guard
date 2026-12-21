@@ -44,12 +44,12 @@ class SandboxGrantCase(unittest.TestCase):
 
     def run_install(self) -> install.Plan:
         plan = self.plan()
-        install.apply(plan, self.home, install.backup_dir(self.home))
+        install.apply(plan, self.home)
         return plan
 
     def run_uninstall(self) -> install.Plan:
         plan = install.plan_uninstall(self.spec(), installation.load(self.home), self.key)
-        install.apply(plan, self.home, install.backup_dir(self.home))
+        install.apply(plan, self.home)
         return plan
 
     def seed(self, text: str) -> None:
@@ -271,8 +271,8 @@ class PluginSandboxTests(SandboxGrantCase):
         return hooks_install.hooks_spec(self.home, hooks_install.KIT, self.config, self.profile)
 
     def plugin_run(self, command: str) -> install.Plan:
-        plan = hooks_install.plan(command, self.home, self.config, installation.load(self.home), force=False)
-        install.apply(plan, self.home, install.backup_dir(self.home))
+        plan = hooks_install.plan(command, self.home, self.config, installation.load(self.home))
+        install.apply(plan, self.home)
         return plan
 
     def test_plugin_spec_carries_the_grant_unless_disabled(self) -> None:

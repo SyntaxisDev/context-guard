@@ -44,7 +44,7 @@ class PreservationTests(unittest.TestCase):
         else:
             plan = install.plan(self.spec, record, self.key, extra={"components": ["orchestration"]})
         self.assertFalse(plan.conflicts)
-        install.apply(plan, self.home, self.home / "backups")
+        install.apply(plan, self.home)
 
     def roundtrip(self, original: dict, edit: Callable[[dict], object]) -> dict:
         """Install into a user document, let the user edit it, then uninstall.

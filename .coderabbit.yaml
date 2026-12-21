@@ -58,7 +58,7 @@ reviews:
     - path: "{cli.py,core/install*.py,core/kit.py,adapters/*/plugin.py,adapters/*/access.py,adapters/*/agents.py,adapters/*/hooks_install.py}"
       instructions: >-
         Installers preserve unrelated hooks, settings and user edits, use manifests for
-        replacement and retirement, report conflicts and keep backups. Dry runs write nothing.
+        replacement and retirement, report conflicts and never replace user edits. Dry runs write nothing.
         Never write or bypass runtime hook trust.
     - path: "{core/build_info.py,core/package.py,scripts/build_release.py,scripts/publish_check.py,scripts/verify_attestations.py,scripts/publish_marketplace.py,.github/workflows/release.yml,.github/workflows/marketplace.yml,.github/workflows/build.yml,pyproject.toml}"
       instructions: >-

@@ -35,7 +35,7 @@ COMMANDS = ("install", "uninstall", "doctor", "status", "package", "update")
 COMPONENTS = ("orchestration",)
 RECOVERY_HINT = (
     "If an install or update was interrupted, rerun `install` (or `update --apply`) to complete the "
-    "interrupted operation, or use --force to remove the kept files."
+    "interrupted operation, or edit or remove the kept files by hand and rerun."
 )
 EXIT_OK, EXIT_ISSUES, EXIT_ERROR = 0, 1, 2
 
@@ -283,26 +283,24 @@ def report(ctx: Context, plans: list[install.Plan], *, dry_run: bool) -> bool:
     return any(plan.conflicts for plan in plans)
 
 
-def install_plans(ctx: Context, record: dict, targets: list[Target], *, force: bool) -> list[install.Plan]:
+def install_plans(ctx: Context, record: dict, targets: list[Target]) -> list[install.Plan]:
     """Plan the kit install and every target install.
 
     Args:
         ctx: The command context.
         record: The installation record as loaded.
         targets: The targets to install, each rendered into its own profile.
-        force: Whether to replace user-edited files.
 
     Returns:
         The kit plan first, then one plan per target.
     """
     extra = {"source": str(ctx.source), **build_info.identify(ctx.source)}
-    plans = [install.plan(kit_spec(ctx), record, installation.KIT_KEY, force=force, extra=extra)]
+    plans = [install.plan(kit_spec(ctx), record, installation.KIT_KEY, extra=extra)]
     plans += [
         install.plan(
             runtime_spec(ctx, target.runtime, target.profile),
             record,
             target.key,
-            force=force,
             extra={"components": list(target.components)},
         )
         for target in targets
@@ -310,9 +308,7 @@ def install_plans(ctx: Context, record: dict, targets: list[Target], *, force: b
     return plans
 
 
-def install_targets(
-    ctx: Context, record: dict, targets: list[Target], *, dry_run: bool, force: bool, require_clean: bool
-) -> int:
+def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_run: bool, require_clean: bool) -> int:
     """Install the kit, its venv and the given targets.
 
     Args:
@@ -320,13 +316,12 @@ def install_targets(
         record: The installation record as loaded, under the home lock unless this is a dry run.
         targets: The targets to install.
         dry_run: Whether to only print the plan.
-        force: Whether to replace user-edited files, keeping backups.
         require_clean: Whether any conflict prevents all writes.
 
     Returns:
         EXIT_ISSUES when conflicts were skipped, otherwise EXIT_OK.
     """
-    plans = install_plans(ctx, record, targets, force=force)
+    plans = install_plans(ctx, record, targets)
     conflicts = report(ctx, plans, dry_run=dry_run)
     if require_clean and conflicts:
         return EXIT_ISSUES
@@ -335,11 +330,10 @@ def install_targets(
         venv = f"would create {kit.venv_dir(ctx.kit)} from {base}" if base else "kit venv is usable"
         ctx.say(f"[kit] {venv}", "Dry run: nothing was written.")
         return EXIT_ISSUES if conflicts else EXIT_OK
-    backups = install.backup_dir(ctx.home)
-    install.apply(plans[0], ctx.home, backups)
+    install.apply(plans[0], ctx.home)
     python = kit.create_kit_venv(ctx.kit, base, ctx.toolchain) if base else kit.venv_python(ctx.kit)
     for plan in plans[1:]:
-        install.apply(plan, ctx.home, backups)
+        install.apply(plan, ctx.home)
     ctx.say(
         f"[kit] hooks run {python}",
         f"Installed {', '.join(dict.fromkeys(target.runtime for target in targets))}. Start a new session to "
@@ -350,9 +344,7 @@ def install_targets(
     return EXIT_ISSUES if conflicts else EXIT_OK
 
 
-def cmd_install(
-    ctx: Context, runtimes: tuple[str, ...], components: tuple[str, ...], *, dry_run: bool, force: bool
-) -> int:
+def cmd_install(ctx: Context, runtimes: tuple[str, ...], components: tuple[str, ...], *, dry_run: bool) -> int:
     """Install the kit and the given components into each runtime's selected profile.
 
     A target keeps the components it already records; the requested ones are added.
@@ -362,7 +354,6 @@ def cmd_install(
         runtimes: The runtimes to install.
         components: The components to add.
         dry_run: Whether to only print the plan.
-        force: Whether to replace user-edited files, keeping backups.
 
     Returns:
         EXIT_ISSUES when conflicts were skipped, otherwise EXIT_OK.
@@ -374,7 +365,7 @@ def cmd_install(
         held = installation.find(record, target_key(runtime, profile)) or {}
         wanted = {*held.get("components", []), *components}
         targets.append(Target(runtime, profile, tuple(name for name in COMPONENTS if name in wanted)))
-    return install_targets(ctx, record, targets, dry_run=dry_run, force=force, require_clean=False)
+    return install_targets(ctx, record, targets, dry_run=dry_run, require_clean=False)
 
 
 def reinstall_recorded(ctx: Context, record: dict, targets: list[Target], *, require_clean: bool) -> int:
@@ -399,47 +390,89 @@ def reinstall_recorded(ctx: Context, record: dict, targets: list[Target], *, req
     if unknown:
         msg = f"this installer cannot update the recorded {', '.join(unknown)} target(s)"
         raise CliError(msg)
-    return install_targets(ctx, record, targets, dry_run=False, force=False, require_clean=require_clean)
+    return install_targets(ctx, record, targets, dry_run=False, require_clean=require_clean)
 
 
-def kit_removal(ctx: Context, record: dict, *, force: bool) -> install.Plan | None:
-    """Plan removal of the kit, its venv and its bytecode caches.
+def kit_removal(ctx: Context, record: dict) -> install.Plan | None:
+    """Plan removal of the kit, its venv, its bytecode caches and, once the kit entry goes, its update residue.
+
+    The residue is the background update's log and its lock, and the release staging directory.
 
     Args:
         ctx: The command context.
         record: The installation record as loaded.
-        force: Whether to remove user-edited kit files.
 
     Returns:
         The plan, or None when the kit is not installed.
     """
     if installation.find(record, installation.KIT_KEY) is None:
         return None
-    plan = install.plan_uninstall(InstallSpec(kit.KIT_RUNTIME), record, installation.KIT_KEY, force=force)
+    plan = install.plan_uninstall(InstallSpec(kit.KIT_RUNTIME), record, installation.KIT_KEY)
     venv = kit.venv_dir(ctx.kit)
     if venv.exists() or venv.is_symlink():
-        plan.changes.append(install.Change(install.REMOVE_TREE, venv, reason="venv", backup=False))
+        plan.changes.append(install.Change(install.REMOVE_TREE, venv, reason="venv"))
     plan.changes += [
-        install.Change(install.REMOVE_TREE, cache, reason="bytecode", backup=False)
-        for cache in kit.bytecode_dirs(ctx.kit)
+        install.Change(install.REMOVE_TREE, cache, reason="bytecode") for cache in kit.bytecode_dirs(ctx.kit)
     ]
+    if plan.entry is None:
+        log = kit.update_log(ctx.home)
+        plan.changes += [
+            install.Change(install.REMOVE, path, reason="update log")
+            for path in (log, log.with_name(log.name + ".lock"))
+            if path.is_file()
+        ]
+        staging = update_receipt(ctx).parent
+        if staging.is_dir() and not staging.is_symlink():
+            plan.changes.append(install.Change(install.REMOVE_TREE, staging, reason="update staging"))
     return plan
 
 
+def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) -> None:
+    """Add the removal of a runtime's session state to its uninstall plan once nothing may need it.
+
+    The state goes only when the plan removes the runtime's last orchestration, no other profile of
+    the runtime keeps orchestration, no plugin helper of the runtime is recorded, and the state is a
+    real directory inside the context-guard directory that neither holds nor lies in the handoff store.
+
+    Args:
+        ctx: The command context.
+        record: The installation record as loaded.
+        entry: The target's record entry before this run.
+        plan: The target's uninstall plan; changed in place.
+    """
+    runtime, orchestration = entry["runtime"], installation.ORCHESTRATION
+    if orchestration not in entry["components"] or (plan.entry and orchestration in plan.entry["components"]):
+        return
+    others = [item for item in installation.targets(record, runtime) if item["profile"] != entry["profile"]]
+    if any(orchestration in item["components"] for item in others) or any(
+        item["runtime"] == runtime for item in record[installation.HELPERS]
+    ):
+        return
+    settings = runtime_config(ctx, runtime)
+    state = config.state_dir(settings, ctx.home, runtime)
+    real, handoffs = state.resolve(), config.handoff_dir(settings, ctx.home).resolve()
+    if state.is_symlink() or not state.is_dir() or config.kit_root(ctx.home).resolve() not in real.parents:
+        return
+    if handoffs.is_relative_to(real) or real.is_relative_to(handoffs):
+        return
+    plan.changes.append(install.Change(install.REMOVE_TREE, state, reason="session state"))
+    plan.prune.append(str(state.parent))
+
+
 def uninstall_plans(
-    ctx: Context, record: dict, runtimes: tuple[str, ...], components: tuple[str, ...], *, force: bool
+    ctx: Context, record: dict, runtimes: tuple[str, ...], components: tuple[str, ...]
 ) -> list[install.Plan]:
     """Plan removing components from each runtime's selected profile, and the kit once no target is left.
 
     A target left without components is removed; one that keeps some is reinstalled with them.
-    Plugin helpers never keep the kit.
+    Plugin helpers never keep the kit. A runtime's session state goes with its last orchestration
+    (`retire_state`).
 
     Args:
         ctx: The command context.
         record: The installation record as loaded.
         runtimes: The runtimes to uninstall from; ones not installed are reported.
         components: The components to remove.
-        force: Whether to remove user-edited files.
 
     Returns:
         One plan per installed target, then the kit plan when the kit goes too.
@@ -455,18 +488,17 @@ def uninstall_plans(
         spec = runtime_spec(ctx, runtime, profile)
         left = [name for name in entry["components"] if name not in components]
         if left:
-            plans.append(install.plan(spec, record, target.key, force=force, extra={"components": left}))
+            plans.append(install.plan(spec, record, target.key, extra={"components": left}))
         else:
-            plans.append(install.plan_uninstall(spec, record, target.key, force=force))
+            plans.append(install.plan_uninstall(spec, record, target.key))
+        retire_state(ctx, record, entry, plans[-1])
     removed = {plan.key for plan in plans if plan.entry is None}
     remaining = [target for target in recorded_targets(record) if target.key not in removed]
-    kit_plan = None if remaining else kit_removal(ctx, record, force=force)
+    kit_plan = None if remaining else kit_removal(ctx, record)
     return plans + ([kit_plan] if kit_plan else [])
 
 
-def cmd_uninstall(
-    ctx: Context, runtimes: tuple[str, ...], components: tuple[str, ...], *, dry_run: bool, force: bool
-) -> int:
+def cmd_uninstall(ctx: Context, runtimes: tuple[str, ...], components: tuple[str, ...], *, dry_run: bool) -> int:
     """Remove components from the given runtimes, and the kit once no script target is left.
 
     Args:
@@ -474,19 +506,17 @@ def cmd_uninstall(
         runtimes: The runtimes to uninstall from.
         components: The components to remove.
         dry_run: Whether to only print the plan.
-        force: Whether to remove user-edited files, keeping backups.
 
     Returns:
         EXIT_ISSUES when edited files were kept, otherwise EXIT_OK.
     """
-    plans = uninstall_plans(ctx, installation.load(ctx.home), runtimes, components, force=force)
+    plans = uninstall_plans(ctx, installation.load(ctx.home), runtimes, components)
     conflicts = report(ctx, plans, dry_run=dry_run)
     if dry_run:
         ctx.say("Dry run: nothing was changed.")
         return EXIT_ISSUES if conflicts else EXIT_OK
-    backups = install.backup_dir(ctx.home)
     for plan in plans:
-        install.apply(plan, ctx.home, backups)
+        install.apply(plan, ctx.home)
     if conflicts:
         ctx.say(f"Edited files were kept (see above). {RECOVERY_HINT}")
     return EXIT_ISSUES if conflicts else EXIT_OK
@@ -1199,12 +1229,12 @@ def mutate_installation(
     """
     command = cmd_install if args.command == "install" else cmd_uninstall
     if args.dry_run:
-        return command(ctx, runtimes, components, dry_run=True, force=args.force)
+        return command(ctx, runtimes, components, dry_run=True)
     ctx.home.mkdir(parents=True, exist_ok=True)
     with directory_lock(ctx.home):
         if args.release_update:
             return apply_staged_update(ctx)
-        return command(ctx, runtimes, components, dry_run=False, force=args.force)
+        return command(ctx, runtimes, components, dry_run=False)
 
 
 def check_flags(args: argparse.Namespace) -> None:
@@ -1217,18 +1247,12 @@ def check_flags(args: argparse.Namespace) -> None:
         CliError: A supplied flag does not apply to the command.
     """
     if args.release_update and (
-        args.command != "install" or args.dry_run or args.force or args.settings or args.runtime or args.component
+        args.command != "install" or args.dry_run or args.settings or args.runtime or args.component
     ):
         msg = "invalid flags for staged release installation"
         raise CliError(msg)
     if args.command == "update" and (
-        args.runtime
-        or args.component
-        or args.force
-        or args.settings
-        or args.out
-        or args.marketplace
-        or args.source_revision
+        args.runtime or args.component or args.settings or args.out or args.marketplace or args.source_revision
     ):
         msg = "update accepts --home, --apply and --dry-run"
         raise CliError(msg)
@@ -1293,7 +1317,6 @@ def parser() -> argparse.ArgumentParser:
         "--apply", action="store_true", help="update: reinstall every recorded target from the newer source"
     )
     result.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
-    result.add_argument("--force", action="store_true", help="replace conflicting files, keeping backups")
     result.add_argument(
         "--set",
         dest="settings",

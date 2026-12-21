@@ -44,7 +44,7 @@ A plugin user runs this once, then starts a new session:
 sh "<plugin root>/hooks/context-guard-hook" adapters/genie/access.py install   # or uninstall
 ```
 
-The helper records its own `genie-handoff-access` helper entry in the installation record, supports `--dry-run`, `--force` and
+The helper records its own `genie-handoff-access` helper entry in the installation record, supports `--dry-run` and
 `--home`, and is offered once by SessionStart when access is missing.
 
 ## Tiers
@@ -122,7 +122,7 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/genie/agents.py install   #
 ```
 
 The command writes only role TOMLs under `$GENIE_HOME/agents`, records a `genie-agents` helper entry,
-preserves edited or foreign files, and supports `--dry-run`, `--force` and `--home`. Without it,
+preserves edited or foreign files, and supports `--dry-run` and `--home`. Without it,
 the packaged role-less policy provides the same responsibilities and tiers through the default
 agent; the first main session offers the command once, as in Codex. Packaging checks the
 role-less policy as expanded with a 160-byte plugin root, so it stays within the 5000-byte

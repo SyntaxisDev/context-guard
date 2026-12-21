@@ -181,12 +181,10 @@ class HooksInstallTests(PluginTestCase):
         self.run_install("install")
         self.assertTrue(self.hooks_json.is_file())
         self.run_install("uninstall")
-        backups = install.backup_dir(self.home).parent.relative_to(self.home)
         marker = install.offer_marker(self.home, mapping.PLUGIN_HOOKS).relative_to(self.home)
         kept = {Path(path) for path in snapshot(self.home).keys() - before.keys()}
         handoffs = Path(".context-guard/handoffs")
-        expected = (*backups.parents, *marker.parents, marker, handoffs)
-        self.assertTrue(all(path in expected or backups in (path, *path.parents) for path in kept), kept)
+        self.assertLessEqual(kept, {*marker.parents, marker, handoffs})
         self.assertFalse(self.hooks_json.exists())
 
     def test_install_writes_the_role_agents_on_tier_models_and_uninstall_removes_exactly_those(self) -> None:
@@ -211,11 +209,11 @@ class HooksInstallTests(PluginTestCase):
     def install_script(self) -> None:
         extra = {"components": [installation.ORCHESTRATION]}
         plan = install.plan(self.installed(), installation.load(self.home), self.target_key(), extra=extra)
-        install.apply(plan, self.home, install.backup_dir(self.home))
+        install.apply(plan, self.home)
 
     def uninstall_script(self) -> None:
         plan = install.plan_uninstall(self.installed(), installation.load(self.home), self.target_key())
-        install.apply(plan, self.home, install.backup_dir(self.home))
+        install.apply(plan, self.home)
 
     def role_files(self) -> list[Path]:
         config = hooks.load(self.home, {})

@@ -48,7 +48,7 @@ class MappingTestCase(unittest.TestCase):
             The install plan.
         """
         plan = install.plan(spec, installation.load(self.home), self.key, extra={"components": ["orchestration"]})
-        install.apply(plan, self.home, self.home / "backups")
+        install.apply(plan, self.home)
         return plan
 
     def uninstall(self, spec: InstallSpec) -> install.Plan:
@@ -58,7 +58,7 @@ class MappingTestCase(unittest.TestCase):
             The install plan.
         """
         plan = install.plan_uninstall(spec, installation.load(self.home), self.key)
-        install.apply(plan, self.home, self.home / "backups")
+        install.apply(plan, self.home)
         return plan
 
 

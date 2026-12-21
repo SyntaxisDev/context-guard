@@ -80,7 +80,7 @@ findings rather than extending it, and keep any `noqa` targeted to one rule.
 - Telemetry that is missing or changed fails open. Runner command validation fails closed.
   Every hook finishes within its deadline and passes on overrun.
 - Installers preserve unrelated hooks, settings and user edits. Use manifests for
-  replacement and retirement, report conflicts, keep backups. Dry runs write nothing.
+  replacement and retirement, report conflicts and never replace user edits. Dry runs write nothing.
 - Never write or bypass runtime hook trust.
 - Precedence is defaults, adapter config, user config, environment override.
 - No backward-compatibility layers; only user-owned files and handoff data are preserved.

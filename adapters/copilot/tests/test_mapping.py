@@ -87,7 +87,7 @@ class SettingsMergeTests(unittest.TestCase):
         names = sorted(f"context-guard-{name}" for name in render.load_roles())
         self.assertEqual(sorted(merged["subagents"]["agents"]), names)
         self.assertEqual(sorted(merged), ["subagents", "theme"])
-        install.apply(planned, self.home, self.home / "backups")
+        install.apply(planned, self.home)
         recorded = installation.find(installation.load(self.home), self.key)["merges"][str(self.settings)]
         self.assertEqual(sorted(recorded["installed"]), names)
         removal = install.plan_uninstall(self.spec, installation.load(self.home), self.key)
@@ -120,10 +120,10 @@ class SettingsMergeTests(unittest.TestCase):
         updated = mapping.install_spec(self.home, self.home / "kit", Path("/py"), config, self.profile)
         real_apply_change = install.apply_change
 
-        def stop_before_settings(change: install.Change, backup: install.Backup) -> list[str]:
+        def stop_before_settings(change: install.Change) -> list[str]:
             if change.path == self.settings:
                 raise KeyboardInterrupt
-            return real_apply_change(change, backup)
+            return real_apply_change(change)
 
         interruptions = {
             "before the settings write": lambda: mock.patch.object(install, "apply_change", stop_before_settings),
@@ -132,30 +132,27 @@ class SettingsMergeTests(unittest.TestCase):
             ),
         }
         operations = {"first install": (self.spec, None, self.config), "update": (updated, self.spec, config)}
-        backup = self.home / "backups"
         cases = itertools.product(operations.items(), interruptions.items(), (True, False))
         for (operation, (spec, earlier, wanted)), (name, interruption), rerun in cases:
             with self.subTest(operation=operation, interruption=name, rerun=rerun):
                 if earlier is not None:
                     install.apply(
-                        install.plan(earlier, installation.load(self.home), self.key, extra=COMPONENTS),
-                        self.home,
-                        backup,
+                        install.plan(earlier, installation.load(self.home), self.key, extra=COMPONENTS), self.home
                     )
                 planned = install.plan(spec, installation.load(self.home), self.key, extra=COMPONENTS)
                 with interruption(), self.assertRaises(KeyboardInterrupt):
-                    install.apply(planned, self.home, backup)
+                    install.apply(planned, self.home)
                 if rerun:
                     again = install.plan(spec, installation.load(self.home), self.key, extra=COMPONENTS)
                     self.assertEqual(again.notes, [])
-                    install.apply(again, self.home, backup)
+                    install.apply(again, self.home)
                     agents = json.loads(self.settings.read_text())["subagents"]["agents"]
                     self.assertEqual(agents[SCOUT], mapping.subagent_settings(wanted)[SCOUT])
                     self.assertEqual(
                         install.plan(spec, installation.load(self.home), self.key, extra=COMPONENTS).changes, []
                     )
                 removal = install.plan_uninstall(spec, installation.load(self.home), self.key)
-                install.apply(removal, self.home, backup)
+                install.apply(removal, self.home)
                 self.assertFalse(self.settings.exists())
 
     def test_a_preference_edited_after_an_interruption_is_kept_and_untouched_ones_stay_owned(self) -> None:
@@ -163,27 +160,24 @@ class SettingsMergeTests(unittest.TestCase):
         config["tiers"]["cheap"]["model"] = "changed-model"
         updated = mapping.install_spec(self.home, self.home / "kit", Path("/py"), config, self.profile)
         operations = {"first install": (self.spec, None), "update": (updated, self.spec)}
-        backup = self.home / "backups"
         user = {"model": "my-model"}
         for operation, (spec, earlier) in operations.items():
             with self.subTest(operation=operation):
                 if earlier is not None:
                     install.apply(
-                        install.plan(earlier, installation.load(self.home), self.key, extra=COMPONENTS),
-                        self.home,
-                        backup,
+                        install.plan(earlier, installation.load(self.home), self.key, extra=COMPONENTS), self.home
                     )
                 planned = install.plan(spec, installation.load(self.home), self.key, extra=COMPONENTS)
                 with (
                     mock.patch.object(install, "record_entry", side_effect=KeyboardInterrupt),
                     self.assertRaises(KeyboardInterrupt),
                 ):
-                    install.apply(planned, self.home, backup)
+                    install.apply(planned, self.home)
                 data = json.loads(self.settings.read_text())
                 data["subagents"]["agents"][SCOUT] = user
                 self.settings.write_text(json.dumps(data))
                 removal = install.plan_uninstall(spec, installation.load(self.home), self.key)
-                install.apply(removal, self.home, backup)
+                install.apply(removal, self.home)
                 self.assertEqual(json.loads(self.settings.read_text()), {"subagents": {"agents": {SCOUT: user}}})
                 self.settings.unlink()
 

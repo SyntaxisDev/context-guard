@@ -138,15 +138,19 @@ class InstallCommandTests(CliCase):
         self.assertIn("[cursor] up to date", out)
         self.assertEqual(snapshot(self.home), before)
 
-    def test_conflict_exit_code_and_force(self) -> None:
+    def test_a_user_edited_owned_file_is_refused_on_install_and_uninstall_until_resolved_by_hand(self) -> None:
         self.run_cli("install", "--runtime", "cursor")
         agent = self.home / ".cursor-home" / "agents" / "scout.md"
-        agent.write_text("mine\n")
-        code, out, _ = self.run_cli("install", "--runtime", "cursor")
-        self.assertEqual(code, cli.EXIT_ISSUES)
-        self.assertIn("conflict", out)
-        self.assertEqual(agent.read_text(), "mine\n")
-        self.assertEqual(self.run_cli("install", "--runtime", "cursor", "--force")[0], cli.EXIT_OK)
+        agent.write_bytes(b"mine\r\n")
+        for command in ("install", "uninstall"):
+            with self.subTest(command=command):
+                code, out, _ = self.run_cli(command, "--runtime", "cursor")
+                self.assertEqual(code, cli.EXIT_ISSUES)
+                self.assertIn(f"conflict: {agent}", out)
+                self.assertEqual(agent.read_bytes(), b"mine\r\n")
+        self.assertTrue(installation.targets(self.record(), "cursor"))
+        agent.unlink()
+        self.assertEqual(self.run_cli("install", "--runtime", "cursor")[0], cli.EXIT_OK)
         self.assertEqual(agent.read_text(), "scout\n")
 
     def test_set_writes_user_config_and_rejects_wrong_types(self) -> None:
@@ -232,11 +236,11 @@ class LifecycleTests(CliCase):
         (cache / "policy.cpython-314.pyc").write_bytes(b"\0")
         code, _, _ = self.run_cli("uninstall", "--runtime", "all")
         self.assertEqual(code, cli.EXIT_OK)
-        ignored = (*USER_FILES, ".context-guard/backups", ".context-guard")
+        ignored = (*USER_FILES, ".context-guard")
         self.assertEqual(snapshot(self.home, ignored), before)
         self.assertEqual(
             sorted(p.name for p in (self.home / ".context-guard").iterdir()),
-            ["backups", "config.json", "config.json.lock", "handoffs"],
+            ["config.json", "config.json.lock", "handoffs"],
         )
 
     def test_doctor_detects_drift_and_broken_interpreter(self) -> None:
@@ -251,7 +255,8 @@ class LifecycleTests(CliCase):
         self.assertEqual(code, cli.EXIT_ISSUES)
         self.assertIn("policy.md differs", out)
         self.assertIn("does not run", out)
-        self.run_cli("install", "--runtime", "cursor", "--force")
+        (self.home / ".cursor-home" / "rules" / "policy.md").unlink()
+        self.run_cli("install", "--runtime", "cursor")
         self.assertEqual(self.run_cli("doctor", "--runtime", "cursor")[0], cli.EXIT_OK)
 
     def test_doctor_reports_kit_drift(self) -> None:
@@ -430,7 +435,8 @@ class RecordLifecycleTests(CliCase):
         self.assertFalse(kit.kit_dir(self.home).exists())
         self.assertFalse(installation.record_path(self.home).exists())
         self.assertFalse((self.alt / "agents").exists())
-        for kept in ("config.json", "handoffs", "state/cursor"):
+        self.assertFalse((self.home / ".context-guard" / "state").exists())
+        for kept in ("config.json", "handoffs"):
             self.assertTrue((self.home / ".context-guard" / kept).exists(), kept)
 
     def test_interrupted_install_converges_on_rerun_and_uninstall_removes_only_owned_content(self) -> None:
@@ -445,12 +451,12 @@ class RecordLifecycleTests(CliCase):
         real_apply_change = install.apply_change
         applied = []
 
-        def interrupt_in_profile(change: install.Change, backup: install.Backup) -> list[str]:
+        def interrupt_in_profile(change: install.Change) -> list[str]:
             if change.path.is_relative_to(self.default):
                 if len(applied) == 2:
                     raise KeyboardInterrupt
                 applied.append(change.path)
-            return real_apply_change(change, backup)
+            return real_apply_change(change)
 
         with mock.patch.object(install, "apply_change", side_effect=interrupt_in_profile):
             self.assertRaises(KeyboardInterrupt, self.run_cli, "install", "--runtime", "cursor")

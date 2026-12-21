@@ -85,7 +85,7 @@ class InstallSpec:
     """Everything one runtime (or the kit) installs, as absolute paths.
 
     Attributes:
-        runtime: Label of the install in reports and backup names: the runtime, helper or "kit".
+        runtime: Label of the install in reports: the runtime, helper or "kit".
         files: Fully owned files mapped to their rendered text.
         json_merges: Changes to shared JSON files.
         text_edits: Changes to shared text files.
