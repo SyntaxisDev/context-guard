@@ -110,7 +110,7 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/codex/access.py install   #
 
 `access.py` makes the same edit in `$CODEX_HOME/config.toml` (else `~/.codex/config.toml`) under
 its own `codex-handoff-access` helper entry in `~/.context-guard/installation.json`, with
-`--dry-run`, `--home` and `--force` like `agents.py`. The plugin's `SessionStart` offers it once,
+`--dry-run` and `--home` like `agents.py`. The plugin's `SessionStart` offers it once,
 ever: only while `handoff_access.enabled` is true, `config.toml` is missing or parses without the
 directory (an unreadable or invalid file gets no offer), the installation record is readable and
 holds neither a `codex` target with `orchestration` nor a `codex-handoff-access` helper for the
@@ -204,8 +204,8 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/codex/agents.py install   #
 
 `agents.py` writes only the role agent TOMLs, rendered exactly as the installer renders them, and
 records them in its own `codex-agents` helper entry in `~/.context-guard/installation.json`, so
-`uninstall` removes only what it wrote. Edited or foreign files are conflicts and are kept unless
-`--force` (backups are kept); `--dry-run` writes nothing; `--home` acts on another home. It does
+`uninstall` removes only what it wrote. Edited or foreign files are conflicts and are kept;
+`--dry-run` writes nothing; `--home` acts on another home. It does
 not touch `config.toml`.
 
 The step is offered once, ever. When `SessionStart` of a main session picks the role-less policy,

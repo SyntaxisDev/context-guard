@@ -37,7 +37,7 @@ mapping placeholders.
   Role bodies are runtime-neutral responsibilities; model assignments live in adapter
   `config.json`.
 - `core/` is runtime-neutral: config, observation, policy, handoffs, state, events, render,
-  install, install_spec, retire, kit, package, deadline, processes, and the optional `runner/`. It never imports an adapter
+  install, install_spec, kit, package, deadline, processes, and the optional `runner/`. It never imports an adapter
   and never names or discovers a runtime home, executable or database; paths come in as arguments.
 - `adapters/<runtime>/` owns `hooks.py` (payload to `Observation`, `Decision` to native
   response), `mapping.py` (tiers, capabilities, channel, `install_spec`), `config.json`,
@@ -80,7 +80,7 @@ findings rather than extending it, and keep any `noqa` targeted to one rule.
 - Telemetry that is missing or changed fails open. Runner command validation fails closed.
   Every hook finishes within its deadline and passes on overrun.
 - Installers preserve unrelated hooks, settings and user edits. Use manifests for
-  replacement and retirement, report conflicts, keep backups. Dry runs write nothing.
+  replacement and retirement, report conflicts and never replace user edits. Dry runs write nothing.
 - Never write or bypass runtime hook trust.
 - Precedence is defaults, adapter config, user config, environment override.
 - No backward-compatibility layers; only user-owned files and handoff data are preserved.

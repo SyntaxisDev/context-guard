@@ -64,7 +64,7 @@ class ProfileTests(unittest.TestCase):
         result = self.plan(uninstall=uninstall)
         self.assertEqual(result.conflicts, [])
         self.assertEqual(bool(result.notes), edited)
-        install.apply(result, self.home, self.home / "backups")
+        install.apply(result, self.home)
 
     def test_reinstall_and_uninstall_keep_preexisting_entries(self) -> None:
         matching = mapping.subagent_settings(self.config)[SCOUT]

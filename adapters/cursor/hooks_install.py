@@ -120,7 +120,7 @@ def hooks_spec(home: Path, source: Path, config: dict, profile: Path) -> Install
     )
 
 
-def plan(command: str, home: Path, config: dict, record: dict, *, force: bool) -> install.Plan:
+def plan(command: str, home: Path, config: dict, record: dict) -> install.Plan:
     """Plan an install or uninstall of the hooks against the helper's record entry without writing.
 
     Rendering failures raise ValueError or OSError from `core.install` and `core.package`.
@@ -130,7 +130,6 @@ def plan(command: str, home: Path, config: dict, record: dict, *, force: bool) -
         home: The user home that holds the Cursor directory, the stable copy and the record.
         config: Loaded Cursor adapter configuration.
         record: The installation record as loaded.
-        force: Whether to replace or remove user-edited files, keeping backups.
 
     Returns:
         The plan; an uninstall also removes the bytecode caches the hooks wrote into the copy.
@@ -138,10 +137,10 @@ def plan(command: str, home: Path, config: dict, record: dict, *, force: bool) -
     profile = mapping.profile_dir(home)
     spec = hooks_spec(home, KIT, config, profile)
     key = install.helper_key(HELPER, mapping.RUNTIME, profile)
-    result = install.helper_plan(command, spec, record, key, force=force)
+    result = install.helper_plan(command, spec, record, key)
     if command == install.UNINSTALL:
         result.changes += [
-            install.Change(install.REMOVE_TREE, cache, reason="bytecode", backup=False)
+            install.Change(install.REMOVE_TREE, cache, reason="bytecode")
             for cache in kit.bytecode_dirs(hooks_dir(home))
         ]
     return result
@@ -171,7 +170,6 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("command", choices=COMMANDS)
     result.add_argument("--home", type=Path, help="home directory to act on (default: the user home)")
     result.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
-    result.add_argument("--force", action="store_true", help="replace or remove edited files, keeping backups")
     return result
 
 
@@ -191,7 +189,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(KIT, environment)
     try:
         config = hooks.load(home, environment)
-        build = partial(plan, args.command, home, config, force=args.force)
+        build = partial(plan, args.command, home, config)
         result, record = install.run_helper(home, build, dry_run=args.dry_run)
         if not args.dry_run and args.command == install.INSTALL:
             install.record_offer(home, HELPER)

@@ -22,7 +22,6 @@ class ProfileTests(unittest.TestCase):
         self.config = hooks.load_config(self.home, {})
         self.profiles = [self.home / "profile-a", self.home / "profile-b"]
         self.envs = [{"CLAUDE_CONFIG_DIR": str(root)} for root in self.profiles]
-        self.backups = self.home / "backups"
 
     def test_resolution_defaults_expansion_normalization_and_rejection(self) -> None:
         for environ in ({}, {"CLAUDE_CONFIG_DIR": ""}):
@@ -146,7 +145,7 @@ class ProfileTests(unittest.TestCase):
             result = install.plan(spec, record, key, extra={"components": [installation.ORCHESTRATION]})
         else:
             result = install.plan_uninstall(spec, record, key)
-        install.apply(result, self.home, self.backups)
+        install.apply(result, self.home)
 
     def test_the_shared_allow_rule_stays_until_its_last_owner_and_a_user_rule_survives_both(self) -> None:
         profile = self.profiles[0]

@@ -19,7 +19,7 @@ python3 <repo>/cli.py status    --runtime cursor|codex|claude|all [--home <dir>]
 2. Preview with `install --dry-run` and show the summary: files to write, keep or
    remove, and conflicts.
 3. Apply within the user's authorized scope. Conflicting or locally edited
-   generated files are reported and kept; do not force them.
+   generated files are reported and kept; resolve them with the user.
 4. Run `doctor` and report its result: installed files compared with freshly
    rendered ones, and the pinned interpreter.
 5. Tell the user what remains: restart or start a new session, and review the new
