@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""context-guard install|uninstall|doctor|status|package|update for Cursor, Codex, Genie and Claude Code.
+"""context-guard install|uninstall|doctor|status|package|update|config for every supported runtime.
 
 Exit codes: 0 success, 1 conflicts were skipped or doctor found problems, 2 the command
 could not run (bad arguments, missing adapter mapping, unreadable installation record, no usable
@@ -8,12 +8,13 @@ interpreter, I/O error). Mutating and reporting commands read the installation r
 Hook trust is never written: review new hooks through each runtime's own controls.
 `package` renders a self-contained plugin into <--out>/<runtime> instead of installing into a
 home; its --set values are baked into the package rather than written to the user config.
+`config list|get|set|unset` inspects and edits the user config (`<home>/.context-guard/config.json`);
+installation bookkeeping lives in the installation record and is never part of it.
 """
 
 import argparse
 import datetime as dt
 import importlib
-import json
 import shutil
 import subprocess
 import sys
@@ -25,13 +26,14 @@ from types import ModuleType
 from typing import TextIO
 
 from adapters.registry import discover
-from core import build_info, config, events, install, installation, kit, package, releases
+from core import build_info, config, events, install, installation, kit, package, releases, settings
 from core.install_spec import InstallSpec
 from core.state import directory_lock, file_lock, read_json, write_json
 
 ROOT = Path(__file__).resolve().parent
 RUNTIMES = tuple(discover())
-COMMANDS = ("install", "uninstall", "doctor", "status", "package", "update")
+COMMANDS = ("install", "uninstall", "doctor", "status", "package", "update", "config")
+CONFIG_OPERANDS = {"list": 0, "get": 1, "set": 2, "unset": 1}
 COMPONENTS = (installation.ORCHESTRATION, installation.ENGINEERING)
 RECOVERY_HINT = (
     "If an install or update was interrupted, rerun `install` (or `update --apply`) to complete the "
@@ -699,112 +701,217 @@ def cmd_status(ctx: Context, runtimes: tuple[str, ...]) -> int:
     return EXIT_OK
 
 
-def parse_setting(text: str) -> tuple[str, str, object]:
-    """Parse one `--set section.key=value` argument.
-
-    Args:
-        text: The argument.
-
-    Returns:
-        (section, key, value); the value is parsed as JSON, falling back to the raw string.
-
-    Raises:
-        CliError: The argument is not `section.key=value` with a single-level key.
-    """
-    name, sep, raw = text.partition("=")
-    section, dot, key = name.strip().partition(".")
-    if not sep or not dot or not section or not key or "." in key:
-        msg = f"--set expects section.key=value, got {text!r}"
-        raise CliError(msg)
-    try:
-        value = json.loads(raw)
-    except ValueError:
-        value = raw
-    return section, key, value
-
-
-def settings_schema(ctx: Context) -> dict:
-    """Collect every settable section: the shipped defaults plus each adapter's config.
+def settings_schema(ctx: Context, runtimes: tuple[str, ...] = RUNTIMES) -> dict:
+    """Collect the known settings: the shipped defaults plus the given runtimes' adapter configs.
 
     Args:
         ctx: The command context.
+        runtimes: The runtimes whose adapter config contributes settings.
 
     Returns:
         Sections mapped to their known keys and default values.
     """
-    schema = read_json(config.DEFAULTS_FILE)
-    for runtime in RUNTIMES:
-        config.deep_merge(schema, read_json(ctx.source / "adapters" / runtime / "config.json"))
-    return schema
+    return settings.build_schema(ctx.source / "adapters" / runtime / "config.json" for runtime in runtimes)
 
 
-def check_setting(schema: dict, section: str, key: str, value: object) -> None:
-    """Validate one setting against the schema.
-
-    Args:
-        schema: The settings schema.
-        section: The setting's section.
-        key: The setting's key; new keys are allowed only in sections of objects.
-        value: The parsed value.
-
-    Raises:
-        CliError: The section or key is unknown, or the value has the wrong type or is below its minimum.
-    """
-    known = schema.get(section)
-    if not isinstance(known, dict):
-        msg = f"unknown setting section {section!r}"
-        raise CliError(msg)
-    if key not in known and not (config.holds_objects(known) and isinstance(value, dict)):
-        msg = f"unknown setting {section}.{key}; known: {', '.join(sorted(known))}"
-        raise CliError(msg)
-    if key in known and not config.valid_override(value, known[key]):
-        msg = f"{section}.{key} expects {type(known[key]).__name__}, got {value!r}"
-        raise CliError(msg)
-    if config.below_minimum(section, key, value):
-        msg = f"{section}.{key} must be at least {config.minimum(section, key)}, got {value!r}"
-        raise CliError(msg)
-
-
-def setting_updates(ctx: Context, settings: list[str]) -> dict:
-    """Parse and validate every `--set` argument.
+def package_overrides(ctx: Context, assignments: list[str]) -> dict:
+    """Parse and validate every `package --set section.key=value` argument.
 
     Args:
         ctx: The command context.
-        settings: The raw arguments.
+        assignments: The raw arguments.
 
     Returns:
         Sections mapped to their updated keys and values.
+
+    Raises:
+        CliError: An argument is not `name=value` or names an invalid setting.
     """
     schema = settings_schema(ctx)
-    updates: dict = {}
-    for section, key, value in map(parse_setting, settings):
-        check_setting(schema, section, key, value)
-        updates.setdefault(section, {})[key] = value
-    return updates
+    overrides: dict = {}
+    for text in assignments:
+        name, sep, raw = text.partition("=")
+        if not sep:
+            msg = f"--set expects section.key=value, got {text!r}"
+            raise CliError(msg)
+        try:
+            path, value = settings.split_path(name), settings.parse_value(raw)
+            settings.check_setting(schema, path, value)
+        except settings.SettingError as exc:
+            raise CliError(str(exc)) from exc
+        config.deep_merge(overrides, settings.nested(path, value))
+    return overrides
 
 
-def apply_settings(ctx: Context, settings: list[str], *, dry_run: bool) -> None:
-    """Write `--set` arguments to the user config.
+def config_request(args: argparse.Namespace) -> tuple[str, list[str], str | None]:
+    """Validate a `config` invocation's action, operands and runtime selection.
+
+    Args:
+        args: The parsed arguments, for operands, runtime and show_origin.
+
+    Returns:
+        The action, its operands and the selected runtime (None for the shared scope of set and unset).
+
+    Raises:
+        CliError: The action or operand count is wrong, a flag does not apply to it, or `--runtime` does not
+            name exactly one runtime where one is needed (list and get) or at most one (set and unset).
+    """
+    action, *operands = args.operands or [""]
+    wanted = CONFIG_OPERANDS.get(action)
+    if wanted is None or len(operands) != wanted:
+        msg = "config expects: list | get NAME | set NAME VALUE | unset NAME"
+        raise CliError(msg)
+    if args.show_origin and action != "get":
+        msg = "--show-origin is only supported by config get"
+        raise CliError(msg)
+    if len(args.runtime) > 1 or "all" in args.runtime or (not args.runtime and action in {"list", "get"}):
+        msg = f"config {action} needs {'at most ' if action in {'set', 'unset'} else ''}one --runtime (not all)"
+        raise CliError(msg)
+    return action, operands, (args.runtime or [None])[0]
+
+
+def runtime_settings(ctx: Context, runtime: str) -> dict[str, config.Setting]:
+    """Load one runtime's effective settings with their origins.
 
     Args:
         ctx: The command context.
-        settings: The raw arguments.
-        dry_run: Whether to only print the update.
+        runtime: The runtime name.
+
+    Returns:
+        Dotted setting name to setting, from the process environment and the home's user config.
+    """
+    sources = config.sources_for(runtime, ctx.home, ctx.source / "adapters" / runtime / "config.json")
+    if config.read_user_file(sources.user)[1]:
+        print(f"context-guard: warning: {sources.user} is not a readable JSON object; ignored", file=sys.stderr)
+    return config.effective_settings(sources)
+
+
+def config_get(ctx: Context, runtime: str, name: str, *, show_origin: bool) -> None:
+    """Print one effective setting.
+
+    Args:
+        ctx: The command context.
+        runtime: The runtime the value is effective for.
+        name: The dotted setting name.
+        show_origin: Whether to append the layer that supplied the value.
 
     Raises:
-        CliError: The user config cannot be updated.
+        CliError: The name is unknown or a section.
     """
-    updates = setting_updates(ctx, settings)
-    path = config.user_config_file(ctx.home)
-    if dry_run:
-        ctx.say(f"would update {path}: {json.dumps(updates)}")
-        return
+    found = runtime_settings(ctx, runtime)
+    if name not in found:
+        inside = sorted(key for key in found if key.startswith(f"{name}."))
+        msg = (
+            f"{name} is a section; settings: {', '.join(inside)}"
+            if inside
+            else f"unknown setting {name}; `config list --runtime {runtime}` shows every setting"
+        )
+        raise CliError(msg)
+    text = settings.render_value(found[name].value, bare=True)
+    ctx.say(f"{text}  # {found[name].origin}" if show_origin else text)
+
+
+def config_path(name: str) -> tuple[str, ...]:
+    """Parse a dotted setting name.
+
+    Args:
+        name: The dotted setting name.
+
+    Returns:
+        Its parts.
+
+    Raises:
+        CliError: The name is malformed.
+    """
     try:
-        config.update_user_file(path, updates)
+        return settings.split_path(name)
+    except settings.SettingError as exc:
+        raise CliError(str(exc)) from exc
+
+
+def scoped_keys(runtime: str | None, path: tuple[str, ...]) -> tuple[str, ...]:
+    """Locate a setting in the user file: the runtime's section, or the shared top level.
+
+    Args:
+        runtime: The runtime whose `runtimes.<runtime>` section holds the setting, or None for the top level.
+        path: The setting's dotted parts.
+
+    Returns:
+        The key path from the top of the user file.
+    """
+    return (config.RUNTIMES_KEY, runtime, *path) if runtime else path
+
+
+def config_set(ctx: Context, runtime: str | None, name: str, raw: str) -> None:
+    """Validate a setting and write it to the user file.
+
+    Args:
+        ctx: The command context.
+        runtime: The runtime to scope the setting to, or None to apply it to every runtime.
+        name: The dotted setting name.
+        raw: The value text.
+
+    Raises:
+        CliError: The setting is invalid for the scope or the user file cannot be updated.
+    """
+    path = config_path(name)
+    keys = scoped_keys(runtime, path)
+    value = settings.parse_value(raw)
+    try:
+        settings.check_setting(settings_schema(ctx, (runtime,) if runtime else RUNTIMES), path, value)
+    except settings.SettingError as exc:
+        raise CliError(str(exc)) from exc
+    target = config.user_config_file(ctx.home)
+    try:
+        config.update_user_file(target, settings.nested(keys, value))
     except (TypeError, ValueError) as exc:
-        msg = f"cannot update {path}: {exc}"
+        msg = f"cannot update {target}: {exc}"
         raise CliError(msg) from exc
-    ctx.say(f"updated {path}")
+    ctx.say(f"set {'.'.join(keys)}={settings.render_value(value)} in {target}")
+
+
+def config_unset(ctx: Context, runtime: str | None, name: str) -> None:
+    """Remove a setting from the user file so the lower layers apply again.
+
+    Args:
+        ctx: The command context.
+        runtime: The runtime whose section holds the setting, or None for the shared top level.
+        name: The dotted setting name; it need not be a known setting, so stray keys can be cleaned up.
+
+    Raises:
+        CliError: The user file cannot be updated.
+    """
+    keys = scoped_keys(runtime, config_path(name))
+    target = config.user_config_file(ctx.home)
+    try:
+        removed = config.remove_user_value(target, keys)
+    except (TypeError, ValueError) as exc:
+        msg = f"cannot update {target}: {exc}"
+        raise CliError(msg) from exc
+    ctx.say(f"unset {'.'.join(keys)} in {target}" if removed else f"{'.'.join(keys)} is not set in {target}")
+
+
+def cmd_config(ctx: Context, args: argparse.Namespace) -> int:
+    """Run `config list|get|set|unset`.
+
+    Args:
+        ctx: The command context.
+        args: The parsed arguments, for operands, runtime and show_origin.
+
+    Returns:
+        EXIT_OK.
+    """
+    action, operands, runtime = config_request(args)
+    if action == "list":
+        for name, setting in runtime_settings(ctx, runtime).items():
+            ctx.say(f"{name}={settings.render_value(setting.value)}  # {setting.origin}")
+    elif action == "get":
+        config_get(ctx, runtime, operands[0], show_origin=args.show_origin)
+    elif action == "set":
+        config_set(ctx, runtime, *operands)
+    else:
+        config_unset(ctx, runtime, operands[0])
+    return EXIT_OK
 
 
 def package_config(ctx: Context, runtime: str, overrides: dict) -> dict:
@@ -928,7 +1035,7 @@ def cmd_package(ctx: Context, runtimes: tuple[str, ...], args: argparse.Namespac
     if args.out is None:
         msg = "package needs --out DIR"
         raise CliError(msg)
-    overrides = setting_updates(ctx, args.settings)
+    overrides = package_overrides(ctx, args.settings)
     try:
         identity = build_info.identify(ctx.source, args.source_revision)
     except build_info.BuildInfoError as exc:
@@ -1250,15 +1357,24 @@ def check_flags(args: argparse.Namespace) -> None:
     Raises:
         CliError: A supplied flag does not apply to the command.
     """
-    if args.release_update and (
-        args.command != "install" or args.dry_run or args.settings or args.runtime or args.component
-    ):
+    if args.settings and args.command != "package":
+        msg = "--set is only supported by package; change a setting with `config set`"
+        raise CliError(msg)
+    if args.operands and args.command != "config":
+        msg = f"unexpected arguments: {' '.join(args.operands)}"
+        raise CliError(msg)
+    if args.release_update and (args.command != "install" or args.dry_run or args.runtime or args.component):
         msg = "invalid flags for staged release installation"
         raise CliError(msg)
     if args.command == "update" and (
-        args.runtime or args.component or args.settings or args.out or args.marketplace or args.source_revision
+        args.runtime or args.component or args.out or args.marketplace or args.source_revision
     ):
         msg = "update accepts --home, --apply and --dry-run"
+        raise CliError(msg)
+    if args.command == "config" and (
+        args.component or args.out or args.marketplace or args.source_revision or args.apply or args.dry_run
+    ):
+        msg = "config accepts --home, --runtime and --show-origin"
         raise CliError(msg)
     if args.apply and args.command != "update":
         msg = "--apply is only supported by update"
@@ -1284,8 +1400,8 @@ def dispatch(ctx: Context, runtimes: tuple[str, ...], args: argparse.Namespace) 
         return update_apply(ctx) if args.apply and not args.dry_run else update_check(ctx)
     if args.command == "package":
         return cmd_package(ctx, runtimes, args)
-    if args.settings:
-        apply_settings(ctx, args.settings, dry_run=args.dry_run)
+    if args.command == "config":
+        return cmd_config(ctx, args)
     if args.command in {"install", "uninstall"}:
         return mutate_installation(ctx, runtimes, tuple(dict.fromkeys(args.component)) or COMPONENTS, args)
     if args.command == "doctor":
@@ -1301,6 +1417,9 @@ def parser() -> argparse.ArgumentParser:
     """
     result = argparse.ArgumentParser(prog="context-guard", description=__doc__.splitlines()[0])
     result.add_argument("command", choices=COMMANDS)
+    result.add_argument(
+        "operands", nargs="*", metavar="ARG", help="config: list | get NAME | set NAME VALUE | unset NAME"
+    )
     result.add_argument(
         "--runtime",
         default=[],
@@ -1327,9 +1446,9 @@ def parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         metavar="SECTION.KEY=VALUE",
-        help="write a setting to <home>/.context-guard/config.json (repeatable); "
-        "with package, bake it into the package instead",
+        help="package: bake a setting into the package (repeatable); change settings with `config set`",
     )
+    result.add_argument("--show-origin", action="store_true", help="config get: also print the layer of the value")
     result.add_argument("--out", type=Path, help="package: directory to render <DIR>/<runtime>/ plugins into")
     result.add_argument("--marketplace", metavar="NAME", help="package: also write a marketplace listing")
     result.add_argument(
@@ -1361,8 +1480,8 @@ def main(
         EXIT_OK, EXIT_ISSUES or EXIT_ERROR.
     """
     arguments = parser()
-    args = arguments.parse_args(argv)
-    if args.command != "update" and not args.runtime and not args.release_update:
+    args = arguments.parse_intermixed_args(argv)
+    if args.command not in {"update", "config"} and not args.runtime and not args.release_update:
         arguments.error("the following arguments are required: --runtime")
     ctx = Context(
         args.home.expanduser().absolute(), source, toolchain or kit.Toolchain(), load_mapping, out or sys.stdout

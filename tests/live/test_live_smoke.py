@@ -62,7 +62,7 @@ class DryRunTests(unittest.TestCase):
             "GENIE_HOME=",
             "cursor_interactive.exp",
             "-- cursor-agent --trust --workspace",
-            "--set thresholds.note_cap=1000",
+            "config set thresholds.note_cap 1000",
             "claude -p 'Use your file-reading tool once to read",
             "--home $TMPDIR/",
             "dry run: nothing was changed and no model was called",

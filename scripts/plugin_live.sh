@@ -580,7 +580,7 @@ checklist_tool() {
 
 cmd_checklist() {
     ui_title "manual checklist after $SELF install"
-    ui_say "Lower the tiers with CONTEXT_GUARD_THRESHOLDS_* or cli.py --set to reach them sooner."
+    ui_say "Lower the tiers with CONTEXT_GUARD_THRESHOLDS_* or `cli.py config set` to reach them sooner."
     checklist_tool "Cursor IDE (reload the window; hook runs show in Output > Hooks)" \
         "hooks: with Third-Party Imports off, Output > Hooks lists the context-guard hooks from ~/.cursor/hooks.json" \
         "note: a long chat gets the context note once" \

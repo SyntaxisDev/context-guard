@@ -137,7 +137,7 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
   [Verification](#verification)). A crash after the save may repeat an item.
 - **Configuration.** `context_budget.session_bytes` (9000) and `note_bytes` (2000). The minimums
   are `compose.MIN_SESSION_BYTES` (policy ceiling 5000 plus a 1500-byte reserve for lists) and
-  `MIN_NOTE_BYTES` (1000). `cli.py --set` rejects a lower value; a lower user or environment
+  `MIN_NOTE_BYTES` (1000). `cli.py config set` and `package --set` reject a lower value; a lower user or environment
   value at load is ignored in favour of the shipped one. Rendering and packaging a policy raise
   when it exceeds the 5000-byte ceiling or leaves less than the reserve in `session_bytes`.
   Text that hooks expand at runtime is validated as expanded with a worst case: the Codex and
@@ -289,9 +289,20 @@ opt-in exception: an adapter config may list sections under the top-level key
 then, because a grant of filesystem access must not be applied when an opt-out may have been unreadable;
 only an environment override enables them. The key is read from the adapter config alone and is not part of
 the loaded configuration. A missing or blank file is absent. The user file is
-written by `cli.py ... --set section.key=value`, which rejects a `section.key` absent from the
-defaults and every adapter config (except a new object entry in a section of objects) and a
-value of the wrong type, so a typo fails instead of being silently ignored.
+written by `cli.py config set NAME VALUE`, which rejects a name absent from the
+defaults and every adapter config (except a new object entry in a section of objects), a
+value of the wrong type and a whole section, so a typo fails instead of being silently ignored.
+
+`cli.py config list|get|set|unset` works on dotted names of any depth (`tiers.standard.call`). `set` and
+`unset` edit the user file under its lock: the shared top level, or `runtimes.<runtime>.<name>` with
+`--runtime`, which is validated against the defaults and that adapter alone (the shared scope against the
+defaults and every adapter). A value is JSON, otherwise a plain string. `unset` removes the key, prunes
+the objects it leaves empty, accepts any key present in the file and reports "is not set" with exit 0 when
+absent. A user file that is not a JSON object makes both fail with exit 2 and stay untouched. `list` and
+`get` need exactly one `--runtime` and print the effective values, as the hooks load them, each with its
+origin: `default`, `adapter`, `user`, `user runtimes.<runtime>`, `env <VARIABLE>` or `fail-closed`
+(`get --show-origin` appends it). An invalid user value that the loader ignores never claims the origin.
+Precedence is unchanged. `--set` is accepted only by `package`.
 
 `context_budget` (`session_bytes` 9000, `note_bytes` 2000) is the UTF-8 byte capacity of composed
 model-facing context; minimums and below-minimum behaviour are in

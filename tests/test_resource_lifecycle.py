@@ -59,7 +59,8 @@ class SessionStateTests(ResourceCase):
     """Session state goes with the runtime's last orchestration, and is kept whenever that is ambiguous."""
 
     def test_final_removal_leaves_only_user_config_and_handoffs_after_other_runtimes_kept_theirs(self) -> None:
-        self.run_cli("install", "--runtime", "cursor", "--set", "events.max_lines=10")
+        self.run_cli("config", "set", "events.max_lines", "10")
+        self.run_cli("install", "--runtime", "cursor")
         self.run_cli("install", "--runtime", "claude")
         (self.guard / "handoffs").mkdir()
         (self.guard / "handoffs" / "task.md").write_text("notes")
@@ -115,7 +116,8 @@ class SessionStateTests(ResourceCase):
 
     def test_state_outside_the_context_guard_directory_is_kept(self) -> None:
         outside = self.home.parent / "elsewhere"
-        self.run_cli("install", "--runtime", "cursor", "--set", f"paths.state_dir={outside}")
+        self.run_cli("config", "set", "paths.state_dir", str(outside))
+        self.run_cli("install", "--runtime", "cursor")
         (outside / "cursor").mkdir(parents=True)
         (outside / "cursor" / "events.jsonl").write_text("{}\n")
         self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
@@ -134,7 +136,8 @@ class SessionStateTests(ResourceCase):
 
     def test_handoff_store_inside_the_state_keeps_the_state(self) -> None:
         handoffs = self.guard / "state" / "cursor" / "handoffs"
-        self.run_cli("install", "--runtime", "cursor", "--set", f"paths.handoff_dir={handoffs}")
+        self.run_cli("config", "set", "paths.handoff_dir", str(handoffs))
+        self.run_cli("install", "--runtime", "cursor")
         handoffs.mkdir(parents=True)
         (handoffs / "task.md").write_text("notes")
         self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)

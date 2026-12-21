@@ -188,8 +188,8 @@ disabled reinstall remove that recorded entry even after `paths.handoff_dir` cha
 enabled reinstall with a changed directory replaces the old entry with the new one. Other keys and entries are preserved, an entry that was already present is never duplicated or
 removed by uninstall, an install-created file is deleted on uninstall, and malformed JSON or a
 non-list `additionalReadwritePaths` is reported as a conflict and left untouched. To opt out,
-set `"handoff_access": {"enabled": false}` in `~/.context-guard/config.json` (or pass
-`--set handoff_access.enabled=false` to `cli.py`), then reinstall; that retires the recorded entry,
+set `"handoff_access": {"enabled": false}` in `~/.context-guard/config.json` (or run
+`cli.py config set handoff_access.enabled false`), then reinstall; that retires the recorded entry,
 and either installer prints how to turn it back on. A `runtimes.cursor.handoff_access` override and the
 `CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED` environment variable take precedence over the top-level
 setting, so the printed hint names both. `doctor` reports a missing grant like any other drifted merge.

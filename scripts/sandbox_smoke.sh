@@ -81,8 +81,7 @@ export CONTEXT_GUARD_THRESHOLDS_NOTE_CAP=$NOTE_CAP
 export CONTEXT_GUARD_HANDOFF_REFRESH_REFRESH_TOKENS=$REFRESH_TOKENS
 export CONTEXT_GUARD_HANDOFF_REFRESH_MIN_SECONDS=0
 export CONTEXT_GUARD_TELEMETRY_CLI_CHATS=$HOME/.cursor/chats
-SETTINGS=(--set "thresholds.note_cap=$NOTE_CAP" --set "handoff_refresh.refresh_tokens=$REFRESH_TOKENS"
-          --set "handoff_refresh.min_seconds=0")
+SETTINGS=("thresholds.note_cap $NOTE_CAP" "handoff_refresh.refresh_tokens $REFRESH_TOKENS" "handoff_refresh.min_seconds 0")
 CLAUDE_AUTH=(env -u ANTHROPIC_API_KEY)
 if [[ ${CLAUDE_USE_API_KEY:-0} == 1 ]]; then CLAUDE_AUTH=(env); fi
 CLAUDE_OPTIONS=(--model "$CLAUDE_MODEL" --setting-sources "project,local" --permission-mode acceptEdits
@@ -103,8 +102,13 @@ prepare() {
 }
 
 install_runtime() {
+    local setting
+    for setting in "${SETTINGS[@]}"; do
+        # shellcheck disable=SC2086 # each entry is "name value"
+        ui_run "${PY[@]}" "$ROOT/cli.py" config set $setting --home "$SANDBOX"
+    done
     ui_run env -u CODEX_HOME -u GENIE_HOME -u CLAUDE_CONFIG_DIR \
-        "${PY[@]}" "$ROOT/cli.py" install --runtime "$1" --home "$SANDBOX" "${SETTINGS[@]}"
+        "${PY[@]}" "$ROOT/cli.py" install --runtime "$1" --home "$SANDBOX"
 }
 
 claude_agents() {

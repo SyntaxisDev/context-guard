@@ -46,8 +46,9 @@ uv run --python 3.14 python cli.py package --runtime <rt|all> --out dist [--mark
 - An existing `marketplace.json` is merged: only the entry named like this plugin is replaced,
   other plugins' entries and the listing's own fields are kept. A file that is not a JSON object
   with a `plugins` list is an error and nothing is written.
-- `--set` values are validated like the installer's and baked into the package's
-  `adapters/<rt>/config.json`; they are never written to a user config. Precedence inside a
+- `--set` is accepted only by `package`. Its values are validated like `config set`'s and baked into the
+  package's `adapters/<rt>/config.json`; they are never written to a user config (`cli.py config set`
+  edits that, see [Configuration](architecture.md#configuration)). Precedence inside a
   package is therefore: shipped defaults, adapter config with baked values, the user's
   `~/.context-guard/config.json`, then `CONTEXT_GUARD_<SECTION>_<KEY>` environment variables.
 - Rendering fails closed: unfilled `{{token}}`s, paths escaping the plugin root, rendered files
@@ -701,8 +702,8 @@ Limits:
   provided the host process keeps the user's `HOME` (not yet observed directly).
 - The model's shell runs in a Linux VM with its own home; `~/.context-guard` is not visible from it.
   The file tools run on the host but need permission outside the folders the user selected. To let the
-  model write handoffs without prompts, bake a handoff directory inside a selected folder:
-  `--set paths.handoff_dir=/path/to/selected/folder/handoffs`.
+  model write handoffs without prompts, bake a handoff directory inside a selected folder with
+  `package --set paths.handoff_dir=/path/to/selected/folder/handoffs`.
 - `${CLAUDE_PLUGIN_DATA}` lives under the per-session configuration directory and does not persist
   across CoWork sessions, so it is not used for state.
 - Agent names are namespaced (`context-guard:<role>`) in plugin installs; hooks strip the prefix to

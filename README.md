@@ -38,8 +38,7 @@ uv run --python 3.14 python cli.py uninstall --runtime all
 
 Options: `--runtime` (repeatable; `cursor`, `codex`, `genie`, `claude`, `copilot` or `all`), `--home DIR` (install into
 another home, for testing), `--component orchestration|engineering` (install and uninstall; repeatable, every
-component by default; see below), `--dry-run`, `--set section.key=value` (write the user config; the key must exist in
-`content/defaults.json` or an adapter `config.json`).
+component by default; see below), `--dry-run`. Settings are changed with `config set` ([Configuration](#configuration)), not at install time.
 Exit codes: 0 ok, 1 conflicts, doctor problems or (doctor) nothing installed, 2 the command could not run.
 
 Components install and uninstall independently. `orchestration` is hooks, policy, roles, skills and
@@ -75,7 +74,7 @@ record. Unrelated hooks and settings are preserved; see
 also lets the agent write handoffs without an approval prompt: the handoff directory (only that
 directory) goes into Codex and Genie's sandbox `writable_roots`, a Claude Code `Edit` allow rule and Cursor's
 `sandbox.json` `additionalReadwritePaths` (for the sandboxed shell). Opt out
-with `--set handoff_access.enabled=false`, then reinstall; details in
+with `config set handoff_access.enabled false`, then reinstall; details in
 [docs/codex.md](docs/codex.md#handoff-write-access), [docs/genie.md](docs/genie.md#handoff-write-access),
 [docs/claude.md](docs/claude.md#handoff-write-access) and
 [docs/cursor.md](docs/cursor.md#handoff-writes-outside-the-workspace).
@@ -93,7 +92,7 @@ For a script install from GitHub, check for a published release with
 For updates from a local checkout, run `<checkout>/cli.py update --apply` with the kit's Python,
 where `<checkout>` is the checkout the kit was installed from; it reinstalls every recorded runtime and profile. The
 session-start notice and `status`/`doctor` report when the checkout has a newer commit and print
-that command. Set `--set kit_check.auto_update=true` to run it in the background.
+that command. Run `config set kit_check.auto_update true` to run it in the background.
 See the Kit section of [docs/architecture.md](docs/architecture.md#install-engine).
 
 ### Plugins from GitHub Releases
@@ -130,7 +129,8 @@ zip `context-guard-<runtime>-<version>.zip` (plugin at the zip root), one combin
   `copilot plugin install context-guard@context-guard`. Packaged role preferences and the plugin
   layout: [docs/copilot.md](docs/copilot.md#plugin-package).
 
-To build the same packages from a checkout, with settings baked in through `--set`:
+To build the same packages from a checkout, with settings baked in through `--set section.key=value` (the only command that takes `--set`; the values go into
+the package, not into a user config):
 
 ```sh
 uv run --python 3.14 python cli.py package --runtime all --out dist [--marketplace context-guard]
@@ -149,6 +149,23 @@ Environment variables `CONTEXT_GUARD_<SECTION>_<KEY>` override everything, for e
 CONTEXT_GUARD_THRESHOLDS_NOTE_FRACTION=0.5
 CONTEXT_GUARD_HANDOFF_LIST_LIMIT=10
 ```
+
+`cli.py config` inspects and edits that file by dotted setting name (`events.max_lines`,
+`tiers.standard.call`):
+
+```sh
+uv run --python 3.14 python cli.py config list --runtime cursor
+uv run --python 3.14 python cli.py config get events.max_lines --runtime cursor --show-origin
+uv run --python 3.14 python cli.py config set events.max_lines 1000
+uv run --python 3.14 python cli.py config set tiers.standard.call <model> --runtime cursor
+uv run --python 3.14 python cli.py config unset tiers.standard.call --runtime cursor
+```
+
+`list` and `get` need one `--runtime` and print each effective value with the layer that supplied it:
+`default`, `adapter`, `user`, `user runtimes.<runtime>`, `env <VARIABLE>` or `fail-closed`. `set` and
+`unset` write the shared top level, or `runtimes.<runtime>` with `--runtime`. A value is JSON, otherwise
+a plain string; `set` rejects an unknown name, a wrong type or a value below its minimum and writes
+nothing. `unset` removes the key so the lower layer applies again. Precedence is unchanged.
 
 State, events and handoffs live under `~/.context-guard/` (layout in
 [docs/architecture.md](docs/architecture.md)). Hooks keep state in the home of the kit they run from (`<home>/.context-guard/kit`, so a kit

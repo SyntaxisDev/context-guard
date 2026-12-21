@@ -33,8 +33,8 @@ HOOKS_LABEL = HOOKS_NAME
 SANDBOX_NAME = "sandbox.json"
 SANDBOX_KEY = "additionalReadwritePaths"
 ENABLE_HINT = (
-    'To enable it, set "handoff_access": {{"enabled": true}} in {config} (or pass '
-    '--set handoff_access.enabled=true to cli.py), change or remove any "runtimes": {{"cursor": '
+    'To enable it, set "handoff_access": {{"enabled": true}} in {config} (or run '
+    '`cli.py config set handoff_access.enabled true`), change or remove any "runtimes": {{"cursor": '
     '{{"handoff_access": ...}}}} override there and unset CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED '
     "if it is false, then rerun install."
 )

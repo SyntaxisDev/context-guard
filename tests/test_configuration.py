@@ -50,6 +50,30 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(other["policy"]["d"], 40)
         self.assertEqual(config.load_config(self.sources(defaults, None, "claude"), {})["policy"]["b"], 1)
 
+    def test_effective_settings_match_the_loaded_config_and_name_each_origin(self) -> None:
+        defaults = self.write("defaults.json", {"policy": {"a": 1, "b": 1, "c": 1, "d": 1, "e": 1, "f": 1}})
+        adapter = self.write("adapter.json", {"policy": {"b": 2, "c": 2, "d": 2, "e": 2, "f": 2}})
+        self.write(
+            "user.json",
+            {"policy": {"c": 3, "d": 3, "e": 3, "f": "bad"}, "runtimes": {"codex": {"policy": {"d": 4, "e": 4}}}},
+        )
+        sources, environ = self.sources(defaults, adapter), {"CONTEXT_GUARD_POLICY_E": "5"}
+        found = config.effective_settings(sources, environ)
+        self.assertEqual(
+            {name: item.value for name, item in found.items()}, config.flatten(config.load_config(sources, environ))
+        )
+        self.assertEqual(
+            {name: item.origin for name, item in found.items()},
+            {
+                "policy.a": "default",
+                "policy.b": "adapter",
+                "policy.c": "user",
+                "policy.d": "user runtimes.codex",
+                "policy.e": "env CONTEXT_GUARD_POLICY_E",
+                "policy.f": "adapter",
+            },
+        )
+
     def test_capacities_below_their_minimum_are_ignored_at_load(self) -> None:
         defaults = self.write("defaults.json", {"context_budget": {"session_bytes": 9000, "note_bytes": 2000}})
         self.write("user.json", {"context_budget": {"session_bytes": 100, "note_bytes": 3000}})
