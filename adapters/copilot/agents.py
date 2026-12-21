@@ -8,6 +8,7 @@ import argparse
 import os
 import sys
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 from typing import TextIO
 
@@ -19,53 +20,25 @@ from adapters.copilot import hooks, mapping  # noqa: E402
 from core import config as config_mod, install  # noqa: E402
 from core.install_spec import InstallSpec  # noqa: E402
 
-MANIFEST_RUNTIME = "copilot-plugin-profiles"
-COMMANDS = ("install", "uninstall")
+HELPER = "copilot-plugin-profiles"
+COMMANDS = (install.INSTALL, install.UNINSTALL)
 EXIT_OK, EXIT_ISSUES, EXIT_ERROR = 0, 1, 2
 
 
-def agents_spec(home: Path, config: dict, environ: Mapping[str, str]) -> InstallSpec:
+def agents_spec(config: dict, profile: Path) -> InstallSpec:
     """Plan only namespaced model, effort and context preferences.
 
+    The installer binds the merge to the preferences this helper's record entry says it wrote.
+
     Args:
-        home: The user home.
         config: Loaded Copilot adapter configuration.
-        environ: Environment that may set COPILOT_HOME.
+        profile: The selected Copilot home.
 
     Returns:
         The reversible preference merge.
     """
-    identity = mapping.install_identity(home, MANIFEST_RUNTIME, environ)
-    manifest = install.read_manifest(install.manifest_path(home, identity))
-    path = mapping.copilot_home(home, environ) / mapping.SETTINGS_FILE
-    entries = mapping.subagent_settings(config, f"{mapping.PLUGIN_NAME}:")
-    return InstallSpec(
-        runtime=MANIFEST_RUNTIME,
-        json_merges=[mapping.subagent_merge(path, entries, manifest)],
-    )
-
-
-def plan(command: str, home: Path, environ: Mapping[str, str], *, force: bool) -> install.Plan:
-    """Plan a preference install or uninstall without writing anything.
-
-    Rendering and manifest failures raise ValueError or OSError from `core.install` and `core.render`.
-
-    Args:
-        command: "install" or "uninstall".
-        home: The user home that holds the manifest.
-        environ: Environment for configuration overrides and COPILOT_HOME.
-        force: Whether to replace or remove user-edited files, keeping backups.
-
-    Returns:
-        The plan.
-    """
-    spec = agents_spec(home, hooks.load_config(home, environ), environ)
-    manifest = install.read_manifest(
-        install.manifest_path(home, mapping.install_identity(home, MANIFEST_RUNTIME, environ))
-    )
-    if command == "install":
-        return install.plan(spec, manifest, force=force)
-    return install.plan_uninstall(spec, manifest, force=force)
+    entries = mapping.subagent_settings(config, mapping.PLUGIN_PREFIX)
+    return InstallSpec(runtime=HELPER, json_merges=[mapping.subagent_merge(profile / mapping.SETTINGS_FILE, entries)])
 
 
 def parser() -> argparse.ArgumentParser:
@@ -96,10 +69,11 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     environment = os.environ if environ is None else environ
     home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(KIT, environment)
     try:
-        result = plan(args.command, home, environment, force=False)
-        if not args.dry_run:
-            identity = mapping.install_identity(home, MANIFEST_RUNTIME, environment)
-            install.apply(result, install.manifest_path(home, identity), install.backup_dir(home))
+        profile = mapping.profile_dir(home, environment)
+        spec = agents_spec(hooks.load_config(home, environment), profile)
+        key = install.helper_key(HELPER, mapping.RUNTIME, profile)
+        build = partial(install.helper_plan, args.command, spec, key=key)
+        result, _ = install.run_helper(home, build, dry_run=args.dry_run)
     except (ValueError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR

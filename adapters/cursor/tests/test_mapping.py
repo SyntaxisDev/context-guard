@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from adapters.cursor import hooks, mapping
-from core import deadline, install, render
+from core import deadline, install, installation, render
 
 NATIVE_EVENTS = ("preCompact", "sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "stop")
 
@@ -37,7 +37,17 @@ class MappingCase(unittest.TestCase):
         self.kit = self.home / ".context-guard" / "kit dir"
         self.python = self.kit / ".venv" / "bin" / "python"
         self.config = hooks.load(self.home, {})
-        self.spec = mapping.install_spec(self.home, self.kit, self.python, self.config)
+        self.profile = self.home / ".cursor"
+        self.spec = mapping.install_spec(self.home, self.kit, self.python, self.config, self.profile)
+        self.key = installation.entry_key(installation.TARGETS, {"runtime": "cursor", "profile": str(self.profile)})
+
+    def plan(self) -> install.Plan:
+        """Plan an install of the spec as the Cursor target against the current record.
+
+        Returns:
+            The install plan.
+        """
+        return install.plan(self.spec, installation.load(self.home), self.key, extra={"components": ["orchestration"]})
 
 
 class RenderedFileTests(MappingCase):
@@ -158,42 +168,29 @@ Return:
 OWN_REVIEWER = "---\nname: reviewer\nmodel: my-model\n---\n\nReview like I do.\n"
 
 
-class StaleKitOutputTests(MappingCase):
-    """Install replaces and backs up outdated kit output and treats unknown content as a conflict."""
+class UnrecordedFileTests(MappingCase):
+    """Install keeps unrecorded agents that differ from the rendering as conflicts."""
 
     def setUp(self) -> None:
         super().setUp()
-        cursor = self.home / ".cursor"
-        self.paths = {"runner": cursor / "agents" / "runner.md", "reviewer": cursor / "agents" / "reviewer.md"}
-        for key, text in (("runner", OLD_RUNNER), ("reviewer", OWN_REVIEWER)):
-            self.paths[key].parent.mkdir(parents=True, exist_ok=True)
-            self.paths[key].write_text(text)
-        self.manifest_file = install.manifest_path(self.home, mapping.RUNTIME)
+        agents = self.profile / "agents"
+        agents.mkdir(parents=True)
+        self.paths = {"runner": agents / "runner.md", "reviewer": agents / "reviewer.md"}
+        self.paths["runner"].write_text(OLD_RUNNER)
+        self.paths["reviewer"].write_text(OWN_REVIEWER)
 
-    def test_old_kit_output_is_replaced_with_a_diff_and_unknown_content_stays_a_conflict(self) -> None:
-        plan = install.plan(self.spec, {})
-        stale = {change.path: change for change in plan.changes if change.reason == install.STALE_KIT}
-        self.assertEqual(set(stale), {self.paths["runner"]})
-        self.assertTrue(all(change.backup for change in stale.values()))
-        described = "\n".join(install.describe(plan, dry_run=True))
-        self.assertIn("-- Run what the brief asks, in the given directory, with the given flags (dbt", described)
-        self.assertEqual([conflict.path for conflict in plan.conflicts], [self.paths["reviewer"]])
+    def test_outdated_and_foreign_agents_stay_conflicts_and_an_identical_one_is_adopted(self) -> None:
+        scout = self.profile / "agents" / "scout.md"
+        scout.write_text(self.spec.files[scout])
+        plan = self.plan()
+        self.assertEqual(sorted(c.path for c in plan.conflicts), sorted(self.paths.values()))
+        self.assertNotIn(scout, [conflict.path for conflict in plan.conflicts])
+        install.apply(plan, self.home, self.home / "backups")
         self.assertEqual(self.paths["runner"].read_text(), OLD_RUNNER)
+        self.assertIn(str(scout), installation.find(installation.load(self.home), self.key)["files"])
 
-    def test_apply_backs_up_old_kit_output_and_reinstall_is_clean(self) -> None:
-        backups = self.home / "backups"
-        install.apply(install.plan(self.spec, {}), self.manifest_file, backups)
-        self.assertEqual(self.paths["runner"].read_text(), self.spec.files[self.paths["runner"]])
-        self.assertEqual(self.paths["reviewer"].read_text(), OWN_REVIEWER)
-        saved = {path.read_text() for path in backups.iterdir() if path.name != "paths.jsonl"}
-        self.assertEqual(saved, {OLD_RUNNER})
-        again = install.plan(self.spec, install.read_manifest(self.manifest_file))
-        self.assertEqual([change.path for change in again.changes], [])
-
-    def test_a_role_file_without_the_role_body_is_not_recognised(self) -> None:
-        self.paths["runner"].write_text(OLD_RUNNER.replace("You run commands and report results.", "I run things."))
-        plan = install.plan(self.spec, {})
-        self.assertIn(self.paths["runner"], [conflict.path for conflict in plan.conflicts])
+    def test_profile_dir_is_the_resolved_cursor_directory(self) -> None:
+        self.assertEqual(mapping.profile_dir(self.home, {"CURSOR_CONFIG_DIR": "/elsewhere"}), self.profile)
 
 
 if __name__ == "__main__":

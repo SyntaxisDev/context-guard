@@ -1,7 +1,10 @@
-"""Install engine contracts: planning, conflicts, backups, reversal, doctor and the kit copy."""
+"""Install engine contracts: planning, conflicts, backups, reversal, grants, the record, doctor and the kit copy."""
 
+import errno
+import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -9,10 +12,12 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
-from core import install, kit
-from core.install_spec import InstallSpec, JsonMerge, TextEdit
+from core import install, installation, kit
+from core.install_spec import Grant, InstallSpec, JsonMerge, TextEdit
 
 HOOK_KEY = "context-guard"
+COMPONENTS = {"components": ["orchestration"]}
+ALLOW = ("permissions", "allow")
 
 
 def hook_command(kit_root: Path, python: Path, runtime: str) -> str:
@@ -71,8 +76,25 @@ def snapshot(root: Path, ignored: tuple[str, ...] = ()) -> dict:
     return found
 
 
+def semantic_snapshot(root: Path, ignored: tuple[str, ...] = ()) -> dict:
+    """Snapshot a tree with JSON files parsed, since uninstall preserves their content but not their formatting.
+
+    Args:
+        root: The tree to read.
+        ignored: Relative paths to leave out, with everything below them.
+
+    Returns:
+        `snapshot` with each `.json` file's bytes replaced by its parsed value.
+    """
+    found = snapshot(root, ignored)
+    return {
+        relative: json.loads(value) if relative.endswith(".json") and isinstance(value, bytes) else value
+        for relative, value in found.items()
+    }
+
+
 class EngineCase(unittest.TestCase):
-    """A temporary home with the fake spec and its manifest, installed through the engine."""
+    """A temporary home with the fake spec installed through the engine as one record target."""
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
@@ -80,27 +102,36 @@ class EngineCase(unittest.TestCase):
         self.kit = kit.kit_dir(self.home)
         self.python = kit.venv_python(self.kit)
         self.base = self.home / ".fake-home"
-        self.manifest_file = install.manifest_path(self.home, "fake")
+        self.key = self.target_key("fake")
+        self.record_file = installation.record_path(self.home)
         self.backups = self.home / ".context-guard" / "backups" / "test"
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
+    def target_key(self, runtime: str) -> tuple:
+        return installation.entry_key(installation.TARGETS, {"runtime": runtime, "profile": str(self.base)})
+
     def spec(self, **changes: object) -> InstallSpec:
         spec = fake_spec(self.home, self.kit, self.python, {})
         return InstallSpec(**{**spec.__dict__, **changes})
 
-    def manifest(self) -> dict:
-        return install.read_manifest(self.manifest_file)
+    def entry(self, key: tuple | None = None) -> dict:
+        return installation.find(installation.load(self.home), key or self.key) or {}
 
-    def install(self, spec: InstallSpec | None = None, *, force: bool = False) -> install.Plan:
-        plan = install.plan(spec or self.spec(), self.manifest(), force=force)
-        install.apply(plan, self.manifest_file, self.backups)
+    def install(
+        self, spec: InstallSpec | None = None, *, force: bool = False, key: tuple | None = None
+    ) -> install.Plan:
+        record = installation.load(self.home)
+        plan = install.plan(spec or self.spec(), record, key or self.key, force=force, extra=COMPONENTS)
+        install.apply(plan, self.home, self.backups)
         return plan
 
-    def uninstall(self, spec: InstallSpec | None = None, *, force: bool = False) -> install.Plan:
-        plan = install.plan_uninstall(spec or self.spec(), self.manifest(), force=force)
-        install.apply(plan, self.manifest_file, self.backups)
+    def uninstall(
+        self, spec: InstallSpec | None = None, *, force: bool = False, key: tuple | None = None
+    ) -> install.Plan:
+        plan = install.plan_uninstall(spec or self.spec(), installation.load(self.home), key or self.key, force=force)
+        install.apply(plan, self.home, self.backups)
         return plan
 
     def write(self, relative: str, text: str) -> Path:
@@ -111,12 +142,12 @@ class EngineCase(unittest.TestCase):
 
 
 class PlanTests(EngineCase):
-    """Planning is side-effect free, idempotent, recorded in the manifest and conflict-aware."""
+    """Planning is side-effect free, idempotent, recorded in the installation record and conflict-aware."""
 
     def test_plan_writes_nothing(self) -> None:
         self.write("settings.json", '{"theme": "dark"}\n')
         before = snapshot(self.home)
-        plan = install.plan(self.spec(), {})
+        plan = install.plan(self.spec(), installation.empty(), self.key, extra=COMPONENTS)
         self.assertTrue(plan.changes)
         self.assertEqual(snapshot(self.home), before)
 
@@ -138,12 +169,15 @@ class PlanTests(EngineCase):
             install.describe(plan, dry_run=False), ["[fake] up to date", f"[fake] note: {config}: finish it"]
         )
 
-    def test_manifest_records_hashes_merges_and_edits(self) -> None:
+    def test_record_holds_the_target_with_hashes_merges_and_edits(self) -> None:
         self.install()
-        manifest = self.manifest()
-        self.assertEqual(manifest["files"][str(self.base / "agents" / "scout.md")], install.digest("scout\n"))
-        self.assertTrue(manifest["merges"][str(self.base / "settings.json")]["created"])
-        self.assertIn(str(self.base / "config.toml"), manifest["edits"])
+        entry = self.entry()
+        self.assertEqual(
+            (entry["runtime"], entry["profile"], entry["components"]), ("fake", str(self.base), ["orchestration"])
+        )
+        self.assertEqual(entry["files"][str(self.base / "agents" / "scout.md")], install.digest("scout\n"))
+        self.assertEqual(entry["merges"][str(self.base / "settings.json")], {"created": True})
+        self.assertEqual(entry["edits"][str(self.base / "config.toml")], {"created": True})
 
     def test_user_edited_owned_file_conflicts_until_forced(self) -> None:
         self.install()
@@ -158,11 +192,22 @@ class PlanTests(EngineCase):
         saved = [self.backups / r["backup"] for r in records if r["path"] == str(agent)]
         self.assertEqual([path.read_text() for path in saved], ["my scout\n"])
 
-    def test_unmanaged_existing_file_is_a_conflict(self) -> None:
+    def test_unrecorded_existing_file_is_a_conflict_unless_identical(self) -> None:
         agent = self.write("agents/scout.md", "hand written\n")
+        rule = self.write("rules/policy.md", "policy\n")
         plan = self.install()
         self.assertEqual([c.path for c in plan.conflicts], [agent])
         self.assertEqual(agent.read_text(), "hand written\n")
+        self.assertIn(str(rule), self.entry()["files"])
+
+    def test_a_file_another_entry_owns_is_left_to_it(self) -> None:
+        self.install()
+        other = self.target_key("other")
+        plan = self.install(key=other)
+        self.assertNotIn(str(self.base / "agents" / "scout.md"), self.entry(other)["files"])
+        self.assertEqual(plan.conflicts, [])
+        self.uninstall(key=other)
+        self.assertEqual((self.base / "agents" / "scout.md").read_text(), "scout\n")
 
     def test_rewrite_replaces_whole_files_and_keeps_links_and_modes(self) -> None:
         real = self.home / "dotfiles" / "settings.json"
@@ -183,6 +228,43 @@ class PlanTests(EngineCase):
         self.assertEqual(agent.stat().st_mode & 0o777, 0o640)
         self.assertFalse(list(self.home.rglob("*.tmp")))
 
+    def test_a_dangling_symlink_at_an_owned_path_conflicts_and_nothing_is_created_at_its_target(self) -> None:
+        self.install()
+        agent = self.base / "agents" / "scout.md"
+        outside = self.home / "elsewhere" / "scout.md"
+        agent.unlink()
+        agent.symlink_to(outside)
+        plan = self.install()
+        self.assertEqual([conflict.path for conflict in plan.conflicts], [agent])
+        self.assertIn(install.SYMLINK, plan.conflicts[0].message)
+        plan = self.uninstall()
+        self.assertEqual([conflict.path for conflict in plan.conflicts], [agent])
+        self.assertTrue(agent.is_symlink())
+        self.assertFalse(outside.parent.exists())
+
+    def test_force_replaces_a_symlinked_owned_file_with_a_regular_file_and_leaves_its_target(self) -> None:
+        self.install()
+        agent = self.base / "agents" / "scout.md"
+        user_file = self.home / "precious.md"
+        user_file.write_text("mine\n")
+        user_dir = self.home / "precious"
+        user_dir.mkdir()
+        (user_dir / "note.md").write_text("mine\n")
+        for user in (user_file, user_dir):
+            with self.subTest(target=user.name):
+                shutil.rmtree(self.backups, ignore_errors=True)  # each real run backs up into a fresh directory
+                agent.unlink()
+                agent.symlink_to(user)
+                self.install(force=True)
+                self.assertFalse(agent.is_symlink())
+                self.assertEqual(agent.read_text(), "scout\n")
+                agent.unlink()
+                agent.symlink_to(user)
+                self.uninstall(force=True)
+                self.assertFalse(agent.is_symlink() or agent.exists())
+                self.install()
+        self.assertEqual((user_file.read_text(), (user_dir / "note.md").read_text()), ("mine\n", "mine\n"))
+
     def test_removed_spec_file_is_retired_only_when_unmodified(self) -> None:
         self.install()
         files = dict(self.spec().files)
@@ -190,11 +272,25 @@ class PlanTests(EngineCase):
         del files[rule]
         self.install(self.spec(files=files))
         self.assertFalse(rule.exists())
-        self.assertNotIn(str(rule), self.manifest()["files"])
+        self.assertNotIn(str(rule), self.entry()["files"])
+
+    def test_an_unreadable_record_is_refused_and_left_unchanged(self) -> None:
+        self.install()
+        self.record_file.write_text("{broken")
+        with self.assertRaises(installation.RecordError):
+            installation.load(self.home)
+        plan = install.plan(
+            self.spec(files={self.base / "new.md": "new\n"}), installation.empty(), self.key, extra=COMPONENTS
+        )
+        self.assertTrue(plan.changes)
+        before = snapshot(self.home)
+        with self.assertRaises(installation.RecordError):
+            install.apply(plan, self.home, self.backups)
+        self.assertEqual(snapshot(self.home), before)
 
 
 class MergeAndEditTests(EngineCase):
-    """JSON merges and text edits keep user content and reverse cleanly."""
+    """JSON merges and text edits keep user content and reverse to the user's settings."""
 
     def test_json_merge_preserves_unrelated_keys_and_unmerge_restores(self) -> None:
         original = {"theme": "dark", "hooks": {"other": "keep"}}
@@ -207,16 +303,10 @@ class MergeAndEditTests(EngineCase):
         self.uninstall()
         self.assertEqual(json.loads(settings.read_text()), original)
 
-    def test_uninstall_restores_original_bytes_unless_the_user_changed_settings_since(self) -> None:
-        text = '{"theme":   "dark",\n "hooks": {"other": "keep"}}'
-        settings = self.write("settings.json", text)
+    def test_uninstall_keeps_settings_the_user_changed_since_install(self) -> None:
+        settings = self.write("settings.json", '{"theme":   "dark",\n "hooks": {"other": "keep"}}')
         self.install()
-        self.install()
-        self.uninstall()
-        self.assertEqual(settings.read_text(), text)
-        self.install()
-        edited = json.loads(settings.read_text()) | {"font": 14}
-        settings.write_text(json.dumps(edited))
+        settings.write_text(json.dumps(json.loads(settings.read_text()) | {"font": 14}))
         self.uninstall()
         self.assertEqual(json.loads(settings.read_text()), {"theme": "dark", "hooks": {"other": "keep"}, "font": 14})
 
@@ -242,12 +332,11 @@ class MergeAndEditTests(EngineCase):
         self.assertFalse((self.base / "settings.json").exists())
         self.assertFalse((self.base / "config.toml").exists())
 
-    def test_existing_merge_target_left_empty_is_removed_with_a_backup(self) -> None:
-        text = json.dumps({"hooks": {HOOK_KEY: "an older install"}})
-        settings = self.write("settings.json", text)
+    def test_an_existing_merge_target_left_empty_is_kept_as_an_empty_object_with_a_backup(self) -> None:
+        settings = self.write("settings.json", json.dumps({"hooks": {HOOK_KEY: "an older install"}}))
         self.install()
         self.uninstall()
-        self.assertFalse(settings.exists())
+        self.assertEqual(json.loads(settings.read_text()), {})
         records = [json.loads(line) for line in (self.backups / "paths.jsonl").read_text().splitlines()]
         self.assertIn(str(settings), [record["path"] for record in records])
 
@@ -257,6 +346,27 @@ class MergeAndEditTests(EngineCase):
         self.uninstall()
         self.assertEqual(settings.read_text(), "{}\n")
 
+    def test_an_added_default_is_removed_unless_the_user_had_or_changed_it(self) -> None:
+        def merge(data: dict) -> dict:
+            return {"version": 1, **data, "hooks": {HOOK_KEY: "on"}}
+
+        def unmerge(data: dict) -> dict:
+            return {key: value for key, value in data.items() if key != "hooks"}
+
+        hooks = self.base / "hooks.json"
+        spec = InstallSpec("fake", json_merges=[JsonMerge(hooks, merge, unmerge, defaults={"version": 1})])
+        for original, edit, expected in (
+            ({"theme": "dark"}, {}, {"theme": "dark"}),
+            ({"version": 1}, {}, {"version": 1}),
+            ({"theme": "dark"}, {"version": 3}, {"theme": "dark", "version": 3}),
+        ):
+            with self.subTest(original=original, edit=edit):
+                self.write("hooks.json", json.dumps(original))
+                self.install(spec)
+                hooks.write_text(json.dumps(json.loads(hooks.read_text()) | edit))
+                self.uninstall(spec)
+                self.assertEqual(json.loads(hooks.read_text()), expected)
+
     def test_text_edit_revert_keeps_user_text(self) -> None:
         config = self.write("config.toml", "model = 'x'\n")
         self.install()
@@ -264,64 +374,166 @@ class MergeAndEditTests(EngineCase):
         self.uninstall()
         self.assertEqual(config.read_text(), "model = 'x'\n")
 
+    def test_a_bound_merge_sees_the_values_it_recorded(self) -> None:
+        seen = []
+
+        def bound(installed: dict) -> JsonMerge:
+            seen.append(installed)
+            merge, unmerge = merge_hooks(f"model {installed.get('agent', {}).get('model', 'none')}")
+            return JsonMerge(path, merge, unmerge, owned=lambda _current, _merged: {"agent": {"model": "fast"}})
+
+        path = self.base / "settings.json"
+        merge, unmerge = merge_hooks("unbound")
+        spec = InstallSpec("fake", json_merges=[JsonMerge(path, merge, unmerge, binder=bound)])
+        self.install(spec)
+        self.install(spec)
+        self.assertEqual(seen, [{}, {"agent": {"model": "fast"}}])
+        self.assertEqual(json.loads(path.read_text())["hooks"][HOOK_KEY], "model fast")
+
+
+class GrantTests(EngineCase):
+    """List elements are added when absent, removed only by the entry that added them, and passed on."""
+
+    def grant_spec(self, value: str = "Edit(/handoffs/**)") -> InstallSpec:
+        return InstallSpec("fake", grants=[Grant(self.base / "settings.json", ALLOW, value)])
+
+    def allow(self) -> object:
+        return json.loads((self.base / "settings.json").read_text()).get("permissions", {}).get("allow")
+
+    def test_an_added_element_and_its_containers_are_removed_on_uninstall(self) -> None:
+        settings = self.write("settings.json", '{"theme": "dark"}')
+        self.install(self.grant_spec())
+        self.assertEqual(self.allow(), ["Edit(/handoffs/**)"])
+        self.uninstall(self.grant_spec())
+        self.assertEqual(json.loads(settings.read_text()), {"theme": "dark"})
+
+    def test_a_pre_existing_identical_element_survives_uninstall(self) -> None:
+        self.write("settings.json", json.dumps({"permissions": {"allow": ["Bash(ls)", "Edit(/handoffs/**)"]}}))
+        self.install(self.grant_spec())
+        self.assertEqual(self.allow(), ["Bash(ls)", "Edit(/handoffs/**)"])
+        self.uninstall(self.grant_spec())
+        self.assertEqual(self.allow(), ["Bash(ls)", "Edit(/handoffs/**)"])
+
+    def test_ownership_passes_to_another_entry_that_wants_the_element(self) -> None:
+        self.write("settings.json", json.dumps({"permissions": {"allow": ["Bash(ls)"]}}))
+        helper = installation.entry_key(
+            installation.HELPERS, {"name": "access", "runtime": "fake", "profile": str(self.base)}
+        )
+        self.install(self.grant_spec())
+        self.install(self.grant_spec(), key=helper)
+        self.uninstall(self.grant_spec())
+        self.assertEqual(self.allow(), ["Bash(ls)", "Edit(/handoffs/**)"])
+        self.assertTrue(self.entry(helper)["merges"][str(self.base / "settings.json")]["grants"][0]["added"])
+        self.uninstall(self.grant_spec(), key=helper)
+        self.assertEqual(self.allow(), ["Bash(ls)"])
+
+    def test_a_changed_value_retires_the_recorded_element_not_the_configured_one(self) -> None:
+        self.write("settings.json", json.dumps({"permissions": {"allow": ["Edit(/new/**)"]}}))
+        self.install(self.grant_spec("Edit(/old/**)"))
+        self.assertEqual(self.allow(), ["Edit(/new/**)", "Edit(/old/**)"])
+        self.uninstall(self.grant_spec("Edit(/new/**)"))
+        self.assertEqual(self.allow(), ["Edit(/new/**)"])
+
+    def test_a_grant_no_longer_wanted_is_retired_on_reinstall(self) -> None:
+        settings = self.write("settings.json", '{"theme": "dark"}')
+        self.install(self.grant_spec())
+        self.install(InstallSpec("fake"))
+        self.assertEqual(json.loads(settings.read_text()), {"theme": "dark"})
+        self.assertEqual(self.entry()["merges"], {})
+
+    def test_a_malformed_list_is_a_conflict(self) -> None:
+        settings = self.write("settings.json", json.dumps({"permissions": {"allow": "all"}}))
+        plan = self.install(self.grant_spec())
+        self.assertEqual([conflict.path for conflict in plan.conflicts], [settings])
+
+    def helper_key(self) -> tuple:
+        return installation.entry_key(
+            installation.HELPERS, {"name": "access", "runtime": "fake", "profile": str(self.base)}
+        )
+
+    def test_ownership_passes_only_with_an_applied_change_of_a_present_element(self) -> None:
+        settings = self.write("settings.json", json.dumps({"other": "not an object"}))
+        self.install(self.grant_spec())
+        self.install(self.grant_spec(), key=self.helper_key())
+        conflicting = InstallSpec("fake", grants=[Grant(settings, ("other", "list"), "x")])
+        plan = self.install(conflicting)
+        self.assertEqual(([c.path for c in plan.conflicts], plan.transfers), ([settings], []))
+        settings.unlink()
+        self.assertEqual(self.uninstall(self.grant_spec()).transfers, [])
+        self.assertFalse(self.entry(self.helper_key())["merges"][str(settings)]["grants"][0]["added"])
+
+    def test_the_last_owner_of_a_shared_element_removes_the_file_context_guard_created(self) -> None:
+        target = self.spec(grants=self.grant_spec().grants)
+        entries = {self.key: target, self.helper_key(): self.grant_spec()}
+        for installed in (list(entries), list(entries)[::-1]):
+            for removed in (installed, installed[::-1]):
+                with self.subTest(installed=installed, removed=removed):
+                    for key in installed:
+                        self.install(entries[key], key=key)
+                    for key in removed:
+                        self.uninstall(entries[key], key=key)
+                    self.assertFalse((self.base / "settings.json").exists())
+
 
 class InterruptedApplyTests(EngineCase):
-    """Ownership of a merge or edit is recorded before the change, so an interrupted apply stays reversible."""
+    """Ownership is recorded before the change, so a rerun after an interrupted apply recovers."""
 
-    def interrupted_install(self) -> None:
-        plan = install.plan(self.spec(), self.manifest())
+    def interrupted(self, plan: install.Plan) -> None:
         with (
-            mock.patch.object(install, "record_manifest", side_effect=KeyboardInterrupt),
+            mock.patch.object(install, "record_entry", side_effect=KeyboardInterrupt),
             self.assertRaises(KeyboardInterrupt),
         ):
-            install.apply(plan, self.manifest_file, self.backups)
+            install.apply(plan, self.home, self.backups)
+
+    def interrupted_install(self, spec: InstallSpec | None = None) -> None:
+        self.interrupted(install.plan(spec or self.spec(), installation.load(self.home), self.key, extra=COMPONENTS))
 
     def test_interrupted_apply_records_new_merges_and_edits_with_their_true_origin(self) -> None:
         self.write("settings.json", '{"theme": "dark"}')
         self.write("config.toml", "model = 'x'\n")
         self.interrupted_install()
-        manifest = self.manifest()
-        merge = manifest["merges"][str(self.base / "settings.json")]
-        self.assertEqual((merge["created"], merge["original"]), (False, '{"theme": "dark"}'))
-        edit = manifest["edits"][str(self.base / "config.toml")]
-        self.assertFalse(edit["created"])
+        entry = self.entry()
+        self.assertEqual(entry["merges"][str(self.base / "settings.json")], {"created": False})
+        self.assertEqual(entry["edits"][str(self.base / "config.toml")], {"created": False})
 
-    def test_retry_after_an_interrupted_apply_uninstalls_to_the_original_files(self) -> None:
-        text = '{"theme":   "dark"}\n'
-        settings = self.write("settings.json", text)
-        config = self.write("config.toml", "model = 'x'\n")
-        self.interrupted_install()
-        self.install()
-        self.uninstall()
-        self.assertEqual((settings.read_text(), config.read_text()), (text, "model = 'x'\n"))
-        self.assertFalse((self.base / "agents" / "scout.md").exists())
+    def test_an_interrupted_install_is_recovered_by_a_rerun_of_install_or_uninstall(self) -> None:
+        for rerun_install in (True, False):
+            with self.subTest(rerun_install=rerun_install):
+                settings = self.write("settings.json", '{"theme": "dark"}')
+                config = self.write("config.toml", "model = 'x'\n")
+                self.interrupted_install()
+                if rerun_install:
+                    self.install()
+                self.uninstall()
+                self.assertEqual(
+                    (json.loads(settings.read_text()), config.read_text()), ({"theme": "dark"}, "model = 'x'\n")
+                )
+                self.assertFalse((self.base / "agents").exists())
+                self.assertFalse(self.record_file.exists())
+
+    def test_an_interrupted_grant_is_recorded_as_added(self) -> None:
+        self.write("settings.json", '{"theme": "dark"}')
+        grants = [Grant(self.base / "settings.json", ALLOW, "Edit(/handoffs/**)")]
+        self.interrupted_install(InstallSpec("fake", grants=grants))
+        self.uninstall(InstallSpec("fake", grants=grants))
+        self.assertEqual(json.loads((self.base / "settings.json").read_text()), {"theme": "dark"})
 
     def test_interrupted_apply_of_created_targets_records_them_as_created(self) -> None:
         self.interrupted_install()
-        manifest = self.manifest()
-        self.assertTrue(manifest["merges"][str(self.base / "settings.json")]["created"])
-        self.assertTrue(manifest["edits"][str(self.base / "config.toml")]["created"])
+        entry = self.entry()
+        self.assertTrue(entry["merges"][str(self.base / "settings.json")]["created"])
+        self.assertTrue(entry["edits"][str(self.base / "config.toml")]["created"])
+        self.assertIn(str(self.base), entry["dirs"])
 
-    def test_manifest_directories_created_by_the_pending_write_stay_recorded_after_a_retry(self) -> None:
-        self.interrupted_install()
+    def test_an_entry_already_recorded_keeps_its_record_until_the_final_write(self) -> None:
         self.install()
-        self.assertIn(str(self.manifest_file.parent), self.manifest()["dirs"])
-        self.uninstall()
-        self.assertFalse(self.manifest_file.parent.exists())
-
-    def test_an_entry_already_in_the_manifest_keeps_its_record_until_the_final_write(self) -> None:
-        self.install()
-        before = self.manifest_file.read_bytes()
+        before = self.record_file.read_bytes()
         settings = self.base / "settings.json"
         settings.write_text("{}")
-        plan = install.plan(self.spec(), self.manifest())
+        plan = install.plan(self.spec(), installation.load(self.home), self.key, extra=COMPONENTS)
         self.assertIn(settings, [change.path for change in plan.changes])
-        with (
-            mock.patch.object(install, "record_manifest", side_effect=KeyboardInterrupt),
-            self.assertRaises(KeyboardInterrupt),
-        ):
-            install.apply(plan, self.manifest_file, self.backups)
-        self.assertEqual(self.manifest_file.read_bytes(), before)
+        self.interrupted(plan)
+        self.assertEqual(self.record_file.read_bytes(), before)
 
     def test_a_created_merge_target_is_removed_after_a_reinstall_that_changed_it(self) -> None:
         self.install()
@@ -333,28 +545,30 @@ class InterruptedApplyTests(EngineCase):
         self.uninstall()
         self.assertFalse(target.exists())
 
-    def test_doctor_reports_a_spec_directory_that_is_missing(self) -> None:
-        directory = self.home / "store"
-        spec = self.spec(directories=[directory])
-        self.install(spec)
-        self.assertNotIn(f"missing directory {directory}", install.doctor(spec, self.manifest(), self.kit, self.python))
-        directory.rmdir()
-        self.assertIn(f"missing directory {directory}", install.doctor(spec, self.manifest(), self.kit, self.python))
+    def test_a_failed_record_write_leaves_the_previous_record_readable(self) -> None:
+        self.install()
+        before = self.record_file.read_bytes()
+
+        def partial_dump(_data: object, handle: io.TextIOBase, **_options: object) -> None:
+            handle.write('{"targets": [')
+            raise OSError(errno.ENOSPC, "no space left on device")
+
+        plan = install.plan(self.spec(files={}), installation.load(self.home), self.key, extra=COMPONENTS)
+        with mock.patch.object(json, "dump", side_effect=partial_dump), self.assertRaises(OSError):
+            install.apply(plan, self.home, self.backups)
+        self.assertEqual(self.record_file.read_bytes(), before)
+        self.assertEqual(installation.find(installation.load(self.home), self.key), json.loads(before)["targets"][0])
+        self.assertEqual([path.name for path in self.record_file.parent.glob("*.tmp")], [])
 
     def test_uninstall_records_nothing_before_applying(self) -> None:
         self.install()
-        before = self.manifest_file.read_bytes()
-        plan = install.plan_uninstall(self.spec(), self.manifest())
-        with (
-            mock.patch.object(install, "record_manifest", side_effect=KeyboardInterrupt),
-            self.assertRaises(KeyboardInterrupt),
-        ):
-            install.apply(plan, self.manifest_file, self.backups)
-        self.assertEqual(self.manifest_file.read_bytes(), before)
+        before = self.record_file.read_bytes()
+        self.interrupted(install.plan_uninstall(self.spec(), installation.load(self.home), self.key))
+        self.assertEqual(self.record_file.read_bytes(), before)
 
 
 class UninstallTests(EngineCase):
-    """Uninstall restores the home and keeps user-edited files in a residual manifest."""
+    """Uninstall restores the home and keeps user-edited files in a residual entry."""
 
     def test_uninstall_restores_home(self) -> None:
         self.write("settings.json", json.dumps({"theme": "dark"}, indent=2) + "\n")
@@ -363,25 +577,25 @@ class UninstallTests(EngineCase):
         self.install()
         self.uninstall()
         self.assertEqual(snapshot(self.home, (".context-guard",)), before)
-        self.assertEqual([p.name for p in (self.home / ".context-guard").iterdir()], ["backups"])
+        self.assertFalse(self.record_file.exists())
 
-    def test_edited_file_survives_uninstall_in_residual_manifest(self) -> None:
+    def test_edited_file_survives_uninstall_in_a_residual_entry(self) -> None:
         self.install()
         agent = self.write("agents/scout.md", "mine\n")
         plan = self.uninstall()
         self.assertEqual([c.path for c in plan.conflicts], [agent])
         self.assertEqual(agent.read_text(), "mine\n")
-        self.assertEqual(list(self.manifest()["files"]), [str(agent)])
+        self.assertEqual(list(self.entry()["files"]), [str(agent)])
         self.uninstall(force=True)
         self.assertFalse(agent.exists())
-        self.assertFalse(self.manifest_file.exists())
+        self.assertFalse(self.record_file.exists())
 
 
 class DoctorTests(EngineCase):
-    """Doctor reports file drift, missing merges and hooks outside the kit."""
+    """Doctor reports file drift, missing merges, grants and directories, and hooks outside the kit."""
 
     def problems(self, spec: InstallSpec | None = None) -> list[str]:
-        return install.doctor(spec or self.spec(), self.manifest(), self.kit, self.python)
+        return install.doctor(spec or self.spec(), installation.load(self.home), self.key, self.kit, self.python)
 
     def test_clean_install_has_no_problems(self) -> None:
         self.install()
@@ -394,6 +608,17 @@ class DoctorTests(EngineCase):
         problems = "\n".join(self.problems())
         self.assertIn("policy.md differs", problems)
         self.assertIn("settings.json lacks", problems)
+
+    def test_detects_a_missing_grant_and_directory(self) -> None:
+        directory = self.home / "store"
+        spec = self.spec(directories=[directory], grants=[Grant(self.base / "settings.json", ALLOW, "x")])
+        self.install(spec)
+        self.assertEqual(self.problems(spec), [])
+        directory.rmdir()
+        self.write("settings.json", "{}\n")
+        problems = "\n".join(self.problems(spec))
+        self.assertIn(f"missing directory {directory}", problems)
+        self.assertIn("lacks x in permissions.allow", problems)
 
     def test_detects_hook_outside_kit(self) -> None:
         self.install()
@@ -423,14 +648,14 @@ class KitTests(unittest.TestCase):
         ):
             (self.source / relative).parent.mkdir(parents=True, exist_ok=True)
             (self.source / relative).write_text(relative)
-        self.manifest_file = install.manifest_path(self.home, kit.KIT_RUNTIME)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
     def install(self) -> install.Plan:
-        plan = install.plan(kit.kit_spec(self.kit, self.source), install.read_manifest(self.manifest_file))
-        install.apply(plan, self.manifest_file, self.home / "backups")
+        record = installation.load(self.home)
+        plan = install.plan(kit.kit_spec(self.kit, self.source), record, installation.KIT_KEY)
+        install.apply(plan, self.home, self.home / "backups")
         return plan
 
     def test_kit_copy_skips_caches_and_tests(self) -> None:

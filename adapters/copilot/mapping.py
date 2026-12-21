@@ -2,10 +2,12 @@
 
 import json
 import os
-from collections.abc import Mapping
+import re
+from collections.abc import Iterable, Mapping
+from functools import partial
 from pathlib import Path
 
-from core import install, render
+from core import render
 from core.deadline import HOOK_TIMEOUT_SECONDS
 from core.hookfile import hook_command
 from core.install_spec import InstallSpec, JsonMerge
@@ -28,6 +30,10 @@ SUBAGENT_STOP = "subagentStop"
 HOOK_EVENTS = (SESSION_START, PROMPT_SUBMITTED, AGENT_STOP, POST_TOOL, SUBAGENT_START, SUBAGENT_STOP)
 SETTINGS_FILE = "settings.json"
 PLUGIN_NAME = "context-guard"
+# Script-installed user agents are `context-guard-<role>`: colons in user agent names are unproven in
+# Copilot (only plugin agents are normalised to `plugin:agent`) and invalid in Windows filenames.
+SCRIPT_PREFIX = f"{PLUGIN_NAME}-"
+PLUGIN_PREFIX = f"{PLUGIN_NAME}:"
 READ_ONLY_TOOLS = ("view", "glob", "grep")
 OVERRIDE_SYNTAX = "the `task` tool's `agent_type` and `model` arguments"
 TRANSCRIPTS = (
@@ -77,33 +83,38 @@ def capability_lines(capabilities: Mapping[str, bool]) -> list[str]:
     return ["tools: " + json.dumps(list(READ_ONLY_TOOLS))]
 
 
-def render_agent(agent: render.Agent, profile: Mapping[str, str]) -> render.RenderedFile:
+def render_agent(agent: render.Agent, profile: Mapping[str, str], prefix: str = SCRIPT_PREFIX) -> render.RenderedFile:
     """Render a role as a Copilot custom agent file.
 
     Args:
         agent: The role variant to render.
         profile: Tier profile with the `model` the agent runs on.
+        prefix: Prefix of the agent's file and `name`; empty for plugin agents, which Copilot namespaces itself.
 
     Returns:
-        The agent markdown file under the agents directory; the model is pinned in its front matter.
+        The agent markdown file `<prefix><name>.agent.md` under the agents directory; the model is pinned in
+        its front matter.
     """
+    name = f"{prefix}{agent.name}"
     lines = [
         "---",
-        f"name: {agent.name}",
+        f"name: {name}",
         f"description: {json.dumps(agent.role.description)}",
         f"model: {json.dumps(profile['model'])}",
         *capability_lines(agent.role.capabilities),
         "---",
     ]
     body = f"{agent.body.strip()}\n\nPermissions: {render.can_do(agent.role)}."
-    return render.RenderedFile(f"{AGENTS_DIR}/{agent.name}.agent.md", "\n".join(lines) + "\n\n" + body + "\n")
+    return render.RenderedFile(f"{AGENTS_DIR}/{name}.agent.md", "\n".join(lines) + "\n\n" + body + "\n")
 
 
-def runtime_mapping(config: dict) -> render.RuntimeMapping:
+def runtime_mapping(config: dict, agent_prefix: str = SCRIPT_PREFIX) -> render.RuntimeMapping:
     """Describe Copilot's rendering of the shared content.
 
     Args:
         config: Loaded Copilot adapter configuration.
+        agent_prefix: Prefix of rendered agent files and names: SCRIPT_PREFIX for script installs, empty for
+            the plugin package.
 
     Returns:
         The runtime mapping; the policy reaches Copilot as session context, not as a file. Completed
@@ -119,41 +130,59 @@ def runtime_mapping(config: dict) -> render.RuntimeMapping:
         channel="session_context",
         parent_resume="native",
         describe_tier=describe_tier,
-        render_agent=render_agent,
+        render_agent=partial(render_agent, prefix=agent_prefix),
         skills_dir=SKILLS_DIR,
         enforced_limits=enforced_limits,
     )
 
 
-def policy_text(config: dict) -> str:
-    """Render the Copilot policy that sessionStart injects.
+def namespace_agents(text: str, names: Iterable[str], prefix: str) -> str:
+    """Prefix every agent name that appears alone in backticks.
+
+    Args:
+        text: Rendered markdown.
+        names: Shared agent names.
+        prefix: The installation route's agent prefix.
+
+    Returns:
+        `text` with each backticked agent name `name` written as `prefix + name`.
+    """
+    ordered = sorted(names, key=len, reverse=True)
+    pattern = re.compile(r"`(" + "|".join(map(re.escape, ordered)) + r")`")
+    return pattern.sub(lambda match: f"`{prefix}{match[1]}`", text)
+
+
+def policy_text(config: dict, prefix: str = SCRIPT_PREFIX) -> str:
+    """Render the Copilot policy that sessionStart injects, naming agents as the installation route does.
 
     Args:
         config: Loaded Copilot adapter configuration.
+        prefix: SCRIPT_PREFIX for script-installed agents, PLUGIN_PREFIX for plugin agents.
 
     Returns:
         The rendered policy markdown; `render.injected_policy` raises RenderError when it exceeds
         its ceiling or reserve.
     """
-    return render.injected_policy(
-        render.render_policy(runtime_mapping(config)), config["context_budget"]["session_bytes"]
-    )
+    runtime = runtime_mapping(config)
+    names = [agent.name for agent in render.agents(runtime)]
+    text = namespace_agents(render.render_policy(runtime), names, prefix)
+    return render.injected_policy(text, config["context_budget"]["session_bytes"])
 
 
-def copilot_home(home: Path, environ: Mapping[str, str]) -> Path:
-    """Locate the Copilot home that holds hooks, skills, agents and session state.
+def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
+    """Resolve the Copilot home that holds hooks, skills, agents and session state.
 
     Args:
         home: The user home.
-        environ: Environment that may set COPILOT_HOME.
+        environ: Environment that may set COPILOT_HOME; None reads the process environment.
 
     Returns:
-        `$COPILOT_HOME` when set, otherwise `<home>/.copilot`.
+        The absolute, resolved `$COPILOT_HOME` when set, otherwise `<home>/.copilot`.
 
     Raises:
         ValueError: COPILOT_HOME is set to a relative path.
     """
-    configured = environ.get(COPILOT_HOME_ENV) or ""
+    configured = (os.environ if environ is None else environ).get(COPILOT_HOME_ENV) or ""
     if configured and not Path(configured).is_absolute():
         msg = "COPILOT_HOME must be an absolute path"
         raise ValueError(msg)
@@ -177,33 +206,13 @@ def hook_file_text(python: Path, script: Path) -> str:
     return json.dumps({"version": HOOKS_VERSION, "hooks": hooks}, indent=2) + "\n"
 
 
-def agent_signatures(agents_dir: Path, agents: list[render.Agent]) -> dict[Path, tuple[str, ...]]:
-    """Identify kit agent files that no manifest records.
-
-    Args:
-        agents_dir: Directory the agent files are installed in.
-        agents: The agents rendered into that directory.
-
-    Returns:
-        The lines that mark each `<name>.agent.md` file as the kit's.
-    """
-    return {
-        agents_dir / f"{agent.name}.agent.md": (
-            "---",
-            f"name: {agent.name}",
-            agent.body.strip().splitlines()[0].strip(),
-        )
-        for agent in agents
-    }
-
-
-def subagent_settings(config: Mapping, prefix: str = "") -> dict[str, dict[str, str]]:
+def subagent_settings(config: Mapping, prefix: str = SCRIPT_PREFIX) -> dict[str, dict[str, str]]:
     """Build the per-agent `subagents.agents` entries that pin each role's model and effort.
 
     Args:
         config: Loaded Copilot adapter configuration.
-        prefix: Namespace in front of every agent name, e.g. `context-guard:` for plugin agents,
-            which Copilot keys by their namespaced name.
+        prefix: The installation route's agent prefix: SCRIPT_PREFIX for script-installed agents,
+            PLUGIN_PREFIX for plugin agents, which Copilot keys by their namespaced name.
 
     Returns:
         Each effective agent name mapped to its `model`, `effortLevel` and `contextTier`.
@@ -242,13 +251,12 @@ def merge_subagents(
     return data
 
 
-def unmerge_subagents(data: dict, entries: Mapping[str, dict[str, str]], original: dict | None = None) -> dict:
+def unmerge_subagents(data: dict, installed: Mapping[str, dict[str, str]]) -> dict:
     """Remove the kit's entries that still equal what it wrote, and the containers that empties.
 
     Args:
         data: Parsed settings.json; it is changed in place.
-        entries: The kit's entries from `subagent_settings`.
-        original: Settings before the first merge, preserving existing names and containers.
+        installed: The entries the kit wrote, as recorded.
 
     Returns:
         `data`; an entry the user edited is kept.
@@ -257,14 +265,12 @@ def unmerge_subagents(data: dict, entries: Mapping[str, dict[str, str]], origina
     agents = subagents.get("agents") if isinstance(subagents, dict) else None
     if not isinstance(agents, dict):
         return data
-    prior = (original or {}).get("subagents")
-    prior_agents = prior.get("agents") if isinstance(prior, dict) else None
-    for name, entry in entries.items():
-        if agents.get(name) == entry and (not isinstance(prior_agents, dict) or name not in prior_agents):
+    for name, entry in installed.items():
+        if agents.get(name) == entry:
             del agents[name]
-    if not agents and not isinstance(prior_agents, dict):
+    if not agents:
         del subagents["agents"]
-    if not subagents and not isinstance(prior, dict):
+    if not subagents:
         del data["subagents"]
     return data
 
@@ -284,26 +290,25 @@ def agent_entries(data: dict) -> dict | None:
 
 
 def recorded_preferences(
-    current: dict, merged: dict, original: dict, entries: Mapping[str, dict[str, str]], installed: dict
+    current: dict, merged: dict, entries: Mapping[str, dict[str, str]], installed: Mapping[str, dict[str, str]]
 ) -> dict:
     """Update recorded ownership only for preferences written by this merge.
+
+    An entry the user set before the kit first wrote it is never recorded, so it is never removed.
 
     Args:
         current: Settings before merging.
         merged: Settings after merging.
-        original: Settings before the first installation.
         entries: Current desired kit preferences.
         installed: Last installed values.
 
     Returns:
         The updated installed values.
     """
-    prior, before, after = agent_entries(original), agent_entries(current), agent_entries(merged)
+    before, after = agent_entries(current), agent_entries(merged)
     result = dict(installed)
     if after is not None:
         for name, entry in entries.items():
-            if prior is not None and name in prior:
-                continue
             owned = name in installed
             if (owned and before is not None and before.get(name) == installed[name]) or (
                 not owned and (before is None or name not in before)
@@ -313,119 +318,77 @@ def recorded_preferences(
 
 
 def edited_preferences(current: dict, installed: Mapping[str, dict[str, str]]) -> list[str]:
-    """Identify edits to preferences previously installed by the kit.
+    """Identify edits to and removals of preferences previously installed by the kit.
 
     Args:
         current: Settings on disk.
         installed: Last installed values.
 
     Returns:
-        One note per edited entry.
+        One note per edited or removed entry; none when the preferences are malformed.
     """
-    agents = agent_entries(current)
-    return [
-        f"subagents.agents.{name} edited since install; kept"
-        for name, value in installed.items()
-        if agents is not None and name in agents and agents[name] != value
+    subagents = current.get("subagents", {})
+    agents = subagents.get("agents", {}) if isinstance(subagents, dict) else None
+    if not isinstance(agents, dict):
+        return []
+    edited = [name for name, value in installed.items() if name in agents and agents[name] != value]
+    removed = [name for name in installed if name not in agents]
+    return [f"subagents.agents.{name} edited since install; kept" for name in edited] + [
+        f"subagents.agents.{name} removed since install; left absent" for name in removed
     ]
 
 
-def subagent_merge(path: Path, entries: Mapping[str, dict[str, str]], manifest: dict | None = None) -> JsonMerge:
+def subagent_merge(
+    path: Path, entries: Mapping[str, dict[str, str]], installed: Mapping[str, dict[str, str]] | None = None
+) -> JsonMerge:
     """Build the reversible settings.json merge for the owned `subagents.agents` entries.
+
+    The installer binds the merge to the entries its record says the kit wrote; unbound, nothing is owned.
 
     Args:
         path: The settings.json file.
         entries: The kit's entries from `subagent_settings`.
-        manifest: Persisted install ownership, when regenerating the spec.
+        installed: The entries the kit last wrote, as recorded; None when none.
 
     Returns:
         The merge; every other key keeps its value.
     """
-    recorded = (manifest or {}).get("merges", {}).get(str(path), {})
-    original = install.original_object(path, recorded.get("original"))
-    if original is None and recorded.get("created"):
-        original = {}
-    installed = dict(recorded.get("installed", {}))
-
-    def merge(data: dict) -> dict:
-        """Capture the first settings object and merge the role preferences.
-
-        Args:
-            data: Current settings object.
-
-        Returns:
-            Settings with missing preferences filled.
-        """
-        nonlocal original
-        if original is None:
-            original = json.loads(json.dumps(data))
-        return merge_subagents(data, entries, installed)
-
-    def unmerge(data: dict) -> dict:
-        """Remove only preferences absent before installation.
-
-        Args:
-            data: Current settings object.
-
-        Returns:
-            Settings with unchanged owned preferences removed.
-        """
-        baseline = original if original is not None else data
-        return unmerge_subagents(data, installed, baseline)
-
+    owned = dict(installed or {})
     return JsonMerge(
         path,
-        merge,
-        unmerge,
-        owned=lambda current, merged: recorded_preferences(current, merged, original or {}, entries, installed),
-        notes=lambda current: edited_preferences(current, installed),
+        partial(merge_subagents, entries=entries, installed=owned),
+        partial(unmerge_subagents, installed=owned),
+        owned=partial(recorded_preferences, entries=entries, installed=owned),
+        notes=partial(edited_preferences, installed=owned),
+        binder=partial(subagent_merge, path, entries),
     )
 
 
-def install_spec(
-    home: Path, kit: Path, python: Path, config: dict, environ: Mapping[str, str] | None = None
-) -> InstallSpec:
+def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Path) -> InstallSpec:
     """Plan the Copilot install: rendered skills and agents, the kit-owned hook file and the agent settings.
 
     The hook file is a whole file the kit owns. The settings merge adds only the kit's agent entries and
     never writes trust, hook or permission settings.
 
     Args:
-        home: Home directory to install into.
+        home: User home; unused, as no Copilot path depends on it beyond `profile`.
         kit: Installed kit root.
         python: Interpreter that runs the hook script.
         config: Loaded Copilot adapter configuration.
-        environ: Environment that may set COPILOT_HOME; None reads the process environment.
+        profile: The Copilot home to render into, from `profile_dir`.
 
     Returns:
         The install spec for the shared installer.
     """
+    del home
     mapping = runtime_mapping(config)
-    root = copilot_home(home, os.environ if environ is None else environ)
     files = {
-        root / Path(rendered.path).relative_to(COPILOT_DIR): rendered.text
+        profile / Path(rendered.path).relative_to(COPILOT_DIR): rendered.text
         for rendered in render.rendered_files(mapping)
     }
-    files[root / HOOK_FILE] = hook_file_text(python, kit / HOOK_SCRIPT)
-    manifest = install.read_manifest(install.manifest_path(home, install_identity(home, RUNTIME, environ)))
+    files[profile / HOOK_FILE] = hook_file_text(python, kit / HOOK_SCRIPT)
     return InstallSpec(
         runtime=RUNTIME,
         files=files,
-        json_merges=[subagent_merge(root / SETTINGS_FILE, subagent_settings(config), manifest)],
-        kit_signatures=agent_signatures(root / "agents", render.agents(mapping)),
+        json_merges=[subagent_merge(profile / SETTINGS_FILE, subagent_settings(config))],
     )
-
-
-def install_identity(home: Path, name: str, environ: Mapping[str, str] | None = None) -> str:
-    """Identify installation state for the selected Copilot home.
-
-    Args:
-        home: User home directory.
-        name: Base runtime, helper manifest or offer name.
-        environ: Environment that may set COPILOT_HOME; None reads the process environment.
-
-    Returns:
-        The base name for the default home, otherwise a profile-specific name.
-    """
-    environment = os.environ if environ is None else environ
-    return install.profile_name(name, copilot_home(home, environment), home / COPILOT_DIR)

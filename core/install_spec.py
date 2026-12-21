@@ -1,10 +1,8 @@
-"""The runtime-neutral description of one install: owned files, JSON merges and text edits."""
+"""The runtime-neutral description of one install: owned files, JSON merges, list grants and text edits."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-
-from core.render import Agent
 
 
 @dataclass(frozen=True)
@@ -15,12 +13,14 @@ class JsonMerge:
         path: The JSON file to change.
         merge: Return the object with the kit's entries in place; must be idempotent.
         unmerge: Return the object with only the kit's entries removed.
-        defaults: Top-level scalar defaults added only when absent; original ownership
-            is restored from the manifest, and intervening value changes are kept.
+        defaults: Top-level scalar defaults `merge` adds only when absent; the installer records
+            which ones it added, and uninstall removes those still holding the default value.
         owned: Optional callback recording per-entry values from the objects before and
             after the merge; None when the merge does not track individual entries.
         notes: Optional callback describing edited owned entries in the current object; they
             are kept as the user's and reported without failing the run.
+        binder: Optional callback building the merge from the values `owned` last recorded for
+            this entry; None when `merge` and `unmerge` do not depend on them.
     """
 
     path: Path
@@ -29,6 +29,37 @@ class JsonMerge:
     defaults: dict = field(default_factory=dict)
     owned: Callable[[dict, dict], dict] | None = None
     notes: Callable[[dict], list[str]] | None = None
+    binder: Callable[[dict], JsonMerge] | None = None
+
+    def bind(self, installed: dict) -> JsonMerge:
+        """Resolve the merge against the values recorded for this install entry.
+
+        Args:
+            installed: The values `owned` recorded at the last install; empty when none.
+
+        Returns:
+            The merge built by `binder`, or this merge when it has none.
+        """
+        return self if self.binder is None else self.binder(installed)
+
+
+@dataclass(frozen=True)
+class Grant:
+    """One string element the install adds to a JSON list the user also owns.
+
+    The installer adds the element when absent and removes on uninstall only an element it added
+    itself; a pre-existing identical element is the user's and stays. When another install entry
+    still wants the same element, ownership passes to it instead of removing the element.
+
+    Attributes:
+        path: The JSON object file holding the list.
+        keys: The object keys leading to the list; missing containers are created.
+        value: The element.
+    """
+
+    path: Path
+    keys: tuple[str, ...]
+    value: str
 
 
 @dataclass(frozen=True)
@@ -54,14 +85,13 @@ class InstallSpec:
     """Everything one runtime (or the kit) installs, as absolute paths.
 
     Attributes:
-        runtime: Manifest name of the runtime, or "kit".
+        runtime: Label of the install in reports and backup names: the runtime, helper or "kit".
         files: Fully owned files mapped to their rendered text.
         json_merges: Changes to shared JSON files.
         text_edits: Changes to shared text files.
         directories: Directories an install creates when missing; they hold user data, so uninstall
             leaves them in place.
-        kit_signatures: For an owned file path, the lines whose joint presence marks
-            unrecorded content as stale kit output that may be replaced without force.
+        grants: Elements added to shared JSON lists.
     """
 
     runtime: str
@@ -69,22 +99,4 @@ class InstallSpec:
     json_merges: list[JsonMerge] = field(default_factory=list)
     text_edits: list[TextEdit] = field(default_factory=list)
     directories: list[Path] = field(default_factory=list)
-    kit_signatures: dict[Path, tuple[str, ...]] = field(default_factory=dict)
-
-
-def frontmatter_signatures(directory: Path, agents: Iterable[Agent]) -> dict[Path, tuple[str, ...]]:
-    """Build kit signatures for agent files written as `<directory>/<name>.md`.
-
-    An unrecorded `<name>.md` kit agent carries its frontmatter `name:` line and the first line of its body.
-
-    Args:
-        directory: The directory holding the agent files.
-        agents: The agents rendered into that directory.
-
-    Returns:
-        Each agent file path mapped to its signature lines.
-    """
-    return {
-        directory / f"{agent.name}.md": ("---", f"name: {agent.name}", agent.body.strip().splitlines()[0].strip())
-        for agent in agents
-    }
+    grants: list[Grant] = field(default_factory=list)

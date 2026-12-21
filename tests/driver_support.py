@@ -497,7 +497,10 @@ class Operations:
         Returns:
             The observed native result.
         """
-        data = {"hooks": {"Stop" if self.grouped_hooks else "stop": []}, "user_setting": "preserve me"}
+        user_command = "notify-send done"
+        grouped = {"Stop": [{"hooks": [{"type": "command", "command": user_command}]}]}
+        hooks = grouped if self.grouped_hooks else {"stop": [{"command": user_command}]}
+        data = {"hooks": hooks, "user_setting": "preserve me"}
         target = self.home / self.native_file
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(data, indent=3) + "\n")

@@ -224,7 +224,8 @@ Every channel receives the composer's output within `context_budget`; setup offe
 low-priority keyed items that come after handoffs and are recorded only when delivered.
 
 User `CLAUDE.md` and `AGENTS.md` are never edited. Skills (`delegation`, `handoff`,
-`install-context-guard`) and agents are native files tracked in the manifest.
+`install-context-guard`) and agents are native files owned through the installation record
+([Install engine](#install-engine)).
 
 The Claude plugin package (`cli.py package`) is the other delivery path: its policy is a packaged
 file that `hooks.py` adds to SessionStart context, and it does not ship `install-context-guard`.
@@ -244,7 +245,8 @@ Provenance is `git` (HEAD of the source's own work tree, with `dirty` over the s
 contract is in [distribution.md](distribution.md#versions-and-build-identity).
 
 Each git command has a 1 s timeout; git absence or failure reads as unknown. Every package carries
-the identity as `build-info.json` at the plugin root, and the kit manifest records the same fields.
+the identity as `build-info.json` at the plugin root, and the installation record's `kit` section
+records the same fields.
 `scripts/build_release.py` refuses, before writing any zip, a tree whose `build-info.json` is
 missing or unreadable, names another version, has no full commit hash, is not `dirty: false`, or whose
 plugins name different commits. Local `cli.py package` still packages dirty trees and records it.
@@ -331,75 +333,129 @@ run would otherwise also get duplicate events from the user's own installation.
 
 `core/install.py` plans, then applies; adapters only describe their `InstallSpec`.
 
-Runtime configuration directories are resolved in their adapters: `CLAUDE_CONFIG_DIR`,
-`CODEX_HOME` and `GENIE_HOME` select native profile roots. The default profile uses
-`state/<rt>/install-manifest.json`; an alternate root uses
-`state/<rt>-<32-character path hash>/install-manifest.json`. Plugin setup manifests and
-offer markers use the same profile identity. The CLI selects the current profile for
-install, status, doctor and uninstall, and retains the shared kit while any profile's
-runtime manifest remains. Handoffs and telemetry state remain shared. Updating refreshes
-the shared kit and the profiles selected by the command's environment; rerun installation
-with each profile's environment to refresh all installed policy and agent files.
+### Installation record
 
-1. **Plan** compares the rendered spec with disk and the manifest: create, update, remove,
-   JSON merges (unrelated hooks and settings preserved) and text edits. `InstallSpec.directories`
-   are created when missing, before any merge that names them, and are never removed on uninstall
-   because they hold user data (Cursor's handoff directory). `core/hookfile.py` holds
-   the hook command (`shlex`-joined python, script, event), hook ownership (the kit's hook script
-   is one token of the command, so a wrapper or `hooks.py.bak` is not ours) and the grouped
-   `{"hooks": {event: [{matcher?, hooks: [...]}]}}` merge used by Codex, Genie and Claude Code. A hook
-   event that is not a list is a conflict; user groups and events are kept even when empty, and
-   only what removing our handlers emptied goes.
-2. **Conflicts.** A kit-owned file whose hash differs from the manifest (user edited) is
-   reported and skipped unless `--force`; replaced files are backed
-   up under `~/.context-guard/backups/<ts>/`. JSON merges leave a file that already holds
-   exactly our entries untouched, so user hooks added after ours keep their place.
-   **Stale kit output.** Unrecorded content that is demonstrably ours (for example after the
-   manifest was lost) is replaced without `--force`, with a backup and its diff in the plan.
-   The rule is deterministic: the adapter's `InstallSpec.kit_signatures` maps a path to lines
-   that must all appear (whitespace-trimmed). For agent files, Cursor and Claude Code use
-   `name: <role>` plus the first line of the role body; Codex and Genie, whose role body is one TOML string,
-   uses the `name` and `description` lines. Anything else stays a conflict.
-   **Notes.** A text edit may leave out a part it cannot apply safely and say so through
-   `TextEdit.notice`; the plan prints it as `[<rt>] note: <path>: <message>`, which is not a
-   conflict and does not change the exit code.
-3. **Apply** first records ownership of each new JSON merge and text edit (not yet in the manifest) in a
-   pending manifest, so an interrupted apply leaves every change to a user file revocable. It writes each file to a temporary file beside it and renames it into place (through a
-   symlink to its target, keeping the existing mode), so a hook importing a kit module during an
-   install reads the old or the new file, never a partial one. It then records `state/<rt>/install-manifest.json` (sha256 of
-   files, merges, edits, and the original text of a user JSON file a merge rewrote; merges
-   that own individual preference values also record their last installed values to distinguish
-   kit entries from subsequent user edits on replacement and removal; files
-   whose content would not change are not rewritten). **Dry run** prints the plan and writes nothing.
-4. **Uninstall** reverses via the manifest; the shared kit goes only with the last runtime.
-   A merged JSON file whose unmerged content equals its recorded original gets the original
-   bytes back (formatting included); otherwise the unmerged object is written. Text edits revert
-   exactly, including a missing final newline in `config.toml`.
-5. **Doctor** re-renders, diffs against disk, checks hook commands and the interpreter.
-6. **Kit.** One shared copy at `~/.context-guard/kit` (`core/`, `content/`, `adapters/`,
-   `cli.py`) with `kit/.venv` created from `uv python find ">=3.14"` (or a `python3` >= 3.14).
-   Hook command: `<kit>/.venv/bin/python <kit>/adapters/<rt>/hooks.py <event>`.
-   The kit manifest also records `source` (the checkout installed from) and its build identity
-   (see [Build identity](#build-identity)). On the `session` event (not `compact`), unless
-   `kit_check.enabled` is false, `policy.session_context` adds one line when `git rev-parse HEAD`
-   (1 s timeout) in `source` differs from the recorded commit; a missing source, commit or git
-   failure adds nothing. The line names the update command for this home: `<kit python>
-   <source>/cli.py install --runtime <each installed runtime> --home <home>` (`--runtime all`
-   when none is installed). An installed runtime is a directory under `~/.context-guard/state`
-   named for an adapter package in `<source>/adapters`, optionally with a `-<32 hex>` profile
-   suffix, that holds a non-empty manifest; a manifest's own `runtime` field is not trusted. Auxiliary
-   manifests (plugin helpers, workspace access) are not runtime installs, so auto-update starts
-   nothing in a home that has none, and the notice then names `--runtime all`. A profile install
-   maps to its runtime name; the update installs into the profile the hook's environment selects.
-   With `kit_check.auto_update` (default false) the hook instead spawns
-   `<kit python> <source>/cli.py install --runtime <each installed runtime> --home <home>` in
-   its own session without waiting, writes its output to `~/.context-guard/kit-update.log`, and
-   says the update starts in the next session. It runs without `--force`, so edited files are
-   skipped and listed in that log. A log younger than 10 minutes means an update is running or
-   just failed; the hook then shows the manual notice instead. The age check and touching the log
-   happen under one lock (`kit-update.log.lock`), so sessions starting together launch one install. `status` prints source, commit and
-   `clean`/`dirty`/`unknown` (manifests from before the identity fields read as unknown),
-   `doctor` reports the stale kit. The CoWork plugin package is not checked; repackage and re-upload it.
+`~/.context-guard/installation.json` (`core/installation.py`) records everything context-guard
+installed into a home, in three sections:
+
+- `kit`: the shared kit, with its `source` checkout, build identity (see
+  [Build identity](#build-identity)) and `installed_at`.
+- `targets`: script installs. A target is identified by `(runtime, profile)`, where `profile` is
+  the absolute, resolved runtime configuration directory the adapter's `profile_dir` selects from
+  the environment (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GENIE_HOME`, `COPILOT_HOME` or the fixed
+  default). Each target lists its `components`.
+- `helpers`: plugin helper integrations run through the plugin launcher (handoff access, plugin
+  agents, Cursor's hook copy, workspace access). A helper is identified by
+  `(name, runtime, profile, workspace)`; `workspace` is null for profile-wide helpers.
+
+Every entry, and the kit section, records its ownership: `files` (owned path to the sha256 of what
+was written), `merges` (per shared JSON file: whether the install created it, the default keys it
+added, its list `grants` and, where a merge owns individual preference values, the values it last
+wrote), `edits` (per shared text file: whether the install created it) and `dirs` (directories it
+created, pruned when empty on removal). A missing file means nothing is installed; the file is
+deleted once it holds no kit, target or helper. Handoffs, telemetry state and offer markers are
+shared by every target and are not part of the record.
+
+Mutating commands (`install`, `uninstall`, `update --apply` and every plugin helper) read the
+record strictly under the home's directory lock: an unreadable or invalid record makes them exit 2
+with a message naming the file, and they write nothing to it. `doctor` and `status` refuse the same
+way. Hooks read it leniently and fail open: an unreadable record suppresses setup offers, kit
+notices and auto update.
+
+### Components and targets
+
+The only component is `orchestration`: hooks, policy, roles, skills and handoff access.
+`install --runtime <rt> [--component orchestration]` installs into the profile the environment
+selects for each runtime; the target keeps the components it records and adds the requested ones
+(all components by default), and the plan renders that union. Resources a target records but no
+longer renders are retired. `uninstall --runtime <rt> [--component ...]` removes the given
+components (all by default) from the selected profile; a target left without components is
+removed. `doctor` and `status` report the kit and every recorded target of the selected runtimes
+in every profile, and list helpers as managed by their plugin. Updating reinstalls every recorded
+target with its recorded profile and components ([distribution.md](distribution.md#updating-script-installs-from-a-published-release)).
+
+### Plan, conflicts and apply
+
+1. **Plan** compares the rendered spec with disk and the record: create, update, remove,
+   JSON merges (unrelated hooks and settings preserved), list grants and text edits.
+   `InstallSpec.directories` are created when missing, before any merge that names them, and are
+   never removed on uninstall because they hold user data (Cursor's handoff directory).
+   `core/hookfile.py` holds the hook command (`shlex`-joined python, script, event), hook
+   ownership (the kit's hook script is one token of the command, so a wrapper or `hooks.py.bak` is
+   not ours) and the grouped `{"hooks": {event: [{matcher?, hooks: [...]}]}}` merge used by Codex,
+   Genie and Claude Code. A hook event that is not a list is a conflict; user groups and events are
+   kept even when empty, and only what removing our handlers emptied goes.
+2. **Conflicts.** An owned file whose hash differs from the record (user edited) is reported and
+   skipped unless `--force`, as is an unrecorded file that differs from the rendering; an
+   unrecorded file identical to the rendering is adopted. Replaced and removed user paths are
+   backed up under `~/.context-guard/backups/<ts>/`. A file another record entry owns is left to
+   that entry, so removing one install never deletes a file another still needs. An owned file path
+   that is a symlink (dangling or not) is never written or removed through the link: it is a
+   conflict, and `--force` replaces or removes the link itself. JSON merges leave
+   a file that already holds exactly our entries untouched, so user hooks added after ours keep
+   their place. **Notes.** A text edit may leave out a part it cannot apply safely and say so
+   through `TextEdit.notice`; the plan prints it as `[<rt>] note: <path>: <message>`, which is not
+   a conflict and does not change the exit code.
+3. **Grants** are single elements an install adds to a user-owned JSON list (Claude Code's
+   handoff allow rule, Cursor's `sandbox.json` directory and workspace `cli.json` allow rule,
+   Copilot CLI's `allowed_directories`). Each recorded grant states whether this entry added the element; an
+   element that was already present is recorded as not added and is never removed. Uninstall
+   removes only the elements an entry added, plus the containers it created once they are empty.
+   Uninstall and reinstall retire the recorded value even after configuration changed. When
+   another live entry wants the same element, ownership passes to it instead and the element
+   stays, together with the fact that the passing entry created the file, so the last owner removes
+   a file context-guard created once reversing empties it. Ownership passes only with an applied
+   change of a present element. Default keys a merge added are removed only while they still hold
+   the default value.
+4. **Apply** first records ownership of new merges, grants, edits, not yet existing owned files
+   and created parent directories in the record (claim before apply). It writes each file to a
+   temporary file beside it and renames it into place (a shared file through a symlink to its
+   target, keeping the existing mode), so a hook importing a kit module during an install reads the old or the new
+   file, never a partial one; files whose content would not change are not rewritten. It then
+   writes the entry once, atomically, the same way. **Dry run** prints the plan and writes nothing,
+   the record included.
+5. **Uninstall** reverses the entry: owned files are removed unless edited, merges and grants are
+   unmerged semantically (the reversed object is written; a file the install created is removed
+   when reversing empties it) and text edits revert exactly, including a missing final newline in
+   `config.toml`. Conflicted parts stay in the entry for a later run or `--force`.
+6. **Doctor** re-renders, diffs against disk, checks hook commands and the interpreter.
+
+**Atomicity and recovery.** Each file and the record are replaced atomically, but an install,
+update or uninstall is not a transaction across files. Because ownership is claimed before
+anything changes, an interrupted operation leaves every change it made revocable, and rerunning
+the same command converges without losing ownership or removing user content. A replaced owned
+file keeps its old digest in the record until the final write, so after an interrupted update it
+reads as edited: `uninstall` then reports a conflict and names the recovery (rerun `install` or
+`update --apply` to complete the interrupted operation, or use `--force`). A merge that records the
+values it wrote (Copilot CLI's agent preferences) claims the values it is about to write in the
+entry's `pending` list, so the recorded and the new values both count as owned until the final
+write: a rerun completes the update and `uninstall` removes either.
+
+### Kit
+
+One shared copy at `~/.context-guard/kit` (`core/`, `content/`, `adapters/`, `cli.py`) with
+`kit/.venv` created from `uv python find ">=3.14"` (or a `python3` >= 3.14). Hook command:
+`<kit>/.venv/bin/python <kit>/adapters/<rt>/hooks.py <event>`.
+
+The kit is retained while any script target remains; helpers never retain it. Removing the last
+script target removes the kit files, the venv, bytecode caches and the `kit` section, and keeps
+`config.json`, `handoffs/`, `state/`, `backups/`, `plugins/`, `release-sources/` and helper
+entries. Script installs run hooks from the kit; plugin helpers belong to an externally managed
+plugin, which `install` and `uninstall` never change.
+
+On the `session` event (not `compact`), unless `kit_check.enabled` is false,
+`policy.session_context` adds one line when `git rev-parse HEAD` (1 s timeout) in the recorded
+`source` differs from the recorded commit; a missing source, commit or git failure adds nothing.
+The line names the update command for this home: `<kit python> <source>/cli.py update --apply
+--home <home>`. With `kit_check.auto_update` (default false) and at least one recorded script
+target, the hook instead spawns that command in its own session without waiting, writes its output
+to `~/.context-guard/kit-update.log`, and says the update starts in the next session. It runs
+without `--force`, so edited files are skipped and listed in that log. A log younger than 10
+minutes means an update is running or just failed; the hook then shows the manual notice instead.
+The age check and touching the log happen under one lock (`kit-update.log.lock`), so sessions
+starting together launch one update. `status` prints source, commit and `clean`/`dirty`/`unknown`,
+`doctor` reports the stale kit. The CoWork plugin package is not checked; repackage and re-upload
+it.
 
 Hook trust is never written; each runtime reviews new hooks itself. Exit codes: 0 ok,
 1 conflicts, doctor problems or nothing installed (doctor), 2 the command could not run.
@@ -527,5 +583,5 @@ Contention drops those diagnostic records so a committed hook response can still
 the runtime within its deadline; session-state transactions remain serialized.
 
 JSON permission retirement validates present containers before changing ownership.
-Malformed settings keep their bytes and manifest entries for a repair-and-retry uninstall;
+Malformed settings keep their bytes and their installation record entries for a repair-and-retry uninstall;
 missing containers remain explicit user removals.

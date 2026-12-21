@@ -12,7 +12,7 @@ from pathlib import Path
 
 import cli
 from adapters.claude import access, hooks, mapping, plugin
-from core import install, kit, package, render
+from core import install, installation, kit, package, render
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -134,7 +134,9 @@ class LayoutTests(PluginTestCase):
 
         packaged = json.loads((self.build() / plugin.HOOKS_FILE).read_text())["hooks"]
         config = hooks.load_config(self.home, environ={})
-        spec = mapping.install_spec(self.home, self.base / "kit", self.base / "python", config)
+        spec = mapping.install_spec(
+            self.home, self.base / "kit", self.base / "python", config, mapping.profile_dir(self.home, {})
+        )
         installed = spec.json_merges[0].merge({})["hooks"]
         self.assertEqual(without_commands(packaged), without_commands(installed))
 
@@ -311,11 +313,10 @@ class HandoffAccessTests(PluginTestCase):
         self.assertGreater(context.find("access.py install"), context.find("One task"))
         self.assertTrue(self.marker.is_file())
 
-    def test_install_manifests_marker_disabled_setting_or_present_rule_suppress_the_offer(self) -> None:
+    def test_unreadable_record_marker_disabled_setting_or_present_rule_suppress_the_offer(self) -> None:
         rule = mapping.access_rule(self.home / ".context-guard" / "handoffs")
         cases = {
-            "script install": (install.manifest_path(self.home, mapping.RUNTIME), "{}"),
-            "access install": (install.manifest_path(self.home, mapping.PLUGIN_ACCESS), "{}"),
+            "unreadable record": (installation.record_path(self.home), "{not json"),
             "marker": (self.marker, ""),
             "disabled": (self.home / ".context-guard" / "config.json", '{"handoff_access": {"enabled": false}}'),
             "rule present": (self.settings, json.dumps({"permissions": {"allow": [rule]}})),
@@ -342,8 +343,11 @@ class HandoffAccessTests(PluginTestCase):
         rule = mapping.access_rule(self.home / ".context-guard" / "handoffs")
         self.assertEqual(json.loads(self.settings.read_text())["permissions"], {"allow": [rule]})
         self.assertTrue(self.marker.is_file())
+        key = install.helper_key(mapping.PLUGIN_ACCESS, mapping.RUNTIME, self.home / mapping.CLAUDE_DIR)
+        self.assertIsNotNone(installation.find(installation.load(self.home), key))
         self.assertEqual(access.main(["uninstall", "--home", str(self.home)], environ, io.StringIO()), access.EXIT_OK)
-        self.assertEqual(self.settings.read_text(), original)
+        self.assertEqual(json.loads(self.settings.read_text()), json.loads(original))
+        self.assertFalse(installation.record_path(self.home).exists())
 
 
 if __name__ == "__main__":

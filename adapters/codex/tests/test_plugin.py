@@ -14,7 +14,7 @@ from pathlib import Path
 
 import cli
 from adapters.codex import access, agents, hooks, mapping, plugin
-from core import compose, install, kit, package, render
+from core import compose, install, installation, kit, package, render
 from tests import harness
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -48,6 +48,56 @@ def snapshot(directory: Path) -> dict[str, bytes | None]:
         str(path.relative_to(directory)): None if path.is_dir() else path.read_bytes()
         for path in sorted(directory.rglob("*"))
     }
+
+
+def owning_nothing(**identity: object) -> dict:
+    """Build an installation record entry that owns no files, merges or edits.
+
+    Args:
+        **identity: The entry's identity fields, plus `components` for a target.
+
+    Returns:
+        The entry.
+    """
+    return {**identity, "files": {}, "merges": {}, "edits": {}, "dirs": []}
+
+
+def target(profile: Path) -> dict:
+    """Build a Codex script target entry with orchestration for a profile.
+
+    Args:
+        profile: The resolved Codex home.
+
+    Returns:
+        The target entry.
+    """
+    return owning_nothing(runtime=mapping.RUNTIME, profile=str(profile), components=[installation.ORCHESTRATION])
+
+
+def helper(name: str, profile: Path) -> dict:
+    """Build a Codex plugin helper entry for a profile.
+
+    Args:
+        name: The helper name.
+        profile: The resolved Codex home.
+
+    Returns:
+        The helper entry.
+    """
+    return owning_nothing(name=name, runtime=mapping.RUNTIME, profile=str(profile), workspace=None)
+
+
+def record_text(*, targets: tuple[dict, ...] = (), helpers: tuple[dict, ...] = ()) -> str:
+    """Serialize an installation record.
+
+    Args:
+        targets: Its target entries.
+        helpers: Its helper entries.
+
+    Returns:
+        The record JSON.
+    """
+    return json.dumps({installation.TARGETS: list(targets), installation.HELPERS: list(helpers)})
 
 
 class PluginTestCase(unittest.TestCase):
@@ -130,7 +180,9 @@ class LayoutTests(PluginTestCase):
 
         packaged = json.loads((self.build() / plugin.HOOKS_FILE).read_text())["hooks"]
         config = hooks.load_config(self.home, environ={})
-        spec = mapping.install_spec(self.home, self.base / "kit", self.base / "python", config)
+        spec = mapping.install_spec(
+            self.home, self.base / "kit", self.base / "python", config, mapping.profile_dir(self.home, {})
+        )
         installed = spec.json_merges[0].merge({})["hooks"]
         self.assertEqual(without_commands(packaged), without_commands(installed))
 
@@ -242,7 +294,7 @@ class SessionStartTests(PackagedSessionCase):
 
     def test_without_agents_the_first_main_session_offers_them_once_and_records_the_offer(self) -> None:
         marker = install.offer_marker(
-            self.home, mapping.install_identity(self.home, mapping.PLUGIN_AGENTS, {"CODEX_HOME": str(self.codex_home)})
+            self.home, hooks.offer_identity(self.home, self.codex_home, mapping.PLUGIN_AGENTS)
         )
         self.assertIn(AGENTS_MARK, self.session_context())
         self.assertTrue(marker.is_file())
@@ -277,9 +329,8 @@ class SessionStartTests(PackagedSessionCase):
 
     def test_offers_that_do_not_fit_are_not_recorded_and_arrive_when_they_do(self) -> None:
         self.seed_handoffs(80)
-        environ = {"CODEX_HOME": str(self.codex_home)}
         markers = [
-            install.offer_marker(self.home, mapping.install_identity(self.home, name, environ))
+            install.offer_marker(self.home, hooks.offer_identity(self.home, self.codex_home, name))
             for name in (mapping.PLUGIN_AGENTS, mapping.PLUGIN_ACCESS)
         ]
         # Listing every seeded handoff overfills the minimum capacity, whatever the temporary path length.
@@ -296,25 +347,33 @@ class SessionStartTests(PackagedSessionCase):
         self.assertIn(AGENTS_MARK, self.session_context())
         self.assertTrue(all(marker.exists() for marker in markers))
 
-    def test_an_existing_offer_marker_or_install_manifest_suppresses_the_offer(self) -> None:
-        for path in (
-            install.offer_marker(
-                self.home,
-                mapping.install_identity(self.home, mapping.PLUGIN_AGENTS, {"CODEX_HOME": str(self.codex_home)}),
-            ),
-            install.manifest_path(
-                self.home, mapping.install_identity(self.home, mapping.RUNTIME, {"CODEX_HOME": str(self.codex_home)})
-            ),
-            install.manifest_path(
-                self.home,
-                mapping.install_identity(self.home, mapping.PLUGIN_AGENTS, {"CODEX_HOME": str(self.codex_home)}),
-            ),
-        ):
-            with self.subTest(path=path.relative_to(self.home)):
+    def test_an_offer_marker_recorded_setup_or_unreadable_record_suppresses_the_offer(self) -> None:
+        record = installation.record_path(self.home)
+        marker = install.offer_marker(
+            self.home, hooks.offer_identity(self.home, self.codex_home, mapping.PLUGIN_AGENTS)
+        )
+        cases = {
+            "marker": (marker, ""),
+            "script target with orchestration": (record, record_text(targets=(target(self.codex_home),))),
+            "agents helper": (record, record_text(helpers=(helper(mapping.PLUGIN_AGENTS, self.codex_home),))),
+            "unreadable record": (record, "{"),
+        }
+        for name, (path, text) in cases.items():
+            with self.subTest(case=name):
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("{}")
-                self.assertNotIn(AGENTS_MARK, self.session_context())
-                path.unlink()
+                path.write_text(text)
+                try:
+                    self.assertNotIn(AGENTS_MARK, self.session_context())
+                finally:
+                    path.unlink()
+                    marker.unlink(missing_ok=True)
+
+    def test_setup_recorded_for_another_codex_home_keeps_the_offer(self) -> None:
+        other = self.home / mapping.CODEX_DIR
+        record = installation.record_path(self.home)
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(record_text(targets=(target(other),), helpers=(helper(mapping.PLUGIN_AGENTS, other),)))
+        self.assertIn(AGENTS_MARK, self.session_context())
 
     def test_installed_agents_get_no_offer(self) -> None:
         environ = {"CODEX_HOME": str(self.codex_home)}
@@ -328,7 +387,7 @@ class HandoffAccessTests(PackagedSessionCase):
     def setUp(self) -> None:
         super().setUp()
         self.marker = install.offer_marker(
-            self.home, mapping.install_identity(self.home, mapping.PLUGIN_ACCESS, {"CODEX_HOME": str(self.codex_home)})
+            self.home, hooks.offer_identity(self.home, self.codex_home, mapping.PLUGIN_ACCESS)
         )
         self.config_toml = self.codex_home / "config.toml"
         self.root_dir = self.home / ".context-guard" / "handoffs"
@@ -346,22 +405,12 @@ class HandoffAccessTests(PackagedSessionCase):
         self.assertTrue(self.marker.is_file())
         self.assertFalse(self.offered())
 
-    def test_install_manifests_marker_disabled_setting_or_present_root_suppress_the_offer(self) -> None:
+    def test_recorded_setup_marker_disabled_setting_or_present_root_suppress_the_offer(self) -> None:
+        record = installation.record_path(self.home)
         cases = {
-            "script install": (
-                install.manifest_path(
-                    self.home,
-                    mapping.install_identity(self.home, mapping.RUNTIME, {"CODEX_HOME": str(self.codex_home)}),
-                ),
-                "{}",
-            ),
-            "access install": (
-                install.manifest_path(
-                    self.home,
-                    mapping.install_identity(self.home, mapping.PLUGIN_ACCESS, {"CODEX_HOME": str(self.codex_home)}),
-                ),
-                "{}",
-            ),
+            "script target with orchestration": (record, record_text(targets=(target(self.codex_home),))),
+            "access helper": (record, record_text(helpers=(helper(mapping.PLUGIN_ACCESS, self.codex_home),))),
+            "unreadable record": (record, "{"),
             "marker": (self.marker, ""),
             "disabled": (self.home / ".context-guard" / "config.json", '{"handoff_access": {"enabled": false}}'),
             "root present": (self.config_toml, mapping.access_block(self.root_dir)),
@@ -371,9 +420,11 @@ class HandoffAccessTests(PackagedSessionCase):
             with self.subTest(case=name):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text)
-                self.assertFalse(self.offered())
-                path.unlink()
-                self.marker.unlink(missing_ok=True)
+                try:
+                    self.assertFalse(self.offered())
+                finally:
+                    path.unlink()
+                    self.marker.unlink(missing_ok=True)
 
     def test_access_command_adds_the_root_and_uninstall_restores_config_toml(self) -> None:
         original = 'model = "mine"'
@@ -415,7 +466,9 @@ class AgentsCommandTests(PluginTestCase):
         before = snapshot(self.home)
         self.assertEqual(self.agents_cli("install")[0], agents.EXIT_OK)
         config = hooks.load_config(self.home, environ={})
-        spec = mapping.install_spec(self.home, self.base / "kit", self.base / "python", config)
+        spec = mapping.install_spec(
+            self.home, self.base / "kit", self.base / "python", config, mapping.profile_dir(self.home, {})
+        )
         expected = {path: text for path, text in spec.files.items() if path.parent == self.agents}
         self.assertEqual(len(expected), len(render.load_roles()))
         for path, text in expected.items():

@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -11,9 +12,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 import cli
-from core import install, kit, releases
-from core.state import write_json
-from tests.test_kit_staleness import git
+from core import installation, kit, releases
+from tests.test_kit_staleness import body, git
+
+PROFILE_ENV = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "GENIE_HOME")
 
 
 @unittest.skipUnless(shutil.which("git"), "git is needed to exercise a release checkout")
@@ -22,7 +24,10 @@ class ReleaseUpdateTests(unittest.TestCase):
 
     def setUp(self) -> None:
         temp = self.enterContext(tempfile.TemporaryDirectory())
-        root = Path(temp)
+        root = Path(temp).resolve()
+        self.enterContext(patch.dict(os.environ))
+        for name in PROFILE_ENV:
+            os.environ.pop(name, None)
         self.home = root / "home"
         self.home.mkdir()
         self.source = root / "upstream"
@@ -35,13 +40,25 @@ class ReleaseUpdateTests(unittest.TestCase):
             shutil.copyfile(path, target)
         self.publish("0.2.1")
         self.assertEqual(self.run_cli("install", "--runtime", "cursor")[0], cli.EXIT_OK)
-        self.manifest = install.manifest_path(self.home, kit.KIT_RUNTIME)
-        self.plugin_manifest = install.manifest_path(self.home, "codex-plugin-access")
-        write_json(self.plugin_manifest, {"runtime": "codex-plugin-access", "files": {}, "dirs": []})
+        self.helper_file = self.home / ".claude" / "helper.json"
+        self.helper_file.parent.mkdir()
+        self.helper_file.write_text("{}\n")
+        record = installation.load(self.home)
+        self.helper = {
+            **body(),
+            "name": "handoff-access",
+            "runtime": "claude",
+            "profile": str(self.helper_file.parent),
+            "files": {str(self.helper_file): "0" * 64},
+        }
+        installation.put(record, installation.entry_key(installation.HELPERS, self.helper), self.helper)
+        installation.save(self.home, record)
         self.handoff = self.home / ".context-guard" / "handoffs" / "keep.md"
         self.handoff.parent.mkdir(exist_ok=True)
         self.handoff.write_text("user handoff\n")
         self.publish("0.3.0")
+        # Leave the recorded source checkout at the installed commit; update runs from the installed kit.
+        git(self.source, "checkout", "--detach", "v0.2.1")
         self.enterContext(patch.object(releases, "published_tag", return_value="v0.3.0"))
         transport = releases.run_git
 
@@ -62,39 +79,97 @@ class ReleaseUpdateTests(unittest.TestCase):
         git(self.source, "tag", "-a", f"v{version}", "-m", f"Release {version}")
 
     def run_cli(self, *args: str) -> tuple[int, str]:
+        # Users run update from the installed kit; from the recorded source checkout it never looks up releases.
+        source = kit.kit_dir(self.home) if args[0] == "update" else self.source
         output = io.StringIO()
         with redirect_stderr(output):
-            code = cli.main([*args, "--home", str(self.home)], source=self.source, out=output)
+            code = cli.main([*args, "--home", str(self.home)], source=source, out=output)
         return code, output.getvalue()
 
+    def tag_commit(self, tag: str) -> str:
+        """Resolve a tag of the upstream repository.
+
+        Args:
+            tag: The tag name.
+
+        Returns:
+            The commit the tag points at.
+        """
+        return subprocess.run(
+            ["git", "-C", str(self.source), "rev-parse", f"{tag}^{{commit}}"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+
+    def record(self) -> dict:
+        """Read the installation record.
+
+        Returns:
+            The validated record.
+        """
+        return installation.load(self.home)
+
+    def target(self, runtime: str, profile: Path) -> dict | None:
+        """Find a recorded script target.
+
+        Args:
+            runtime: The runtime name.
+            profile: The target's profile directory.
+
+        Returns:
+            The target entry, or None when it is not recorded.
+        """
+        return installation.find(self.record(), cli.target_key(runtime, profile.resolve()))
+
     def test_check_and_apply_upgrade_only_script_installs(self) -> None:
-        before = self.manifest.read_bytes()
-        plugin_before = self.plugin_manifest.read_bytes()
+        before = self.record()
         self.assertEqual(
             self.run_cli("update"), (0, "Context Guard v0.3.0 is available. Run update --apply to install it.\n")
         )
-        self.assertEqual(self.manifest.read_bytes(), before)
+        self.assertEqual(self.record(), before)
         self.assertFalse((kit.kit_dir(self.home).parent / "release-sources").exists())
         self.assertEqual(self.run_cli("update", "--apply")[0], 0)
-        installed = json.loads(self.manifest.read_bytes())
-        self.assertEqual(installed["version"], "0.3.0")
-        self.assertEqual(installed["commit"], kit.source_commit(self.source))
-        self.assertEqual(self.plugin_manifest.read_bytes(), plugin_before)
-        self.assertFalse(install.manifest_path(self.home, "codex").exists())
+        after = self.record()
+        self.assertEqual(after[installation.KIT]["version"], "0.3.0")
+        self.assertEqual(after[installation.KIT]["commit"], self.tag_commit("v0.3.0"))
+        self.assertEqual(after[installation.HELPERS], [self.helper])
+        self.assertEqual(self.helper_file.read_text(), "{}\n")
+        self.assertEqual([entry["runtime"] for entry in after[installation.TARGETS]], ["cursor"])
+        self.assertFalse((self.home / ".codex").exists())
         self.assertEqual(self.handoff.read_text(), "user handoff\n")
         self.assertEqual(
             self.run_cli("update", "--apply"), (0, "No newer stable Context Guard release is available.\n")
         )
+
+    def test_apply_reinstalls_every_recorded_profile_with_its_components(self) -> None:
+        alt = self.home.parent / "alt-codex"
+        self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
+        with patch.dict(os.environ, {"CODEX_HOME": str(alt)}):
+            self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
+        profiles = [self.home / ".codex", alt, self.home / ".cursor"]
+        removed = []
+        for profile in profiles:
+            entry = self.target(profile.name.removeprefix(".").removeprefix("alt-"), profile)
+            self.assertEqual(entry["components"], list(cli.COMPONENTS))
+            removed.append(Path(next(iter(entry["files"]))))
+            removed[-1].unlink()
+        self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_OK)
+        self.assertEqual(self.record()[installation.KIT]["version"], "0.3.0")
+        for profile, path in zip(profiles, removed, strict=True):
+            entry = self.target(profile.name.removeprefix(".").removeprefix("alt-"), profile)
+            self.assertEqual(entry["components"], list(cli.COMPONENTS))
+            self.assertTrue(path.is_file(), path)
 
     def test_interrupted_apply_can_resume_without_network(self) -> None:
         real_run = subprocess.run
 
         def interrupt(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
             if "--release-update" in argv:
-                receipt = self.manifest.parents[2] / "release-sources" / "pending.json"
-                pending = json.loads(receipt.read_bytes())
-                installed = json.loads(self.manifest.read_bytes())
-                write_json(self.manifest, {**installed, **pending, "version": "0.3.0"})
+                pending = json.loads((kit.kit_dir(self.home).parent / "release-sources" / "pending.json").read_bytes())
+                record = self.record()
+                record[installation.KIT] = {**record[installation.KIT], "commit": pending["commit"], "version": "0.3.0"}
+                installation.save(self.home, record)
                 return subprocess.CompletedProcess(argv, 2)
             return real_run(argv, **kwargs)
 
@@ -106,44 +181,42 @@ class ReleaseUpdateTests(unittest.TestCase):
         self.assertIn("No newer stable", self.run_cli("update")[1])
 
     def test_uninstall_while_staging_does_not_recreate_runtime(self) -> None:
-        git(self.source, "checkout", "--detach", "v0.2.1")
         self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
-        git(self.source, "checkout", "--detach", "v0.3.0")
         real_stage = releases.stage
+        cursor = self.home / ".cursor"
 
         def stage_after_uninstall(release: releases.Release, destination: Path) -> None:
             code, out = self.run_cli("uninstall", "--runtime", "cursor")
             self.assertEqual(code, cli.EXIT_OK, out)
-            self.assertFalse(install.manifest_path(self.home, "cursor").exists(), out)
+            self.assertIsNone(self.target("cursor", cursor), out)
             real_stage(release, destination)
 
         with patch.object(releases, "stage", side_effect=stage_after_uninstall):
             self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_OK)
-        self.assertFalse(install.manifest_path(self.home, "cursor").exists())
-        self.assertEqual(json.loads(self.manifest.read_bytes())["version"], "0.3.0")
+        self.assertIsNone(self.target("cursor", cursor))
+        self.assertEqual(self.record()[installation.KIT]["version"], "0.3.0")
 
-    def test_conflict_detected_at_apply_leaves_kit_manifest_unchanged(self) -> None:
-        before = self.manifest.read_bytes()
-        manifest = json.loads(install.manifest_path(self.home, "cursor").read_bytes())
-        managed = Path(next(iter(manifest["files"])))
+    def test_conflict_detected_at_apply_leaves_kit_entry_unchanged(self) -> None:
+        before = self.record()[installation.KIT]
+        managed = Path(next(iter(self.target("cursor", self.home / ".cursor")["files"])))
         managed.write_text("custom file\n")
         self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_ISSUES)
-        self.assertEqual(self.manifest.read_bytes(), before)
+        self.assertEqual(self.record()[installation.KIT], before)
         self.assertEqual(managed.read_text(), "custom file\n")
         self.assertIn("update pending for cursor", self.run_cli("update")[1])
 
     def test_commit_mismatch_leaves_installed_version_in_place(self) -> None:
-        before = self.manifest.read_bytes()
+        before = self.record()
         with patch.object(releases, "tag_commit", return_value="0" * 40):
             code, out = self.run_cli("update", "--apply")
         self.assertEqual(code, cli.EXIT_ERROR)
         self.assertIn("staged source does not match", out)
-        self.assertEqual(self.manifest.read_bytes(), before)
+        self.assertEqual(self.record(), before)
 
     def test_offline_check_leaves_install_unchanged(self) -> None:
-        before = self.manifest.read_bytes()
+        before = self.record()
         with patch.object(releases, "published_tag", side_effect=releases.ReleaseError("offline")):
             code, out = self.run_cli("update")
         self.assertEqual(code, cli.EXIT_ERROR)
         self.assertIn("offline", out)
-        self.assertEqual(self.manifest.read_bytes(), before)
+        self.assertEqual(self.record(), before)

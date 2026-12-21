@@ -20,7 +20,7 @@ contract before an override can safely relocate the installed files.
 | Channel | Policy in `~/.cursor/rules/context-guard.mdc` (`alwaysApply`, reaches subagents); handoff list through `sessionStart` `additional_context` (fire-and-forget, best effort), which always starts with the marker line `context-guard hooks: active.` so the plugin rule can tell running hooks from missing ones. The marker is the composer's reserved prefix, so it stays first under overflow. Session context uses `context_budget.session_bytes`, post-tool notes `note_bytes`. The client drops a post-tool `additional_context` above 10,000 UTF-16 code units whole, so every capacity is capped at 10,000 bytes when composing a `postToolUse` response (notes and compaction recovery alike) and a `beforeSubmitPrompt` note (which waits for a tool result to carry it), whatever larger budget is configured; UTF-8 bytes never undercount UTF-16 units. A `postToolUse` response whose reserved text alone still exceeds 10,000 UTF-16 units is not sent: the hook passes, nothing is consumed, and a held note waits for `sessionStart`, which has no known cap. Context added by other installed `postToolUse` hooks merges into the same limit and is outside this cap. |
 | Notes | `beforeSubmitPrompt` cannot add model context, so a prompt note is held (also across a `stop` that sends no follow-up) and delivered as `additional_context` after the next tool result or at the next `sessionStart`; a tool-result note goes out as `additional_context` at once. Each delivered note is logged as `note_delivered`; a held note is dropped when its tier re-arms, when a tool result writes the handoff, or, for a tier note, when `stop` sends its refresh follow-up, which supersedes it; a held untiered note (a runner report) waits for the next response that can carry it. A held note larger than `note_bytes` (its prompt composition overflowed, with the warning, routed notes and report frames over `note_bytes`) is delivered whole as mandatory text, like any overflowing mandatory text, rather than waiting for a capacity it can never fit, unless that response would exceed the client's 10,000-unit limit (see Channel). Block: `{"continue": false, "user_message"}`. Stop refresh: `followup_message`. |
 | Unreturned subagents | A foreground Task result is lost when the parent turn is aborted or Cursor retries the parent request after a dropped connection; the subagent may keep running. `adapters/cursor/subagents.py` records each spawn under the parent's Task `tool_use_id` (role, parent conversation, spawn time, transcript directory `<parent transcript dir>/subagents`, and from the subagent's tool hooks its agent id and last activity, kept to the minute). A foreground spawn closes when the parent's Task `postToolUse` reports `status` `success` (output without a status counts as returned). A background spawn (`"isBackground": true` in that result, which also names its `agentId`) is detached instead: it is tracked until the subagent's own `stop` reports `completed` (mapped through the parent call its tool hooks recorded) or, because Cursor does not send that hook for background subagents (none fired in 3.26), until its transcript `<transcript dir>/<agent id>.jsonl` ends with a `{"type": "turn_ended", ...}` record. Cursor 3.26 sends `"transcript_path": null` on the Task `preToolUse` and `postToolUse` and on subagent tool hooks, so a spawn recorded without a transcript directory takes it from the parent's later hooks that carry one (only the last 4 KiB are read, only for detached spawns idle for a minute or spawns past the silence threshold). At any parent `stop` with `loop_count` 0 (completed, aborted or error), each foreground spawn still open is logged as `subagent_unreturned` (role, agent, status) and a note naming the role, agent id, last activity and transcript is queued. A parent `postToolUse` of a non-Task tool that started more than 30 s after a still-open foreground spawn (start = now − `duration` ms) means the parent moved on without its result: the spawn is detached, logged as `subagent_orphaned` (role, agent) and an orphan note queued; tools started within 30 s of the spawn may run beside it in the same step and are ignored, as are Task results. On each parent `postToolUse` and `sessionStart`, every open or detached spawn whose last activity (else its spawn time) is older than `subagents.silence_minutes` (10) and whose transcript does not show a finished turn gets one note per silence period (role, agent id, minutes, transcript, what to check) and a `subagent_silent` event (role, agent, minutes). Queued notes are appended once to the parent's next tool-result or `sessionStart` `additional_context`; subagents never get them. |
-| Agents | `~/.cursor/agents/<role>.md`, frontmatter `name, description, model, readonly`; `model` is the tier's plain `call` slug (an option list such as `[effort=low]` is not a valid id: Cursor silently falls back to the parent's model; Cursor has no per-agent context size, so `-long` variants differ only in name). Cursor strips `model` from plugin agents, which then inherit the parent's model, but keeps it for disk agents, which win over a same-named plugin agent in the IDE. `hooks_install.py install` therefore also writes the role files to `~/.cursor/agents` (owned by its manifest; `uninstall` removes exactly those). `cursor-agent` (CLI) reads only the workspace `.cursor/agents` and plugin agents, never `~/.cursor/agents`. |
+| Agents | `~/.cursor/agents/<role>.md`, frontmatter `name, description, model, readonly`; `model` is the tier's plain `call` slug (an option list such as `[effort=low]` is not a valid id: Cursor silently falls back to the parent's model; Cursor has no per-agent context size, so `-long` variants differ only in name). Cursor strips `model` from plugin agents, which then inherit the parent's model, but keeps it for disk agents, which win over a same-named plugin agent in the IDE. `hooks_install.py install` therefore also writes the role files to `~/.cursor/agents` (owned by its helper entry unless the script install already owns them; `uninstall` removes only the files it owns). `cursor-agent` (CLI) reads only the workspace `.cursor/agents` and plugin agents, never `~/.cursor/agents`. |
 | Capability limits | Only `readonly` is enforced, and it is set when `shell` is false (it also removes the shell). `network`, `mcp`, `git_push` and `write` for shell roles are advisory; the policy's role table lists them as limits Cursor does not enforce. No per-agent tool list exists. |
 | Per-spawn override | Task `model` slug; effort is encoded in the slug suffix. No per-call context window. The `delegation` skill tells the orchestrator to pass the tier's slug as `model` on every Task (the user authorises it), because plugin agents inherit the parent's model and the CLI ignores `~/.cursor/agents`. A Task without `model` is logged as `subagent_spawn` with the role's default tier and its `call` slug and suffix effort. |
 | Shell handoff access | `Shell` commands resolve relative handoff paths against `tool_input.cwd`, else the first workspace root. |
@@ -89,7 +89,7 @@ Updating: rerun step 2 after a plugin update to refresh the copy the hooks run f
 
 Removing: run the same command with `uninstall`, from the plugin or, once the plugin is gone, from the copy: `sh ~/.context-guard/cursor-hooks/hooks/context-guard-hook adapters/cursor/hooks_install.py uninstall`. Then remove the plugin and reload the window.
 
-A marketplace install lives in a versioned cache directory that a plugin update replaces, so the registered commands cannot name the plugin root. `hooks_install.py` copies the code the hook runs (vendored `core/`, `content/`, `adapters/cursor/`, `LICENSE`, `NOTICE`) plus the launcher into `~/.context-guard/cursor-hooks/` and registers the installer's events, matchers, `loop_limit` and timeouts, each as `sh ~/.context-guard/cursor-hooks/hooks/context-guard-hook adapters/cursor/hooks.py <event>` (absolute path). The copy keeps working when the plugin moves or is removed; rerun `install` after a plugin update to refresh it. It also writes the rendered role files to `~/.cursor/agents/`. It records the copy, those agent files and the `hooks.json` merge in its own manifest (`~/.context-guard/state/cursor-hooks/install-manifest.json`), keeps every other hook, reports edited copy files as conflicts (kept unless `--force`, with backups), writes nothing with `--dry-run`, and acts on another home with `--home`. `uninstall` removes only what it wrote (agent files included), including the bytecode caches the hooks left in the copy: `hooks.json` gets its other entries back unchanged, or is deleted if the install created it.
+A marketplace install lives in a versioned cache directory that a plugin update replaces, so the registered commands cannot name the plugin root. `hooks_install.py` copies the code the hook runs (vendored `core/`, `content/`, `adapters/cursor/`, `LICENSE`, `NOTICE`) plus the launcher into `~/.context-guard/cursor-hooks/` and registers the installer's events, matchers, `loop_limit` and timeouts, each as `sh ~/.context-guard/cursor-hooks/hooks/context-guard-hook adapters/cursor/hooks.py <event>` (absolute path). The copy keeps working when the plugin moves or is removed; rerun `install` after a plugin update to refresh it. It also writes the rendered role files to `~/.cursor/agents/`. It records the copy, those agent files and the `hooks.json` merge in its own `cursor-hooks` helper entry in `~/.context-guard/installation.json`, keeps every other hook, reports edited copy files as conflicts (kept unless `--force`, with backups), writes nothing with `--dry-run`, and acts on another home with `--home`. `uninstall` removes only what it wrote (agent files included), including the bytecode caches the hooks left in the copy: `hooks.json` keeps its other entries, or is deleted if the install created it and nothing else is left. The helper never keeps the script kit installed.
 
 The vendored hook reads the baked `adapters/cursor/config.json` and resolves its home as `CONTEXT_GUARD_HOME`, else the user's home. A marketplace listing (`--marketplace NAME`) goes to `.cursor-plugin/marketplace.json` beside `plugins/`. To try a release zip, unzip `context-guard-cursor-<version>.zip` into `~/.cursor/plugins/local/context-guard` and follow the steps above.
 
@@ -173,16 +173,19 @@ How `@cursor/sdk` 1.5.5 (bundled by T3 Code 0.1.17) applies it:
 
 Use one installer per Cursor home: the plugin hook install (`hooks_install.py`) is the supported
 path, the script install (`cli.py install --runtime cursor`) the alternative. Each keeps its own
-manifest and retires only what it recorded, so to switch, uninstall the current one first;
-running both against one home is unsupported (uninstalling one can remove a grant the other
-still expects).
+entry in the installation record and retires only what it recorded, so to switch, uninstall the
+current one first. Running both against one home is unsupported because both register hooks, so
+each event runs twice; `hooks_install.py install` warns when the script install is recorded. If
+both are present, each agent file belongs to whichever installed it first: removing the other
+installer leaves it, while removing its owner deletes it until the remaining installer is rerun.
+The `sandbox.json` grant stays until both are removed.
 
 Either installer first creates the handoff directory (never in a dry run) because Cursor's sandbox can
 fail to start when a read-write path it is given does not exist (Linux; see the Cursor forum report
 "sandbox missing additional read write paths kill sandbox"); uninstall never deletes it, as it
-holds user data. The install records the granted directory in its manifest, so uninstall and a
+holds user data. The install records the granted directory in its installation record entry, so uninstall and a
 disabled reinstall remove that recorded entry even after `paths.handoff_dir` changed, and an
-enabled reinstall with a changed directory replaces the old entry with the new one. Other keys and entries are preserved, an existing entry is never duplicated or
+enabled reinstall with a changed directory replaces the old entry with the new one. Other keys and entries are preserved, an entry that was already present is never duplicated or
 removed by uninstall, an install-created file is deleted on uninstall, and malformed JSON or a
 non-list `additionalReadwritePaths` is reported as a conflict and left untouched. To opt out,
 set `"handoff_access": {"enabled": false}` in `~/.context-guard/config.json` (or pass
@@ -194,16 +197,14 @@ setting, so the printed hint names both. `doctor` reports a missing grant like a
 The install records ownership of the `sandbox.json` entry before writing it, so an interrupted install
 stays revocable by a retry and `uninstall`. If a first install is interrupted and you then list the same
 directory in `sandbox.json` yourself, `uninstall` removes that entry too: recording ownership first
-accepts this, because the alternative leaves a writable grant that nobody can revoke. The one exception is
-an install interrupted while it swaps a recorded directory A for a changed one B: `sandbox.json` then lists
-B while the manifest still records A, so remove B by hand, unless it was already there before the install added it.
+accepts this, because the alternative leaves a writable grant that nobody can revoke. An install
+interrupted while it swaps a recorded directory A for a changed one B records both until a rerun
+completes the swap.
 A `config.json` that exists but cannot be read (invalid JSON, a JSON value that is not an object, or
 undecodable bytes) disables the grant (an environment override can still enable it), so a typo in an
 opt-out never re-publishes it; fix the file and reinstall. This is specific to Cursor: its adapter config
-lists `handoff_access` under `fail_closed_on_unreadable_user_config`, because its grant is
-ownership-tracked and retired only when the installer added it. Other runtimes treat an unreadable
-file as empty: a disabled install there withdraws any matching entry, including one the user
-added, so failing closed would remove it. This covers only an unreadable file: a blank
+lists `handoff_access` under `fail_closed_on_unreadable_user_config`, so a disabled install retires
+only the grant it added. Other runtimes treat an unreadable file as empty. This covers only an unreadable file: a blank
 file counts as absent, and a readable object with a mistyped setting, such as
 `"handoff_access": {"enabled": "false"}` (a string, not a boolean), is ignored and keeps the enabled default.
 
@@ -241,12 +242,13 @@ permission and changes neither global CLI settings nor hook trust. Ordinary inst
 install this optional project grant, and the helper gets no SessionStart offer.
 
 Use `--dry-run` to inspect without writing, and `uninstall` with the same home and workspace
-to retire the recorded grant, even if configuration has since changed. A changed configured
-handoff directory requires uninstalling the previous grant first. Ownership manifests are scoped
-to the canonical project under the explicit home's `.context-guard/state/`; backups use that
-home's `.context-guard/backups/`. Other entries, denies and user edits are preserved. Preexisting
-grants remain user-owned; an unchanged file returns to its original bytes on uninstall, including
-empty containers. Malformed native JSON or permission containers are reported without replacement.
+to retire the recorded grant, even if configuration has since changed. After the configured
+handoff directory changes, reinstalling replaces the recorded grant with the new one. Ownership is a `cursor-workspace-access`
+helper entry for the canonical project in the explicit home's `.context-guard/installation.json`;
+backups use that home's `.context-guard/backups/`. Other entries, denies and user edits are
+preserved. Preexisting grants remain user-owned; uninstall removes only the grant the helper
+added and the containers it created once they are empty, and deletes the file when the helper
+created it and nothing else is left. Malformed native JSON or permission containers are reported without replacement.
 Readonly filesystem errors are reported. Potential overlapping project Write denies are diagnosed
 and retained; runtime readonly, protected paths, ignore rules and higher-level native restrictions
 remain overrides, so an installed grant alone is not proof of effective access.

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import cli
 from adapters.cursor import hooks, hooks_install, mapping, plugin
-from core import install, kit, package, render
+from core import install, installation, kit, package, render
 from core.install_spec import InstallSpec
 from tests import harness
 
@@ -58,7 +58,9 @@ class PluginTestCase(unittest.TestCase):
 
     def installed(self) -> InstallSpec:
         config = hooks.load(self.home, environ={})
-        return mapping.install_spec(self.home, self.base / "kit", self.base / "python", config)
+        return mapping.install_spec(
+            self.home, self.base / "kit", self.base / "python", config, mapping.profile_dir(self.home, {})
+        )
 
 
 class LayoutTests(PluginTestCase):
@@ -126,6 +128,24 @@ class HooksInstallTests(PluginTestCase):
         out = io.StringIO()
         return hooks_install.main([*argv, "--home", str(self.home)], {}, out), out.getvalue()
 
+    def helper_key(self) -> tuple:
+        return install.helper_key(hooks_install.HELPER, mapping.RUNTIME, mapping.profile_dir(self.home))
+
+    def target_key(self) -> tuple:
+        identity = {"runtime": mapping.RUNTIME, "profile": str(mapping.profile_dir(self.home))}
+        return installation.entry_key(installation.TARGETS, identity)
+
+    def entry(self, key: tuple) -> dict | None:
+        """Read one entry of the home's installation record.
+
+        Args:
+            key: The entry's record key.
+
+        Returns:
+            The entry, or None when nothing is recorded under the key.
+        """
+        return installation.find(installation.load(self.home), key)
+
     def test_install_keeps_user_hooks_and_registers_the_installer_events_through_the_stable_copy(self) -> None:
         self.assertEqual(self.run_install("install")[0], hooks_install.EXIT_OK)
         registered = json.loads(self.hooks_json.read_text())["hooks"]
@@ -139,11 +159,11 @@ class HooksInstallTests(PluginTestCase):
                 self.assertEqual({**ours, "command": ""}, {**entry, "command": ""})
                 self.assertEqual(shlex.split(ours["command"]), ["sh", str(launcher), mapping.HOOK_SCRIPT, event])
         self.assertTrue((hooks_install.hooks_dir(self.home) / mapping.HOOK_SCRIPT).is_file())
-        manifest = install.read_manifest(install.manifest_path(self.home, hooks_install.MANIFEST_RUNTIME))
-        self.assertIn(str(launcher), manifest["files"])
-        self.assertIn(str(self.hooks_json), manifest["merges"])
+        entry = self.entry(self.helper_key())
+        self.assertIn(str(launcher), entry["files"])
+        self.assertIn(str(mapping.profile_dir(self.home) / mapping.HOOKS_NAME), entry["merges"])
 
-    def test_rerun_is_up_to_date_and_uninstall_restores_hooks_json_byte_for_byte(self) -> None:
+    def test_rerun_is_up_to_date_and_uninstall_restores_hooks_json(self) -> None:
         self.run_install("install")
         after_install = snapshot(self.home)
         code, text = self.run_install("install")
@@ -151,9 +171,9 @@ class HooksInstallTests(PluginTestCase):
         self.assertEqual(snapshot(self.home), after_install)
         (hooks_install.hooks_dir(self.home) / "core" / "__pycache__").mkdir()
         self.assertEqual(self.run_install("uninstall")[0], hooks_install.EXIT_OK)
-        self.assertEqual(self.hooks_json.read_text(), USER_HOOKS)
+        self.assertEqual(json.loads(self.hooks_json.read_text()), json.loads(USER_HOOKS))
         self.assertFalse(hooks_install.hooks_dir(self.home).exists())
-        self.assertFalse(install.manifest_path(self.home, hooks_install.MANIFEST_RUNTIME).exists())
+        self.assertIsNone(self.entry(self.helper_key()))
 
     def test_uninstall_deletes_a_hooks_json_the_install_created(self) -> None:
         self.hooks_json.unlink()
@@ -184,21 +204,18 @@ class HooksInstallTests(PluginTestCase):
         for path, text in expected.items():
             self.assertEqual(path.read_text(), text, path)
             self.assertRegex(path.read_text(), r"\nmodel: [a-z0-9][a-z0-9.\-]*\n")
-        manifest = install.read_manifest(install.manifest_path(self.home, hooks_install.MANIFEST_RUNTIME))
-        self.assertLessEqual({str(path) for path in expected}, set(manifest["files"]))
+        self.assertLessEqual({str(path) for path in expected}, set(self.entry(self.helper_key())["files"]))
         self.run_install("uninstall")
         self.assertEqual(sorted(path.name for path in agents.iterdir()), ["mine.md"])
 
-    def script_manifest(self) -> Path:
-        return install.manifest_path(self.home, mapping.RUNTIME)
-
     def install_script(self) -> None:
-        plan = install.plan(self.installed(), install.read_manifest(self.script_manifest()))
-        install.apply(plan, self.script_manifest(), install.backup_dir(self.home))
+        extra = {"components": [installation.ORCHESTRATION]}
+        plan = install.plan(self.installed(), installation.load(self.home), self.target_key(), extra=extra)
+        install.apply(plan, self.home, install.backup_dir(self.home))
 
     def uninstall_script(self) -> None:
-        plan = install.plan_uninstall(self.installed(), install.read_manifest(self.script_manifest()))
-        install.apply(plan, self.script_manifest(), install.backup_dir(self.home))
+        plan = install.plan_uninstall(self.installed(), installation.load(self.home), self.target_key())
+        install.apply(plan, self.home, install.backup_dir(self.home))
 
     def role_files(self) -> list[Path]:
         config = hooks.load(self.home, {})
@@ -224,20 +241,23 @@ class HooksInstallTests(PluginTestCase):
                 first()
                 second()
                 self.assertFalse(
-                    set(install.read_manifest(self.script_manifest())["files"])
-                    & set(
-                        install.read_manifest(install.manifest_path(self.home, hooks_install.MANIFEST_RUNTIME))["files"]
-                    )
+                    set(self.entry(self.target_key())["files"]) & set(self.entry(self.helper_key())["files"])
                 )
                 remove_second()
                 self.assertTrue(all(path.is_file() for path in self.role_files()))
                 if name == "script then hooks":
-                    manifest = install.read_manifest(self.script_manifest())
-                    self.assertEqual(install.file_problems(self.installed(), manifest), [])
+                    spec, key = self.installed(), self.target_key()
                 else:
-                    spec = hooks_install.hooks_spec(self.home, hooks_install.KIT, hooks.load(self.home, {}))
-                    manifest = install.read_manifest(install.manifest_path(self.home, hooks_install.MANIFEST_RUNTIME))
-                    self.assertEqual(install.file_problems(spec, manifest), [])
+                    profile = mapping.profile_dir(self.home)
+                    spec = hooks_install.hooks_spec(self.home, hooks_install.KIT, hooks.load(self.home, {}), profile)
+                    key = self.helper_key()
+                self.assertEqual(install.file_problems(spec, self.entry(key), set()), [])
+
+    def test_install_warns_only_when_a_script_target_is_recorded_for_the_profile(self) -> None:
+        warning = "the script install also registers Cursor hooks"
+        self.assertNotIn(warning, self.run_install("install")[1])
+        self.install_script()
+        self.assertIn(warning, self.run_install("install")[1])
 
     def test_install_records_the_offer_and_uninstall_keeps_it(self) -> None:
         marker = install.offer_marker(self.home, mapping.PLUGIN_HOOKS)
@@ -262,7 +282,7 @@ class HooksInstallTests(PluginTestCase):
         self.assertEqual(code, hooks_install.EXIT_ISSUES)
         self.assertIn(f"conflict: {edited}", text)
         self.assertTrue(edited.read_text().endswith("# mine\n"))
-        self.assertEqual(self.hooks_json.read_text(), USER_HOOKS)
+        self.assertEqual(json.loads(self.hooks_json.read_text()), json.loads(USER_HOOKS))
 
 
 class PackagedHookTests(PluginTestCase):

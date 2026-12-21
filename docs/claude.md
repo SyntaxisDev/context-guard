@@ -10,12 +10,12 @@ uses `<home>/.claude`. Other relative paths are rejected by installation command
 hooks fail open. The script installer, plugin handoff permission helper and permission
 checks all use this directory. Transcript reads use the paths supplied in hook payloads.
 
-Use the same environment when installing, checking, updating or uninstalling each profile.
-Default profiles keep their existing manifest and offer names; alternate profiles append
-a stable 32-character hash of the resolved config-directory path. Each profile therefore
-gets its own installation ownership and setup offers. Handoffs, hook state and the kit
-remain shared under `~/.context-guard`; removing one profile keeps the kit while another
-profile is installed. `--home` selects the user home, not the Claude configuration directory.
+Use the same environment when installing, checking or uninstalling each profile. Each resolved
+config directory is its own target in `~/.context-guard/installation.json`, with its own
+ownership; setup-offer markers of an alternate directory append a stable 32-character hash of its
+resolved path. Handoffs, hook state and the kit remain shared under `~/.context-guard`; removing
+one profile keeps the kit while another profile is installed, and `update --apply` reinstalls
+every recorded profile. `--home` selects the user home, not the Claude configuration directory.
 For isolated checks, unset `CLAUDE_CONFIG_DIR` or set it to a temporary directory.
 
 | item | Claude Code |
@@ -75,11 +75,13 @@ allow rule to `permissions.allow` in `~/.claude/settings.json` (creating `permis
 when absent): `Edit(//<absolute handoff dir>/**)`, where `//` marks an absolute path and an `Edit`
 rule covers Edit, Write and MultiEdit. It covers only the handoff directory, not `~/.context-guard`,
 which also holds the kit and hook code. A `permissions` that is not an object or an `allow` that is
-not a list is left alone during install. Uninstall removes only the rule, plus `allow` and
-`permissions` when that empties them; the byte-identical restore of the original settings file
-still applies. If `permissions` is not an object or `allow`/`deny` is not a list, uninstall reports
-a conflict (or `access.py` exits 2 on error) and leaves the settings bytes and install manifest
-unchanged so the user can correct the file and retry.
+not a list is left alone during install. The rule is recorded as a grant: uninstall removes it only if the install added it (a rule that
+was already present stays), plus `allow` and `permissions` when the install created them and
+removing the rule empties them. When the script install and `access.py` both want the rule,
+removing one passes ownership to the other and the rule stays. If `permissions` is not an object
+or `allow` is not a list, uninstall reports a conflict (or `access.py` exits 2 on error) and
+leaves the settings file and its record entry unchanged so the user can correct the file and
+retry.
 
 The script install includes the rule in its `settings.json` merge. A plugin user runs, once:
 
@@ -87,11 +89,12 @@ The script install includes the rule in its `settings.json` merge. A plugin user
 sh "<plugin root>/hooks/context-guard-hook" adapters/claude/access.py install   # or uninstall
 ```
 
-`access.py` adds the same rule under its own manifest
-(`~/.context-guard/state/claude-handoff-access/install-manifest.json`); `--dry-run` writes nothing,
+`access.py` adds the same rule under its own `claude-handoff-access` helper entry in
+`~/.context-guard/installation.json`; `--dry-run` writes nothing,
 `--home` acts on another home. The plugin's `SessionStart` offers it once per profile: only while
 `handoff_access.enabled` is true, `settings.json` is missing or lacks the rule (an unreadable or
-invalid file gets no offer), neither the `claude` nor the `claude-handoff-access` manifest exists,
+invalid file gets no offer), the installation record is readable and holds neither a `claude`
+target with `orchestration` nor a `claude-handoff-access` helper for the profile,
 and the marker `~/.context-guard/state/offers/claude-handoff-access` is missing; the hook creates
 the marker only once the offer was delivered (it ranks after the handoff list and is skipped when
 it does not fit whole), and `access.py install` does too. CoWork has no `settings.json` to edit; see

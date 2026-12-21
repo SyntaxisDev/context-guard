@@ -4,13 +4,14 @@ Shared behaviour is in [architecture.md](architecture.md). This page lists only 
 
 ## Configuration directory
 
-The installer and plugin helpers use an absolute `GENIE_HOME`, defaulting to `<home>/.genie`
-when it is empty, unset or relative. Hooks, config, agent registrations, skills and installed
-policy files all target that directory. Use the same environment for install, update,
-status, doctor and uninstall. Each alternate directory has an independent install manifest
-and setup-offer markers, identified by a 32-character hash of its resolved path. Handoffs,
-hook state and the kit remain shared under `~/.context-guard`; the kit stays until the last
-profile is removed. `--home` does not override `GENIE_HOME`; unset it or point it into the
+The installer and plugin helpers use `GENIE_HOME`, defaulting to `<home>/.genie` when it is empty
+or unset; they reject a relative value, which hooks ignore (failing open to the default). Hooks,
+config, agent registrations, skills and installed policy files all target that directory. Use the
+same environment for install, status, doctor and uninstall. Each resolved directory is its own
+target in `~/.context-guard/installation.json`; setup-offer markers of an alternate directory
+append a 32-character hash of its resolved path. `update --apply` reinstalls every recorded
+directory. Handoffs, hook state and the kit remain shared under `~/.context-guard`; the kit stays
+until the last profile is removed. `--home` does not override `GENIE_HOME`; unset it or point it into the
 temporary home for sandbox checks. Transcript reads follow hook payload paths.
 
 | item | Genie |
@@ -43,7 +44,7 @@ A plugin user runs this once, then starts a new session:
 sh "<plugin root>/hooks/context-guard-hook" adapters/genie/access.py install   # or uninstall
 ```
 
-The helper records its own `genie-handoff-access` manifest, supports `--dry-run`, `--force` and
+The helper records its own `genie-handoff-access` helper entry in the installation record, supports `--dry-run`, `--force` and
 `--home`, and is offered once by SessionStart when access is missing.
 
 ## Tiers
@@ -120,7 +121,7 @@ agents itself, so run this once if desired:
 sh "<plugin root>/hooks/context-guard-hook" adapters/genie/agents.py install   # or uninstall
 ```
 
-The command writes only role TOMLs under `$GENIE_HOME/agents`, records a `genie-agents` manifest,
+The command writes only role TOMLs under `$GENIE_HOME/agents`, records a `genie-agents` helper entry,
 preserves edited or foreign files, and supports `--dry-run`, `--force` and `--home`. Without it,
 the packaged role-less policy provides the same responsibilities and tiers through the default
 agent; the first main session offers the command once, as in Codex. Packaging checks the

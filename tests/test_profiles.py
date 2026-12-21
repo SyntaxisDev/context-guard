@@ -11,13 +11,13 @@ from unittest import mock
 import cli
 from core import kit
 from tests.test_cli import TOOLCHAIN
-from tests.test_install import snapshot
+from tests.test_install import semantic_snapshot, snapshot
 
 PROFILE_ENV = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "genie": "GENIE_HOME"}
 
 
 class ProfileLifecycleTests(unittest.TestCase):
-    """Install, inspect and remove two profiles without disturbing their files or shared kit."""
+    """Install, inspect and remove two profiles, keeping their user content and the shared kit until the last."""
 
     def command(self, home: Path, runtime: str, root: Path | None, *args: str) -> tuple[int, str]:
         """Run the real adapter CLI with a temporary profile and an inexpensive toolchain.
@@ -41,7 +41,7 @@ class ProfileLifecycleTests(unittest.TestCase):
         return code, out.getvalue()
 
     def lifecycle(self, home: Path, runtime: str, *, custom_first: bool) -> None:
-        """Check two profiles through both removal orders.
+        """Check two profiles through both removal orders; uninstall leaves each profile's user content as it was.
 
         Args:
             home: Temporary user home.
@@ -57,7 +57,7 @@ class ProfileLifecycleTests(unittest.TestCase):
             )
             if runtime != "claude":
                 (root / "config.toml").write_text('model = "my-model"\n')
-        originals = {root: snapshot(root) for root in (default, custom)}
+        originals = {root: semantic_snapshot(root) for root in (default, custom)}
         self.assertEqual(self.command(home, runtime, None, "install")[0], cli.EXIT_OK)
         installed_default = snapshot(default)
         self.assertEqual(self.command(home, runtime, custom, "install")[0], cli.EXIT_OK)
@@ -81,9 +81,9 @@ class ProfileLifecycleTests(unittest.TestCase):
         self.assertEqual(self.command(home, runtime, last, "uninstall")[0], cli.EXIT_OK)
         self.assertFalse(kit.kit_dir(home).exists())
         for root, original in originals.items():
-            self.assertEqual(snapshot(root), original)
+            self.assertEqual(semantic_snapshot(root), original)
 
-    def test_two_profiles_restore_originals_and_keep_kit_until_last_uninstall(self) -> None:
+    def test_two_profiles_restore_user_content_and_keep_kit_until_last_uninstall(self) -> None:
         for runtime in PROFILE_ENV:
             for custom_first in (True, False):
                 with self.subTest(runtime=runtime, custom_first=custom_first), tempfile.TemporaryDirectory() as temp:

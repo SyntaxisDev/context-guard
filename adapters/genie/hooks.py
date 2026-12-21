@@ -19,7 +19,7 @@ if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
 from adapters.genie import mapping, rollout, runner, subagents, tools
-from core import config as config_mod, hook, install, policy, render
+from core import config as config_mod, hook, install, installation, policy, render
 from core.compose import NOTICE, Item
 from core.observation import BLOCK, COMPACT, CONTEXT, PASS, PROMPT, SESSION, STOP, TOOL, Decision, Observation
 from core.package import LAUNCHER
@@ -216,12 +216,42 @@ def plugin_policy(config: dict, home: Path, environ: Mapping[str, str]) -> str:
     return (KIT / PLUGIN_ROLELESS_POLICY_FILE).read_text().replace(PLUGIN_ROOT_TOKEN, str(KIT))
 
 
-def agents_offer(home: Path, environ: Mapping[str, str] | None = None) -> Item | None:
-    """Offer the named role agents once ever; eligibility is read-only.
+def offer_identity(home: Path, profile: Path, helper: str) -> str:
+    """Name a setup step's offer marker for one Genie home.
 
-    No offer is made when an install manifest shows the agents were installed (by agents.py or the
-    script install) or when the offer marker exists. `settle_offers` writes the marker once the
-    offer was delivered.
+    Args:
+        home: Home directory of the context-guard install.
+        profile: The resolved Genie home.
+        helper: The helper that performs the step.
+
+    Returns:
+        The marker name from `install.offer_key`.
+    """
+    return install.offer_key(helper, profile, home / mapping.GENIE_DIR)
+
+
+def set_up(home: Path, profile: Path, helper: str) -> bool:
+    """Tell whether the installation record may already provide a setup step for a profile.
+
+    Args:
+        home: Home directory of the context-guard install.
+        profile: The resolved Genie home.
+        helper: The helper that performs the step.
+
+    Returns:
+        True when a script target with orchestration or the helper is recorded for the profile, or
+        when the record cannot be read; False when neither is recorded.
+    """
+    found = installation.has_setup(installation.peek(home), RUNTIME, profile, helper, installation.ORCHESTRATION)
+    return found is not False
+
+
+def agents_offer(home: Path, environ: Mapping[str, str] | None = None) -> Item | None:
+    """Offer the named role agents once ever; eligibility is read-only and fails closed.
+
+    No offer is made when the installation record shows the agents helper or a script target with
+    orchestration for the profile (or cannot be read), or when the offer marker exists.
+    `settle_offers` writes the marker once the offer was delivered.
 
     Args:
         home: Home directory of the context-guard install.
@@ -230,12 +260,9 @@ def agents_offer(home: Path, environ: Mapping[str, str] | None = None) -> Item |
     Returns:
         The notice keyed by the profile's offer identity, or None.
     """
-    identity = mapping.install_identity(home, mapping.PLUGIN_AGENTS, environ)
-    installed = (
-        install.manifest_path(home, mapping.install_identity(home, name, environ)).is_file()
-        for name in (RUNTIME, mapping.PLUGIN_AGENTS)
-    )
-    if any(installed) or install.offer_marker(home, identity).exists():
+    profile = mapping.genie_home(home, os.environ if environ is None else environ)
+    identity = offer_identity(home, profile, mapping.PLUGIN_AGENTS)
+    if set_up(home, profile, mapping.PLUGIN_AGENTS) or install.offer_marker(home, identity).exists():
         return None
     text = AGENTS_OFFER.format(command=AGENTS_COMMAND.replace(PLUGIN_ROOT_TOKEN, str(KIT)))
     return Item(NOTICE, text, key=identity)
@@ -266,12 +293,12 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str]) -> bool:
 
 
 def access_offer(config: dict, home: Path, environ: Mapping[str, str]) -> Item | None:
-    """Offer the handoff write access once ever; eligibility is read-only.
+    """Offer the handoff write access once ever; eligibility is read-only and fails closed.
 
-    No offer is made when `handoff_access.enabled` is false, an install manifest shows the access
-    was installed (by access.py or the script install), the offer marker exists, or config.toml
-    already grants it or cannot be read. `settle_offers` writes the marker once the offer was
-    delivered.
+    No offer is made when `handoff_access.enabled` is false, the installation record shows the
+    access helper or a script target with orchestration for the profile (or cannot be read), the
+    offer marker exists, or config.toml already grants it or cannot be read. `settle_offers`
+    writes the marker once the offer was delivered.
 
     Args:
         config: Loaded Genie adapter configuration.
@@ -283,12 +310,13 @@ def access_offer(config: dict, home: Path, environ: Mapping[str, str]) -> Item |
     """
     if not config["handoff_access"]["enabled"]:
         return None
-    identity = mapping.install_identity(home, mapping.PLUGIN_ACCESS, environ)
-    installed = (
-        install.manifest_path(home, mapping.install_identity(home, name, environ)).is_file()
-        for name in (RUNTIME, mapping.PLUGIN_ACCESS)
-    )
-    if any(installed) or install.offer_marker(home, identity).exists() or not lacks_access(config, home, environ):
+    profile = mapping.genie_home(home, environ)
+    identity = offer_identity(home, profile, mapping.PLUGIN_ACCESS)
+    if (
+        set_up(home, profile, mapping.PLUGIN_ACCESS)
+        or install.offer_marker(home, identity).exists()
+        or not lacks_access(config, home, environ)
+    ):
         return None
     text = ACCESS_OFFER.format(command=ACCESS_COMMAND.replace(PLUGIN_ROOT_TOKEN, str(KIT)))
     return Item(NOTICE, text, key=identity)

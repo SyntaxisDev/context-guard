@@ -18,7 +18,7 @@ if str(KIT_ROOT) not in sys.path:
     sys.path.insert(0, str(KIT_ROOT))
 
 from adapters.claude import mapping, runner, subagents, transcript
-from core import config as config_mod, handoffs, hook, install, policy, spawn, state as state_mod
+from core import config as config_mod, handoffs, hook, install, installation, policy, spawn, state as state_mod
 from core.compose import NOTICE, Item
 from core.observation import (
     BLOCK,
@@ -473,7 +473,7 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = N
         False when it holds the rule or cannot be read or parsed.
     """
     try:
-        data = json.loads((mapping.claude_home(home, environ) / "settings.json").read_text())
+        data = json.loads((mapping.profile_dir(home, environ) / "settings.json").read_text())
     except FileNotFoundError:
         return True
     except OSError, ValueError:
@@ -484,12 +484,12 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = N
 
 
 def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = None) -> Item | None:
-    """Offer the handoff write access once ever per profile; eligibility is read-only.
+    """Offer the handoff write access once ever per profile; eligibility is read-only and fails closed.
 
-    No offer is made when `handoff_access.enabled` is false, an install manifest shows the access
-    was installed (by access.py or the script install), the offer marker exists, or settings.json
-    already allows it or cannot be read. The marker is written by `settle_offer` once the offer
-    was delivered.
+    No offer is made when `handoff_access.enabled` is false, the profile cannot be resolved, the
+    installation record shows a script target with orchestration or the access helper for the
+    profile (or cannot be read), the offer marker exists, or settings.json already allows it or
+    cannot be read. The marker is written by `settle_offer` once the offer was delivered.
 
     Args:
         config: Loaded Claude Code adapter configuration.
@@ -501,17 +501,20 @@ def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = N
     """
     if not config["handoff_access"]["enabled"]:
         return None
-    installed = (
-        install.manifest_path(home, mapping.install_identity(home, name, environ)).is_file()
-        for name in (RUNTIME, mapping.PLUGIN_ACCESS)
-    )
-    identity = mapping.install_identity(home, mapping.PLUGIN_ACCESS, environ)
-    if any(installed) or install.offer_marker(home, identity).exists() or not lacks_access(config, home, environ):
+    try:
+        profile = mapping.profile_dir(home, environ)
+    except ValueError:
         return None
-    text = ACCESS_OFFER.format(
-        command=f'sh "{KIT_ROOT}/{LAUNCHER}" {ACCESS_SCRIPT}',
-        settings=mapping.claude_home(home, environ) / "settings.json",
-    )
+    identity = install.offer_key(mapping.PLUGIN_ACCESS, profile, home / mapping.CLAUDE_DIR)
+    record = installation.peek(home)
+    if (
+        installation.has_setup(record, RUNTIME, profile, mapping.PLUGIN_ACCESS, installation.ORCHESTRATION) is not False
+        or install.offer_marker(home, identity).exists()
+        or not lacks_access(config, home, environ)
+    ):
+        return None
+    command = f'sh "{KIT_ROOT}/{LAUNCHER}" {ACCESS_SCRIPT}'
+    text = ACCESS_OFFER.format(command=command, settings=profile / "settings.json")
     return Item(NOTICE, text, key=identity)
 
 
@@ -606,7 +609,7 @@ def handle(
     """
     if event not in HOOK_EVENTS or not valid_payload(payload):
         return {}
-    mapping.claude_home(home, environ)
+    mapping.profile_dir(home, environ)
     directory = config_mod.state_dir(config, home, RUNTIME)
     data = payload.get("tool_input")
     subagents.track(event, payload, role_name(data.get("subagent_type")) if isinstance(data, dict) else None, directory)

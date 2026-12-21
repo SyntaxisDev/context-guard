@@ -3,7 +3,7 @@
 Handoffs live outside the workspace, so the workspace-write sandbox asks before every handoff
 write. A plugin user runs this through the packaged launcher to add the handoff directory to
 `[sandbox_workspace_write].writable_roots` in `$GENIE_HOME/config.toml` (else
-`~/.genie/config.toml`), as the script installer does, recorded in its own install manifest so
+`~/.genie/config.toml`), as the script installer does, recorded as this helper's entry of the installation record so
 uninstall removes only what it added. Install also creates the
 profile-specific offer marker, so the SessionStart hook never offers
 the step again.
@@ -13,6 +13,7 @@ import argparse
 import os
 import sys
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 from typing import TextIO
 
@@ -24,48 +25,25 @@ from adapters.genie import hooks, mapping  # noqa: E402
 from core import config as config_mod, install  # noqa: E402
 from core.install_spec import InstallSpec  # noqa: E402
 
-MANIFEST_RUNTIME = mapping.PLUGIN_ACCESS
-COMMANDS = ("install", "uninstall")
+HELPER = mapping.PLUGIN_ACCESS
+COMMANDS = (install.INSTALL, install.UNINSTALL)
 EXIT_OK, EXIT_ISSUES, EXIT_ERROR = 0, 1, 2
 
 
-def access_spec(home: Path, config: dict, environ: Mapping[str, str]) -> InstallSpec:
+def access_spec(home: Path, config: dict, profile: Path) -> InstallSpec:
     """Plan the config.toml handoff access edit and nothing else.
 
     Args:
         home: The user home.
         config: Loaded Genie adapter configuration.
-        environ: Environment that may set GENIE_HOME.
+        profile: The selected Genie home.
 
     Returns:
         The install spec owning the one config.toml edit.
     """
-    path = mapping.genie_home(home, environ) / "config.toml"
+    path = profile / "config.toml"
     edit = mapping.access_edit(path, config_mod.handoff_dir(config, home), enabled=config["handoff_access"]["enabled"])
-    return InstallSpec(runtime=MANIFEST_RUNTIME, text_edits=[edit])
-
-
-def plan(command: str, home: Path, environ: Mapping[str, str], *, force: bool) -> install.Plan:
-    """Plan an install or uninstall of the handoff access without writing anything.
-
-    Manifest failures raise ValueError or OSError from `core.install`.
-
-    Args:
-        command: "install" or "uninstall".
-        home: The user home that holds the manifest.
-        environ: Environment for configuration overrides and GENIE_HOME.
-        force: Passed to the installer; an edited access edit stays a conflict.
-
-    Returns:
-        The plan.
-    """
-    spec = access_spec(home, hooks.load_config(home, environ), environ)
-    manifest = install.read_manifest(
-        install.manifest_path(home, mapping.install_identity(home, MANIFEST_RUNTIME, environ))
-    )
-    if command == "install":
-        return install.plan(spec, manifest, force=force)
-    return install.plan_uninstall(spec, manifest, force=force)
+    return InstallSpec(runtime=HELPER, text_edits=[edit])
 
 
 def parser() -> argparse.ArgumentParser:
@@ -97,12 +75,13 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     environment = os.environ if environ is None else environ
     home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(KIT, environment)
     try:
-        result = plan(args.command, home, environment, force=args.force)
-        if not args.dry_run:
-            identity = mapping.install_identity(home, MANIFEST_RUNTIME, environment)
-            install.apply(result, install.manifest_path(home, identity), install.backup_dir(home))
-            if args.command == "install":
-                install.record_offer(home, identity)
+        profile = mapping.profile_dir(home, environment)
+        spec = access_spec(home, hooks.load_config(home, environment), profile)
+        key = install.helper_key(HELPER, mapping.RUNTIME, profile)
+        build = partial(install.helper_plan, args.command, spec, key=key, force=args.force)
+        result, _ = install.run_helper(home, build, dry_run=args.dry_run)
+        if not args.dry_run and args.command == install.INSTALL:
+            install.record_offer(home, hooks.offer_identity(home, profile, HELPER))
     except (ValueError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR

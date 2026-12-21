@@ -69,7 +69,7 @@ def native_files(config: Mapping) -> dict[str, str]:
     Returns:
         Text per path relative to the plugin root.
     """
-    runtime = mapping.runtime_mapping(config)
+    runtime = mapping.runtime_mapping(config, agent_prefix="")
     files = {
         f"{SKILLS_DIR}/{name}/SKILL.md": text
         for name, text in render.render_skills(runtime).items()
