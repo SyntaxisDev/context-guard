@@ -465,7 +465,8 @@ def bound_merge(item: JsonMerge, held: dict, current: dict) -> JsonMerge:
     An interrupted update leaves the values it was about to write in the entry's `pending` list
     (see `claimed_merge`). The file is replaced in one write, so it holds either the recorded
     `installed` values or one pending set: the binding under which the fewest owned entries
-    read as edited is the one on disk, and the recorded values win a tie.
+    read as edited or missing is the one on disk. On a tie the newest set wins, because a set
+    whose every value is on disk with no fewer notes was written.
 
     Args:
         item: The merge as currently rendered.
@@ -475,7 +476,7 @@ def bound_merge(item: JsonMerge, held: dict, current: dict) -> JsonMerge:
     Returns:
         The bound merge.
     """
-    bindings = [item.bind(values) for values in [held.get("installed", {}), *held.get(PENDING, [])]]
+    bindings = [item.bind(values) for values in [*reversed(held.get(PENDING, [])), held.get("installed", {})]]
     return min(bindings, key=lambda bound: len(bound.notes(current)) if bound.notes else 0)
 
 
@@ -994,7 +995,7 @@ class Backup:
         if path.is_dir() and not path.is_symlink():
             shutil.copytree(path, self.directory / name, symlinks=True)
         else:
-            shutil.copy2(path, self.directory / name, follow_symlinks=path.exists())
+            shutil.copy2(path, self.directory / name, follow_symlinks=path.is_file())
         with (self.directory / "paths.jsonl").open("a") as handle:
             handle.write(json.dumps({"path": str(path), "backup": name}) + "\n")
 
@@ -1084,7 +1085,8 @@ def claimed_merge(held: dict, new: dict) -> dict:
     The recorded `created` and `installed` win, so an interruption never forgets the true origin;
     grants and defaults the plan adds are claimed, as is an element the plan re-adds. Newly
     planned `installed` values are added to `pending`, so the values on disk are owned whether
-    or not the write happened (`bound_merge` picks the matching set).
+    or not the write happened (`bound_merge` picks the matching set); a first claim records no
+    `installed` values, so values that were never written are not taken for removed ones.
 
     Args:
         held: The merge as recorded.
@@ -1100,8 +1102,10 @@ def claimed_merge(held: dict, new: dict) -> dict:
             grants[element] = grant
     defaults = sorted(set(held.get("defaults", [])) | set(new.get("defaults", [])))
     claim = {**new, **held}
+    if "installed" in new and "installed" not in held:
+        claim["installed"] = {}
     pending = held.get(PENDING, [])
-    if "installed" in new and new["installed"] not in [held.get("installed"), *pending]:
+    if "installed" in new and new["installed"] not in [claim["installed"], *pending]:
         claim[PENDING] = [*pending, new["installed"]]
     claim |= {"grants": list(grants.values())} if grants else {}
     claim |= {"defaults": defaults} if defaults else {}
@@ -1115,24 +1119,25 @@ def claim(plan: Plan, home: Path) -> None:
     is written, a change nobody recorded can never be reversed, and a retry would take it for the
     user's own. Owned files that do not exist yet are claimed too; a replaced owned file keeps its
     old digest until the final write, so an interrupted update reads as edited until install reruns.
-    What the entry already records keeps its record; the final write replaces it.
+    What the entry already records keeps its record; the final write replaces it. The record is
+    read even when there is nothing to claim, so an unreadable one stops the apply before any change.
 
     Args:
         plan: The plan about to be applied.
         home: The user home holding the installation record.
     """
+    record = installation.load(home)
     if plan.entry is None:
         return
-    record = installation.load(home)
     held = installation.find(record, plan.key)
     claimed = copy.deepcopy(held) if held else {**plan.entry, **{section: {} for section in SECTIONS}, "dirs": []}
     for section in ("merges", "edits"):
         for path, new in plan.entry[section].items():
             old = claimed[section].get(path)
-            if old is None:
+            if section == "merges":
+                claimed[section][path] = claimed_merge(old or {}, new)
+            elif old is None:
                 claimed[section][path] = new
-            elif section == "merges":
-                claimed[section][path] = claimed_merge(old, new)
     for path, sha in plan.entry["files"].items():
         if path not in claimed["files"] and not Path(path).exists():
             claimed["files"][path] = sha

@@ -196,7 +196,13 @@ whose recorded source checkout has a public GitHub `origin`.
 ```
 
 Updating reinstalls every recorded script target, in every runtime and profile, with its
-recorded components; the environment of the command does not select profiles. Marketplace
+recorded components; the environment of the command does not select profiles.
+
+Installs made before `installation.json` existed are not read and cannot be updated in place: the
+earlier version's `update --apply` cannot perform the transition. Uninstall them first with the
+version that installed them (script installs with its `cli.py uninstall`, plugin helpers such as
+Cursor's `hooks_install.py` with that plugin's `uninstall`), then install this version. Uninstalling
+keeps `config.json` and the handoffs. Marketplace
 plugins use their host's update mechanism. Open a new session to load the updated hooks.
 
 `update` writes nothing. It reports a pending release update, a recorded source checkout whose

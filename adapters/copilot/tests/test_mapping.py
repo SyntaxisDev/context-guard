@@ -10,6 +10,7 @@ from unittest import mock
 from adapters.copilot import hooks, mapping
 from core import install, installation, render
 
+COMPONENTS = {"components": ["orchestration"]}
 SCOUT = f"{mapping.SCRIPT_PREFIX}scout"
 
 
@@ -70,7 +71,7 @@ class SettingsMergeTests(unittest.TestCase):
         Returns:
             The install plan.
         """
-        return install.plan(self.spec, installation.load(self.home), self.key, extra={"components": ["orchestration"]})
+        return install.plan(self.spec, installation.load(self.home), self.key, extra=COMPONENTS)
 
     def test_merge_writes_agent_entries_only_and_uninstall_restores_user_settings(self) -> None:
         original = '{\n  "theme": "dark",\n  "subagents": {"maxConcurrency": 2}\n}\n'
@@ -113,7 +114,7 @@ class SettingsMergeTests(unittest.TestCase):
         self.assertEqual(restored, {"subagents": {"agents": {SCOUT: user}}})
         self.assertEqual(mapping.unmerge_subagents(mapping.merge_subagents({}, entries), entries), {})
 
-    def test_an_interrupted_preference_update_converges_on_rerun_and_uninstall_removes_either_value(self) -> None:
+    def test_an_interrupted_preference_install_or_update_converges_on_rerun_and_uninstall_removes_it(self) -> None:
         config = json.loads(json.dumps(self.config))
         config["tiers"]["cheap"]["model"] = "changed-model"
         updated = mapping.install_spec(self.home, self.home / "kit", Path("/py"), config, self.profile)
@@ -125,24 +126,35 @@ class SettingsMergeTests(unittest.TestCase):
             return real_apply_change(change, backup)
 
         interruptions = {
-            "before the settings write": mock.patch.object(install, "apply_change", side_effect=stop_before_settings),
-            "after the settings write": mock.patch.object(install, "record_entry", side_effect=KeyboardInterrupt),
+            "before the settings write": lambda: mock.patch.object(install, "apply_change", stop_before_settings),
+            "after the settings write": lambda: mock.patch.object(
+                install, "record_entry", side_effect=KeyboardInterrupt
+            ),
         }
+        operations = {"first install": (self.spec, None, self.config), "update": (updated, self.spec, config)}
         backup = self.home / "backups"
-        for (name, interruption), rerun in itertools.product(interruptions.items(), (True, False)):
-            with self.subTest(interruption=name, rerun=rerun):
-                install.apply(self.plan(), self.home, backup)
-                planned = install.plan(updated, installation.load(self.home), self.key)
-                with interruption, self.assertRaises(KeyboardInterrupt):
+        cases = itertools.product(operations.items(), interruptions.items(), (True, False))
+        for (operation, (spec, earlier, wanted)), (name, interruption), rerun in cases:
+            with self.subTest(operation=operation, interruption=name, rerun=rerun):
+                if earlier is not None:
+                    install.apply(
+                        install.plan(earlier, installation.load(self.home), self.key, extra=COMPONENTS),
+                        self.home,
+                        backup,
+                    )
+                planned = install.plan(spec, installation.load(self.home), self.key, extra=COMPONENTS)
+                with interruption(), self.assertRaises(KeyboardInterrupt):
                     install.apply(planned, self.home, backup)
                 if rerun:
-                    again = install.plan(updated, installation.load(self.home), self.key)
+                    again = install.plan(spec, installation.load(self.home), self.key, extra=COMPONENTS)
                     self.assertEqual(again.notes, [])
                     install.apply(again, self.home, backup)
                     agents = json.loads(self.settings.read_text())["subagents"]["agents"]
-                    self.assertEqual(agents[SCOUT]["model"], "changed-model")
-                    self.assertEqual(install.plan(updated, installation.load(self.home), self.key).changes, [])
-                removal = install.plan_uninstall(updated, installation.load(self.home), self.key)
+                    self.assertEqual(agents[SCOUT], mapping.subagent_settings(wanted)[SCOUT])
+                    self.assertEqual(
+                        install.plan(spec, installation.load(self.home), self.key, extra=COMPONENTS).changes, []
+                    )
+                removal = install.plan_uninstall(spec, installation.load(self.home), self.key)
                 install.apply(removal, self.home, backup)
                 self.assertFalse(self.settings.exists())
 

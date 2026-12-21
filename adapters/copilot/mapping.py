@@ -318,20 +318,23 @@ def recorded_preferences(
 
 
 def edited_preferences(current: dict, installed: Mapping[str, dict[str, str]]) -> list[str]:
-    """Identify edits to preferences previously installed by the kit.
+    """Identify edits to and removals of preferences previously installed by the kit.
 
     Args:
         current: Settings on disk.
         installed: Last installed values.
 
     Returns:
-        One note per edited entry.
+        One note per edited or removed entry; none when the preferences are malformed.
     """
-    agents = agent_entries(current)
-    return [
-        f"subagents.agents.{name} edited since install; kept"
-        for name, value in installed.items()
-        if agents is not None and name in agents and agents[name] != value
+    subagents = current.get("subagents", {})
+    agents = subagents.get("agents", {}) if isinstance(subagents, dict) else None
+    if not isinstance(agents, dict):
+        return []
+    edited = [name for name, value in installed.items() if name in agents and agents[name] != value]
+    removed = [name for name in installed if name not in agents]
+    return [f"subagents.agents.{name} edited since install; kept" for name in edited] + [
+        f"subagents.agents.{name} removed since install; left absent" for name in removed
     ]
 
 

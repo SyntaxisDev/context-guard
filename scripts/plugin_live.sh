@@ -117,7 +117,17 @@ genie_installed() { [[ $(genie_plugin_line) =~ ^${GENIE_PLUGIN}[[:space:]]+insta
 
 script_installed() {
     ui_query "${PY[@]}" "$ROOT/cli.py" status --runtime all --home "$HOME" \
-        | sed -nE 's/^\[(claude|codex|genie|cursor)\] installed.*/\1/p' || true
+        | sed -nE 's/^\[(claude|codex|genie|cursor)\] \/.* installed .*/\1/p' | sort -u || true
+}
+
+cursor_hooks_recorded() {
+    "${PY[@]}" -c 'import json, sys
+try:
+    record = json.load(open(sys.argv[1]))
+except (OSError, ValueError):
+    sys.exit(1)
+sys.exit(not any(helper.get("name") == "cursor-hooks" for helper in record.get("helpers", [])))' \
+        "$HOME/.context-guard/installation.json" 2>/dev/null
 }
 
 package_plugins() {
@@ -281,7 +291,7 @@ status_row() {
         cursor)
             line=$CURSOR_PLUGIN/.cursor-plugin/plugin.json
             if [[ -f $line ]]; then plugin="$UI_OK $(manifest_version "$line"), ~/.cursor/plugins/local"; fi
-            if [[ -f $HOME/.context-guard/state/cursor-hooks/install-manifest.json ]]; then extras="hooks registered"
+            if cursor_hooks_recorded; then extras="hooks registered"
             else extras="$UI_WARN hooks not registered"; fi ;;
     esac
     if [[ $leftovers == *" $runtime "* ]]; then extras+="${extras:+$UI_SEP}$UI_WARN script install left"; fi

@@ -4,6 +4,7 @@ import errno
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -244,18 +245,25 @@ class PlanTests(EngineCase):
     def test_force_replaces_a_symlinked_owned_file_with_a_regular_file_and_leaves_its_target(self) -> None:
         self.install()
         agent = self.base / "agents" / "scout.md"
-        user = self.home / "precious.md"
-        user.write_text("mine\n")
-        agent.unlink()
-        agent.symlink_to(user)
-        self.install(force=True)
-        self.assertFalse(agent.is_symlink())
-        self.assertEqual((agent.read_text(), user.read_text()), ("scout\n", "mine\n"))
-        agent.unlink()
-        agent.symlink_to(user)
-        self.uninstall(force=True)
-        self.assertFalse(agent.is_symlink() or agent.exists())
-        self.assertEqual(user.read_text(), "mine\n")
+        user_file = self.home / "precious.md"
+        user_file.write_text("mine\n")
+        user_dir = self.home / "precious"
+        user_dir.mkdir()
+        (user_dir / "note.md").write_text("mine\n")
+        for user in (user_file, user_dir):
+            with self.subTest(target=user.name):
+                shutil.rmtree(self.backups, ignore_errors=True)  # each real run backs up into a fresh directory
+                agent.unlink()
+                agent.symlink_to(user)
+                self.install(force=True)
+                self.assertFalse(agent.is_symlink())
+                self.assertEqual(agent.read_text(), "scout\n")
+                agent.unlink()
+                agent.symlink_to(user)
+                self.uninstall(force=True)
+                self.assertFalse(agent.is_symlink() or agent.exists())
+                self.install()
+        self.assertEqual((user_file.read_text(), (user_dir / "note.md").read_text()), ("mine\n", "mine\n"))
 
     def test_removed_spec_file_is_retired_only_when_unmodified(self) -> None:
         self.install()
