@@ -4,14 +4,13 @@ The Cursor app runs a plugin's own hooks only while Settings > Agents > Third-Pa
 and that setting also imports Claude Code and Codex configuration. The plugin therefore registers
 no hooks; a plugin user who wants them runs this once through the packaged launcher. It merges the
 hook entries into `~/.cursor/hooks.json`, which Cursor reads whatever that setting says, keeping
-every other hook, and records everything it writes in its own install manifest so uninstall removes
-only that. A hooks.json the install created is deleted again; one it changed gets its other entries
-back unchanged.
+every other hook, and records everything it writes so uninstall removes only that. A hooks.json
+the install created is deleted again; one it changed gets its other entries back unchanged.
 
 A marketplace install lives in a versioned cache directory that a plugin update replaces, so the
 registered commands cannot name the plugin root. Install copies the code the hook runs (the
 vendored core/, content/, adapters/cursor/, LICENSE and NOTICE of the tree this script runs from)
-plus the launcher into `~/.context-guard/cursor-hooks`, owned through the same manifest, and
+plus the launcher into `~/.context-guard/cursor-hooks`, owned through the same record, and
 registers `sh "<that dir>/hooks/context-guard-hook" adapters/cursor/hooks.py <event>`. The copy
 keeps working when the plugin moves or is removed, needs no lookup of Cursor's undocumented cache
 layout, and fails open through the launcher like the plugin itself. Rerunning install after a
@@ -20,11 +19,14 @@ plugin update refreshes the copy; an unchanged copy is left as is. Install also 
 
 Cursor runs a plugin's agents on the parent's model (it strips their `model`), but keeps the `model`
 of agents under `~/.cursor/agents` and lets them win over a same-named plugin agent. Install
-therefore also writes the rendered role files there (each on its tier's model), owned through the
-same manifest: uninstall removes exactly those, and an unchanged file is left as is. Role files that the
-`cursor` script install already owns stay with it (and it leaves ours), so uninstalling one never
-deletes the other's. The Cursor CLI
-reads no `~/.cursor/agents`, which the policy covers by passing the tier model on every Task.
+therefore also writes the rendered role files there (each on its tier's model): uninstall removes
+exactly those, and an unchanged file is left as is. Role files that the `cursor` script install
+already owns stay with it (and it leaves ours), so uninstalling one never deletes the other's. The
+Cursor CLI reads no `~/.cursor/agents`, which the policy covers by passing the tier model on every
+Task.
+
+Everything this helper writes is recorded as its helper entry of the installation record
+(`~/.context-guard/installation.json`); an unreadable record stops the run before anything is written.
 """
 
 import argparse
@@ -41,10 +43,10 @@ if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
 from adapters.cursor import hooks, mapping  # noqa: E402
-from core import config as config_mod, install, kit, package, render  # noqa: E402
+from core import config as config_mod, install, installation, kit, package, render  # noqa: E402
 from core.install_spec import InstallSpec, JsonMerge  # noqa: E402
 
-MANIFEST_RUNTIME = mapping.PLUGIN_HOOKS
+HELPER = mapping.PLUGIN_HOOKS
 HOOKS_DIRNAME = "cursor-hooks"
 COMMANDS = ("install", "uninstall")
 EXIT_OK, EXIT_ISSUES, EXIT_ERROR = 0, 1, 2
@@ -75,15 +77,18 @@ def hook_command(launcher: Path, event: str) -> str:
     return shlex.join(["sh", str(launcher), mapping.HOOK_SCRIPT, event])
 
 
-def hooks_spec(home: Path, source: Path, config: dict) -> InstallSpec:
-    """Plan the stable hook copy, the role agent files and the hooks.json merge.
+def hooks_spec(home: Path, source: Path, config: dict, profile: Path) -> InstallSpec:
+    """Plan the stable hook copy, the role agent files, the hooks.json merge and the sandbox grant.
 
-    A missing LICENSE or NOTICE in `source` raises `core.package.PackageError` (a ValueError).
+    Agent files use the same paths as the `cursor` script target, so the planner leaves any that
+    the target owns to it. A missing LICENSE or NOTICE in `source` raises
+    `core.package.PackageError` (a ValueError).
 
     Args:
         home: The user home.
         source: The plugin root or source checkout whose code is copied.
         config: Loaded Cursor adapter configuration, whose tiers set the agents' models.
+        profile: The Cursor directory, from `mapping.profile_dir`.
 
     Returns:
         The install spec owning the copied files, the agent files and our hooks.json entries.
@@ -92,53 +97,68 @@ def hooks_spec(home: Path, source: Path, config: dict) -> InstallSpec:
     launcher = directory / package.LAUNCHER
     files = {directory / relative: text for relative, text in package.vendored_files(source, mapping.RUNTIME).items()}
     agent_prefix = f"{mapping.AGENTS_DIR}/"
-    agents = {
-        home / item.path: item.text
+    files |= {
+        profile / Path(item.path).relative_to(mapping.CURSOR_DIR): item.text
         for item in render.rendered_files(mapping.runtime_mapping(config))
         if item.path.startswith(agent_prefix)
     }
-    files |= install.unclaimed(home, MANIFEST_RUNTIME, agents)
     files[launcher] = package.LAUNCHER_TEXT
     script = str(launcher)
     merge = JsonMerge(
-        home / mapping.HOOKS_FILE,
+        profile / mapping.HOOKS_NAME,
         partial(
             mapping.merge_hooks, registrations=mapping.registrations(partial(hook_command, launcher)), script=script
         ),
         partial(mapping.unmerge_hooks, script=script),
     )
     return InstallSpec(
-        MANIFEST_RUNTIME,
+        HELPER,
         files=files,
-        json_merges=[merge, *mapping.access_merges(home, config, MANIFEST_RUNTIME)],
+        json_merges=[merge, *mapping.refused_access(profile, home, config)],
         directories=mapping.access_directories(home, config),
+        grants=mapping.access_grants(profile, home, config),
     )
 
 
-def plan(command: str, home: Path, environ: Mapping[str, str], *, force: bool) -> install.Plan:
-    """Plan an install or uninstall of the hooks without writing anything.
+def plan(command: str, home: Path, config: dict, record: dict, *, force: bool) -> install.Plan:
+    """Plan an install or uninstall of the hooks against the helper's record entry without writing.
 
-    Rendering and manifest failures raise ValueError or OSError from `core.install` and `core.package`.
+    Rendering failures raise ValueError or OSError from `core.install` and `core.package`.
 
     Args:
         command: "install" or "uninstall".
-        home: The user home that holds hooks.json, the agents, the stable copy and the manifest.
-        environ: Environment for the configuration overrides.
+        home: The user home that holds the Cursor directory, the stable copy and the record.
+        config: Loaded Cursor adapter configuration.
+        record: The installation record as loaded.
         force: Whether to replace or remove user-edited files, keeping backups.
 
     Returns:
         The plan; an uninstall also removes the bytecode caches the hooks wrote into the copy.
     """
-    spec = hooks_spec(home, KIT, hooks.load(home, environ))
-    manifest = install.read_manifest(install.manifest_path(home, MANIFEST_RUNTIME))
-    if command == "install":
-        return install.plan(spec, manifest, force=force)
-    result = install.plan_uninstall(spec, manifest, force=force)
-    result.changes += [
-        install.Change(install.REMOVE_TREE, cache, reason="bytecode", backup=False)
-        for cache in kit.bytecode_dirs(hooks_dir(home))
-    ]
+    profile = mapping.profile_dir(home)
+    spec = hooks_spec(home, KIT, config, profile)
+    key = install.helper_key(HELPER, mapping.RUNTIME, profile)
+    result = install.helper_plan(command, spec, record, key, force=force)
+    if command == install.UNINSTALL:
+        result.changes += [
+            install.Change(install.REMOVE_TREE, cache, reason="bytecode", backup=False)
+            for cache in kit.bytecode_dirs(hooks_dir(home))
+        ]
     return result
+
+
+def script_target(home: Path, record: dict) -> bool:
+    """Tell whether the `cursor` script install is recorded for this home's Cursor directory.
+
+    Args:
+        home: The user home.
+        record: The installation record as loaded.
+
+    Returns:
+        Whether a script target registers its own Cursor hooks.
+    """
+    identity = {"runtime": mapping.RUNTIME, "profile": str(mapping.profile_dir(home))}
+    return installation.find(record, installation.entry_key(installation.TARGETS, identity)) is not None
 
 
 def parser() -> argparse.ArgumentParser:
@@ -170,18 +190,18 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     environment = os.environ if environ is None else environ
     home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(KIT, environment)
     try:
-        result = plan(args.command, home, environment, force=args.force)
-        if not args.dry_run:
-            install.apply(result, install.manifest_path(home, MANIFEST_RUNTIME), install.backup_dir(home))
-            if args.command == "install":
-                install.record_offer(home, MANIFEST_RUNTIME)
+        config = hooks.load(home, environment)
+        build = partial(plan, args.command, home, config, force=args.force)
+        result, record = install.run_helper(home, build, dry_run=args.dry_run)
+        if not args.dry_run and args.command == install.INSTALL:
+            install.record_offer(home, HELPER)
     except (ValueError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR
     lines = install.describe(result, dry_run=args.dry_run)
-    if args.command == "install" and install.manifest_path(home, mapping.RUNTIME).is_file():
+    if args.command == install.INSTALL and script_target(home, record):
         lines.append("Warning: the script install also registers Cursor hooks; uninstall one so hooks run once.")
-    if args.command == "install" and not hooks.load(home, environment)["handoff_access"]["enabled"]:
+    if args.command == install.INSTALL and not config["handoff_access"]["enabled"]:
         lines.append(mapping.DISABLED_NOTE.format(config=config_mod.user_config_file(home)))
     if args.dry_run:
         lines.append("Dry run: nothing was written.")

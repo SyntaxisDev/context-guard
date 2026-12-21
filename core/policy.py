@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from core import compose, config as config_mod, events, handoffs, install, kit, render, state as state_mod
+from core import compose, config as config_mod, events, handoffs, installation, kit, render, state as state_mod
 from core.observation import (
     BLOCK,
     COMPACT,
@@ -338,11 +338,14 @@ def kit_notice(ctx: Context) -> str | None:
         ctx: Policy inputs; `kit_check.auto_update` selects the auto-update.
 
     Returns:
-        The auto-update or staleness notice, or None when there is nothing to say.
+        The auto-update or staleness notice, or None when there is nothing to say or the
+        installation record is unreadable.
     """
-    manifest = install.read_manifest(install.manifest_path(ctx.home, kit.KIT_RUNTIME))
-    started = kit.auto_update(ctx.home, manifest) if ctx.config["kit_check"]["auto_update"] else None
-    return started or kit.staleness(ctx.home, manifest)
+    record = installation.peek(ctx.home)
+    if record is None:
+        return None
+    started = kit.auto_update(ctx.home, record) if ctx.config["kit_check"]["auto_update"] else None
+    return started or kit.staleness(ctx.home, record.get(installation.KIT) or {})
 
 
 def session_context(obs: Observation, ctx: Context) -> Decision:

@@ -2,18 +2,20 @@
 
 import io
 import json
+import os
 import shutil
 import sys
 import tempfile
 import types
 import unittest
 from collections.abc import Callable
-from contextlib import redirect_stderr
+from contextlib import AbstractContextManager, redirect_stderr
 from pathlib import Path
 from typing import Never
+from unittest import mock
 
 import cli
-from core import events, install, kit
+from core import events, install, installation, kit, releases
 from tests.test_install import fake_spec, snapshot
 from tests.test_kit_staleness import git
 
@@ -35,9 +37,22 @@ TOOLCHAIN = kit.Toolchain(find_python=lambda: Path(sys.executable), create_venv=
 
 
 def fake_mapping(runtime: str) -> types.SimpleNamespace:
-    return types.SimpleNamespace(
-        install_spec=lambda home, kit_root, python, config: fake_spec(home, kit_root, python, config, runtime)
-    )
+    """A mapping whose profile is `<home>/.<runtime>-home`, or the directory `FAKE_<RUNTIME>_HOME` names.
+
+    A profile directory must be named `.<runtime>-home`; the fake spec renders into it.
+
+    Returns:
+        A namespace with `profile_dir` and `install_spec`.
+    """
+
+    def profile_dir(home: Path, environ: dict | None = None) -> Path:
+        chosen = (os.environ if environ is None else environ).get(f"FAKE_{runtime.upper()}_HOME")
+        return Path(chosen) if chosen else home / f".{runtime}-home"
+
+    def install_spec(_home: Path, kit_root: Path, python: Path, config: dict, profile: Path) -> object:
+        return fake_spec(profile.parent, kit_root, python, config, runtime)
+
+    return types.SimpleNamespace(profile_dir=profile_dir, install_spec=install_spec)
 
 
 class CliCase(unittest.TestCase):
@@ -45,7 +60,7 @@ class CliCase(unittest.TestCase):
 
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
-        root = Path(self.tmp.name)
+        root = Path(self.tmp.name).resolve()
         self.home, self.source = root / "home", root / "source"
         self.home.mkdir()
         for relative, text in (
@@ -75,6 +90,18 @@ class CliCase(unittest.TestCase):
             )
         return code, out.getvalue(), err.getvalue()
 
+    def record(self) -> dict:
+        return installation.load(self.home)
+
+    def target(self, runtime: str, profile: Path) -> dict | None:
+        return installation.find(self.record(), cli.target_key(runtime, profile))
+
+    def commit_source(self, message: str) -> None:
+        if not (self.source / ".git").exists():
+            git(self.source, "init", "-q")
+        git(self.source, "add", ".")
+        git(self.source, "commit", "-q", "-m", message)
+
 
 class InstallCommandTests(CliCase):
     """Install dry runs, idempotence, conflicts, --set validation and clear setup errors."""
@@ -100,6 +127,10 @@ class InstallCommandTests(CliCase):
     def test_install_then_reinstall_is_up_to_date(self) -> None:
         self.assertEqual(self.run_cli("install", "--runtime", "cursor")[0], cli.EXIT_OK)
         self.assertTrue(kit.venv_python(kit.kit_dir(self.home)).exists())
+        target = self.target("cursor", self.home / ".cursor-home")
+        self.assertEqual(target["components"], ["orchestration"])
+        self.assertIn(str(self.home / ".cursor-home" / "agents" / "scout.md"), target["files"])
+        self.assertIn(str(kit.kit_dir(self.home) / "cli.py"), self.record()["kit"]["files"])
         before = snapshot(self.home)
         code, out, _ = self.run_cli("install", "--runtime", "cursor")
         self.assertEqual(code, cli.EXIT_OK)
@@ -231,10 +262,11 @@ class LifecycleTests(CliCase):
         self.assertIn("[kit]", out)
         self.assertIn("policy.md differs", out)
 
-    def test_status_reports_version_manifest_and_events(self) -> None:
+    def test_status_reports_version_record_and_events(self) -> None:
         self.assertIn("[kit] not installed", self.run_cli("status", "--runtime", "cursor")[1])
         self.run_cli("install", "--runtime", "cursor")
         state = self.home / ".context-guard" / "state" / "cursor"
+        state.mkdir(parents=True)
         (state / events.EVENTS_FILE).write_text(json.dumps({"ts": 0, "event": "note"}) + "\n")
         code, out, _ = self.run_cli("status", "--runtime", "all")
         self.assertEqual(code, cli.EXIT_OK)
@@ -242,9 +274,9 @@ class LifecycleTests(CliCase):
         self.assertIn("2 files, 1 merges, 1 edits; 1 events (last: note", out)
         self.assertIn("[codex] not installed", out)
 
-    def test_kit_manifest_and_status_report_the_build_identity(self) -> None:
+    def test_kit_record_and_status_report_the_build_identity(self) -> None:
         self.run_cli("install", "--runtime", "cursor")
-        manifest = json.loads(install.manifest_path(self.home, kit.KIT_RUNTIME).read_text())
+        manifest = self.record()["kit"]
         self.assertEqual(
             {key: manifest[key] for key in ("source", "version", "commit", "dirty", "provenance")},
             {"source": str(self.source), "version": "9.9.9", "commit": None, "dirty": None, "provenance": "none"},
@@ -256,19 +288,19 @@ class LifecycleTests(CliCase):
         git(self.source, "add", ".")
         git(self.source, "commit", "-q", "-m", "one")
         self.run_cli("install", "--runtime", "cursor")
-        manifest = json.loads(install.manifest_path(self.home, kit.KIT_RUNTIME).read_text())
+        manifest = self.record()["kit"]
         self.assertEqual((manifest["dirty"], manifest["provenance"]), (False, "git"))
         out = self.run_cli("status", "--runtime", "cursor")[1]
         self.assertIn(f"commit {manifest['commit'][:8]}, clean", out)
         self.assertNotIn("behind", out)
 
-    def test_status_reads_a_manifest_without_dirty_or_provenance(self) -> None:
+    def test_status_reads_a_kit_record_without_dirty_or_provenance(self) -> None:
         self.run_cli("install", "--runtime", "cursor")
-        path = install.manifest_path(self.home, kit.KIT_RUNTIME)
-        manifest = json.loads(path.read_text())
+        record = self.record()
         for key in ("dirty", "provenance"):
-            del manifest[key]
-        path.write_text(json.dumps(manifest | {"commit": "abcdef12" + "0" * 32}))
+            del record["kit"][key]
+        record["kit"]["commit"] = "abcdef12" + "0" * 32
+        installation.save(self.home, record)
         code, out, _ = self.run_cli("status", "--runtime", "cursor")
         self.assertEqual(code, cli.EXIT_OK)
         self.assertIn("commit abcdef12, unknown", out)
@@ -332,6 +364,202 @@ class LifecycleTests(CliCase):
         self.assertEqual(out.count("[codex] not installed"), 1)
         self.assertIn("[cursor] not installed", out)
         self.assertNotIn("[claude]", out)
+
+
+class RecordLifecycleTests(CliCase):
+    """The installation record drives multi-profile uninstall, kit retention, update and refusal of unreadable data."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.default = self.home / ".cursor-home"
+        self.alt = self.home.parent / "alt" / ".cursor-home"
+
+    def in_alt_profile(self) -> AbstractContextManager:
+        """Select the alternative cursor profile through the fake mapping's environment variable.
+
+        Returns:
+            A context manager that sets the variable while it is active.
+        """
+        return mock.patch.dict(os.environ, {"FAKE_CURSOR_HOME": str(self.alt)})
+
+    def install_both_profiles(self) -> None:
+        """Install cursor into the default and the alternative profile."""
+        self.assertEqual(self.run_cli("install", "--runtime", "cursor", "--set", "events.max_lines=10")[0], cli.EXIT_OK)
+        with self.in_alt_profile():
+            self.assertEqual(self.run_cli("install", "--runtime", "cursor")[0], cli.EXIT_OK)
+
+    def test_unreadable_record_is_refused_and_nothing_is_written(self) -> None:
+        self.run_cli("install", "--runtime", "cursor")
+        path = installation.record_path(self.home)
+        path.write_text("{not json")
+        before = snapshot(self.home)
+        commands = (
+            ("install", "--runtime", "cursor"),
+            ("uninstall", "--runtime", "cursor"),
+            ("doctor", "--runtime", "cursor"),
+            ("status", "--runtime", "cursor"),
+            ("update",),
+            ("update", "--apply"),
+        )
+        for argv in commands:
+            with self.subTest(argv=argv):
+                code, _, err = self.run_cli(*argv)
+                self.assertEqual(code, cli.EXIT_ERROR)
+                self.assertIn(str(path), err)
+                self.assertEqual(path.read_bytes(), b"{not json")
+                # update --apply takes its update lock before it reads the record.
+                self.assertEqual(snapshot(self.home, (".context-guard/release-sources",)), before)
+
+    def test_kit_stays_until_the_last_profile_is_uninstalled(self) -> None:
+        self.install_both_profiles()
+        state = self.home / ".context-guard" / "state" / "cursor"
+        state.mkdir(parents=True)
+        (state / events.EVENTS_FILE).write_text("")
+        (self.home / ".context-guard" / "handoffs").mkdir()
+        code, out, _ = self.run_cli("doctor", "--runtime", "cursor")
+        self.assertEqual(code, cli.EXIT_OK)
+        self.assertIn(f"[cursor {self.default}]", out)
+        self.assertIn(f"[cursor {self.alt}]", out)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
+        self.assertIsNone(self.target("cursor", self.default))
+        self.assertIsNotNone(self.target("cursor", self.alt))
+        self.assertIn("kit", self.record())
+        self.assertTrue(kit.venv_python(kit.kit_dir(self.home)).exists())
+        with self.in_alt_profile():
+            self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
+        self.assertFalse(kit.kit_dir(self.home).exists())
+        self.assertFalse(installation.record_path(self.home).exists())
+        self.assertFalse((self.alt / "agents").exists())
+        for kept in ("config.json", "handoffs", "state/cursor"):
+            self.assertTrue((self.home / ".context-guard" / kept).exists(), kept)
+
+    def test_interrupted_install_converges_on_rerun_and_uninstall_removes_only_owned_content(self) -> None:
+        self.default.mkdir()
+        user = {
+            "settings.json": '{"theme": "dark"}\n',
+            "config.toml": "model = 'x'\n",
+            "notes.md": "mine\n",
+        }
+        for name, text in user.items():
+            (self.default / name).write_text(text)
+        real_apply_change = install.apply_change
+        applied = []
+
+        def interrupt_in_profile(change: install.Change, backup: install.Backup) -> list[str]:
+            if change.path.is_relative_to(self.default):
+                if len(applied) == 2:
+                    raise KeyboardInterrupt
+                applied.append(change.path)
+            return real_apply_change(change, backup)
+
+        with mock.patch.object(install, "apply_change", side_effect=interrupt_in_profile):
+            self.assertRaises(KeyboardInterrupt, self.run_cli, "install", "--runtime", "cursor")
+        self.assertEqual(len(applied), 2)
+        self.assertEqual(self.run_cli("install", "--runtime", "cursor")[0], cli.EXIT_OK)
+        before = snapshot(self.home)
+        code, out, _ = self.run_cli("install", "--runtime", "cursor")
+        self.assertEqual(code, cli.EXIT_OK)
+        self.assertIn("[cursor] up to date", out)
+        self.assertEqual(snapshot(self.home), before)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
+        self.assertEqual(json.loads((self.default / "settings.json").read_text()), {"theme": "dark"})
+        for name in ("config.toml", "notes.md"):
+            self.assertEqual((self.default / name).read_text(), user[name])
+        self.assertEqual(sorted(path.name for path in self.default.iterdir()), sorted(user))
+        self.assertFalse(installation.record_path(self.home).exists())
+
+    def test_helper_entry_does_not_retain_the_kit_and_survives(self) -> None:
+        self.run_cli("install", "--runtime", "cursor")
+        helper_file = self.home / ".claude-home" / "helper.md"
+        helper_file.parent.mkdir()
+        helper_file.write_text("helper\n")
+        helper = {
+            "name": "handoff-access",
+            "runtime": "claude",
+            "profile": str(helper_file.parent),
+            "workspace": None,
+            "files": {str(helper_file): install.digest("helper\n")},
+            "merges": {},
+            "edits": {},
+            "dirs": [],
+        }
+        record = self.record()
+        installation.put(record, installation.entry_key(installation.HELPERS, helper), helper)
+        installation.save(self.home, record)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
+        self.assertFalse(kit.kit_dir(self.home).exists())
+        self.assertEqual(self.record(), {**installation.empty(), installation.HELPERS: [helper]})
+        self.assertEqual(helper_file.read_text(), "helper\n")
+
+    def test_update_apply_from_the_moved_source_reinstalls_every_recorded_target(self) -> None:
+        self.commit_source("one")
+        self.install_both_profiles()
+        (self.source / "content" / "policy.md").write_text("policy two")
+        self.commit_source("two")
+        for profile in (self.default, self.alt):
+            (profile / "agents" / "scout.md").unlink()
+        elsewhere = self.home.parent / "elsewhere" / ".cursor-home"
+        offline = mock.patch.object(releases, "published_tag", side_effect=AssertionError("network used"))
+        with offline, mock.patch.dict(os.environ, {"FAKE_CURSOR_HOME": str(elsewhere)}):
+            code, out, _ = self.run_cli("update")
+            self.assertEqual(code, cli.EXIT_OK)
+            self.assertIn(kit.update_command(self.home, self.source), out)
+            code, _, err = self.run_cli("update", "--apply")
+        self.assertEqual((code, err), (cli.EXIT_OK, ""))
+        for profile in (self.default, self.alt):
+            self.assertEqual((profile / "agents" / "scout.md").read_text(), "scout\n")
+            self.assertEqual(self.target("cursor", profile)["components"], ["orchestration"])
+        self.assertFalse(elsewhere.parent.exists())
+        self.assertEqual((kit.kit_dir(self.home) / "content" / "policy.md").read_text(), "policy two")
+        self.assertIsNone(kit.behind(self.record()["kit"]))
+
+    def test_update_from_the_current_recorded_source_never_looks_up_releases(self) -> None:
+        self.commit_source("one")
+        self.run_cli("install", "--runtime", "cursor")
+        before = snapshot(self.home)
+        with mock.patch.object(releases, "published_tag", side_effect=AssertionError("network used")):
+            code, out, _ = self.run_cli("update")
+            self.assertEqual(code, cli.EXIT_OK)
+            self.assertIn(f"up to date with its source checkout {self.source}", out)
+            code, _, err = self.run_cli("update", "--apply")
+        self.assertEqual((code, err), (cli.EXIT_OK, ""))
+        # update --apply takes its update lock there.
+        self.assertEqual(snapshot(self.home, (".context-guard/release-sources",)), before)
+
+    def test_dry_runs_write_nothing(self) -> None:
+        self.commit_source("one")
+        self.run_cli("install", "--runtime", "cursor")
+        (self.source / "content" / "policy.md").write_text("policy two")
+        self.commit_source("two")
+        before = snapshot(self.home)
+        with self.in_alt_profile():
+            self.assertEqual(self.run_cli("install", "--runtime", "cursor", "--dry-run")[0], cli.EXIT_OK)
+        for argv in (("install", "--runtime", "cursor"), ("uninstall", "--runtime", "cursor"), ("update", "--apply")):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.run_cli(*argv, "--dry-run")[0], cli.EXIT_OK)
+        self.assertEqual(snapshot(self.home), before)
+
+    def test_components_accumulate_and_survive_reinstall(self) -> None:
+        with mock.patch.object(cli, "COMPONENTS", ("orchestration", "extra")):
+            self.commit_source("one")
+            self.run_cli("install", "--runtime", "cursor", "--component", "extra")
+            self.assertEqual(self.target("cursor", self.default)["components"], ["extra"])
+            self.run_cli("install", "--runtime", "cursor", "--component", "orchestration")
+            self.assertEqual(self.target("cursor", self.default)["components"], ["orchestration", "extra"])
+            (self.source / "content" / "policy.md").write_text("policy two")
+            self.commit_source("two")
+            self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_OK)
+            self.assertEqual(self.target("cursor", self.default)["components"], ["orchestration", "extra"])
+            self.run_cli("uninstall", "--runtime", "cursor", "--component", "extra")
+            self.assertEqual(self.target("cursor", self.default)["components"], ["orchestration"])
+            self.assertIn("kit", self.record())
+            self.run_cli("uninstall", "--runtime", "cursor", "--component", "orchestration")
+        self.assertFalse(installation.record_path(self.home).exists())
+
+    def test_component_flag_is_rejected_outside_install_and_uninstall(self) -> None:
+        code, _, err = self.run_cli("status", "--runtime", "cursor", "--component", "orchestration")
+        self.assertEqual(code, cli.EXIT_ERROR)
+        self.assertIn("--component is only supported", err)
 
 
 if __name__ == "__main__":

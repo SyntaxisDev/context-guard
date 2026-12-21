@@ -121,14 +121,15 @@ For a plugin package, replace the Python invocation with
 `sh <plugin-root>/hooks/context-guard-hook adapters/copilot/access.py` and keep the same arguments.
 Both `--home` and `--workspace` are required. Create the handoff directory before setup.
 The helper changes only `permissions-config.json`
-`locations[canonical workspace].allowed_directories`. Its shared-installer manifests are scoped
-to both native profile and workspace. Uninstall retires only its directory entry, preserving
-pre-existing grants, foreign locations and intervening user edits. Unchanged original settings
-round-trip byte for byte; dry runs write nothing. If the configured store changes, uninstall the
-previous grant before installing the new one; uninstall uses the recorded original directory.
+`locations[canonical workspace].allowed_directories`. It records a `copilot-workspace-access`
+helper entry for the native profile and workspace in `~/.context-guard/installation.json`. The
+directory is a grant: uninstall removes it only if the helper added it, preserving pre-existing
+grants, foreign locations and intervening user edits, and removes the containers the helper created
+once they are empty; dry runs write nothing. If the configured store changes, reinstalling
+replaces the recorded directory with the new one, and uninstall removes the recorded directory.
 
-The helper honours `handoff_access.enabled`. With `false`, `install` adds nothing, retires an
-unedited grant its manifest owns for that workspace, prints that the setting is false, whether an owned grant was retired (or would be, on a dry run)
+The helper honours `handoff_access.enabled`. With `false`, `install` adds nothing, retires a
+grant its helper entry owns for that workspace, prints that the setting is false, whether an owned grant was retired (or would be, on a dry run)
 and how to enable it (including the `runtimes.copilot` override and the environment override, which take
 precedence over the top-level setting), and exits 0 like the other runtimes' access helpers; if
 retiring the grant reports a conflict, such as a malformed `allowed_directories`, it exits 1 and
@@ -154,8 +155,11 @@ a grant or guarantee model compliance.
 
 ## Roles
 
-Agents install as `agents/<role>.agent.md`; tier model, effort and context preferences are
-written under `settings.json` `subagents.agents.<effective-name>`. Native plugin-agent probes
+Script installs write user agents named `context-guard-<role>` (`agents/context-guard-<role>.agent.md`),
+because colons in user agent names are unproven in Copilot and invalid in Windows filenames; plugin
+agents keep the native `context-guard:<role>` namespace. Tier model, effort and context preferences
+are written under `settings.json` `subagents.agents.<effective-name>`, and the injected policy names
+roles the way their installation route does. Native plugin-agent probes
 established namespaced model/effort resolution. Every permission limit is described as advisory;
 parsed tool allowlists alone do not prove enforcement. Skills install under `skills/`, and an
 actual native skill invocation delivered its content to the model.
@@ -185,7 +189,7 @@ Rerun the preference helper below after an update if the roles changed. A privat
 GitHub sign-in.
 
 Use one installation route per profile. Packaged policy names roles `context-guard:<role>`;
-only that known prefix is stripped for budget lookup. Model frontmatter travels with agents,
+subagent tracking strips `context-guard:` or `context-guard-` only before a shipped role name. Model frontmatter travels with agents,
 but per-agent effort/context preferences live in the host profile's `settings.json`, which a
 package cannot install automatically. Apply or remove just those namespaced preferences:
 
@@ -195,11 +199,13 @@ sh <plugin-root>/hooks/context-guard-hook adapters/copilot/agents.py install
 sh <plugin-root>/hooks/context-guard-hook adapters/copilot/agents.py uninstall
 ```
 
-The helper honors `COPILOT_HOME` and `--home`, uses its own profile manifest, and changes no
+The helper honors `COPILOT_HOME` and `--home`, records its own `copilot-plugin-profiles` helper
+entry for the profile, and changes no
 hooks, agent files, trust or permissions. Uninstall preserves user-owned and edited settings.
-Both main installation and the helper preserve matching pre-existing entries and empty
-containers through reinstall/uninstall using their manifest originals. Their manifests also
-record each owned preference's last installed value: a changed tier replaces an unchanged
+Both main installation and the helper add an entry only where the user has none, so a
+pre-existing entry stays the user's through reinstall and uninstall; uninstall removes the
+`subagents.agents` and `subagents` containers once removing the owned entries empties them. Their
+installation record entries also record each owned preference's last installed value: a changed tier replaces an unchanged
 kit entry, and uninstall removes it even when the current tier differs. User-edited entries
 stay the user's: they are kept and reported as notes without failing the run, and entries
 with no recorded value are treated as user-owned.

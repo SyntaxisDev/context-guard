@@ -200,18 +200,17 @@ def hook_groups(command: Callable[[str], str], context_limit: int) -> dict[str, 
     return groups
 
 
-def registration_section(home: Path, descriptions: dict[str, str], environ: Mapping[str, str] | None = None) -> str:
+def registration_section(profile: Path, descriptions: dict[str, str]) -> str:
     """Render the kit-owned config.toml section that registers our agents.
 
     Args:
-        home: User home directory.
+        profile: The Codex home the agents are installed in.
         descriptions: Description per agent name.
-        environ: Environment that may set CODEX_HOME; None reads the process environment.
 
     Returns:
         The marked section, ending with a newline.
     """
-    directory = agents_dir(home, os.environ if environ is None else environ)
+    directory = profile / "agents"
     lines = [SECTION_BEGIN]
     for name, description in descriptions.items():
         lines += [
@@ -694,86 +693,82 @@ def role_descriptions(mapping: RuntimeMapping) -> dict[str, str]:
     return {agent.name: agent.role.description for agent in render.agents(mapping)}
 
 
-def kit_signatures(agents_dir: Path, descriptions: dict[str, str]) -> dict[Path, tuple[str, ...]]:
-    """Identify kit agent files that no manifest records.
-
-    The body is one TOML string, so an unrecorded kit agent is known by its name and description lines.
-
-    Args:
-        agents_dir: Directory the agent files are installed in.
-        descriptions: Description per agent name.
-
-    Returns:
-        The lines that mark each agent file as the kit's.
-    """
-    return {
-        agents_dir / f"{name}.toml": (
-            f"name = {toml_string(name)}",
-            f"description = {toml_string(description)}",
-        )
-        for name, description in descriptions.items()
-    }
-
-
-def install_spec(
-    home: Path, kit: Path, python: Path, config: dict, environ: Mapping[str, str] | None = None
-) -> InstallSpec:
+def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Path) -> InstallSpec:
     """Plan the Codex install: rendered files, the hooks.json merge and the config.toml edit.
 
     The config.toml edit registers the agents and, with `handoff_access.enabled`, adds the handoff
     directory to the workspace-write sandbox's writable roots.
 
     Args:
-        home: Home directory to install into.
+        home: User home that `~` in configured paths stands for.
         kit: Installed kit root.
         python: Interpreter that runs the hook script.
         config: Loaded Codex adapter configuration.
-        environ: Environment that may set CODEX_HOME; None reads the process environment.
+        profile: The Codex home to render into, from `profile_dir`.
 
     Returns:
         The install spec for the shared installer.
     """
     mapping = runtime_mapping(config)
-    environment = os.environ if environ is None else environ
-    codex = codex_home(home, environment)
     descriptions = role_descriptions(mapping)
-    section = registration_section(home, descriptions, environment)
+    section = registration_section(profile, descriptions)
     script = kit / HOOK_SCRIPT
     access = access_edit(
-        codex / "config.toml", config_mod.handoff_dir(config, home), enabled=config["handoff_access"]["enabled"]
+        profile / "config.toml", config_mod.handoff_dir(config, home), enabled=config["handoff_access"]["enabled"]
     )
     return InstallSpec(
         runtime=RUNTIME,
         files={
-            codex / Path(rendered.path).relative_to(CODEX_DIR): rendered.text
+            profile / Path(rendered.path).relative_to(CODEX_DIR): rendered.text
             for rendered in render.rendered_files(mapping)
         },
         json_merges=[
             hookfile.group_merge(
-                codex / "hooks.json",
+                profile / "hooks.json",
                 hook_groups(
                     partial(hookfile.hook_command, python, script), config["hook_output"]["session_context_limit"]
                 ),
                 script,
             )
         ],
-        text_edits=[config_edit(codex / "config.toml", section, descriptions, access)],
-        kit_signatures=kit_signatures(codex / "agents", descriptions),
+        text_edits=[config_edit(profile / "config.toml", section, descriptions, access)],
     )
 
 
+def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
+    """Resolve the Codex home the environment selects, for installing into it.
+
+    Args:
+        home: The user home.
+        environ: Environment that may set CODEX_HOME; None reads the process environment.
+
+    Returns:
+        The absolute, resolved `$CODEX_HOME` when set, else `<home>/.codex`.
+
+    Raises:
+        ValueError: CODEX_HOME is set to a relative path.
+    """
+    configured = (os.environ if environ is None else environ).get(CODEX_HOME_ENV) or ""
+    if configured and not Path(configured).is_absolute():
+        msg = "CODEX_HOME must be an absolute path"
+        raise ValueError(msg)
+    return (Path(configured) if configured else home / CODEX_DIR).resolve()
+
+
 def codex_home(home: Path, environ: Mapping[str, str]) -> Path:
-    """Locate the Codex home that holds config.toml, agents and the session queue.
+    """Locate the Codex home for hooks, which fail open: a relative `$CODEX_HOME` is ignored.
 
     Args:
         home: The user home.
         environ: Environment that may set CODEX_HOME.
 
     Returns:
-        `$CODEX_HOME` when it is set to an absolute path, else `<home>/.codex`.
+        The directory from `profile_dir`, or `<home>/.codex` when CODEX_HOME is relative.
     """
-    codex = environ.get(CODEX_HOME_ENV) or ""
-    return (Path(codex) if Path(codex).is_absolute() else home / CODEX_DIR).resolve()
+    try:
+        return profile_dir(home, environ)
+    except ValueError:
+        return (home / CODEX_DIR).resolve()
 
 
 def agents_dir(home: Path, environ: Mapping[str, str]) -> Path:
@@ -787,18 +782,3 @@ def agents_dir(home: Path, environ: Mapping[str, str]) -> Path:
         `agents` inside the Codex home from `codex_home`.
     """
     return codex_home(home, environ) / "agents"
-
-
-def install_identity(home: Path, name: str, environ: Mapping[str, str] | None = None) -> str:
-    """Identify installation state for the selected native profile.
-
-    Args:
-        home: User home directory.
-        name: Base runtime, helper manifest or offer name.
-        environ: Environment that may set CODEX_HOME; None reads the process environment.
-
-    Returns:
-        The base name for the default root, otherwise a profile-specific name.
-    """
-    environment = os.environ if environ is None else environ
-    return install.profile_name(name, codex_home(home, environment), home / CODEX_DIR)

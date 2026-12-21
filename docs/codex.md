@@ -4,13 +4,14 @@ Shared behaviour is in [architecture.md](architecture.md). This page lists only 
 
 ## Configuration directory
 
-The installer and plugin helpers use an absolute `CODEX_HOME`, defaulting to `<home>/.codex`
-when it is empty, unset or relative. Hooks, config, agent registrations, skills and installed
-policy files all target that directory. Use the same environment for install, update,
-status, doctor and uninstall. Each alternate directory has an independent install manifest
-and setup-offer markers, identified by a 32-character hash of its resolved path. Handoffs,
-hook state and the kit remain shared under `~/.context-guard`; the kit stays until the last
-profile is removed. `--home` does not override `CODEX_HOME`; unset it or point it into the
+The installer and plugin helpers use `CODEX_HOME`, defaulting to `<home>/.codex` when it is empty
+or unset; they reject a relative value, which hooks ignore (failing open to the default). Hooks,
+config, agent registrations, skills and installed policy files all target that directory. Use the
+same environment for install, status, doctor and uninstall. Each resolved directory is its own
+target in `~/.context-guard/installation.json`; setup-offer markers of an alternate directory
+append a 32-character hash of its resolved path. `update --apply` reinstalls every recorded
+directory. Handoffs, hook state and the kit remain shared under `~/.context-guard`; the kit stays
+until the last profile is removed. `--home` does not override `CODEX_HOME`; unset it or point it into the
 temporary home for sandbox checks. Transcript reads follow hook payload paths.
 
 | item                 | Codex                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -108,11 +109,12 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/codex/access.py install   #
 ```
 
 `access.py` makes the same edit in `$CODEX_HOME/config.toml` (else `~/.codex/config.toml`) under
-its own manifest (`~/.context-guard/state/codex-handoff-access/install-manifest.json`), with
+its own `codex-handoff-access` helper entry in `~/.context-guard/installation.json`, with
 `--dry-run`, `--home` and `--force` like `agents.py`. The plugin's `SessionStart` offers it once,
 ever: only while `handoff_access.enabled` is true, `config.toml` is missing or parses without the
-directory (an unreadable or invalid file gets no offer), neither the `codex` nor the
-`codex-handoff-access` manifest exists, and the marker
+directory (an unreadable or invalid file gets no offer), the installation record is readable and
+holds neither a `codex` target with `orchestration` nor a `codex-handoff-access` helper for the
+profile, and the marker
 `~/.context-guard/state/offers/codex-handoff-access` is missing; the hook creates the marker, and
 `access.py install` does too.
 
@@ -201,14 +203,15 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/codex/agents.py install   #
 ```
 
 `agents.py` writes only the role agent TOMLs, rendered exactly as the installer renders them, and
-records them in its own manifest (`~/.context-guard/state/codex-agents/install-manifest.json`), so
+records them in its own `codex-agents` helper entry in `~/.context-guard/installation.json`, so
 `uninstall` removes only what it wrote. Edited or foreign files are conflicts and are kept unless
 `--force` (backups are kept); `--dry-run` writes nothing; `--home` acts on another home. It does
 not touch `config.toml`.
 
 The step is offered once, ever. When `SessionStart` of a main session picks the role-less policy,
-no install manifest exists for `codex-agents` or the script install (`codex`, which renders the
-agents itself), and the marker file `~/.context-guard/state/offers/codex-agents` (under
+the installation record is readable and holds neither a `codex-agents` helper nor a `codex` script
+target with `orchestration` for the profile (the script install renders the agents itself), and the
+marker file `~/.context-guard/state/offers/codex-agents` (under
 `CONTEXT_GUARD_HOME` when set) is missing, the hook contributes a low-priority note (after the handoff list) that carries the agents command
 with the plugin root filled in and asks the model to offer it once, and creates the marker only once that note was
 delivered; an omitted note stays eligible for a later session. Later sessions, subagents, and a marker that cannot be

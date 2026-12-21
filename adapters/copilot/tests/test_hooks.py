@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest import mock
 
 from adapters.copilot import hooks, mapping
-from core import config as config_mod, deadline, render, state as state_mod
+from core import config as config_mod, deadline, state as state_mod
 from tests import harness
 
 
@@ -91,7 +91,7 @@ class HookTests(harness.RuntimeHookCase):
         self.assertEqual(self.fire("sessionStart", payload), {})
 
     def test_root_session_start_contains_complete_policy(self) -> None:
-        policy = render.render_policy(mapping.runtime_mapping(self.config))
+        policy = mapping.policy_text(self.config)
         response = self.fire("sessionStart", self.payload("sessionStart-new"))
         self.assertIn(policy.rstrip(), response["additionalContext"])
 
@@ -189,7 +189,7 @@ class HookTests(harness.RuntimeHookCase):
 
     def test_relative_runtime_home_is_explicitly_invalid(self) -> None:
         with self.assertRaisesRegex(ValueError, "absolute"):
-            mapping.copilot_home(Path("/temporary"), {"COPILOT_HOME": "relative"})
+            mapping.profile_dir(Path("/temporary"), {"COPILOT_HOME": "relative"})
 
     def test_composed_recovery_and_silence_are_marked_before_the_policy_commit(self) -> None:
         start = self.payload("subagentStart-general-purpose", agentId="child", parentAgentId="root")

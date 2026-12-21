@@ -1,13 +1,13 @@
 """Cursor-native rendering of the shared content and the install plan for ~/.cursor."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
-from core import config as config_mod, deadline, hookfile, install, render
-from core.install_spec import InstallSpec, JsonMerge, frontmatter_signatures
+from core import config as config_mod, deadline, hookfile, render
+from core.install_spec import Grant, InstallSpec, JsonMerge
 from core.observation import PROMPT, SESSION, STOP, TOOL
 
 
@@ -27,11 +27,11 @@ class HookEvent(NamedTuple):
 
 RUNTIME = "cursor"
 CURSOR_DIR = ".cursor"
-HOOKS_FILE = f"{CURSOR_DIR}/hooks.json"
-HOOKS_LABEL = "hooks.json"
-SANDBOX_FILE = f"{CURSOR_DIR}/sandbox.json"
+HOOKS_NAME = "hooks.json"
+HOOKS_FILE = f"{CURSOR_DIR}/{HOOKS_NAME}"
+HOOKS_LABEL = HOOKS_NAME
+SANDBOX_NAME = "sandbox.json"
 SANDBOX_KEY = "additionalReadwritePaths"
-GRANT_RECORD = "handoff_grant"
 ENABLE_HINT = (
     'To enable it, set "handoff_access": {{"enabled": true}} in {config} (or pass '
     '--set handoff_access.enabled=true to cli.py), change or remove any "runtimes": {{"cursor": '
@@ -239,21 +239,6 @@ def registrations(command: Callable[[str], str]) -> dict[str, dict]:
     }
 
 
-def recorded_grant(manifest: dict, path: Path) -> tuple[str | None, bool | None]:
-    """Read the directory the install recorded as granted in a sandbox.json merge, and whether it added it.
-
-    Args:
-        manifest: Persisted ownership of the install.
-        path: The user's sandbox.json.
-
-    Returns:
-        The granted directory (None when none was recorded), and whether the install added the
-        entry (None when unrecorded).
-    """
-    grant = manifest.get("merges", {}).get(str(path), {}).get("installed", {}).get(GRANT_RECORD, {})
-    return grant.get("directory"), {"added": True, "preexisting": False}.get(grant.get("ownership"))
-
-
 def grant_root(home: Path, config: dict) -> tuple[str, str | None]:
     """Resolve the handoff directory the sandbox grant names, and say why it is unsafe to grant.
 
@@ -277,151 +262,54 @@ def grant_root(home: Path, config: dict) -> tuple[str, str | None]:
     return str(root), None
 
 
-def retire_entry(data: dict, entry: str, original: dict | None, *, added: bool | None = None) -> dict:
-    """Remove a sandbox entry the install added.
-
-    A malformed `additionalReadwritePaths` raises ValueError from `install.object_lists`.
+def access_grants(profile: Path, home: Path, config: dict) -> list[Grant]:
+    """Declare the sandbox.json entry that lets the sandboxed shell write the handoff directory.
 
     Args:
-        data: Current sandbox.json object.
-        entry: The directory to retire.
-        original: The object before the install, or None when unrecorded (the entry is then kept
-            unless `added` says otherwise).
-        added: Whether the install added the entry; None falls back to its absence from `original`.
+        profile: The Cursor directory holding sandbox.json, from `profile_dir`.
+        home: The user home that `~` in the configured path stands for.
+        config: Loaded Cursor adapter configuration.
 
     Returns:
-        The object without the entry, and without an emptied key the install created.
+        The grant, or none when handoff access is disabled or the directory is refused (an earlier
+        grant is then retired, unless `refused_access` blocks the file).
     """
-    baseline = data if original is None else original
-    install.object_lists(data, (), (SANDBOX_KEY,))
-    paths = data.get(SANDBOX_KEY, [])
-    if added is None:
-        added = entry not in baseline.get(SANDBOX_KEY, [])
-    if entry in paths and added:
-        paths.remove(entry)
-        if not paths and SANDBOX_KEY not in baseline:
-            del data[SANDBOX_KEY]
-    return data
+    root, refusal = grant_root(home, config)
+    if not config["handoff_access"]["enabled"] or refusal:
+        return []
+    return [Grant(profile / SANDBOX_NAME, (SANDBOX_KEY,), root)]
 
 
-def recorded_original(path: Path, recorded: dict) -> dict | None:
-    """Read the sandbox.json object as it was before the install first merged into it.
+def refused_access(profile: Path, home: Path, config: dict) -> list[JsonMerge]:
+    """Block sandbox.json changes when the enabled grant names a refused directory.
+
+    The merge raises ValueError with the refusal, which the installer reports as a conflict on the
+    file without writing it; reversing it changes nothing.
 
     Args:
-        path: The user's sandbox.json.
-        recorded: The manifest's merge entry for the file (empty when none).
+        profile: The Cursor directory holding sandbox.json, from `profile_dir`.
+        home: The user home that `~` in the configured path stands for.
+        config: Loaded Cursor adapter configuration.
 
     Returns:
-        The original object; an empty one for a file the install created; None when not recorded.
+        One refusing merge, or none when access is disabled or the directory may be granted.
     """
-    original = install.original_object(path, recorded.get("original"))
-    if original is None and recorded.get("created"):
-        return {}
-    return original
+    _, refusal = grant_root(home, config)
+    if not config["handoff_access"]["enabled"] or refusal is None:
+        return []
 
-
-def sandbox_merge(path: Path, root: str, manifest: dict, *, enabled: bool, refusal: str | None = None) -> JsonMerge:
-    """Describe the reversible sandbox.json entry that lets the sandboxed shell write the handoff directory.
-
-    A malformed file, a non-list `additionalReadwritePaths` or a refused directory raises ValueError
-    from the merge, which the installer reports as a conflict without writing; retiring never needs
-    the refused directory. The granted directory, and whether this install added it, are recorded in the manifest, so
-    uninstall and a disabled reinstall retire the recorded directory even after the configuration
-    changed, and an enabled reinstall with a changed directory swaps the old entry for the new one.
-    Uninstall keeps an entry the file already held when it became the grant and removes only an
-    entry this install added.
-
-    Args:
-        path: The user's sandbox.json.
-        root: The canonical handoff directory the configuration names now.
-        manifest: Persisted ownership of this install's merge.
-        enabled: Whether the grant is wanted; false only retires.
-        refusal: Why `root` must not be granted, or None.
-
-    Returns:
-        A merge preserving every foreign key and entry.
-    """
-    recorded = manifest.get("merges", {}).get(str(path), {})
-    previous, previous_added = recorded_grant(manifest, path)
-    original = recorded_original(path, recorded)
-    added = previous_added if previous == root else None
-
-    def merge(data: dict) -> dict:
-        """Swap a changed recorded directory for the current one, then list it once.
+    def refuse(_data: dict) -> dict:
+        """Refuse the grant.
 
         Args:
-            data: Current sandbox.json object.
-
-        Returns:
-            The object with the current directory listed.
+            _data: Current sandbox.json object; unused.
 
         Raises:
-            ValueError: The current directory is refused.
+            ValueError: Always, with the refusal reason.
         """
-        nonlocal original, added
-        if refusal:
-            raise ValueError(refusal)
-        if original is None:
-            original = json.loads(json.dumps(data))
-        if previous and previous != root:
-            retire_entry(data, previous, original, added=previous_added)
-        install.object_lists(data, (), (SANDBOX_KEY,))
-        paths = data.setdefault(SANDBOX_KEY, [])
-        if added is None:
-            added = root not in (original if previous == root else data).get(SANDBOX_KEY, [])
-        if root not in paths:
-            paths.append(root)
-        return data
+        raise ValueError(refusal)
 
-    def unmerge(data: dict) -> dict:
-        """Retire the recorded directory; without a record nothing is owned.
-
-        Args:
-            data: Current sandbox.json object.
-
-        Returns:
-            The object without the owned entry.
-        """
-        if previous is None:
-            return data
-        return retire_entry(data, previous, original, added=previous_added)
-
-    def installed(_before: dict, _after: dict) -> dict:
-        """Record the granted directory.
-
-        Args:
-            _before: The object before the merge; unused.
-            _after: The object after the merge; unused.
-
-        Returns:
-            The manifest record naming the directory and whether this install added it.
-        """
-        return {GRANT_RECORD: {"directory": root, "ownership": "added" if added else "preexisting"}}
-
-    return JsonMerge(path, merge if enabled else unmerge, unmerge, owned=installed if enabled else None)
-
-
-def access_merges(home: Path, config: dict, manifest_runtime: str) -> list[JsonMerge]:
-    """Plan the sandbox.json handoff grant for one installer, gated on `handoff_access.enabled`.
-
-    A disabled setting adds nothing, but keeps a retiring merge while this installer's manifest
-    still owns one so a reinstall retires the earlier grant.
-
-    Args:
-        home: The user home holding `.cursor/sandbox.json` and the manifests.
-        config: Loaded Cursor adapter configuration.
-        manifest_runtime: Manifest name of the installer asking.
-
-    Returns:
-        One merge, or none when the grant is disabled and not owned.
-    """
-    path = home / SANDBOX_FILE
-    manifest = install.read_manifest(install.manifest_path(home, manifest_runtime))
-    enabled = config["handoff_access"]["enabled"]
-    if not enabled and str(path) not in manifest.get("merges", {}):
-        return []
-    root, refusal = grant_root(home, config)
-    return [sandbox_merge(path, root, manifest, enabled=enabled, refusal=refusal)]
+    return [JsonMerge(profile / SANDBOX_NAME, refuse, lambda data: data)]
 
 
 def access_directories(home: Path, config: dict) -> list[Path]:
@@ -442,23 +330,38 @@ def access_directories(home: Path, config: dict) -> list[Path]:
     return [] if refusal else [Path(root)]
 
 
-def install_spec(home: Path, kit: Path, python: Path, config: dict) -> InstallSpec:
-    """Plan the Cursor install: rendered files under ~/.cursor and the hooks.json merge.
+def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
+    """Resolve the Cursor configuration directory; Cursor has no environment override.
 
     Args:
-        home: Home directory to install into.
+        home: The user home.
+        environ: Unused; accepted so every runtime resolves its profile the same way.
+
+    Returns:
+        The absolute, resolved `<home>/.cursor`.
+    """
+    del environ
+    return (home / CURSOR_DIR).resolve()
+
+
+def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Path) -> InstallSpec:
+    """Plan the Cursor install: rendered files, the hooks.json merge and the sandbox.json grant.
+
+    Args:
+        home: User home that `~` in configured paths stands for.
         kit: Installed kit root.
         python: Interpreter that runs the hook script.
         config: Loaded Cursor adapter configuration.
+        profile: The Cursor directory to render into, from `profile_dir`.
 
     Returns:
         The install spec for the shared installer.
     """
     mapping = runtime_mapping(config)
-    files = install.unclaimed(home, RUNTIME, {home / item.path: item.text for item in render.rendered_files(mapping)})
+    files = {profile / Path(item.path).relative_to(CURSOR_DIR): item.text for item in render.rendered_files(mapping)}
     script = str(kit / HOOK_SCRIPT)
     hooks = JsonMerge(
-        home / HOOKS_FILE,
+        profile / HOOKS_NAME,
         partial(
             merge_hooks,
             registrations=registrations(partial(hookfile.hook_command, python, kit / HOOK_SCRIPT)),
@@ -470,7 +373,7 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict) -> InstallSp
     return InstallSpec(
         RUNTIME,
         files=files,
-        json_merges=[hooks, *access_merges(home, config, RUNTIME)],
+        json_merges=[hooks, *refused_access(profile, home, config)],
         directories=access_directories(home, config),
-        kit_signatures=frontmatter_signatures(home / AGENTS_DIR, render.agents(mapping)),
+        grants=access_grants(profile, home, config),
     )

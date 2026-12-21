@@ -1,21 +1,20 @@
-"""Plan, apply, reverse and check one InstallSpec against its ownership manifest.
+"""Plan, apply, reverse and check one InstallSpec against its entry in the installation record.
 
-Each runtime (and the shared kit, runtime "kit") has a manifest at
-<home>/.context-guard/state/<runtime>/install-manifest.json recording the sha256 of every
-owned file, the result of every JSON merge and text edit, and the directories the install
-created. A kit-owned file whose current hash differs from the manifest was edited by the
-user: it is reported as a conflict and kept unless forced. Unrecorded content that carries
-every line of the spec's kit signature for its path is stale kit output and is replaced
-without force. Every replaced or removed path is backed up first.
-A JSON merge that rewrites an existing file records the file's original text, so uninstall can
-put back the user's exact formatting when nothing but our merge changed since.
-Merges that own individual entries also record their last installed values.
-Planning never writes; dry runs only describe the plan.
+Every install (a script target, a plugin helper or the kit) owns one entry of
+`core.installation`'s record: the sha256 of every owned file, per shared JSON file whether the
+install created it, the default keys and list elements (grants) it added and the values it last
+wrote, per shared text file whether the install created it, and the directories it created.
+An owned file whose current hash differs from the record was edited by the user: it is reported
+as a conflict and kept unless forced, as is an unrecorded file that differs from the rendering.
+A file another entry owns is left to that entry. Every replaced or removed user path is backed
+up first. Reversing a merge writes the reversed object; a file the install created is removed
+when reversing empties it. Planning never writes; dry runs only describe the plan.
 
 JsonMerge.merge and TextEdit.apply must be idempotent: doctor treats merge(current) ==
 current as installed, and reinstalling an unchanged home plans no changes.
 """
 
+import contextlib
 import copy
 import datetime as dt
 import difflib
@@ -25,26 +24,24 @@ import os
 import re
 import secrets
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from core import installation
 from core.config import kit_root
-from core.install_spec import InstallSpec, JsonMerge, TextEdit
-from core.state import read_json, write_json
+from core.install_spec import Grant, InstallSpec, JsonMerge
+from core.state import directory_lock
 
-MANIFEST_NAME = "install-manifest.json"
 BACKUPS_DIR = "backups"
 OFFERS_DIR = "offers"
 DIFF_LINES = 40
 WRITE, REMOVE, REMOVE_TREE, MKDIR = "write", "remove", "remove-tree", "mkdir"
-SECTIONS = ("files", "merges", "edits")
-DIGEST = re.compile(r"[0-9a-f]{64}")
-# Build identity fields a kit manifest records (core.build_info); null means unknown.
-IDENTITY_FIELDS = {"commit": (str, type(None)), "dirty": (bool, type(None)), "provenance": (str,)}
+SECTIONS = installation.SECTIONS
+OWNERSHIP = (*SECTIONS, "dirs", "installed_at")
+PENDING = "pending"
 FORCE_HINT = "rerun with --force to replace it (a backup is kept)"
-STALE_KIT = "stale kit output"
-EMPTY_TEXTS = ("", "{}")
+SYMLINK = "is a symlink; kept"
 
 
 def marked_section(begin: str, end: str) -> re.Pattern[str]:
@@ -100,6 +97,8 @@ class Change:
         reason: Why the change is planned, shown in the report.
         backup: Whether to back up the current path first.
         diff: A diff shown with the change, empty for none.
+        through_link: Whether a WRITE to a symlink replaces its target (shared files) rather than
+            the link itself (owned files).
     """
 
     kind: str
@@ -108,6 +107,7 @@ class Change:
     reason: str = ""
     backup: bool = True
     diff: str = ""
+    through_link: bool = True
 
 
 @dataclass(frozen=True)
@@ -123,29 +123,55 @@ class Conflict:
     message: str
 
 
-@dataclass
-class Plan:
-    """The changes and conflicts for one runtime, and the manifest to record after applying.
+@dataclass(frozen=True)
+class Transfer:
+    """Ownership of an added list element passed to another entry that still wants it.
 
     Attributes:
-        runtime: The manifest name of the runtime.
-        changes: Changes to apply, in order.
-        conflicts: Paths skipped, reported to the user.
-        manifest: The manifest to write, or None to delete it.
-        prune: Directories to remove after applying when they are empty.
-        notes: Parts of an edit left out for the user to finish; they are not conflicts.
+        key: The installation record key of the entry receiving ownership.
+        path: The JSON file holding the list.
+        keys: The object keys leading to the list.
+        value: The element.
+        created: How many trailing containers of `keys` the element's first adder created.
+        file_created: Whether the passing entry created the JSON file; the receiver inherits it, so
+            the last owner removes a file context-guard created once reversing empties it.
     """
 
+    key: tuple
+    path: str
+    keys: tuple[str, ...]
+    value: str
+    created: int
+    file_created: bool
+
+
+@dataclass
+class Plan:
+    """The changes and conflicts for one install entry, and the entry to record after applying.
+
+    Attributes:
+        key: The entry's installation record key.
+        runtime: Label of the install in reports and backup names.
+        changes: Changes to apply, in order.
+        conflicts: Paths skipped, reported to the user.
+        entry: The entry to record, or None to drop it.
+        prune: Directories to remove after applying when they are empty.
+        notes: Parts of an edit left out for the user to finish; they are not conflicts.
+        transfers: Grant ownership passed to other entries when the element stays.
+    """
+
+    key: tuple
     runtime: str
     changes: list[Change] = field(default_factory=list)
     conflicts: list[Conflict] = field(default_factory=list)
-    manifest: dict | None = None
+    entry: dict | None = None
     prune: list[str] = field(default_factory=list)
     notes: list[Conflict] = field(default_factory=list)
+    transfers: list[Transfer] = field(default_factory=list)
 
 
 def digest(text: str) -> str:
-    """Hash text the way the manifest records it.
+    """Hash text the way the record holds it.
 
     Args:
         text: The text.
@@ -156,45 +182,23 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def manifest_path(home: Path, runtime: str) -> Path:
-    """Locate a runtime's install manifest.
+def files_hash(entry: dict) -> str:
+    """Summarize an entry's owned files as a short hash for status output.
 
     Args:
-        home: The user home.
-        runtime: The manifest name of the runtime.
+        entry: An installation record entry.
 
     Returns:
-        The manifest file path.
+        12 hex characters.
     """
-    return kit_root(home) / "state" / runtime / MANIFEST_NAME
+    return digest(json.dumps(sorted(entry.get("files", {}).items())))[:12]
 
 
-def unclaimed(home: Path, runtime: str, files: dict[Path, str]) -> dict[Path, str]:
-    """Drop the files another runtime's manifest already owns, so two installs never share one.
-
-    Sharing would let uninstalling either delete files the other still needs.
+def offer_key(name: str, root: Path, default: Path) -> str:
+    """Name an optional setup step's offer marker for one configuration directory.
 
     Args:
-        home: The user home.
-        runtime: The manifest name of the install planning `files`; its own manifest is ignored.
-        files: The spec's files by path.
-
-    Returns:
-        `files` without the paths recorded by any other manifest.
-    """
-    own = manifest_path(home, runtime)
-    taken: set[str] = set()
-    for path in own.parent.parent.glob(f"*/{MANIFEST_NAME}"):
-        if path != own:
-            taken |= set(read_manifest(path).get("files", {}))
-    return {path: text for path, text in files.items() if str(path) not in taken}
-
-
-def profile_name(name: str, root: Path, default: Path) -> str:
-    """Scope an installation or setup marker to its configuration directory.
-
-    Args:
-        name: The installation or optional setup step name.
+        name: The setup step name.
         root: The selected configuration directory.
         default: The default configuration directory.
 
@@ -204,8 +208,7 @@ def profile_name(name: str, root: Path, default: Path) -> str:
     resolved = root.resolve()
     if resolved == default.resolve():
         return name
-    suffix = hashlib.sha256(str(resolved).encode()).hexdigest()[:32]
-    return f"{name}-{suffix}"
+    return f"{name}-{hashlib.sha256(str(resolved).encode()).hexdigest()[:32]}"
 
 
 def backup_dir(home: Path) -> Path:
@@ -227,7 +230,7 @@ def offer_marker(home: Path, name: str) -> Path:
 
     Args:
         home: The user home.
-        name: The setup step, named like the manifest it installs.
+        name: The setup step, named with `offer_key`.
 
     Returns:
         `<home>/.context-guard/state/offers/<name>`.
@@ -240,62 +243,11 @@ def record_offer(home: Path, name: str) -> None:
 
     Args:
         home: The user home.
-        name: The setup step, named like the manifest it installs.
+        name: The setup step, named with `offer_key`.
     """
     marker = offer_marker(home, name)
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
-
-
-def read_manifest(path: Path) -> dict:
-    """Return a validated manifest; damaged entries are dropped so they read as unowned.
-
-    Args:
-        path: The manifest file.
-
-    Returns:
-        The validated manifest, or an empty dict when the file is missing or empty.
-    """
-    data = read_json(path)
-    manifest = {
-        key: data[key] for key in ("runtime", "installed_at", "version", "source") if isinstance(data.get(key), str)
-    }
-    manifest |= {
-        key: data[key] for key, kinds in IDENTITY_FIELDS.items() if key in data and isinstance(data[key], kinds)
-    }
-    files = data.get("files") if isinstance(data.get("files"), dict) else {}
-    manifest["files"] = {k: v for k, v in files.items() if isinstance(v, str) and DIGEST.fullmatch(v)}
-    for section in ("merges", "edits"):
-        entries = data.get(section) if isinstance(data.get(section), dict) else {}
-        manifest[section] = {
-            k: v
-            for k, v in entries.items()
-            if isinstance(v, dict) and isinstance(v.get("created"), bool) and isinstance(v.get("original", ""), str)
-        }
-    for entry in manifest["merges"].values():
-        owned = entry.get("installed")
-        if not isinstance(owned, dict) or any(
-            not isinstance(name, str)
-            or not isinstance(value, dict)
-            or any(not isinstance(key, str) or not isinstance(item, str) for key, item in value.items())
-            for name, value in owned.items()
-        ):
-            entry.pop("installed", None)
-    dirs = data.get("dirs") if isinstance(data.get("dirs"), list) else []
-    manifest["dirs"] = [item for item in dirs if isinstance(item, str)]
-    return manifest if data else {}
-
-
-def manifest_hash(manifest: dict) -> str:
-    """Summarize a manifest's owned files as a short hash for status output.
-
-    Args:
-        manifest: A validated manifest.
-
-    Returns:
-        12 hex characters.
-    """
-    return digest(json.dumps(sorted(manifest.get("files", {}).items())))[:12]
 
 
 def read_text(path: Path) -> str | None:
@@ -378,43 +330,205 @@ def text_diff(path: Path, current: str, proposed: str) -> str:
     return "\n".join(lines)
 
 
-def stale_kit_output(text: str, signature: tuple[str, ...]) -> bool:
-    """Tell whether unrecorded text is output of an earlier kit.
+def grant_list(data: dict, keys: tuple[str, ...]) -> tuple[list | None, int]:
+    """Find the list a grant adds to.
 
     Args:
-        text: The text on disk.
-        signature: Lines that together mark kit output; empty never matches.
+        data: The parsed JSON object.
+        keys: The object keys leading to the list.
 
     Returns:
-        True when every signature line appears as a stripped line of `text`.
+        The list, or None when a container is missing, and how many trailing containers are missing.
+
+    Raises:
+        ValueError: A present container has the wrong type.
     """
-    lines = {line.strip() for line in text.splitlines()}
-    return bool(signature) and all(line in lines for line in signature)
+    current: object = data
+    for depth, key in enumerate(keys):
+        if key not in current:
+            return None, len(keys) - depth
+        current = current[key]
+        kind = list if depth == len(keys) - 1 else dict
+        if not isinstance(current, kind):
+            msg = f"{'.'.join(keys[: depth + 1])} must be {'a list' if kind is list else 'an object'}"
+            raise ValueError(msg)  # noqa: TRY004 - malformed native data is an installer conflict
+    return current, 0
+
+
+def add_element(data: dict, keys: tuple[str, ...], value: str) -> int:
+    """Append an element to a list, creating missing containers.
+
+    Args:
+        data: The parsed JSON object; changed in place.
+        keys: The object keys leading to the list.
+        value: The element.
+
+    Returns:
+        How many trailing containers were created.
+    """
+    items, missing = grant_list(data, keys)
+    if items is None:
+        current = data
+        for key in keys[:-1]:
+            current = current.setdefault(key, {})
+        items = current.setdefault(keys[-1], [])
+    items.append(value)
+    return missing
+
+
+def remove_element(data: dict, keys: tuple[str, ...], value: str, created: int) -> None:
+    """Remove one added element, then the containers its adder created once they are empty.
+
+    Args:
+        data: The parsed JSON object; changed in place.
+        keys: The object keys leading to the list.
+        value: The element; its last occurrence is removed, and a missing one is skipped.
+        created: How many trailing containers of `keys` the adder created.
+    """
+    items, _ = grant_list(data, keys)
+    if items is None or value not in items:
+        return
+    del items[len(items) - 1 - items[::-1].index(value)]
+    parents = [data]
+    for key in keys[:-1]:
+        parents.append(parents[-1][key])
+    for depth in range(len(keys) - 1, len(keys) - 1 - created, -1):
+        if parents[depth][keys[depth]]:
+            return
+        del parents[depth][keys[depth]]
+
+
+def grant_record(keys: tuple[str, ...], value: str, *, added: bool, created: int) -> dict:
+    """Build the record of one wanted list element.
+
+    Args:
+        keys: The object keys leading to the list.
+        value: The element.
+        added: Whether this entry added the element (and so may remove it).
+        created: How many trailing containers the addition created.
+
+    Returns:
+        The record held in a merge entry's `grants`.
+    """
+    return {"keys": list(keys), "value": value, "added": added, "created": created}
+
+
+def same_grant(grant: dict, keys: Iterable[str], value: str) -> bool:
+    """Tell whether a recorded grant names an element.
+
+    Args:
+        grant: A recorded grant.
+        keys: The object keys leading to the list.
+        value: The element.
+
+    Returns:
+        True for the same list location and element.
+    """
+    return grant["keys"] == list(keys) and grant["value"] == value
+
+
+def owned_elsewhere(record: dict, key: tuple) -> set[str]:
+    """List the files another record entry owns, so two installs never share one.
+
+    Sharing would let removing either delete a file the other still needs.
+
+    Args:
+        record: The installation record.
+        key: The entry whose own files are excluded.
+
+    Returns:
+        The owned file paths of every other entry.
+    """
+    return {path for _, entry in installation.others(record, key) for path in entry.get("files", {})}
+
+
+def recorded_defaults(item: JsonMerge, held: dict, current: dict, merged: dict) -> list[str]:
+    """List the default keys this install added and that still hold their default value.
+
+    Args:
+        item: The merge.
+        held: The entry's recorded merge for the file, empty when none.
+        current: The object before the merge.
+        merged: The object after the merge.
+
+    Returns:
+        The default keys to record, sorted.
+    """
+    kept = {key for key in held.get("defaults", []) if key in item.defaults and merged.get(key) == item.defaults[key]}
+    added = {key for key, value in item.defaults.items() if key not in current and merged.get(key) == value}
+    return sorted(kept | added)
+
+
+def bound_merge(item: JsonMerge, held: dict, current: dict) -> JsonMerge:
+    """Bind a merge to the recorded values the file on disk holds.
+
+    An interrupted update leaves the values it was about to write in the entry's `pending` list
+    (see `claimed_merge`). The file is replaced in one write, so it holds either the recorded
+    `installed` values or one pending set: the binding under which the fewest owned entries
+    read as edited is the one on disk, and the recorded values win a tie.
+
+    Args:
+        item: The merge as currently rendered.
+        held: The entry's record of the file, empty when none.
+        current: The object on disk.
+
+    Returns:
+        The bound merge.
+    """
+    bindings = [item.bind(values) for values in [held.get("installed", {}), *held.get(PENDING, [])]]
+    return min(bindings, key=lambda bound: len(bound.notes(current)) if bound.notes else 0)
 
 
 class Planner:
-    """Accumulate one plan; each path has at most one change.
+    """Accumulate one plan for one record entry; each path has at most one change.
 
     Args:
         spec: The spec being installed or reversed.
-        manifest: The runtime's current manifest.
+        record: The installation record as loaded.
+        key: The entry's installation record key.
         force: Whether to replace or remove user-edited paths instead of reporting conflicts.
 
     Attributes:
         spec: The spec being installed or reversed.
-        manifest: The runtime's current manifest.
+        key: The entry's installation record key.
         force: Whether user-edited paths are replaced or removed.
+        entry: A copy of the entry as recorded; empty when there is none.
+        others: Copies of every other record entry, by key.
+        taken: The files other entries own.
         plan: The plan being built.
-        recorded: Per manifest section, the entries the new manifest will hold.
+        recorded: Per ownership section, what the new entry will hold.
     """
 
-    def __init__(self, spec: InstallSpec, manifest: dict, *, force: bool) -> None:
-        self.spec, self.manifest, self.force = spec, manifest, force
-        self.plan = Plan(spec.runtime)
+    def __init__(self, spec: InstallSpec, record: dict, key: tuple, *, force: bool) -> None:
+        self.spec, self.key, self.force = spec, key, force
+        self.entry = copy.deepcopy(installation.find(record, key) or {})
+        self.others = [(other, copy.deepcopy(entry)) for other, entry in installation.others(record, key)]
+        self.taken = owned_elsewhere(record, key)
+        self.plan = Plan(key, spec.runtime)
         self.recorded = {section: {} for section in SECTIONS}
 
+    def held(self, section: str, path: Path) -> dict:
+        """Return the entry's record of a merged or edited path.
+
+        Args:
+            section: "merges" or "edits".
+            path: The file.
+
+        Returns:
+            The recorded value, empty when the entry has none.
+        """
+        return self.entry.get(section, {}).get(str(path), {})
+
     def change(
-        self, kind: str, path: Path, text: str | None = None, reason: str = "", *, backup: bool = True, diff: str = ""
+        self,
+        kind: str,
+        path: Path,
+        text: str | None = None,
+        reason: str = "",
+        *,
+        backup: bool = True,
+        diff: str = "",
+        through_link: bool = True,
     ) -> None:
         """Queue a change; unmodified owned files skip the backup because they are re-renderable.
 
@@ -425,88 +539,133 @@ class Planner:
             reason: Why the change is planned.
             backup: Whether to back up the current path first.
             diff: A diff shown with the change.
+            through_link: Whether a WRITE to a symlink replaces its target instead of the link.
         """
-        self.plan.changes.append(Change(kind, path, text, reason, backup, diff))
+        self.plan.changes.append(Change(kind, path, text, reason, backup, diff, through_link))
+
+    def kept_link(self, path: Path, message: str) -> bool:
+        """Report an owned file path that is a symlink as a conflict unless forced.
+
+        Owned files are never written or removed through a link: the target may be anything.
+
+        Args:
+            path: The owned file path.
+            message: The conflict message.
+
+        Returns:
+            True when the path is a symlink and is left alone; a forced run replaces or removes the link itself.
+        """
+        if path.is_symlink() and not self.force:
+            self.conflict(path, message, "files")
+            return True
+        return False
 
     def conflict(self, path: Path, message: str, section: str | None = None) -> None:
-        """Report a conflict and keep the path's existing manifest entry so a later run can retry.
+        """Report a conflict and keep the path's existing record so a later run can retry.
 
         Args:
             path: The path left alone.
             message: Why, and how to resolve it.
-            section: The manifest section holding the path's entry, or None for none.
+            section: The ownership section holding the path's record, or None for none.
         """
         self.plan.conflicts.append(Conflict(path, message))
-        kept = self.manifest.get(section, {}).get(str(path)) if section else None
+        kept = self.entry.get(section, {}).get(str(path)) if section else None
         if kept is not None:
             self.recorded[section][str(path)] = kept
 
-    def finish(self, extra: dict | None) -> Plan:
-        """Complete the plan with its new manifest.
+    def retire(self, data: dict, path: Path, grant: dict, *, file_created: bool) -> Transfer | None:
+        """Withdraw a recorded list element: remove it, or pass it to another entry that wants it.
 
-        `installed_at` is kept when nothing else in the manifest changed.
+        An element this entry did not add was there before it and stays; an absent element passes nothing.
 
         Args:
-            extra: Further manifest fields such as version and provenance, or None.
+            data: The parsed JSON object; changed in place.
+            path: The JSON file.
+            grant: The recorded grant.
+            file_created: Whether this entry created the file.
+
+        Returns:
+            The ownership to pass once the file's change is applied, or None.
+
+        A container of the list with the wrong type raises ValueError from `grant_list`.
+        """
+        if not grant["added"]:
+            return None
+        keys = tuple(grant["keys"])
+        heir = next(
+            (
+                other
+                for other, entry in self.others
+                if any(same_grant(item, keys, grant["value"]) for item in self.held_by(entry, path))
+            ),
+            None,
+        )
+        if heir is None:
+            remove_element(data, keys, grant["value"], grant["created"])
+            return None
+        items, _ = grant_list(data, keys)
+        if items is None or grant["value"] not in items:
+            return None
+        return Transfer(heir, str(path), keys, grant["value"], grant["created"], file_created)
+
+    @staticmethod
+    def held_by(entry: dict, path: Path) -> list[dict]:
+        """Return the grants an entry records for a file.
+
+        Args:
+            entry: A record entry.
+            path: The JSON file.
+
+        Returns:
+            The recorded grants, empty when none.
+        """
+        return entry.get("merges", {}).get(str(path), {}).get("grants", [])
+
+    def finish(self, extra: dict | None) -> Plan:
+        """Complete the plan with its new entry.
+
+        `installed_at` is kept when nothing else in the entry changed.
+
+        Args:
+            extra: Further entry fields such as components or the kit version, or None.
 
         Returns:
             The plan.
         """
-        manifest = {
-            "runtime": self.spec.runtime,
+        base = {key: value for key, value in self.entry.items() if key not in OWNERSHIP}
+        entry = {
+            **base,
+            **installation.identity(self.key),
             **(extra or {}),
             **self.recorded,
-            "dirs": list(self.manifest.get("dirs", [])),
+            "dirs": list(self.entry.get("dirs", [])),
         }
-        unchanged = {k: v for k, v in self.manifest.items() if k != "installed_at"} == manifest
-        manifest["installed_at"] = (
-            self.manifest["installed_at"]
-            if unchanged and "installed_at" in self.manifest
+        unchanged = {k: v for k, v in self.entry.items() if k != "installed_at"} == entry
+        entry["installed_at"] = (
+            self.entry["installed_at"]
+            if unchanged and "installed_at" in self.entry
             else dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
         )
-        self.plan.manifest = manifest
+        self.plan.entry = entry
         return self.plan
 
 
 class InstallPlanner(Planner):
-    """Plan an install: write owned files, retire stale ones, apply merges and edits.
+    """Plan an install: write owned files, retire stale ones, apply merges, grants and edits.
 
     Args:
         spec: The spec to install.
-        manifest: The runtime's current manifest.
+        record: The installation record as loaded.
+        key: The entry's installation record key.
         force: Whether to replace user-edited files instead of reporting conflicts.
 
     Attributes:
         known: Recorded digests of owned files by path.
     """
 
-    def __init__(self, spec: InstallSpec, manifest: dict, *, force: bool) -> None:
-        super().__init__(spec, manifest, force=force)
-        self.known = manifest.get("files", {})
-
-    def owned(self, path: Path, current: str) -> bool:
-        """Tell whether a file still holds exactly what the kit recorded.
-
-        Args:
-            path: The file.
-            current: Its text on disk.
-
-        Returns:
-            True when the recorded digest matches.
-        """
-        return self.known.get(str(path)) == digest(current)
-
-    def stale_kit(self, path: Path, current: str) -> bool:
-        """Tell whether an unrecorded file carries the spec's kit signature for its path.
-
-        Args:
-            path: The file.
-            current: Its text on disk.
-
-        Returns:
-            True for unrecorded stale kit output.
-        """
-        return str(path) not in self.known and stale_kit_output(current, self.spec.kit_signatures.get(path, ()))
+    def __init__(self, spec: InstallSpec, record: dict, key: tuple, *, force: bool) -> None:
+        super().__init__(spec, record, key, force=force)
+        self.known = self.entry.get("files", {})
 
     def directories(self) -> None:
         """Plan creation of each missing directory the spec needs; uninstall never removes them."""
@@ -515,19 +674,21 @@ class InstallPlanner(Planner):
                 self.change(MKDIR, path, reason="directory", backup=False)
 
     def files(self) -> None:
-        """Plan every owned file: write missing, owned or stale ones; others conflict unless forced."""
+        """Plan every owned file another entry does not own: write missing or owned ones, conflict on others."""
         for path, text in self.spec.files.items():
+            if str(path) in self.taken or self.kept_link(path, f"{SYMLINK}; {FORCE_HINT}"):
+                continue
             try:
-                current = read_text(path)
+                current = None if path.is_symlink() else read_text(path)
             except ValueError as exc:
                 self.conflict(path, str(exc), "files")
                 continue
-            if current is None or (current != text and self.owned(path, current)):
-                self.change(WRITE, path, text, "file", backup=False)
-            elif current != text and self.stale_kit(path, current):
-                self.change(WRITE, path, text, STALE_KIT, diff=text_diff(path, current, text))
+            if path.is_symlink():
+                self.change(WRITE, path, text, "file (forced, replaces a symlink)", through_link=False)
+            elif current is None or (current != text and self.known.get(str(path)) == digest(current)):
+                self.change(WRITE, path, text, "file", backup=False, through_link=False)
             elif current != text and self.force:
-                self.change(WRITE, path, text, "file (forced)")
+                self.change(WRITE, path, text, "file (forced)", through_link=False)
             elif current != text:
                 self.conflict(
                     path,
@@ -538,17 +699,21 @@ class InstallPlanner(Planner):
             self.recorded["files"][str(path)] = digest(text)
 
     def stale_files(self) -> None:
-        """Plan removal of recorded files the spec no longer installs; edited ones conflict unless forced."""
-        for name, recorded in self.manifest.get("files", {}).items():
+        """Plan removal of recorded files no longer installed; edited ones conflict, shared ones are dropped."""
+        for name, recorded in self.known.items():
             path = Path(name)
-            if path in self.spec.files:
+            if path in self.spec.files or name in self.taken:
+                continue
+            if self.kept_link(path, f"no longer installed but {SYMLINK}; remove it yourself or {FORCE_HINT}"):
                 continue
             try:
-                current = read_text(path)
+                current = None if path.is_symlink() else read_text(path)
             except ValueError as exc:
                 self.conflict(path, str(exc), "files")
                 continue
-            if current is not None and digest(current) == recorded:
+            if path.is_symlink():
+                self.change(REMOVE, path, reason="stale (forced, a symlink)")
+            elif current is not None and digest(current) == recorded:
                 self.change(REMOVE, path, reason="stale", backup=False)
             elif current is not None and self.force:
                 self.change(REMOVE, path, reason="stale (forced)")
@@ -556,25 +721,86 @@ class InstallPlanner(Planner):
                 self.conflict(path, f"no longer installed but edited; remove it yourself or {FORCE_HINT}", "files")
 
     def merges(self) -> None:
-        """Plan every JSON merge; an unparsable file conflicts."""
-        for item in self.spec.json_merges:
-            try:
-                text = read_text(item.path)
-                current = parse_object(item.path, text)
-                merged = item.merge(copy.deepcopy(current))
-            except ValueError as exc:
-                self.conflict(item.path, str(exc), "merges")
-                continue
-            if item.notes:
-                self.plan.notes.extend(Conflict(item.path, message) for message in item.notes(current))
-            new = text if text is not None and merged == current else dump_object(merged)
-            if text is None and not merged:
-                continue
-            if new != text:
-                self.change(WRITE, item.path, new, "merge")
-            self.record("merges", item.path, new, created=text is None, original=text if new != text else None)
-            if item.owned:
-                self.recorded["merges"][str(item.path)]["installed"] = item.owned(current, merged)
+        """Plan every JSON merge and list grant, one change per file, retiring grants no longer wanted."""
+        items = {item.path: item for item in self.spec.json_merges}
+        wanted: dict[Path, list[Grant]] = {}
+        for grant in self.spec.grants:
+            wanted.setdefault(grant.path, []).append(grant)
+        recorded = [Path(name) for name, held in self.entry.get("merges", {}).items() if held.get("grants")]
+        for path in dict.fromkeys([*items, *wanted, *recorded]):
+            self.merge_path(path, items.get(path), wanted.get(path, []))
+
+    def merge_path(self, path: Path, item: JsonMerge | None, wanted: list[Grant]) -> None:
+        """Plan one JSON file's merge and grants; an unparsable file conflicts.
+
+        Args:
+            path: The JSON file.
+            item: Its merge, or None when only grants change it.
+            wanted: The grants the spec wants in it.
+        """
+        held = self.held("merges", path)
+        try:
+            text = read_text(path)
+            current = parse_object(path, text)
+            bound = bound_merge(item, held, current) if item else None
+            merged = bound.merge(copy.deepcopy(current)) if bound else copy.deepcopy(current)
+            created = held.get("created", text is None)
+            grants, transfers = self.place_grants(merged, path, held.get("grants", []), wanted, file_created=created)
+        except ValueError as exc:
+            self.conflict(path, str(exc), "merges")
+            return
+        self.plan.transfers += transfers
+        if bound and bound.notes:
+            self.plan.notes.extend(Conflict(path, message) for message in bound.notes(current))
+        if not merged and (text is None or created):
+            if text is not None:
+                self.change(REMOVE, path, reason="merge")
+            return
+        new = text if text is not None and merged == current else dump_object(merged)
+        if new != text:
+            self.change(WRITE, path, new, "merge")
+        if bound is None and not grants:
+            return
+        entry: dict = {"created": created}
+        defaults = recorded_defaults(bound, held, current, merged) if bound else []
+        entry |= {"defaults": defaults} if defaults else {}
+        entry |= {"grants": grants} if grants else {}
+        if bound and bound.owned:
+            entry["installed"] = bound.owned(current, merged)
+        self.recorded["merges"][str(path)] = entry
+
+    def place_grants(
+        self, data: dict, path: Path, held: list[dict], wanted: list[Grant], *, file_created: bool
+    ) -> tuple[list[dict], list[Transfer]]:
+        """Retire recorded grants no longer wanted, then add each wanted element that is absent.
+
+        Args:
+            data: The parsed JSON object; changed in place.
+            path: The JSON file.
+            held: The grants the entry records for the file.
+            wanted: The grants the spec wants in it.
+            file_created: Whether this entry created the file.
+
+        Returns:
+            The grant records for the new entry, and the ownership retiring passes to other entries.
+
+        A container of a list with the wrong type raises ValueError from `grant_list`.
+        """
+        elements = list(dict.fromkeys((grant.keys, grant.value) for grant in wanted))
+        retired = [
+            self.retire(data, path, grant, file_created=file_created)
+            for grant in held
+            if (tuple(grant["keys"]), grant["value"]) not in elements
+        ]
+        placed = []
+        for keys, value in elements:
+            items, _ = grant_list(data, keys)
+            previous = next((grant for grant in held if same_grant(grant, keys, value)), None)
+            if items is not None and value in items:
+                placed.append(previous or grant_record(keys, value, added=False, created=0))
+            else:
+                placed.append(grant_record(keys, value, added=True, created=add_element(data, keys, value)))
+        return placed, [transfer for transfer in retired if transfer]
 
     def edits(self) -> None:
         """Plan every text edit; an unreadable file conflicts."""
@@ -592,37 +818,25 @@ class InstallPlanner(Planner):
                 continue
             if new != text:
                 self.change(WRITE, item.path, new, "edit")
-            self.record("edits", item.path, new, created=text is None)
-
-    def record(self, section: str, path: Path, text: str, *, created: bool, original: str | None = None) -> None:
-        """Record a merge or edit result; an earlier entry's `created` and `original` (including its absence) win.
-
-        Args:
-            section: "merges" or "edits".
-            path: The changed file.
-            text: The file's text after the change.
-            created: Whether the install creates the file.
-            original: The file's text before the first change, or None when not recorded.
-        """
-        previous = self.manifest.get(section, {}).get(str(path), {})
-        entry = {"sha": digest(text), "created": previous.get("created", created)}
-        original = previous.get("original") if previous else original
-        self.recorded[section][str(path)] = entry | ({"original": original} if original is not None else {})
+            self.recorded["edits"][str(item.path)] = {
+                "created": self.held("edits", item.path).get("created", text is None)
+            }
 
 
-def plan(spec: InstallSpec, manifest: dict, *, force: bool = False, extra: dict | None = None) -> Plan:
-    """Plan an install without writing anything.
+def plan(spec: InstallSpec, record: dict, key: tuple, *, force: bool = False, extra: dict | None = None) -> Plan:
+    """Plan an install of one record entry without writing anything.
 
     Args:
         spec: The spec to install.
-        manifest: The runtime's current manifest.
+        record: The installation record as loaded.
+        key: The entry's installation record key.
         force: Whether to replace user-edited files instead of reporting conflicts.
-        extra: Further manifest fields such as version and provenance.
+        extra: Further entry fields such as components or the kit version.
 
     Returns:
         The plan, with its conflicts left out of the changes.
     """
-    planner = InstallPlanner(spec, manifest, force=force)
+    planner = InstallPlanner(spec, record, key, force=force)
     planner.directories()
     planner.files()
     planner.stale_files()
@@ -631,202 +845,122 @@ def plan(spec: InstallSpec, manifest: dict, *, force: bool = False, extra: dict 
     return planner.finish(extra)
 
 
+UNKNOWN_REVERSAL = "the current adapter no longer knows how to remove its change; edit it by hand"
+
+
 class UninstallPlanner(Planner):
-    """Plan the reversal of a manifest."""
+    """Plan the reversal of a record entry."""
 
     def files(self) -> None:
-        """Plan removal of every recorded file; edited ones conflict unless forced."""
-        for name, recorded in self.manifest.get("files", {}).items():
+        """Plan removal of every recorded file another entry does not own; edited ones conflict unless forced."""
+        for name, recorded in self.entry.get("files", {}).items():
             path = Path(name)
+            if name in self.taken or self.kept_link(path, f"{SYMLINK} (rerun with --force to remove the link)"):
+                continue
             try:
-                current = read_text(path)
+                current = None if path.is_symlink() else read_text(path)
             except ValueError as exc:
                 self.conflict(path, str(exc), "files")
                 continue
-            if current is not None and digest(current) == recorded:
+            if path.is_symlink():
+                self.change(REMOVE, path, reason="file (forced, a symlink)")
+            elif current is not None and digest(current) == recorded:
                 self.change(REMOVE, path, reason="file", backup=False)
             elif current is not None and self.force:
                 self.change(REMOVE, path, reason="file (forced)")
             elif current is not None:
                 self.conflict(path, "edited since install; kept (rerun with --force to remove it)", "files")
 
-    def reverse[T: (JsonMerge, TextEdit)](
-        self, section: str, targets: dict[Path, T], restore: Callable[[T, Path, str, dict], str]
-    ) -> None:
-        """Plan the reversal of every recorded merge or edit in one section.
-
-        A recorded path the spec no longer describes conflicts. A file reversing leaves empty is
-        removed (with a backup) when the install created it, or when it is a merge target whose
-        recorded original was not empty: some runtimes reject an empty JSON object.
-
-        Args:
-            section: "merges" or "edits".
-            targets: The spec's merges or edits by path.
-            restore: Return a file's text with the change reversed, given the target, path,
-                current text and manifest entry; raises ValueError for an unusable file.
-        """
-        for name, entry in self.manifest.get(section, {}).items():
+    def merges(self) -> None:
+        """Plan the reversal of every recorded merge and grant; a file reversing empties is removed if created."""
+        items = {item.path: item for item in self.spec.json_merges}
+        for name, held in self.entry.get("merges", {}).items():
             path = Path(name)
-            if path not in targets:
-                self.conflict(
-                    path, "the current adapter no longer knows how to remove its change; edit it by hand", section
-                )
+            item = items.get(path)
+            if item is None and not held.get("grants"):
+                self.conflict(path, UNKNOWN_REVERSAL, "merges")
                 continue
             try:
                 text = read_text(path)
-                restored = None if text is None else restore(targets[path], path, text, entry)
+                current = parse_object(path, text)
+                bound = bound_merge(item, held, current) if item else None
+                restored, transfers = self.unmerged(bound, path, held, current)
             except ValueError as exc:
-                self.conflict(path, str(exc), section)
+                self.conflict(path, str(exc), "merges")
+                continue
+            if text is None:
+                continue
+            self.plan.transfers += transfers
+            if bound and bound.notes:
+                self.plan.notes.extend(Conflict(path, message) for message in bound.notes(current))
+            if not restored and held["created"]:
+                self.change(REMOVE, path, reason="merges")
+            elif restored != current:
+                self.change(WRITE, path, dump_object(restored), "merges")
+
+    def unmerged(self, bound: JsonMerge | None, path: Path, held: dict, current: dict) -> tuple[dict, list[Transfer]]:
+        """Reverse one file's merge, grants and added defaults.
+
+        Args:
+            bound: The merge bound to its recorded values, or None when only grants changed the file.
+            path: The JSON file.
+            held: The entry's record of the file.
+            current: The object on disk.
+
+        Returns:
+            The reversed object, and the ownership of granted elements passed to other entries.
+
+        A container of a granted list with the wrong type raises ValueError from `grant_list`.
+        """
+        restored = bound.unmerge(copy.deepcopy(current)) if bound else copy.deepcopy(current)
+        retired = [self.retire(restored, path, grant, file_created=held["created"]) for grant in held.get("grants", [])]
+        for key in held.get("defaults", []) if bound else []:
+            if key in bound.defaults and key in restored and restored[key] == bound.defaults[key]:
+                del restored[key]
+        return restored, [transfer for transfer in retired if transfer]
+
+    def edits(self) -> None:
+        """Plan the reversal of every recorded text edit; a file reversing empties is removed if created."""
+        items = {item.path: item for item in self.spec.text_edits}
+        for name, held in self.entry.get("edits", {}).items():
+            path = Path(name)
+            if path not in items:
+                self.conflict(path, UNKNOWN_REVERSAL, "edits")
+                continue
+            try:
+                text = read_text(path)
+                restored = None if text is None else items[path].revert(text)
+            except ValueError as exc:
+                self.conflict(path, str(exc), "edits")
                 continue
             if restored is None:
                 continue
-            merge = targets[path]
-            if section == "merges" and isinstance(merge, JsonMerge) and merge.notes:
-                self.plan.notes.extend(Conflict(path, message) for message in merge.notes(parse_object(path, text)))
-            emptied = restored.strip() in EMPTY_TEXTS
-            if emptied and (entry["created"] or (section == "merges" and restored != entry.get("original"))):
-                self.change(REMOVE, path, reason=section)
+            if not restored.strip() and held["created"]:
+                self.change(REMOVE, path, reason="edits")
             elif restored != text:
-                self.change(WRITE, path, restored, section)
+                self.change(WRITE, path, restored, "edits")
 
 
-def object_lists(data: dict, keys: tuple[str, ...], fields: tuple[str, ...]) -> dict:
-    """Validate nested native string lists without recreating missing containers.
-
-    Args:
-        data: Parsed native settings object.
-        keys: Object keys leading to the list container.
-        fields: Optional string-list fields within that object.
-
-    Returns:
-        The existing container, or an empty object when a container is absent.
-
-    Raises:
-        ValueError: A present container or string list has an invalid shape.
-    """
-    current = data
-    for key in keys:
-        if key not in current:
-            return {}
-        current = current[key]
-        if not isinstance(current, dict):
-            msg = f"{'.'.join(keys)} must be an object"
-            raise ValueError(msg)  # noqa: TRY004 - malformed native data is an installer conflict
-    for name in fields:
-        entries = current.get(name, [])
-        if not isinstance(entries, list) or any(not isinstance(item, str) for item in entries):
-            msg = f"{'.'.join((*keys, name))} must be a list of strings"
-            raise ValueError(msg)
-    return current
-
-
-def original_object(path: Path, original: object) -> dict | None:
-    """Parse a recorded original text.
-
-    Args:
-        path: The file, used in error messages.
-        original: The manifest's recorded original, if any.
-
-    Returns:
-        The parsed object, or None when nothing usable was recorded.
-    """
-    try:
-        return parse_object(path, original) if isinstance(original, str) else None
-    except ValueError:
-        return None
-
-
-def restore_empty_containers(original: dict, current: dict, restored: dict) -> dict:
-    """Recover original empty containers still present before unmerging.
-
-    Missing current keys remain deleted; nonempty original content is never reinstated.
-
-    Args:
-        original: The object before installation.
-        current: The object currently on disk.
-        restored: The current object after unmerging; not modified.
-
-    Returns:
-        The reversed object with original structure and user edits preserved.
-    """
-    result = copy.deepcopy(restored)
-    for key, value in original.items():
-        if key not in current:
-            continue
-        if key not in result and value in ({}, []):
-            result[key] = copy.deepcopy(value)
-        elif isinstance(value, dict) and isinstance(current[key], dict):
-            child = restore_empty_containers(value, current[key], result.get(key, {}))
-            if child or key in result:
-                result[key] = child
-    return result
-
-
-def unmerged(item: JsonMerge, path: Path, text: str, entry: dict) -> str:
-    """Reverse a JSON merge; the recorded original comes back byte-identical when it parses to the result.
-
-    Args:
-        item: The merge to reverse.
-        path: The merged file.
-        text: Its current text.
-        entry: Its manifest entry, possibly holding `original`.
-
-    Returns:
-        The current text when the merge is already absent, the original text when it matches,
-        and otherwise the reversed object serialized.
-    """
-    current = parse_object(path, text)
-    restored = item.unmerge(copy.deepcopy(current))
-    original = original_object(path, entry.get("original"))
-    if original is not None:
-        restored = restore_empty_containers(original, current, restored)
-    if original is not None or entry.get("created"):
-        for key, value in item.defaults.items():
-            if key in current and (key in (original or {}) or current[key] != value):
-                restored[key] = current[key]
-            elif key in restored and restored[key] == value:
-                del restored[key]
-    if restored == current:
-        return text
-    if original == restored:
-        return entry["original"]
-    return dump_object(restored)
-
-
-def reverted(item: TextEdit, _path: Path, text: str, _entry: dict) -> str:
-    """Reverse a text edit.
-
-    Args:
-        item: The edit to reverse.
-        _path: The edited file; unused.
-        text: Its current text.
-        _entry: Its manifest entry; unused.
-
-    Returns:
-        The text with the edit reverted.
-    """
-    return item.revert(text)
-
-
-def plan_uninstall(spec: InstallSpec, manifest: dict, *, force: bool = False) -> Plan:
-    """Reverse a manifest; conflicted entries stay in a residual manifest for a later --force.
+def plan_uninstall(spec: InstallSpec, record: dict, key: tuple, *, force: bool = False) -> Plan:
+    """Reverse a record entry; conflicted parts stay in a residual entry for a later --force.
 
     Args:
         spec: The spec as currently rendered, which knows how to reverse merges and edits.
-        manifest: The runtime's current manifest.
+        record: The installation record as loaded.
+        key: The entry's installation record key.
         force: Whether to remove user-edited files instead of reporting conflicts.
 
     Returns:
-        The plan; its manifest is None when nothing is left, and the recorded directories are pruned.
+        The plan; its entry is None when nothing is left, and the recorded directories are pruned.
     """
-    planner = UninstallPlanner(spec, manifest, force=force)
+    planner = UninstallPlanner(spec, record, key, force=force)
     planner.files()
-    planner.reverse("merges", {m.path: m for m in spec.json_merges}, unmerged)
-    planner.reverse("edits", {e.path: e for e in spec.text_edits}, reverted)
-    result = planner.finish({key: manifest[key] for key in ("version",) if key in manifest})
-    if not any(result.manifest[section] for section in SECTIONS):
-        result.manifest = None
-    result.prune = list(manifest.get("dirs", []))
+    planner.merges()
+    planner.edits()
+    result = planner.finish(None)
+    if not any(result.entry[section] for section in SECTIONS):
+        result.entry = None
+    result.prune = list(planner.entry.get("dirs", []))
     return result
 
 
@@ -882,21 +1016,23 @@ def missing_parents(path: Path) -> list[str]:
     return missing
 
 
-def replace_text(path: Path, text: str) -> None:
+def replace_text(path: Path, text: str, *, through_link: bool = True) -> None:
     """Write beside the file and rename over it: a hook importing it mid-install never reads a partial file.
 
-    A symlinked file is replaced at its target so the link survives; an existing file keeps its mode.
+    An existing file keeps its mode.
 
     Args:
         path: The file to write.
         text: Its complete new text.
+        through_link: Whether a symlink is replaced at its target, so the link survives, rather than
+            replaced itself by a regular file.
     """
-    target = path.resolve() if path.is_symlink() else path
+    target = path.resolve() if through_link and path.is_symlink() else path
     temporary = target.with_name(f".{target.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
     try:
         with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), "w", newline="") as handle:
             handle.write(text)
-        if target.exists():
+        if target.exists() and not target.is_symlink():
             temporary.chmod(target.stat().st_mode & 0o7777)
         temporary.replace(target)
     finally:
@@ -918,7 +1054,7 @@ def apply_change(change: Change, backup: Backup) -> list[str]:
     if change.kind == WRITE:
         created = missing_parents(change.path)
         change.path.parent.mkdir(parents=True, exist_ok=True)
-        replace_text(change.path, change.text)
+        replace_text(change.path, change.text, through_link=change.through_link)
         return created
     if change.kind == MKDIR:
         change.path.mkdir(parents=True, exist_ok=True)
@@ -942,77 +1078,190 @@ def prune_dirs(dirs: list[str]) -> None:
             continue
 
 
-def record_manifest(plan: Plan, manifest_file: Path, created: list[str]) -> None:
-    """Write the plan's manifest with every created directory, or delete it when the plan has none.
+def claimed_merge(held: dict, new: dict) -> dict:
+    """Combine a recorded merge with the planned one for the claim made before applying.
+
+    The recorded `created` and `installed` win, so an interruption never forgets the true origin;
+    grants and defaults the plan adds are claimed, as is an element the plan re-adds. Newly
+    planned `installed` values are added to `pending`, so the values on disk are owned whether
+    or not the write happened (`bound_merge` picks the matching set).
 
     Args:
-        plan: The applied plan.
-        manifest_file: The runtime's manifest file.
-        created: Directories the applied changes created.
+        held: The merge as recorded.
+        new: The merge as planned.
+
+    Returns:
+        The merge to record until the final write.
     """
-    if plan.manifest is None:
-        manifest_file.unlink(missing_ok=True)
-        return
-    manifest = dict(plan.manifest)
-    manifest["dirs"] = sorted(set(manifest["dirs"]) | set(created) | set(missing_parents(manifest_file)))
-    if read_json(manifest_file) != manifest:
-        write_json(manifest_file, manifest)
+    grants = {(tuple(grant["keys"]), grant["value"]): grant for grant in held.get("grants", [])}
+    for grant in new.get("grants", []):
+        element = (tuple(grant["keys"]), grant["value"])
+        if element not in grants or (grant["added"] and not grants[element]["added"]):
+            grants[element] = grant
+    defaults = sorted(set(held.get("defaults", [])) | set(new.get("defaults", [])))
+    claim = {**new, **held}
+    pending = held.get(PENDING, [])
+    if "installed" in new and new["installed"] not in [held.get("installed"), *pending]:
+        claim[PENDING] = [*pending, new["installed"]]
+    claim |= {"grants": list(grants.values())} if grants else {}
+    claim |= {"defaults": defaults} if defaults else {}
+    return claim
 
 
-def claim_before_applying(plan: Plan, manifest_file: Path) -> list[str]:
-    """Record ownership of newly merged or edited files before any change is applied.
+def claim(plan: Plan, home: Path) -> None:
+    """Record ownership of new merges, grants, edits and parent directories before any change is applied.
 
-    A merge or edit alters a file the user owns. If the apply stops before the final manifest is
-    written, a change nobody recorded can never be reversed, and a retry would take it for the
-    user's own. A path the manifest already holds keeps its record, gaining only keys it lacks (such
-    as a grant a disabled install had retired); the final write replaces the record.
+    A merge, grant or edit alters a file the user owns. If the apply stops before the final entry
+    is written, a change nobody recorded can never be reversed, and a retry would take it for the
+    user's own. Owned files that do not exist yet are claimed too; a replaced owned file keeps its
+    old digest until the final write, so an interrupted update reads as edited until install reruns.
+    What the entry already records keeps its record; the final write replaces it.
 
     Args:
         plan: The plan about to be applied.
-        manifest_file: The runtime's manifest file.
-
-    Returns:
-        The directories this write created for the manifest, to be recorded with the final manifest.
+        home: The user home holding the installation record.
     """
-    if plan.manifest is None:
-        return []
-    previous = read_manifest(manifest_file)
-    claimed: dict[str, dict] = {}
+    if plan.entry is None:
+        return
+    record = installation.load(home)
+    held = installation.find(record, plan.key)
+    claimed = copy.deepcopy(held) if held else {**plan.entry, **{section: {} for section in SECTIONS}, "dirs": []}
     for section in ("merges", "edits"):
-        held = previous.get(section, {})
-        entries = {}
-        for path, entry in plan.manifest.get(section, {}).items():
-            added = {key: value for key, value in entry.items() if key not in held.get(path, {})}
-            if added:
-                entries[path] = {**held.get(path, {}), **added}
-        claimed[section] = entries
-    if not any(claimed.values()):
-        return []
-    parents = missing_parents(manifest_file)
-    pending = {**previous, "runtime": plan.runtime, "dirs": sorted(set(previous.get("dirs", [])) | set(parents))}
-    for section, entries in claimed.items():
-        pending[section] = {**previous.get(section, {}), **entries}
-    write_json(manifest_file, pending)
-    return parents
+        for path, new in plan.entry[section].items():
+            old = claimed[section].get(path)
+            if old is None:
+                claimed[section][path] = new
+            elif section == "merges":
+                claimed[section][path] = claimed_merge(old, new)
+    for path, sha in plan.entry["files"].items():
+        if path not in claimed["files"] and not Path(path).exists():
+            claimed["files"][path] = sha
+    parents = {parent for change in plan.changes if change.kind == WRITE for parent in missing_parents(change.path)}
+    claimed["dirs"] = sorted(set(claimed["dirs"]) | parents)
+    if claimed != held:
+        installation.put(record, plan.key, claimed)
+        installation.save(home, record)
 
 
-def apply(plan: Plan, manifest_file: Path, backup_directory: Path) -> None:
-    """Apply a plan (never call this for dry runs); conflicts were already left out of it.
+def receive(entry: dict | None, transfer: Transfer) -> None:
+    """Make an entry the owner of a list element another entry added, and of the file's creation.
 
-    New merge and edit ownership is recorded before the first change, so an interrupted apply
-    leaves every change it made revocable.
+    Args:
+        entry: The receiving entry, changed in place; None when it is gone.
+        transfer: The ownership passed.
+    """
+    merge = (entry or {}).get("merges", {}).get(transfer.path)
+    if merge is None:
+        return
+    merge["created"] = merge["created"] or transfer.file_created
+    for grant in merge.get("grants", []):
+        if same_grant(grant, transfer.keys, transfer.value):
+            grant["created"] = max(grant["created"], transfer.created) if grant["added"] else transfer.created
+            grant["added"] = True
+
+
+def record_entry(plan: Plan, home: Path, created: list[str]) -> None:
+    """Write the plan's entry with every created directory, or drop it, and pass on grant ownership.
+
+    Args:
+        plan: The applied plan.
+        home: The user home holding the installation record.
+        created: Directories the applied changes created.
+    """
+    record = installation.load(home)
+    entry = None
+    if plan.entry is not None:
+        entry = {**plan.entry, "dirs": sorted(set(plan.entry["dirs"]) | set(created))}
+    if installation.find(record, plan.key) == entry and not plan.transfers:
+        return
+    for transfer in plan.transfers:
+        receive(installation.find(record, transfer.key), transfer)
+    installation.put(record, plan.key, entry)
+    installation.save(home, record)
+
+
+def apply(plan: Plan, home: Path, backup_directory: Path) -> None:
+    """Apply a plan and record its entry (never call this for dry runs); conflicts were already left out of it.
+
+    New merge, grant and edit ownership is recorded before the first change, so an interrupted
+    apply leaves every change it made revocable. The caller holds the home's directory lock.
 
     Args:
         plan: The plan.
-        manifest_file: The runtime's manifest file.
+        home: The user home holding the installation record.
         backup_directory: Where replaced and removed paths are backed up.
+
+    An unreadable installation record raises `installation.RecordError` before anything changes.
     """
     backup = Backup(backup_directory, plan.runtime)
-    created = claim_before_applying(plan, manifest_file)
+    claim(plan, home)
+    created: list[str] = []
     for change in plan.changes:
         created += apply_change(change, backup)
-    record_manifest(plan, manifest_file, created)
+    record_entry(plan, home, created)
     prune_dirs(plan.prune)
+
+
+INSTALL, UNINSTALL = "install", "uninstall"
+
+
+def helper_key(name: str, runtime: str, profile: Path, workspace: Path | None = None) -> tuple:
+    """Identify a plugin helper's installation record entry.
+
+    Args:
+        name: The helper name.
+        runtime: The runtime the helper changes.
+        profile: The resolved runtime profile directory.
+        workspace: The resolved workspace for a per-workspace helper, or None.
+
+    Returns:
+        The key from `installation.entry_key`.
+    """
+    identity = {"name": name, "runtime": runtime, "profile": str(profile)}
+    return installation.entry_key(installation.HELPERS, {**identity, "workspace": workspace and str(workspace)})
+
+
+def helper_plan(command: str, spec: InstallSpec, record: dict, key: tuple, *, force: bool = False) -> Plan:
+    """Plan a helper's install or uninstall against its record entry without writing anything.
+
+    Args:
+        command: INSTALL or UNINSTALL.
+        spec: The helper's spec.
+        record: The installation record as loaded.
+        key: The helper's record key from `helper_key`.
+        force: Whether to replace or remove user-edited files instead of reporting conflicts.
+
+    Returns:
+        The plan.
+    """
+    if command == INSTALL:
+        return plan(spec, record, key, force=force)
+    return plan_uninstall(spec, record, key, force=force)
+
+
+def run_helper(home: Path, build: Callable[[dict], Plan], *, dry_run: bool) -> tuple[Plan, dict]:
+    """Plan a plugin helper's change from the record and apply it unless this is a dry run.
+
+    The record is read strictly: an unreadable or invalid record raises `installation.RecordError`
+    before anything is planned or written. A real run holds the home's directory lock from reading
+    the record until the plan is applied; a dry run takes no lock and writes nothing.
+
+    Args:
+        home: The user home holding the installation record.
+        build: Builds the plan from the record as loaded.
+        dry_run: Whether to only plan.
+
+    Returns:
+        The plan and the record as loaded before applying it.
+    """
+    if not dry_run:
+        home.mkdir(parents=True, exist_ok=True)
+    with contextlib.nullcontext() if dry_run else directory_lock(home):
+        record = installation.load(home)
+        result = build(record)
+        if not dry_run:
+            apply(result, home, backup_dir(home))
+    return result, record
 
 
 def describe(plan: Plan, *, dry_run: bool) -> list[str]:
@@ -1036,18 +1285,24 @@ def describe(plan: Plan, *, dry_run: bool) -> list[str]:
     return (lines or [f"{prefix} up to date"]) + [f"{prefix} note: {n.path}: {n.message}" for n in plan.notes]
 
 
-def file_problems(spec: InstallSpec, manifest: dict) -> list[str]:
-    """Report owned files that are missing, differ from the rendering or are no longer part of the install.
+def file_problems(spec: InstallSpec, entry: dict, taken: set[str]) -> list[str]:
+    """Report owned files that are missing, symlinks, differ from the rendering or are no longer part of the install.
 
     Args:
         spec: The spec as currently rendered.
-        manifest: The runtime's manifest.
+        entry: The install's record entry.
+        taken: Files another entry owns; they are that entry's to check.
 
     Returns:
         One message per problem.
     """
     problems = []
     for path, text in spec.files.items():
+        if str(path) in taken:
+            continue
+        if path.is_symlink():
+            problems.append(f"{path} is a symlink, not an owned file")
+            continue
         try:
             current = read_text(path)
         except ValueError as exc:
@@ -1059,17 +1314,18 @@ def file_problems(spec: InstallSpec, manifest: dict) -> list[str]:
             problems.append(f"{path} differs from the rendered file")
     problems += [
         f"{name} is no longer part of the install"
-        for name in manifest.get("files", {})
+        for name in entry.get("files", {})
         if Path(name) not in spec.files and Path(name).exists()
     ]
     return problems
 
 
-def change_problems(spec: InstallSpec) -> list[str]:
-    """Report merges and edits that are not in place.
+def change_problems(spec: InstallSpec, entry: dict) -> list[str]:
+    """Report merges, grants and edits that are not in place.
 
     Args:
         spec: The spec as currently rendered.
+        entry: The install's record entry, holding the values merges are bound to.
 
     Returns:
         One message per problem, including unreadable files.
@@ -1078,21 +1334,30 @@ def change_problems(spec: InstallSpec) -> list[str]:
     for item in spec.json_merges:
         try:
             current = parse_object(item.path, read_text(item.path))
-            present = item.merge(copy.deepcopy(current)) == current
+            bound = bound_merge(item, entry.get("merges", {}).get(str(item.path), {}), current)
+            present = bound.merge(copy.deepcopy(current)) == current
         except ValueError as exc:
             problems.append(str(exc))
             continue
         if not present:
             problems.append(f"{item.path} lacks the context-guard settings")
-    for item in spec.text_edits:
+    for grant in spec.grants:
         try:
-            text = read_text(item.path) or ""
-            present = item.apply(text) == text
+            items, _ = grant_list(parse_object(grant.path, read_text(grant.path)), grant.keys)
+        except ValueError as exc:
+            problems.append(str(exc))
+            continue
+        if items is None or grant.value not in items:
+            problems.append(f"{grant.path} lacks {grant.value} in {'.'.join(grant.keys)}")
+    for edit in spec.text_edits:
+        try:
+            text = read_text(edit.path) or ""
+            present = edit.apply(text) == text
         except ValueError as exc:
             problems.append(str(exc))
             continue
         if not present:
-            problems.append(f"{item.path} lacks the context-guard edit")
+            problems.append(f"{edit.path} lacks the context-guard edit")
     return problems
 
 
@@ -1122,19 +1387,26 @@ def hook_problems(spec: InstallSpec, kit: Path, python: Path) -> list[str]:
     return problems
 
 
-def doctor(spec: InstallSpec, manifest: dict, kit: Path, python: Path) -> list[str]:
+def doctor(spec: InstallSpec, record: dict, key: tuple, kit: Path, python: Path) -> list[str]:
     """Re-render the spec and report drift between it and the installed home.
 
     Args:
         spec: The spec as currently rendered.
-        manifest: The runtime's manifest.
+        record: The installation record.
+        key: The install's record key.
         kit: The kit directory.
         python: The kit python.
 
     Returns:
-        One message per problem; ["not installed"] without a manifest.
+        One message per problem; ["not installed"] when the record has no such entry.
     """
-    if not manifest:
+    entry = installation.find(record, key)
+    if not entry:
         return ["not installed"]
     missing = [f"missing directory {path}" for path in spec.directories if not path.is_dir()]
-    return file_problems(spec, manifest) + change_problems(spec) + hook_problems(spec, kit, python) + missing
+    return (
+        file_problems(spec, entry, owned_elsewhere(record, key))
+        + change_problems(spec, entry)
+        + hook_problems(spec, kit, python)
+        + missing
+    )

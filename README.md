@@ -37,7 +37,8 @@ uv run --python 3.14 python cli.py uninstall --runtime all
 ```
 
 Options: `--runtime` (repeatable; `cursor`, `codex`, `genie`, `claude`, `copilot` or `all`), `--home DIR` (install into
-another home, for testing), `--dry-run`, `--force` (replace conflicting kit files, keeping
+another home, for testing), `--component orchestration` (install and uninstall; the only component
+and the default), `--dry-run`, `--force` (replace conflicting kit files, keeping
 backups), `--set section.key=value` (write the user config; the key must exist in
 `content/defaults.json` or an adapter `config.json`).
 Exit codes: 0 ok, 1 conflicts, doctor problems or (doctor) nothing installed, 2 the command could not run.
@@ -45,8 +46,10 @@ Exit codes: 0 ok, 1 conflicts, doctor problems or (doctor) nothing installed, 2 
 Claude Code uses `CLAUDE_CONFIG_DIR` (default `~/.claude`), Codex uses `CODEX_HOME`
 (default `~/.codex`), Genie uses `GENIE_HOME` (default `~/.genie`), and Copilot uses
 `COPILOT_HOME` (default `~/.copilot`). Set the same variable
-when installing, updating, checking or uninstalling a profile. Each profile has its own
-install record; handoffs and the kit remain shared under `~/.context-guard`.
+when installing, checking or uninstalling a profile. `~/.context-guard/installation.json` records
+each installed profile as its own target; handoffs and the kit remain shared under
+`~/.context-guard`, and the kit stays while any target is installed. Updating covers every recorded
+profile at once.
 
 ```sh
 CLAUDE_CONFIG_DIR="$HOME/.claude_personal" uv run --python 3.14 python cli.py install --runtime claude
@@ -81,9 +84,10 @@ For a script install from GitHub, check for a published release with
 `~/.context-guard/kit/.venv/bin/python ~/.context-guard/kit/cli.py update`. Add
 `--apply` to install it. See [script release updates](docs/distribution.md#updating-script-installs-from-a-published-release).
 
-For updates from a local checkout, rerun `install` from that checkout. The session-start
-notice and `status`/`doctor` report when the checkout has a newer commit. Set
-`--set kit_check.auto_update=true` to reinstall from that checkout in the background.
+For updates from a local checkout, run `<checkout>/cli.py update --apply` with the kit's Python,
+where `<checkout>` is the checkout the kit was installed from; it reinstalls every recorded runtime and profile. The
+session-start notice and `status`/`doctor` report when the checkout has a newer commit and print
+that command. Set `--set kit_check.auto_update=true` to run it in the background.
 See the Kit section of [docs/architecture.md](docs/architecture.md#install-engine).
 
 ### Plugins from GitHub Releases

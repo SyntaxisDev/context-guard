@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 
 from adapters.claude import hooks, mapping
-from core import install, render
-from core.install_spec import InstallSpec, JsonMerge
+from core import install, installation, render
+from core.install_spec import Grant, InstallSpec
 
 
 def frontmatter(text: str) -> dict[str, str]:
@@ -32,12 +32,34 @@ class MappingTestCase(unittest.TestCase):
         self.kit = self.home / ".context-guard" / "kit"
         self.python = self.kit / ".venv" / "bin" / "python"
         self.config = hooks.load_config(self.home, environ={})
+        self.profile = self.home / ".claude"
+        self.key = installation.entry_key(installation.TARGETS, {"runtime": "claude", "profile": str(self.profile)})
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
     def spec(self) -> InstallSpec:
-        return mapping.install_spec(self.home, self.kit, self.python, self.config, environ={})
+        return mapping.install_spec(self.home, self.kit, self.python, self.config, self.profile)
+
+    def install(self, spec: InstallSpec) -> install.Plan:
+        """Plan and apply an install of the spec as the Claude target; return the plan.
+
+        Returns:
+            The install plan.
+        """
+        plan = install.plan(spec, installation.load(self.home), self.key, extra={"components": ["orchestration"]})
+        install.apply(plan, self.home, self.home / "backups")
+        return plan
+
+    def uninstall(self, spec: InstallSpec) -> install.Plan:
+        """Plan and apply the reversal of the Claude target; return the plan.
+
+        Returns:
+            The install plan.
+        """
+        plan = install.plan_uninstall(spec, installation.load(self.home), self.key)
+        install.apply(plan, self.home, self.home / "backups")
+        return plan
 
 
 class RenderedFileTests(MappingTestCase):
@@ -115,8 +137,7 @@ class SettingsMergeTests(MappingTestCase):
         self.assertEqual(merge.path, self.home / ".claude" / "settings.json")
         merged = merge.merge(original)
         self.assertEqual(original, self.settings())
-        rule = f"Edit(/{self.home}/.context-guard/handoffs/**)"
-        self.assertEqual((merged["model"], merged["permissions"]), ("opus", {"allow": ["Bash(ls)", rule]}))
+        self.assertEqual((merged["model"], merged["permissions"]), ("opus", {"allow": ["Bash(ls)"]}))
         self.assertEqual(merged["hooks"]["Notification"], original["hooks"]["Notification"])
         self.assertEqual(merged["hooks"]["PostToolUse"][0], original["hooks"]["PostToolUse"][0])
         self.assertEqual(merged["hooks"]["Stop"][0]["hooks"], [{"type": "command", "command": "notify"}])
@@ -142,95 +163,40 @@ class SettingsMergeTests(MappingTestCase):
         settings.parent.mkdir(parents=True)
         original = json.dumps({"hooks": {"Stop": {}}})
         settings.write_text(original)
-        plan = install.plan(spec, {})
+        plan = self.install(spec)
         self.assertEqual([conflict.path for conflict in plan.conflicts], [settings])
         self.assertNotIn(settings, [change.path for change in plan.changes])
-        install.apply(plan, install.manifest_path(self.home, mapping.RUNTIME), self.home / "backups")
         self.assertEqual(settings.read_text(), original)
-        manifest = install.read_manifest(install.manifest_path(self.home, mapping.RUNTIME))
-        problems = install.doctor(spec, manifest, self.kit, self.python)
-        self.assertEqual(
-            [problem for problem in problems if "settings.json" in problem],
-            ["settings.json: hooks must map event names to lists"],
-        )
+        problems = install.doctor(spec, installation.load(self.home), self.key, self.kit, self.python)
+        self.assertIn("settings.json: hooks must map event names to lists", problems)
 
 
 class HandoffAccessTests(MappingTestCase):
-    """The settings.json allow rule for the handoff directory, added and removed exactly."""
+    """The settings.json allow rule for the handoff directory is declared as a grant in the profile."""
 
     def setUp(self) -> None:
         super().setUp()
         self.rule = f"Edit(/{self.home}/.context-guard/handoffs/**)"
 
-    def merge(self, *, enabled: bool = True) -> JsonMerge:
-        self.config["handoff_access"]["enabled"] = enabled
-        return self.spec().json_merges[0]
-
-    def test_rule_is_added_with_the_containers_it_needs_and_removed_with_them(self) -> None:
-        merge = self.merge()
-        for original in ({}, {"permissions": {"deny": ["Bash(rm:*)"]}}, {"permissions": {"allow": ["Bash(ls)"]}}):
-            with self.subTest(original=original):
-                merged = merge.merge(json.loads(json.dumps(original)))
-                self.assertEqual(merged["permissions"]["allow"][-1], self.rule)
-                self.assertEqual(merge.merge(json.loads(json.dumps(merged))), merged)
-                self.assertEqual(merge.unmerge(merged), original)
-
-    def test_foreign_permission_shapes_are_left_alone(self) -> None:
-        merge = self.merge()
-        for original in ({"permissions": "ask"}, {"permissions": {"allow": "Bash(ls)"}}):
-            with self.subTest(original=original):
-                merged = merge.merge(json.loads(json.dumps(original)))
-                self.assertEqual(merged["permissions"], original["permissions"])
-
-    def test_disabled_setting_adds_nothing_and_withdraws_an_installed_rule(self) -> None:
-        merge = self.merge(enabled=False)
-        self.assertNotIn("permissions", merge.merge({}))
+    def test_enabled_access_grants_the_rule_in_the_profile_allow_list(self) -> None:
         self.assertEqual(
-            merge.merge({"permissions": {"allow": ["Bash(ls)", self.rule]}})["permissions"]["allow"], ["Bash(ls)"]
+            self.spec().grants, [Grant(self.profile / "settings.json", ("permissions", "allow"), self.rule)]
         )
 
-    def test_install_and_uninstall_restore_hand_formatted_settings_byte_identical(self) -> None:
-        settings = self.home / ".claude" / "settings.json"
+    def test_disabled_access_declares_no_grant(self) -> None:
+        self.config["handoff_access"]["enabled"] = False
+        self.assertEqual(self.spec().grants, [])
+
+    def test_install_adds_the_rule_and_uninstall_restores_the_user_settings(self) -> None:
+        settings = self.profile / "settings.json"
         settings.parent.mkdir(parents=True)
-        original = '{\n    "permissions": {"allow": ["Bash(ls)"]}\n}'
-        settings.write_text(original)
-        spec, manifest_path = self.spec(), install.manifest_path(self.home, mapping.RUNTIME)
-        install.apply(install.plan(spec, {}), manifest_path, self.home / "backups")
+        original = {"permissions": {"allow": ["Bash(ls)"]}, "theme": "dark"}
+        settings.write_text(json.dumps(original))
+        spec = self.spec()
+        self.install(spec)
         self.assertEqual(json.loads(settings.read_text())["permissions"]["allow"], ["Bash(ls)", self.rule])
-        install.apply(
-            install.plan_uninstall(spec, install.read_manifest(manifest_path)), manifest_path, self.home / "b"
-        )
-        self.assertEqual(settings.read_text(), original)
-
-    def test_malformed_permission_uninstall_preserves_ownership_for_retry(self) -> None:
-        path = self.home / ".claude/settings.json"
-        path.parent.mkdir(parents=True)
-        manifest_path = install.manifest_path(self.home, mapping.RUNTIME)
-        for malformed in (
-            {"permissions": None},
-            {"permissions": []},
-            {"permissions": {"allow": "broken"}},
-            {"permissions": {"allow": [1]}},
-            {"permissions": {"deny": "broken"}},
-        ):
-            with self.subTest(malformed=malformed):
-                path.write_text("{}")
-                spec = self.spec()
-                install.apply(install.plan(spec, {}), manifest_path, self.home / "backups")
-                path.write_text(json.dumps(malformed))
-                original = path.read_bytes()
-                plan = install.plan_uninstall(spec, install.read_manifest(manifest_path))
-                self.assertTrue(any(conflict.path == path for conflict in plan.conflicts))
-                install.apply(plan, manifest_path, self.home / "backups")
-                self.assertEqual(path.read_bytes(), original)
-                self.assertIn(str(path), install.read_manifest(manifest_path)["merges"])
-                path.write_text(json.dumps({"permissions": {"allow": [self.rule]}}))
-                install.apply(
-                    install.plan_uninstall(spec, install.read_manifest(manifest_path)),
-                    manifest_path,
-                    self.home / "backups",
-                )
-                self.assertFalse(manifest_path.exists())
+        self.uninstall(spec)
+        self.assertEqual(json.loads(settings.read_text()), original)
 
 
 OLD_RUNNER = """---
@@ -244,25 +210,23 @@ You run commands and report results. You don't change code to make things pass.
 OWN_REVIEWER = "---\nname: reviewer\nmodel: opus\n---\n\nReview like I do.\n"
 
 
-class StaleKitOutputTests(MappingTestCase):
-    """Install replaces outdated kit agents and treats unknown agents as conflicts."""
+class UnrecordedAgentTests(MappingTestCase):
+    """Install adopts an unrecorded agent identical to the rendering and keeps any other as a conflict."""
 
-    def test_old_kit_agents_are_replaced_and_unknown_agents_stay_conflicts(self) -> None:
-        agents = self.home / ".claude" / "agents"
+    def test_an_outdated_or_foreign_unrecorded_agent_is_a_conflict(self) -> None:
+        agents = self.profile / "agents"
         agents.mkdir(parents=True)
         (agents / "runner.md").write_text(OLD_RUNNER)
         (agents / "reviewer.md").write_text(OWN_REVIEWER)
-        plan = install.plan(self.spec(), {})
-        self.assertEqual([c.path for c in plan.changes if c.reason == install.STALE_KIT], [agents / "runner.md"])
-        self.assertEqual([c.path for c in plan.conflicts], [agents / "reviewer.md"])
+        plan = install.plan(self.spec(), installation.empty(), self.key, extra={"components": ["orchestration"]})
+        self.assertEqual(sorted(c.path for c in plan.conflicts), [agents / "reviewer.md", agents / "runner.md"])
 
     def test_an_installed_agent_the_user_edited_stays_a_conflict(self) -> None:
         spec = self.spec()
-        manifest_path = install.manifest_path(self.home, mapping.RUNTIME)
-        install.apply(install.plan(spec, {}), manifest_path, self.home / "backups")
-        scout = self.home / ".claude" / "agents" / "scout.md"
+        self.install(spec)
+        scout = self.profile / "agents" / "scout.md"
         scout.write_text(scout.read_text().replace("\nmodel: ", "\nmodel: opus # ", 1))
-        plan = install.plan(spec, install.read_manifest(manifest_path))
+        plan = install.plan(spec, installation.load(self.home), self.key, extra={"components": ["orchestration"]})
         self.assertNotIn(scout, [change.path for change in plan.changes])
         self.assertEqual([conflict.path for conflict in plan.conflicts], [scout])
 

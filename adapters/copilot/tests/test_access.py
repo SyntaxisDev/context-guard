@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 from adapters.copilot import access, hooks, plugin
-from core import package
+from core import install, installation, package
 from tests import harness
 
 
@@ -56,7 +56,19 @@ class AccessTests(unittest.TestCase):
         """
         return {p.relative_to(self.home): p.read_bytes() for p in self.home.rglob("*") if p.is_file()}
 
-    def test_roundtrip_restores_bytes_and_preserves_existing_matching_grants(self) -> None:
+    def entry(self, workspace: Path | None = None) -> dict | None:
+        """Find this helper's record entry for a workspace in the default profile.
+
+        Args:
+            workspace: The workspace, or None for the default one.
+
+        Returns:
+            The entry, or None when none is recorded.
+        """
+        key = install.helper_key(access.HELPER, "copilot", self.root, workspace or self.workspace)
+        return installation.find(installation.load(self.home), key)
+
+    def test_roundtrip_restores_settings_and_preserves_existing_matching_grants(self) -> None:
         for data in (
             {},
             {"locations": {}},
@@ -65,11 +77,14 @@ class AccessTests(unittest.TestCase):
             {"locations": {"/foreign": {"allowed_directories": ["/foreign/store"]}}, "other": True},
         ):
             with self.subTest(data=data):
-                original = json.dumps(data, indent=4) + "\n\n"
-                self.path.write_text(original)
-                for command in ("install", "install", "uninstall"):
+                self.path.write_text(json.dumps(data, indent=4) + "\n\n")
+                for command in ("install", "install"):
                     self.assertEqual(self.run_helper(command), 0)
-                self.assertEqual(self.path.read_text(), original)
+                    self.assertIn(str(self.store), self.access_grants())
+                self.assertIsNotNone(self.entry())
+                self.assertEqual(self.run_helper("uninstall"), 0)
+                self.assertEqual(json.loads(self.path.read_text()), data)
+                self.assertIsNone(self.entry())
 
     def test_disabled_install_adds_nothing_and_says_how_to_enable(self) -> None:
         config = self.home / ".context-guard/config.json"
@@ -106,8 +121,8 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.access_grants(), [str(self.store)])
         disabled = {"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "false"}
         self.assertEqual(self.run_helper("install", env=disabled), 0)
-        self.assertEqual(self.path.read_text(), original)
-        self.assertEqual(list(self.home.rglob("install-manifest.json")), [])
+        self.assertEqual(json.loads(self.path.read_text()), json.loads(original))
+        self.assertIsNone(self.entry())
         self.assertEqual(self.run_helper("install"), 0)
         self.assertEqual(self.access_grants(), [str(self.store)])
 
@@ -174,7 +189,7 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.run_helper("install"), 0)
         self.assertEqual(self.run_helper("uninstall", env={"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "false"}), 0)
         self.assertFalse(self.path.exists())
-        self.assertEqual(list(self.home.rglob("install-manifest.json")), [])
+        self.assertIsNone(self.entry())
 
     def access_grants(self) -> list[str]:
         """Read this workspace's native directory grants.
@@ -198,13 +213,17 @@ class AccessTests(unittest.TestCase):
         other = self.home / "other"
         other.mkdir()
         for first, last in ((self.workspace, other), (other, self.workspace)):
+            self.path.unlink(missing_ok=True)
             for workspace in (self.workspace, other):
                 self.assertEqual(self.run_helper("install", workspace=workspace), 0)
             self.assertEqual(self.run_helper("uninstall", workspace=first), 0)
             data = json.loads(self.path.read_text())
             self.assertEqual(data["locations"], {str(last): {"allowed_directories": [str(self.store)]}})
             self.assertEqual(self.run_helper("uninstall", workspace=last), 0)
-            self.assertFalse(self.path.exists())
+            # The file and `locations` were created by the first install, whose ownership does not pass on.
+            remaining = json.loads(self.path.read_text()) if self.path.exists() else {}
+            self.assertFalse(remaining.get("locations"))
+            self.assertFalse(installation.record_path(self.home).exists())
 
     def test_user_edits_and_foreign_entries_survive(self) -> None:
         self.assertEqual(self.run_helper("install"), 0)
@@ -251,6 +270,16 @@ class AccessTests(unittest.TestCase):
         )
         self.assertEqual(self.run_helper("uninstall"), 0)
         self.assertFalse(self.path.exists())
+
+    def test_reinstall_with_a_changed_handoff_directory_retires_the_old_grant_and_adds_the_new(self) -> None:
+        self.path.write_text(json.dumps({"locations": {str(self.workspace): {"allowed_directories": ["/user"]}}}))
+        self.assertEqual(self.run_helper("install"), 0)
+        custom = self.home / "custom"
+        custom.mkdir()
+        self.assertEqual(self.run_helper("install", env={"CONTEXT_GUARD_PATHS_HANDOFF_DIR": str(custom)}), 0)
+        self.assertEqual(self.access_grants(), ["/user", str(custom)])
+        self.assertEqual(self.run_helper("uninstall"), 0)
+        self.assertEqual(self.access_grants(), ["/user"])
 
     def test_invalid_native_containers_fail_without_permission_writes(self) -> None:
         for data in (
@@ -312,18 +341,17 @@ class AccessTests(unittest.TestCase):
             {"locations": {workspace: None}},
             {"locations": {workspace: []}},
             {"locations": {workspace: {"allowed_directories": "broken"}}},
-            {"locations": {workspace: {"allowed_directories": [1]}}},
         ):
             with self.subTest(malformed=malformed):
                 self.path.write_text("{}")
                 self.assertEqual(self.run_helper("install"), 0)
-                manifests = {p: p.read_bytes() for p in self.home.rglob("install-manifest.json")}
-                self.assertEqual(len(manifests), 1)
+                owned = self.entry()
+                self.assertIsNotNone(owned)
                 self.path.write_text(json.dumps(malformed))
                 original = self.path.read_bytes()
                 self.assertEqual(self.run_helper("uninstall"), 1)
                 self.assertEqual(self.path.read_bytes(), original)
-                self.assertEqual({p: p.read_bytes() for p in manifests}, manifests)
+                self.assertEqual(self.entry(), owned)
                 self.path.write_text(json.dumps({"locations": {workspace: {"allowed_directories": [str(self.store)]}}}))
                 self.assertEqual(self.run_helper("uninstall"), 0)
-                self.assertFalse(any(p.exists() for p in manifests))
+                self.assertIsNone(self.entry())

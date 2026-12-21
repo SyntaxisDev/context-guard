@@ -37,6 +37,11 @@ class PluginSpecTests(unittest.TestCase):
             text = self.rendered[f"agents/{agent.name}.agent.md"]
             self.assertIn(f'model: "{self.config["tiers"][agent.tier]["model"]}"', text)
 
+    def test_plugin_agents_keep_bare_names_that_copilot_namespaces(self) -> None:
+        agents = sorted(path for path in self.rendered if path.startswith("agents/"))
+        self.assertEqual(agents, sorted(f"agents/{name}.agent.md" for name in render.load_roles()))
+        self.assertIn("\nname: scout\n", self.rendered["agents/scout.agent.md"])
+
     def test_hooks_are_flat_bash_handlers_that_pass_the_native_plugin_root(self) -> None:
         data = json.loads(self.rendered[plugin.HOOKS_FILE])
         self.assertEqual(data["version"], 1)

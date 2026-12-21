@@ -14,7 +14,7 @@ import unittest
 import uuid
 from pathlib import Path
 
-from core import state
+from core import installation, state
 from tests import harness
 from tests.driver_support import load_driver
 
@@ -61,6 +61,12 @@ USER_FILES = {
     )
     + "\n",
     ".claude/CLAUDE.md": "# My global Claude notes\n",
+}
+
+# User data in the context-guard home that uninstall keeps.
+KEPT_FILES = {
+    ".context-guard/config.json": '{"events": {"max_lines": 10}}\n',
+    ".context-guard/handoffs/keep.md": "user handoff\n",
 }
 
 
@@ -268,10 +274,13 @@ class InstallTests(unittest.TestCase):
             self.assertEqual((Kit.home / name).read_text(), USER_FILES[name])
 
     def test_doctor_is_clean(self) -> None:
+        targets = installation.load(Kit.home)[installation.TARGETS]
+        self.assertEqual(sorted(target["runtime"] for target in targets), sorted(harness.RUNTIMES))
         result = cli(Kit.home, "doctor", "--runtime", "all")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(
-            sorted(result.stdout.splitlines()), sorted(f"[{name}] ok" for name in ("kit", *harness.RUNTIMES))
+            sorted(result.stdout.splitlines()),
+            sorted(["[kit] ok", *(f"[{target['runtime']} {target['profile']}] ok" for target in targets)]),
         )
 
 
@@ -434,13 +443,16 @@ class CopilotInstalledTests(InstalledCase):
 
 
 class UninstallTests(unittest.TestCase):
-    """Uninstall restores user files byte for byte and removes everything the kit added."""
+    """Uninstall restores user content and removes everything the kit added.
+
+    JSON files keep their content but are reformatted; other user files stay byte for byte.
+    """
 
     def install_then_uninstall(self, files: dict[str, str]) -> Path:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         home = Path(temporary.name).resolve()
-        seed(home, files)
+        seed(home, {**files, **KEPT_FILES})
         self.assertEqual(cli(home, "install", "--runtime", "all").returncode, 0)
         project = home / "dev" / "project"
         (project / ".git").mkdir(parents=True)
@@ -456,8 +468,15 @@ class UninstallTests(unittest.TestCase):
     def assert_restored(self, home: Path, files: dict[str, str]) -> None:
         for name, text in files.items():
             with self.subTest(file=name):
-                self.assertEqual((home / name).read_bytes(), text.encode())
+                if name.endswith(".json"):
+                    self.assertEqual(json.loads((home / name).read_text()), json.loads(text))
+                else:
+                    self.assertEqual((home / name).read_bytes(), text.encode())
         self.assertFalse((home / ".context-guard/kit").exists())
+        self.assertFalse(installation.record_path(home).exists())
+        for name, text in KEPT_FILES.items():
+            self.assertEqual((home / name).read_text(), text)
+        self.assertTrue(any((home / ".context-guard/state").rglob("*")))
         leftovers = [
             str(p.relative_to(home))
             for runtime in (".cursor", ".codex", ".genie", ".claude", ".copilot")
@@ -466,10 +485,10 @@ class UninstallTests(unittest.TestCase):
         ]
         self.assertEqual(leftovers, [])
 
-    def test_uninstall_restores_user_files_byte_identical(self) -> None:
+    def test_uninstall_restores_user_files(self) -> None:
         self.assert_restored(self.install_then_uninstall(USER_FILES), USER_FILES)
 
-    def test_uninstall_restores_hand_formatted_user_files_byte_identical(self) -> None:
+    def test_uninstall_restores_hand_formatted_user_files(self) -> None:
         files = {
             ".cursor/hooks.json": '{"version": 1,\n    "hooks": {"stop": [{"command": "say done"}]}}',
             ".claude/settings.json": '{\n    "model": "opus"\n}',

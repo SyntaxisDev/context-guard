@@ -6,8 +6,8 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
 
-from core import config as config_mod, deadline, hookfile, install, render
-from core.install_spec import InstallSpec, JsonMerge, frontmatter_signatures
+from core import config as config_mod, deadline, hookfile, render
+from core.install_spec import Grant, InstallSpec
 
 RUNTIME = "claude"
 CLAUDE_DIR = ".claude"
@@ -23,21 +23,22 @@ SCOUT_TOOLS = ("Read", "Glob", "Grep")
 EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 NETWORK_TOOLS = ("WebFetch", "WebSearch")
 PROFILE_KEYS = ("model", "effort", "call")
+ALLOW_KEYS = ("permissions", "allow")
 TRANSCRIPTS = (
     "Claude Code keeps chat transcripts as JSONL files under `$CLAUDE_CONFIG_DIR/projects/` "
     "(default `~/.claude/projects/`). Use the hook payload's `transcript_path` for the active session."
 )
 
 
-def claude_home(home: Path, environ: Mapping[str, str] | None = None) -> Path:
-    """Resolve the selected Claude Code configuration directory.
+def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
+    """Resolve the Claude Code configuration directory the environment selects.
 
     Args:
         home: User home for the default and leading `~/` expansion.
         environ: Environment to read; None reads the process environment.
 
     Returns:
-        The absolute profile directory, defaulting to `<home>/.claude`.
+        The absolute, resolved profile directory: CLAUDE_CONFIG_DIR, else `<home>/.claude`.
 
     Raises:
         ValueError: CLAUDE_CONFIG_DIR names a relative path.
@@ -49,20 +50,6 @@ def claude_home(home: Path, environ: Mapping[str, str] | None = None) -> Path:
         msg = "CLAUDE_CONFIG_DIR must be absolute or start with ~/"
         raise ValueError(msg)
     return root.resolve()
-
-
-def install_identity(home: Path, name: str, environ: Mapping[str, str] | None = None) -> str:
-    """Name an install manifest or offer marker for the selected profile.
-
-    Args:
-        home: User home holding context-guard state.
-        name: Base manifest or offer name.
-        environ: Environment to read; None reads the process environment.
-
-    Returns:
-        The base name for the default profile, otherwise a profile-specific name.
-    """
-    return install.profile_name(name, claude_home(home, environ), home / CLAUDE_DIR)
 
 
 def valid_tiers(tiers: object) -> dict[str, dict[str, str]]:
@@ -228,112 +215,37 @@ def access_rule(root: Path) -> str:
     return f"Edit(/{root.as_posix()}/**)"
 
 
-def grant_access(data: dict, rule: str) -> dict:
-    """Add the rule to `permissions.allow`, creating either when absent.
-
-    A `permissions` that is not an object or an `allow` that is not a list is left alone.
+def access_grants(settings: Path, root: Path, *, enabled: bool) -> list[Grant]:
+    """Declare the `permissions.allow` rule that lets edits reach the handoff directory.
 
     Args:
-        data: Parsed settings.json; it is changed in place.
-        rule: The permission rule from `access_rule`.
-
-    Returns:
-        `data`.
-    """
-    permissions = data.setdefault("permissions", {})
-    allow = permissions.setdefault("allow", []) if isinstance(permissions, dict) else None
-    if isinstance(allow, list) and rule not in allow:
-        allow.append(rule)
-    return data
-
-
-def withdraw_access(data: dict, rule: str) -> dict:
-    """Remove the owned rule, validating present native containers before retirement.
-
-    Malformed containers propagate ValueError from object_lists to retain ownership for retry.
-
-    Args:
-        data: Parsed settings.json; it is changed in place.
-        rule: The permission rule from `access_rule`.
-
-    Returns:
-        `data`.
-    """
-    permissions = install.object_lists(data, ("permissions",), ("allow", "deny"))
-    allow = permissions.get("allow")
-    if not isinstance(allow, list) or rule not in allow:
-        return data
-    allow.remove(rule)
-    if not allow:
-        del permissions["allow"]
-    if not permissions:
-        del data["permissions"]
-    return data
-
-
-def access_merge(path: Path, root: Path, *, enabled: bool) -> JsonMerge:
-    """Build the settings.json merge that grants (or, when disabled, withdraws) handoff write access.
-
-    Args:
-        path: The settings.json file.
+        settings: The profile's settings.json.
         root: The absolute handoff directory.
         enabled: The `handoff_access.enabled` setting.
 
     Returns:
-        The merge; unmerging always removes the rule.
+        The rule's grant, or none when access is disabled (an earlier grant is then retired).
     """
-    rule = access_rule(root)
-    withdraw = partial(withdraw_access, rule=rule)
-    return JsonMerge(path, partial(grant_access, rule=rule) if enabled else withdraw, withdraw)
+    return [Grant(settings, ALLOW_KEYS, access_rule(root))] if enabled else []
 
 
-def settings_merge(hooks: JsonMerge, access: JsonMerge) -> JsonMerge:
-    """Combine the hook registration and the handoff access into the one settings.json merge.
+def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Path) -> InstallSpec:
+    """Plan the Claude Code files, hook registration and handoff access grant in one profile.
 
     Args:
-        hooks: The hook group merge.
-        access: The handoff access merge from `access_merge`.
-
-    Returns:
-        One merge applying the hooks then the access, unmerging them in the opposite order.
-    """
-    return JsonMerge(
-        hooks.path,
-        lambda data: access.merge(hooks.merge(data)),
-        lambda data: hooks.unmerge(access.unmerge(data)),
-    )
-
-
-def install_spec(
-    home: Path, kit: Path, python: Path, config: dict, environ: Mapping[str, str] | None = None
-) -> InstallSpec:
-    """Plan the Claude Code files and settings merge in the selected profile.
-
-    The merge registers the hooks and, with `handoff_access.enabled`, allows edits in the handoff directory.
-
-    Args:
-        home: Home directory to install into.
+        home: User home that `~` in configured paths stands for.
         kit: Installed kit root.
         python: Interpreter that runs the hook script.
         config: Loaded Claude Code adapter configuration.
-        environ: Environment to read; None reads the process environment.
+        profile: The Claude Code configuration directory to render into, from `profile_dir`.
 
     Returns:
         The install spec for the shared installer.
     """
     mapping = runtime_mapping(config)
-    root = claude_home(home, environ)
-    files = {root / Path(item.path).relative_to(CLAUDE_DIR): item.text for item in render.rendered_files(mapping)}
+    files = {profile / Path(item.path).relative_to(CLAUDE_DIR): item.text for item in render.rendered_files(mapping)}
     script = kit / HOOK_SCRIPT
-    hooks = hookfile.group_merge(
-        root / "settings.json", hook_groups(partial(hookfile.hook_command, python, script)), script
-    )
-    access = access_merge(
-        root / "settings.json", config_mod.handoff_dir(config, home), enabled=config["handoff_access"]["enabled"]
-    )
-    return InstallSpec(
-        runtime=RUNTIME,
-        files=files,
-        json_merges=[settings_merge(hooks, access)],
-        kit_signatures=frontmatter_signatures(root / "agents", render.agents(mapping)),
-    )
+    settings = profile / "settings.json"
+    hooks = hookfile.group_merge(settings, hook_groups(partial(hookfile.hook_command, python, script)), script)
+    access = access_grants(settings, config_mod.handoff_dir(config, home), enabled=config["handoff_access"]["enabled"])
+    return InstallSpec(runtime=RUNTIME, files=files, json_merges=[hooks], grants=access)

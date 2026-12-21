@@ -28,8 +28,8 @@ python3 <repo>/cli.py status    --runtime cursor|codex|claude|all [--home <dir>]
 
 The installer copies one kit to `~/.context-guard/kit/` with its own virtual
 environment, and writes only kit-owned files into the runtime home: hook
-registrations, the always-on policy, agents and skills, tracked in an install
-manifest. User instruction files and unrelated hooks and settings are preserved.
+registrations, the always-on policy, agents and skills, tracked in
+`~/.context-guard/installation.json`. User instruction files and unrelated hooks and settings are preserved.
 User configuration lives in `~/.context-guard/config.json` (optional
 `runtimes.<runtime>` section); handoffs stay in `{{handoff_dir}}`.
 

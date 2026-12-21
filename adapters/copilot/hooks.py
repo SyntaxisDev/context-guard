@@ -169,13 +169,12 @@ def session_policy(config: dict) -> str:
         config: Loaded Copilot adapter configuration.
 
     Returns:
-        The policy, or an empty string when it cannot be rendered.
+        The policy naming agents as plugin agents when CONTEXT_GUARD_PLUGIN_ROOT is set, else as
+        script-installed agents; an empty string when it cannot be rendered.
     """
     try:
-        policy = mapping.policy_text(config)
-        if os.environ.get("CONTEXT_GUARD_PLUGIN_ROOT"):
-            for name in mapping.subagent_settings(config):
-                policy = policy.replace(f"`{name}`", f"`{mapping.PLUGIN_NAME}:{name}`")
+        plugin = bool(os.environ.get("CONTEXT_GUARD_PLUGIN_ROOT"))
+        policy = mapping.policy_text(config, mapping.PLUGIN_PREFIX if plugin else mapping.SCRIPT_PREFIX)
     except ValueError, OSError:
         return ""
     return policy
@@ -264,7 +263,7 @@ def handle(
         return {}
     payload = with_identity(payload, config, home)
     subagents.track(event_name, payload, config_mod.state_dir(config, home, RUNTIME))
-    copilot_home = mapping.copilot_home(home, os.environ if environ is None else environ)
+    copilot_home = mapping.profile_dir(home, os.environ if environ is None else environ)
     obs = observe(event_name, payload, config, copilot_home, home)
     path = events.events_path(copilot_home, payload.get("sessionId"), payload.get("transcriptPath"))
     found = recovery(obs, path, config, home)

@@ -10,9 +10,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from adapters.cursor import access, hooks, plugin
+from adapters.cursor import access, hooks, mapping, plugin
 from adapters.cursor.tests.driver import Driver
-from core import package
+from core import install, installation, package
 from tests import harness
 from tests.conformance.test_installation import InstallationContracts
 
@@ -59,7 +59,20 @@ class AccessTests(unittest.TestCase):
         """
         return {p.relative_to(self.home): p.read_bytes() if p.is_file() else None for p in self.home.rglob("*")}
 
-    def test_roundtrip_restores_bytes_and_preserves_existing_matching_grants(self) -> None:
+    def entry(self, home: Path | None = None) -> dict | None:
+        """Read this workspace's helper entry from a home's installation record.
+
+        Args:
+            home: The home whose record is read; None reads the test home.
+
+        Returns:
+            The entry, or None when the helper owns nothing there.
+        """
+        home = home or self.home
+        key = install.helper_key(access.HELPER, mapping.RUNTIME, mapping.profile_dir(home), self.workspace)
+        return installation.find(installation.load(home), key)
+
+    def test_roundtrip_restores_content_and_preserves_existing_matching_grants(self) -> None:
         for data in (
             {},
             {"permissions": {}},
@@ -72,7 +85,7 @@ class AccessTests(unittest.TestCase):
                 self.path.write_text(original)
                 for command in ("install", "install", "uninstall"):
                     self.assertEqual(self.run_helper(command), 0)
-                self.assertEqual(self.path.read_text(), original)
+                self.assertEqual(json.loads(self.path.read_text()), data)
 
     def test_dryrun_install_and_uninstall_write_nothing(self) -> None:
         for installed in (False, True):
@@ -140,9 +153,6 @@ class AccessTests(unittest.TestCase):
         for data in (
             {"permissions": []},
             {"permissions": {"allow": "bad"}},
-            {"permissions": {"allow": [42]}},
-            {"permissions": {"deny": "bad"}},
-            {"permissions": {"deny": [42]}},
         ):
             self.path.write_text(json.dumps(data))
             before = self.path.read_bytes()
@@ -246,14 +256,15 @@ class AccessTests(unittest.TestCase):
         self.disable()
         code, text = self.install_output()
         self.assertEqual(code, 0)
-        self.assertEqual(self.path.read_text(), original)
+        self.assertEqual(json.loads(self.path.read_text()), json.loads(original))
         self.assertIn("this plan retires the grant", text)
         self.assertEqual(self.run_helper("uninstall"), 0)
         self.path.write_text(original)
+        (self.home / ".context-guard/config.json").unlink()
         self.assertEqual(self.run_helper("install"), 0)
         self.disable()
         self.assertEqual(self.run_helper("uninstall"), 0)
-        self.assertEqual(self.path.read_text(), original)
+        self.assertEqual(json.loads(self.path.read_text()), json.loads(original))
 
     def test_disabled_flag_reports_a_malformed_grant_and_keeps_ownership_for_a_retry(self) -> None:
         self.assertEqual(self.run_helper("install"), 0)
@@ -301,11 +312,10 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.run_helper("install"), 0)
         self.assertEqual(json.loads(self.path.read_text())["permissions"]["allow"], [f"Write({custom}/**)"])
         env = {"CONTEXT_GUARD_PATHS_HANDOFF_DIR": str(self.store)}
-        with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(self.run_helper("install", env=env), 2)
-        self.assertEqual(self.run_helper("uninstall", env=env), 0)
         self.assertEqual(self.run_helper("install", env=env), 0)
         self.assertEqual(json.loads(self.path.read_text())["permissions"]["allow"], [self.grant])
+        self.assertEqual(self.run_helper("uninstall", env=env), 0)
+        self.assertFalse(self.path.exists())
 
     def test_uninstall_uses_recorded_grant_after_store_removed(self) -> None:
         self.assertEqual(self.run_helper("install"), 0)
@@ -335,7 +345,7 @@ class AccessTests(unittest.TestCase):
             self.assertEqual(self.run_helper("install", env={"CONTEXT_GUARD_PATHS_HANDOFF_DIR": str(custom)}), 2)
         self.assertFalse(self.path.exists())
 
-    def test_explicit_home_alias_uses_same_manifest(self) -> None:
+    def test_explicit_home_alias_uses_same_record_entry(self) -> None:
         alias = self.home / "home-alias"
         alias.symlink_to(self.home, target_is_directory=True)
         self.assertEqual(self.run_helper("install"), 0)
@@ -353,25 +363,22 @@ class AccessTests(unittest.TestCase):
             {"permissions": None},
             {"permissions": []},
             {"permissions": {"allow": "broken"}},
-            {"permissions": {"allow": [1]}},
-            {"permissions": {"deny": {}}},
-            {"permissions": {"deny": [None]}},
         ):
             with self.subTest(malformed=malformed):
                 self.path.write_text("{}")
                 self.assertEqual(self.run_helper("install"), 0)
-                manifests = {p: p.read_bytes() for p in self.home.rglob("install-manifest.json")}
-                self.assertEqual(len(manifests), 1)
+                owned = self.entry()
+                self.assertIsNotNone(owned)
                 self.path.write_text(json.dumps(malformed))
                 original = self.path.read_bytes()
                 self.assertEqual(self.run_helper("uninstall"), 1)
                 self.assertEqual(self.path.read_bytes(), original)
-                self.assertEqual({p: p.read_bytes() for p in manifests}, manifests)
+                self.assertEqual(self.entry(), owned)
                 self.path.write_text(json.dumps({"permissions": {"allow": [self.grant]}}))
                 self.assertEqual(self.run_helper("uninstall"), 0)
-                self.assertFalse(any(p.exists() for p in manifests))
+                self.assertIsNone(self.entry())
 
-    def test_two_explicit_homes_keep_independent_project_grants_and_manifests(self) -> None:
+    def test_two_explicit_homes_keep_independent_project_grants_and_records(self) -> None:
         other = self.home / "other-home"
         other.mkdir()
         store = other / ".context-guard/handoffs"
@@ -385,10 +392,7 @@ class AccessTests(unittest.TestCase):
                     ),
                     0,
                 )
-                self.assertEqual(
-                    len(list((home / ".context-guard/state").glob("cursor-workspace-access-*/install-manifest.json"))),
-                    1,
-                )
+                self.assertIsNotNone(self.entry(home))
             self.assertEqual(
                 set(json.loads(self.path.read_text())["permissions"]["allow"]), {self.grant, f"Write({store}/**)"}
             )

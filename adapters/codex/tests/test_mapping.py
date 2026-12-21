@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from adapters.codex import hooks, mapping
-from core import config as config_mod, install, render
+from core import config as config_mod, install, installation, render
 from core.install_spec import InstallSpec
 
 USER_CONFIG = """model = "gpt-6.1-sol"
@@ -31,8 +31,33 @@ class SpecCase(unittest.TestCase):
         self.kit = self.home / ".context-guard" / "kit"
         self.python = self.kit / ".venv" / "bin" / "python"
         self.config = config_mod.load_config(config_mod.sources_for("codex", self.home, hooks.ADAPTER_CONFIG))
-        self.spec = mapping.install_spec(self.home, self.kit, self.python, self.config, {})
         self.codex = self.home / ".codex"
+        self.spec = mapping.install_spec(self.home, self.kit, self.python, self.config, self.codex)
+        self.key = installation.entry_key(
+            installation.TARGETS, {"runtime": mapping.RUNTIME, "profile": str(self.codex)}
+        )
+
+    def plan(self, spec: InstallSpec) -> install.Plan:
+        """Plan an install of the spec as the target, against the current record.
+
+        Returns:
+            The install plan.
+        """
+        return install.plan(spec, installation.load(self.home), self.key, extra={"components": ["orchestration"]})
+
+    def install(self, spec: InstallSpec) -> None:
+        """Plan and apply an install of the spec as the target."""
+        install.apply(self.plan(spec), self.home, self.home / "backups")
+
+    def uninstall(self, spec: InstallSpec) -> install.Plan:
+        """Plan and apply the reversal of the target; return the plan.
+
+        Returns:
+            The install plan.
+        """
+        plan = install.plan_uninstall(spec, installation.load(self.home), self.key)
+        install.apply(plan, self.home, self.home / "backups")
+        return plan
 
 
 class FileTests(SpecCase):
@@ -117,19 +142,16 @@ class ConfigTomlTests(SpecCase):
         original = USER_CONFIG.replace("\n", "\r\n").encode()
         path.write_bytes(original)
         spec = InstallSpec(mapping.RUNTIME, text_edits=[self.registrations])
-        manifest_path = install.manifest_path(self.home, mapping.RUNTIME)
-        first = install.plan(spec, {})
+        first = self.plan(spec)
         self.assertFalse(first.conflicts)
-        install.apply(first, manifest_path, self.home / "backups")
+        install.apply(first, self.home, self.home / "backups")
         installed = install.read_text(path)
         path.write_bytes(installed.replace("\r\n", "\n").replace("\n", "\r\n").encode())
-        manifest = install.read_manifest(manifest_path)
-        again = install.plan(spec, manifest)
+        again = self.plan(spec)
         self.assertFalse(again.conflicts)
         self.assertFalse(again.changes)
-        removal = install.plan_uninstall(spec, manifest)
+        removal = self.uninstall(spec)
         self.assertFalse(removal.conflicts)
-        install.apply(removal, manifest_path, self.home / "backups")
         self.assertEqual(path.read_bytes(), original)
 
     def test_apply_keeps_user_edits_made_after_install(self) -> None:
@@ -237,7 +259,7 @@ class HandoffAccessTests(SpecCase):
         config = self.codex / "config.toml"
         config.parent.mkdir(parents=True)
         config.write_text('[sandbox_workspace_write]\nwritable_roots = ["/srv"]\n')
-        plan = install.plan(self.spec, {})
+        plan = self.plan(self.spec)
         self.assertEqual(plan.conflicts, [])
         self.assertEqual([note.path for note in plan.notes], [config])
         self.assertIn(f"[codex] note: {config}: ", "\n".join(install.describe(plan, dry_run=True)))
@@ -274,7 +296,7 @@ class HandoffAccessTests(SpecCase):
     def test_disabled_setting_adds_nothing_and_withdraws_an_unedited_edit(self) -> None:
         installed = self.edit.apply(USER_CONFIG)
         self.config["handoff_access"]["enabled"] = False
-        disabled = mapping.install_spec(self.home, self.kit, self.python, self.config, {}).text_edits[0]
+        disabled = mapping.install_spec(self.home, self.kit, self.python, self.config, self.codex).text_edits[0]
         self.assertIsNone(disabled.notice)
         self.assertIsNone(self.roots(disabled.apply(USER_CONFIG)))
         withdrawn = disabled.apply(installed)
@@ -326,14 +348,12 @@ class HooksJsonTests(SpecCase):
         hooks_json.parent.mkdir(parents=True)
         original = json.dumps({"hooks": {"Stop": [{"hooks": []}]}}, indent=4) + "\n"
         hooks_json.write_text(original)
-        manifest_file = install.manifest_path(self.home, mapping.RUNTIME)
-        install.apply(install.plan(self.spec, {}), manifest_file, self.home / "backups")
+        self.install(self.spec)
         installed = json.loads(hooks_json.read_text())
         self.assertEqual(installed["hooks"]["Stop"][0], {"hooks": []})
-        manifest = install.read_manifest(manifest_file)
-        self.assertEqual(install.doctor(self.spec, manifest, self.kit, self.python), [])
-        install.apply(install.plan_uninstall(self.spec, manifest), manifest_file, self.home / "backups")
-        self.assertEqual(hooks_json.read_text(), original)
+        self.assertEqual(install.doctor(self.spec, installation.load(self.home), self.key, self.kit, self.python), [])
+        self.uninstall(self.spec)
+        self.assertEqual(json.loads(hooks_json.read_text()), json.loads(original))
 
     def test_reinstall_keeps_one_subagent_stop_registration(self) -> None:
         command = f"{self.python} {self.kit / mapping.HOOK_SCRIPT} SubagentStop"
@@ -367,20 +387,18 @@ def toml_agent(name: str, description: str, instructions: str) -> str:
     )
 
 
-class StaleKitOutputTests(SpecCase):
-    """Install replaces outdated kit agents and treats unknown agents as conflicts."""
+class UnrecordedAgentTests(SpecCase):
+    """Install keeps an unrecorded agent that differs from the rendering as a conflict."""
 
-    def test_old_kit_agents_are_replaced_and_unknown_agents_stay_conflicts(self) -> None:
+    def test_outdated_or_foreign_unrecorded_agents_stay_conflicts(self) -> None:
         roles = render.load_roles()
         agents = self.codex / "agents"
         agents.mkdir(parents=True)
         old = toml_agent("runner", roles["runner"].description, "Old instructions.")
         (agents / "runner.toml").write_text(old)
         (agents / "reviewer.toml").write_text(toml_agent("reviewer", "My own reviewer.", "Review like I do."))
-        plan = install.plan(self.spec, {})
-        stale = [c.path for c in plan.changes if c.reason == install.STALE_KIT]
-        self.assertEqual(stale, [agents / "runner.toml"])
-        self.assertEqual([c.path for c in plan.conflicts], [agents / "reviewer.toml"])
+        plan = self.plan(self.spec)
+        self.assertEqual(sorted(c.path for c in plan.conflicts), [agents / "reviewer.toml", agents / "runner.toml"])
         self.assertEqual((agents / "runner.toml").read_text(), old)
 
 

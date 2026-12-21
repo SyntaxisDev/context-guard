@@ -9,7 +9,7 @@ branch serves the same tree to runtime-native git marketplaces (see
 
 | path                                      | for                                                                     | what it writes                                                                                                                                                   |
 | ----------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cli.py install --runtime <rt>`           | Cursor, Codex, Genie, Claude Code CLI, Copilot CLI                                   | Kit at `~/.context-guard/kit` with a venv, native rules/agents/skills, hook registrations merged into the runtime settings, an install manifest. See the README. |
+| `cli.py install --runtime <rt>`           | Cursor, Codex, Genie, Claude Code CLI, Copilot CLI                                   | Kit at `~/.context-guard/kit` with a venv, native rules/agents/skills, hook registrations merged into the runtime settings, an entry in `~/.context-guard/installation.json`. See the README. |
 | `cli.py package --runtime <rt> --out DIR` | Runtimes with a plugin spec: Claude Code and CoWork, Cursor, Codex, Genie, Copilot CLI | `DIR/<rt>/plugins/<plugin>/` (`<plugin>` is `context-guard`; Genie's is `context-guard-genie`): vendored code, `LICENSE`, `NOTICE`, launcher, plugin manifest, hooks (not Cursor), agents, skills, policy. Nothing outside `DIR`. |
 | `... --marketplace NAME`                  | Sharing through a marketplace repo                                      | Also the runtime's marketplace listing under `DIR/<rt>/` (Claude: `.claude-plugin/marketplace.json`) listing the plugin at `./plugins/<plugin>`.           |
 | GitHub release assets                     | Users who do not clone the repository                                   | Per runtime a plugin zip (plugin root at the zip root), one combined marketplace zip (every runtime's listing plus `plugins/<rt>/`), and `SHA256SUMS`. See Releases.      |
@@ -25,7 +25,8 @@ because the runtime cannot load them from a plugin: Codex and Genie role agents
 [genie.md](genie.md#handoff-write-access) and [claude.md](claude.md#handoff-write-access)) and Cursor hooks
 (`adapters/cursor/hooks_install.py`, see [cursor.md](cursor.md#registering-the-hooks); the Cursor
 app runs plugin hooks only with Third-Party Imports on, so the Cursor plugin ships none). Each
-keeps its own install manifest and reverses cleanly. Install, verification, update and removal
+keeps its own helper entry in the installation record and reverses cleanly; helpers never keep the
+script kit installed. Install, verification, update and removal
 steps per runtime are on the runtime pages ([claude.md](claude.md#plugin) for Claude).
 
 ## Package command
@@ -72,7 +73,7 @@ marketplace zip carries its listing.
 ## Versions and build identity
 
 `project.version` in `pyproject.toml` is the only authored version. Every plugin manifest and
-every runtime's marketplace entry copy it, and the script installer records it in the kit manifest.
+every runtime's marketplace entry copy it, and the script installer records it in the installation record's `kit` section.
 The manifest version is the one runtimes install: with local marketplaces, Claude Code, Codex,
 Genie and Copilot CLI accepted the entry `version` and installed the manifest's (Claude Code
 warns when they differ). Cursor's use of the entry is unobserved. The listings carry no
@@ -80,7 +81,7 @@ marketplace-level version. Versions follow semantic versioning within `0.x`:
 
 - The minor version increments for a significant new capability and, below 1.0, for a breaking
   change to a compatibility contract. The contracts are user configuration keys and their
-  precedence, the handoff format and location, install manifests (an older install must still
+  precedence, the handoff format and location, the installation record (an older install must still
   uninstall cleanly), registered hook commands, and plugin and marketplace names.
 - The patch version increments for every other change to shipped files: compatible fixes,
   incremental improvements, performance work and releasable refactoring.
@@ -143,7 +144,7 @@ Runtimes that key plugin caches on the version (Claude Code, for one) cannot tel
 the same version apart, so a changed build reaches them only under a new version or by reinstalling.
 
 The revision is recorded separately from the version, so local development builds may keep the
-current version. Each plugin root holds `build-info.json`, and the kit install manifest carries the
+current version. Each plugin root holds `build-info.json`, and the installation record's `kit` section carries the
 same fields beside its `source` path:
 
 ```json
@@ -194,21 +195,34 @@ whose recorded source checkout has a public GitHub `origin`.
 ~/.context-guard/kit/.venv/bin/python ~/.context-guard/kit/cli.py update --apply
 ```
 
-The check reports the newest published stable version only if it is newer than the
-installed version. It writes nothing. Applying stages the release under
-`~/.context-guard/release-sources/`, verifies the tag commit and project version, and
-checks the installer plan for conflicts before changing the kit or runtime files.
-The update refreshes script-installed runtimes in the active profiles. For a separate
-Claude profile, run the staged checkout's regular install command with its
-`CLAUDE_CONFIG_DIR` to refresh its runtime files. Marketplace plugins use their host's
-update mechanism. Open a new session to load the updated hooks.
+Updating reinstalls every recorded script target, in every runtime and profile, with its
+recorded components; the environment of the command does not select profiles. Marketplace
+plugins use their host's update mechanism. Open a new session to load the updated hooks.
+
+`update` writes nothing. It reports a pending release update, a recorded source checkout whose
+`HEAD` moved (with the command to run), or the newest published stable version if it is newer than
+the installed one. `update --dry-run` is the same check.
+
+Run from the kit's recorded source checkout (`<source>/cli.py update`), the commands never look up
+releases. `update` reports a moved `HEAD` or that the kit is up to date with the checkout.
+`update --apply` resumes a pending release update if there is one, and otherwise reinstalls every
+recorded target from that checkout without network access; when nothing changed this rewrites
+nothing. This is the command the kit notice names and the one `kit_check.auto_update` runs.
+
+Run from anywhere else, such as the installed kit, `update --apply` installs a newer published release. It stages the release under
+`~/.context-guard/release-sources/`, verifies the tag commit and project version, writes
+`release-sources/pending.json` with the staged checkout, its commit and the recorded targets
+(runtime and profile), and runs the staged installer. That installer checks the plan for conflicts
+before changing the kit or any runtime file. The release is acquired and validated before the kit
+is touched, but the kit itself is then updated in place file by file; there is no atomic
+activation of the new version.
 
 Release discovery runs only on the CLI. An unavailable or rate-limited GitHub API
-stops the command before installation. If installation is interrupted or blocked by a conflict, `update` reports the
-pending runtimes. Fix the reported conflict if present, then rerun `update --apply`
-with the same active profiles. It uses the verified local checkout and skips any
-runtime uninstalled in the meantime. Older staged checkouts remain available for
-manual rollback.
+stops the command before installation. If installation is interrupted or blocked by a conflict,
+`update` reports the pending targets. Fix the reported conflict if present, then rerun
+`update --apply`: it resumes from the verified local checkout and skips targets uninstalled in the
+meantime. A target installed after the update started makes the resume refuse; uninstall it or
+remove `pending.json` to start again. Older staged checkouts remain available for manual rollback.
 
 ## Releases
 

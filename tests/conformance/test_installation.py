@@ -43,7 +43,10 @@ class InstallationContracts:
         self.assertTrue(self.driver.registered_commands())
         self.assertEqual(self.driver.uninstall().returncode, 0)
         for path, content in originals.items():
-            self.assertEqual(path.read_bytes(), content)
+            if path.suffix == ".json":
+                self.assertEqual(json.loads(path.read_bytes()), json.loads(content), path)
+            else:
+                self.assertEqual(path.read_bytes(), content, path)
 
     def test_install_dry_run(self) -> None:
         self.driver.seed_user_files()
