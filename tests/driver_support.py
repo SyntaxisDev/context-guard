@@ -221,10 +221,10 @@ def markdown_references(paths: list[Path]) -> set[Path]:
         paths: Instruction files the runtime loads; missing files contribute nothing.
 
     Returns:
-        Every absolute `.md` path mentioned in their text.
+        Every absolute `.md` path quoted in backticks in their text; a path may contain spaces.
     """
     texts = [path.read_text() for path in paths if path.is_file()]
-    return {Path(match) for text in texts for match in re.findall(r"(?<![\w.])/[^\s`'\"()<>]+?\.md\b", text)}
+    return {Path(match) for text in texts for match in re.findall(r"`(/[^`\n]*\.md)`", text)}
 
 
 class Operations:
