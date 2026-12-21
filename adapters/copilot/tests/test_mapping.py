@@ -10,7 +10,6 @@ from unittest import mock
 from adapters.copilot import hooks, mapping
 from core import install, installation, render
 
-COMPONENTS = {"components": ["orchestration"]}
 SCOUT = f"{mapping.SCRIPT_PREFIX}scout"
 
 
@@ -34,6 +33,12 @@ class RoleTests(unittest.TestCase):
         self.assertIn('tools: ["view", "glob", "grep"]', files["context-guard-scout.agent.md"])
         self.assertNotIn("\ntools:", files["context-guard-implementer.agent.md"])
         self.assertIn("Permissions:", files["context-guard-scout.agent.md"])
+
+    def test_every_role_agent_receives_custom_instructions(self) -> None:
+        for item in render.render_agents(self.runtime):
+            with self.subTest(agent=item.path):
+                frontmatter = item.text.split("\n---\n", 1)[0].splitlines()
+                self.assertIn("include-custom-instructions: true", frontmatter)
 
     def test_script_agents_and_preferences_are_named_with_the_dash_prefix(self) -> None:
         roles = sorted(render.load_roles())
@@ -63,7 +68,10 @@ class SettingsMergeTests(unittest.TestCase):
         self.profile = self.home / "profile"
         self.settings = self.profile / "settings.json"
         self.spec = mapping.install_spec(self.home, self.home / "kit", Path("/py"), self.config, self.profile)
-        self.key = installation.entry_key(installation.TARGETS, {"runtime": "copilot", "profile": str(self.profile)})
+        self.key = installation.entry_key(
+            installation.TARGETS,
+            {"runtime": "copilot", "profile": str(self.profile), "component": installation.ORCHESTRATION},
+        )
 
     def plan(self) -> install.Plan:
         """Plan an install of the spec as the Copilot target, against the current record.
@@ -71,7 +79,7 @@ class SettingsMergeTests(unittest.TestCase):
         Returns:
             The install plan.
         """
-        return install.plan(self.spec, installation.load(self.home), self.key, extra=COMPONENTS)
+        return install.plan(self.spec, installation.load(self.home), self.key)
 
     def test_merge_writes_agent_entries_only_and_uninstall_restores_user_settings(self) -> None:
         original = '{\n  "theme": "dark",\n  "subagents": {"maxConcurrency": 2}\n}\n'
@@ -136,21 +144,17 @@ class SettingsMergeTests(unittest.TestCase):
         for (operation, (spec, earlier, wanted)), (name, interruption), rerun in cases:
             with self.subTest(operation=operation, interruption=name, rerun=rerun):
                 if earlier is not None:
-                    install.apply(
-                        install.plan(earlier, installation.load(self.home), self.key, extra=COMPONENTS), self.home
-                    )
-                planned = install.plan(spec, installation.load(self.home), self.key, extra=COMPONENTS)
+                    install.apply(install.plan(earlier, installation.load(self.home), self.key), self.home)
+                planned = install.plan(spec, installation.load(self.home), self.key)
                 with interruption(), self.assertRaises(KeyboardInterrupt):
                     install.apply(planned, self.home)
                 if rerun:
-                    again = install.plan(spec, installation.load(self.home), self.key, extra=COMPONENTS)
+                    again = install.plan(spec, installation.load(self.home), self.key)
                     self.assertEqual(again.notes, [])
                     install.apply(again, self.home)
                     agents = json.loads(self.settings.read_text())["subagents"]["agents"]
                     self.assertEqual(agents[SCOUT], mapping.subagent_settings(wanted)[SCOUT])
-                    self.assertEqual(
-                        install.plan(spec, installation.load(self.home), self.key, extra=COMPONENTS).changes, []
-                    )
+                    self.assertEqual(install.plan(spec, installation.load(self.home), self.key).changes, [])
                 removal = install.plan_uninstall(spec, installation.load(self.home), self.key)
                 install.apply(removal, self.home)
                 self.assertFalse(self.settings.exists())
@@ -164,10 +168,8 @@ class SettingsMergeTests(unittest.TestCase):
         for operation, (spec, earlier) in operations.items():
             with self.subTest(operation=operation):
                 if earlier is not None:
-                    install.apply(
-                        install.plan(earlier, installation.load(self.home), self.key, extra=COMPONENTS), self.home
-                    )
-                planned = install.plan(spec, installation.load(self.home), self.key, extra=COMPONENTS)
+                    install.apply(install.plan(earlier, installation.load(self.home), self.key), self.home)
+                planned = install.plan(spec, installation.load(self.home), self.key)
                 with (
                     mock.patch.object(install, "record_entry", side_effect=KeyboardInterrupt),
                     self.assertRaises(KeyboardInterrupt),

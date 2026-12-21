@@ -110,17 +110,18 @@ class ReleaseUpdateTests(unittest.TestCase):
         """
         return installation.load(self.home)
 
-    def target(self, runtime: str, profile: Path) -> dict | None:
+    def target(self, runtime: str, profile: Path, component: str) -> dict | None:
         """Find a recorded script target.
 
         Args:
             runtime: The runtime name.
             profile: The target's profile directory.
+            component: The target's component.
 
         Returns:
             The target entry, or None when it is not recorded.
         """
-        return installation.find(self.record(), cli.target_key(runtime, profile.resolve()))
+        return installation.find(self.record(), cli.target_key(runtime, profile.resolve(), component))
 
     def test_check_and_apply_upgrade_only_script_installs(self) -> None:
         before = self.record()
@@ -135,7 +136,10 @@ class ReleaseUpdateTests(unittest.TestCase):
         self.assertEqual(after[installation.KIT]["commit"], self.tag_commit("v0.3.0"))
         self.assertEqual(after[installation.HELPERS], [self.helper])
         self.assertEqual(self.helper_file.read_text(), "{}\n")
-        self.assertEqual([entry["runtime"] for entry in after[installation.TARGETS]], ["cursor"])
+        self.assertEqual(
+            {(entry["runtime"], entry["component"]) for entry in after[installation.TARGETS]},
+            {("cursor", component) for component in cli.COMPONENTS},
+        )
         self.assertFalse((self.home / ".codex").exists())
         self.assertEqual(self.handoff.read_text(), "user handoff\n")
         self.assertEqual(
@@ -150,15 +154,14 @@ class ReleaseUpdateTests(unittest.TestCase):
         profiles = [self.home / ".codex", alt, self.home / ".cursor"]
         removed = []
         for profile in profiles:
-            entry = self.target(profile.name.removeprefix(".").removeprefix("alt-"), profile)
-            self.assertEqual(entry["components"], list(cli.COMPONENTS))
-            removed.append(Path(next(iter(entry["files"]))))
-            removed[-1].unlink()
+            for component in cli.COMPONENTS:
+                entry = self.target(profile.name.removeprefix(".").removeprefix("alt-"), profile, component)
+                removed.append(Path(next(iter(entry["files"] or entry["edits"]))))
+                removed[-1].unlink()
         self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_OK)
         self.assertEqual(self.record()[installation.KIT]["version"], "0.3.0")
-        for profile, path in zip(profiles, removed, strict=True):
-            entry = self.target(profile.name.removeprefix(".").removeprefix("alt-"), profile)
-            self.assertEqual(entry["components"], list(cli.COMPONENTS))
+        self.assertEqual(len(self.record()[installation.TARGETS]), len(removed))
+        for path in removed:
             self.assertTrue(path.is_file(), path)
 
     def test_interrupted_apply_can_resume_without_network(self) -> None:
@@ -183,22 +186,21 @@ class ReleaseUpdateTests(unittest.TestCase):
     def test_uninstall_while_staging_does_not_recreate_runtime(self) -> None:
         self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
         real_stage = releases.stage
-        cursor = self.home / ".cursor"
 
         def stage_after_uninstall(release: releases.Release, destination: Path) -> None:
             code, out = self.run_cli("uninstall", "--runtime", "cursor")
             self.assertEqual(code, cli.EXIT_OK, out)
-            self.assertIsNone(self.target("cursor", cursor), out)
+            self.assertFalse(installation.targets(self.record(), "cursor"), out)
             real_stage(release, destination)
 
         with patch.object(releases, "stage", side_effect=stage_after_uninstall):
             self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_OK)
-        self.assertIsNone(self.target("cursor", cursor))
+        self.assertFalse(installation.targets(self.record(), "cursor"))
         self.assertEqual(self.record()[installation.KIT]["version"], "0.3.0")
 
     def test_conflict_detected_at_apply_leaves_kit_entry_unchanged(self) -> None:
         before = self.record()[installation.KIT]
-        managed = Path(next(iter(self.target("cursor", self.home / ".cursor")["files"])))
+        managed = Path(next(iter(self.target("cursor", self.home / ".cursor", installation.ORCHESTRATION)["files"])))
         managed.write_text("custom file\n")
         self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_ISSUES)
         self.assertEqual(self.record()[installation.KIT], before)

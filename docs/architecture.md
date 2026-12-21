@@ -6,7 +6,7 @@ Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 
 ```text
 content/   policy, roles.json + role bodies, skills, defaults.json   (what users receive)
-           engineering/ principles and project foundations           (packaged, not yet installed)
+           engineering/ principles and project foundations           (installed by the engineering component)
 core/      config, observation, policy, compose, handoffs, state, events,     (runtime-neutral logic)
            render, install, install_spec, kit, package, deadline, processes, runner/
 adapters/<runtime>/  hooks.py, mapping.py, config.json, runner.py, tests/
@@ -223,7 +223,7 @@ with delayed delivery stated explicitly.
 Every channel receives the composer's output within `context_budget`; setup offers are
 low-priority keyed items that come after handoffs and are recorded only when delivered.
 
-User `CLAUDE.md` and `AGENTS.md` are never edited. Skills (`delegation`, `handoff`,
+User `CLAUDE.md` and project `AGENTS.md` files are never edited; the engineering component adds one marked block to the Codex and Genie profile `AGENTS.md` ([Install engine](#install-engine)). Skills (`delegation`, `handoff`,
 `install-context-guard`) and agents are native files owned through the installation record
 ([Install engine](#install-engine)).
 
@@ -340,10 +340,11 @@ installed into a home, in three sections:
 
 - `kit`: the shared kit, with its `source` checkout, build identity (see
   [Build identity](#build-identity)) and `installed_at`.
-- `targets`: script installs. A target is identified by `(runtime, profile)`, where `profile` is
+- `targets`: script installs. A target is identified by `(runtime, profile, component)`, where `profile` is
   the absolute, resolved runtime configuration directory the adapter's `profile_dir` selects from
   the environment (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GENIE_HOME`, `COPILOT_HOME` or the fixed
-  default). Each target lists its `components`.
+  default) and its `component` (`orchestration` or `engineering`). Each component of a profile is
+  its own target, with its own ownership.
 - `helpers`: plugin helper integrations run through the plugin launcher (handoff access, plugin
   agents, Cursor's hook copy, workspace access). A helper is identified by
   `(name, runtime, profile, workspace)`; `workspace` is null for profile-wide helpers.
@@ -364,15 +365,33 @@ notices and auto update.
 
 ### Components and targets
 
-The only component is `orchestration`: hooks, policy, roles, skills and handoff access.
-`install --runtime <rt> [--component orchestration]` installs into the profile the environment
-selects for each runtime; the target keeps the components it records and adds the requested ones
-(all components by default), and the plan renders that union. Resources a target records but no
-longer renders are retired. `uninstall --runtime <rt> [--component ...]` removes the given
-components (all by default) from the selected profile; a target left without components is
-removed. `doctor` and `status` report the kit and every recorded target of the selected runtimes
-in every profile, and list helpers as managed by their plugin. Updating reinstalls every recorded
-target with its recorded profile and components ([distribution.md](distribution.md#updating-script-installs-from-a-published-release)).
+There are two components. `orchestration` is hooks, policy, roles, skills and handoff access.
+`engineering` is the engineering foundations: the kit's `content/engineering/` files and one
+native instruction entry that references them by absolute path and tells agents to read the
+applicable ones in full (`content/policy/engineering.md`, rendered by `core/render.py`). It adds no
+hooks, roles, skills or state. Each runtime's adapter builds the entry in `engineering_spec(kit,
+profile)`:
+
+| runtime | engineering entry |
+| --- | --- |
+| Claude Code | owned file `rules/context-guard-engineering.md` |
+| Cursor | owned file `rules/context-guard-engineering.mdc` (`alwaysApply: true`) |
+| Copilot CLI | owned file `instructions/context-guard-engineering.instructions.md` (`applyTo: "**"`) |
+| Codex, Genie | marked block in the global `AGENTS.md`, appended after a blank line and removed with it |
+
+`install --runtime <rt> [--component ...]` installs the requested components (all by default)
+into the profile the environment selects for each runtime; every (runtime, profile, component)
+gets its own target and plan, and resources a target records but no longer renders are retired.
+`uninstall --runtime <rt> [--component ...]` removes the targets of the given components (all by
+default) from the selected profile. A directory context-guard created is recorded by every target
+with a path in it, so the last of them to go prunes it once empty. Removing the last target removes
+the kit. A shared text file whose edit must not follow symlinks (the `AGENTS.md` block) is reported
+as a conflict and left alone when it is a symlink; a target that would own nothing because every part
+conflicted is not recorded. Install and update rewrite the managed block to its current rendering;
+uninstall keeps an edited block as a conflict.
+`doctor` and `status` report the kit and every recorded target of the selected runtimes in every
+profile, and list helpers as managed by their plugin. Updating reinstalls every recorded target
+with its recorded profile and component ([distribution.md](distribution.md#updating-script-installs-from-a-published-release)).
 
 ### Plan, conflicts and apply
 

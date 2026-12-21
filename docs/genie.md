@@ -47,6 +47,18 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/genie/access.py install   #
 The helper records its own `genie-handoff-access` helper entry in the installation record, supports `--dry-run` and
 `--home`, and is offered once by SessionStart when access is missing.
 
+## Engineering foundations
+
+`install --component engineering` appends a marked block (`<!-- BEGIN context-guard engineering ... -->`
+to `<!-- END context-guard engineering -->`) to `~/.genie/AGENTS.md` (`GENIE_HOME`), after a blank line;
+uninstall removes the block and that blank line, and a file the install created is removed when
+empty. The block references the kit's `content/engineering/*.md` by absolute path. Genie loads this
+file for the primary session and for every subagent, role-less or custom-role, and it survives
+compaction; this was verified natively. A more specific `AGENTS.override.md` in the same directory
+replaces `AGENTS.md`, so the block is not loaded then. A symlinked `AGENTS.md` is reported as a
+conflict and left alone, so the install never writes through the link into a shared target. Install and update
+rewrite the block to its current rendering; uninstall keeps an edited block as a conflict.
+
 ## Tiers
 
 <!-- BEGIN generated: tiers -->

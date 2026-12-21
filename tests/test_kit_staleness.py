@@ -26,7 +26,7 @@ def write_record(home: Path, kit_entry: dict | None, *, targets: int = 0, helper
     if kit_entry is not None:
         record[installation.KIT] = {**body(), **kit_entry}
     record[installation.TARGETS] = [
-        {**body(), "runtime": "cursor", "profile": str(home / f".cursor-{index}"), "components": ["orchestration"]}
+        {**body(), "runtime": "cursor", "profile": str(home / f".cursor-{index}"), "component": "orchestration"}
         for index in range(targets)
     ]
     record[installation.HELPERS] = [

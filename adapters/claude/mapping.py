@@ -12,6 +12,7 @@ from core.install_spec import Grant, InstallSpec
 RUNTIME = "claude"
 CLAUDE_DIR = ".claude"
 POLICY_FILE = f"{CLAUDE_DIR}/rules/context-guard.md"
+ENGINEERING_RULE = "rules/context-guard-engineering.md"
 SKILLS_DIR = f"{CLAUDE_DIR}/skills"
 AGENTS_DIR = f"{CLAUDE_DIR}/agents"
 SETTINGS_FILE = f"{CLAUDE_DIR}/settings.json"
@@ -28,6 +29,19 @@ TRANSCRIPTS = (
     "Claude Code keeps chat transcripts as JSONL files under `$CLAUDE_CONFIG_DIR/projects/` "
     "(default `~/.claude/projects/`). Use the hook payload's `transcript_path` for the active session."
 )
+
+
+def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
+    """Plan the Claude Code engineering entry: one rule file that Claude Code loads in every session.
+
+    Args:
+        kit: Installed kit root holding the engineering foundations.
+        profile: The Claude Code configuration directory to render into, from `profile_dir`.
+
+    Returns:
+        The install spec for the shared installer.
+    """
+    return InstallSpec(runtime=RUNTIME, files={profile / ENGINEERING_RULE: render.render_engineering(kit)})
 
 
 def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:

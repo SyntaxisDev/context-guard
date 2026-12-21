@@ -356,19 +356,7 @@ def apply_section(text: str, section: str, names: Collection[str]) -> str:
         The edited text.
     """
     text = evict_foreign_tables(text, names)
-    match = SECTION.search(text)
-    if match is not None:
-        current = match[0]
-        replacement = (
-            current
-            if install.same_section(current.rstrip("\r\n"), section.rstrip("\n"))
-            else (section if current.endswith("\n") else section[:-1])
-        )
-        result = text[: match.start()] + replacement + text[match.end() :]
-    elif text and not text.endswith("\n"):
-        result = text + "\n\n" + section[:-1]
-    else:
-        result = text + ("\n" if text else "") + section
+    result = install.apply_block(text, section, SECTION_BEGIN, SECTION_END)
     check_registrations(text, result, names)
     return result
 
@@ -733,6 +721,23 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
         ],
         text_edits=[config_edit(profile / "config.toml", section, descriptions, access)],
     )
+
+
+def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
+    """Plan the Codex engineering entry: a marked block in the global AGENTS.md of the Codex home.
+
+    The block is appended after a blank line and removed with it; a symlinked AGENTS.md is left alone.
+
+    Args:
+        kit: Installed kit root holding the engineering foundations.
+        profile: The Codex home to render into, from `profile_dir`.
+
+    Returns:
+        The install spec for the shared installer.
+    """
+    block = render.engineering_block(kit)
+    edit = install.block_edit(profile / "AGENTS.md", block, render.ENGINEERING_BEGIN, render.ENGINEERING_END)
+    return InstallSpec(runtime=RUNTIME, text_edits=[edit])
 
 
 def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:

@@ -72,12 +72,15 @@ class TextEdit:
         revert: Return the text with only the kit's edit removed.
         notice: Given the text after `apply`, return a note for the user about a part of the
             edit it left out, or an empty string; None for no notes.
+        follow_symlink: Whether a symlinked path is edited at its target. When False, a symlink is
+            reported as a conflict and left alone, so a link into a shared file is never written through.
     """
 
     path: Path
     apply: Callable[[str], str]
     revert: Callable[[str], str]
     notice: Callable[[str], str] | None = None
+    follow_symlink: bool = True
 
 
 @dataclass(frozen=True)

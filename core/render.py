@@ -11,6 +11,9 @@ from core import compose
 
 CONTENT_DIR = Path(__file__).resolve().parent.parent / "content"
 TOKEN = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
+ENGINEERING_BEGIN = "<!-- BEGIN context-guard engineering (managed by context-guard install) -->"
+ENGINEERING_END = "<!-- END context-guard engineering -->"
+ENGINEERING_SLOT = "engineering_dir"
 RUNTIME_SLOTS = frozenset(
     {
         "runtime_name",
@@ -412,6 +415,33 @@ def render_policy(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> str:
         The policy text, before `wrap_policy`.
     """
     return render(read_text(content / "policy" / "orchestrator.md"), slot_values(mapping, content))
+
+
+def render_engineering(kit: Path, content: Path = CONTENT_DIR) -> str:
+    """Render the instruction entry that points agents at the kit's engineering foundations.
+
+    Args:
+        kit: The installed kit root; the entry names `<kit>/content/engineering/` files by absolute path.
+        content: The content directory the template is read from.
+
+    Returns:
+        The entry text, ending with one newline.
+    """
+    template = read_text(content / "policy" / "engineering.md")
+    return render(template, {ENGINEERING_SLOT: str(kit / "content" / "engineering")}).strip() + "\n"
+
+
+def engineering_block(kit: Path, content: Path = CONTENT_DIR) -> str:
+    """Wrap the engineering entry in the markers that delimit it inside a shared instruction file.
+
+    Args:
+        kit: The installed kit root.
+        content: The content directory the template is read from.
+
+    Returns:
+        The ENGINEERING_BEGIN line, the entry from `render_engineering`, then the ENGINEERING_END line.
+    """
+    return f"{ENGINEERING_BEGIN}\n{render_engineering(kit, content)}{ENGINEERING_END}\n"
 
 
 def injected_policy(text: str, session_bytes: int) -> str:

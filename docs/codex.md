@@ -122,6 +122,18 @@ To opt out, set `"handoff_access": {"enabled": false}` in `~/.context-guard/conf
 `access.py uninstall` (plugin) or rerun `cli.py install --runtime codex` (script install), or
 delete the owned block or line by hand.
 
+## Engineering foundations
+
+`install --component engineering` appends a marked block (`<!-- BEGIN context-guard engineering ... -->`
+to `<!-- END context-guard engineering -->`) to `~/.codex/AGENTS.md` (`CODEX_HOME`), after a blank line;
+uninstall removes the block and that blank line, and a file the install created is removed when
+empty. The block references the kit's `content/engineering/*.md` by absolute path. Codex loads this
+file for the primary session and for every subagent, role-less or custom-role, and it survives
+compaction; this was verified natively. A more specific `AGENTS.override.md` in the same directory
+replaces `AGENTS.md`, so the block is not loaded then. A symlinked `AGENTS.md` is reported as a
+conflict and left alone, so the install never writes through the link into a shared target. Install and update
+rewrite the block to its current rendering; uninstall keeps an edited block as a conflict.
+
 ## Tiers
 
 <!-- BEGIN generated: tiers -->

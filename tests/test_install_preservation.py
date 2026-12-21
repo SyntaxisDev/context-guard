@@ -29,7 +29,8 @@ class PreservationTests(unittest.TestCase):
         }
         self.spec = InstallSpec("runtime", json_merges=[hookfile.group_merge(self.path, groups, script)])
         self.key = installation.entry_key(
-            installation.TARGETS, {"runtime": "runtime", "profile": str(self.path.parent)}
+            installation.TARGETS,
+            {"runtime": "runtime", "profile": str(self.path.parent), "component": installation.ORCHESTRATION},
         )
 
     def run_plan(self, *, uninstall: bool) -> None:
@@ -42,7 +43,7 @@ class PreservationTests(unittest.TestCase):
         if uninstall:
             plan = install.plan_uninstall(self.spec, record, self.key)
         else:
-            plan = install.plan(self.spec, record, self.key, extra={"components": ["orchestration"]})
+            plan = install.plan(self.spec, record, self.key)
         self.assertFalse(plan.conflicts)
         install.apply(plan, self.home)
 

@@ -15,7 +15,6 @@ from core import install, installation, kit
 from core.install_spec import Grant, InstallSpec, JsonMerge, TextEdit
 
 HOOK_KEY = "context-guard"
-COMPONENTS = {"components": ["orchestration"]}
 ALLOW = ("permissions", "allow")
 
 
@@ -108,7 +107,10 @@ class EngineCase(unittest.TestCase):
         self.tmp.cleanup()
 
     def target_key(self, runtime: str) -> tuple:
-        return installation.entry_key(installation.TARGETS, {"runtime": runtime, "profile": str(self.base)})
+        return installation.entry_key(
+            installation.TARGETS,
+            {"runtime": runtime, "profile": str(self.base), "component": installation.ORCHESTRATION},
+        )
 
     def spec(self, **changes: object) -> InstallSpec:
         spec = fake_spec(self.home, self.kit, self.python, {})
@@ -119,7 +121,7 @@ class EngineCase(unittest.TestCase):
 
     def install(self, spec: InstallSpec | None = None, *, key: tuple | None = None) -> install.Plan:
         record = installation.load(self.home)
-        plan = install.plan(spec or self.spec(), record, key or self.key, extra=COMPONENTS)
+        plan = install.plan(spec or self.spec(), record, key or self.key)
         install.apply(plan, self.home)
         return plan
 
@@ -141,7 +143,7 @@ class PlanTests(EngineCase):
     def test_plan_writes_nothing(self) -> None:
         self.write("settings.json", '{"theme": "dark"}\n')
         before = snapshot(self.home)
-        plan = install.plan(self.spec(), installation.empty(), self.key, extra=COMPONENTS)
+        plan = install.plan(self.spec(), installation.empty(), self.key)
         self.assertTrue(plan.changes)
         self.assertEqual(snapshot(self.home), before)
 
@@ -167,7 +169,7 @@ class PlanTests(EngineCase):
         self.install()
         entry = self.entry()
         self.assertEqual(
-            (entry["runtime"], entry["profile"], entry["components"]), ("fake", str(self.base), ["orchestration"])
+            (entry["runtime"], entry["profile"], entry["component"]), ("fake", str(self.base), "orchestration")
         )
         self.assertEqual(entry["files"][str(self.base / "agents" / "scout.md")], install.digest("scout\n"))
         self.assertEqual(entry["merges"][str(self.base / "settings.json")], {"created": True})
@@ -245,9 +247,7 @@ class PlanTests(EngineCase):
         self.record_file.write_text("{broken")
         with self.assertRaises(installation.RecordError):
             installation.load(self.home)
-        plan = install.plan(
-            self.spec(files={self.base / "new.md": "new\n"}), installation.empty(), self.key, extra=COMPONENTS
-        )
+        plan = install.plan(self.spec(files={self.base / "new.md": "new\n"}), installation.empty(), self.key)
         self.assertTrue(plan.changes)
         before = snapshot(self.home)
         with self.assertRaises(installation.RecordError):
@@ -450,7 +450,7 @@ class InterruptedApplyTests(EngineCase):
             install.apply(plan, self.home)
 
     def interrupted_install(self, spec: InstallSpec | None = None) -> None:
-        self.interrupted(install.plan(spec or self.spec(), installation.load(self.home), self.key, extra=COMPONENTS))
+        self.interrupted(install.plan(spec or self.spec(), installation.load(self.home), self.key))
 
     def test_interrupted_apply_records_new_merges_and_edits_with_their_true_origin(self) -> None:
         self.write("settings.json", '{"theme": "dark"}')
@@ -494,7 +494,7 @@ class InterruptedApplyTests(EngineCase):
         before = self.record_file.read_bytes()
         settings = self.base / "settings.json"
         settings.write_text("{}")
-        plan = install.plan(self.spec(), installation.load(self.home), self.key, extra=COMPONENTS)
+        plan = install.plan(self.spec(), installation.load(self.home), self.key)
         self.assertIn(settings, [change.path for change in plan.changes])
         self.interrupted(plan)
         self.assertEqual(self.record_file.read_bytes(), before)
@@ -517,7 +517,7 @@ class InterruptedApplyTests(EngineCase):
             handle.write('{"targets": [')
             raise OSError(errno.ENOSPC, "no space left on device")
 
-        plan = install.plan(self.spec(files={}), installation.load(self.home), self.key, extra=COMPONENTS)
+        plan = install.plan(self.spec(files={}), installation.load(self.home), self.key)
         with mock.patch.object(json, "dump", side_effect=partial_dump), self.assertRaises(OSError):
             install.apply(plan, self.home)
         self.assertEqual(self.record_file.read_bytes(), before)

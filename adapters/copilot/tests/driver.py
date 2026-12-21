@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from adapters.copilot.tests import native_lifecycle, responses
 from tests import harness
-from tests.driver_support import Operations, Outcome
+from tests.driver_support import Operations, Outcome, markdown_references
 
 
 class Driver(Operations):
@@ -237,6 +237,16 @@ class Driver(Operations):
         """
         with patch.dict(os.environ, {"COPILOT_HOME": str(self.home / ".copilot")}):
             return super().runner_contract()
+
+    def instruction_references(self) -> set[Path]:
+        """Read the user custom instructions Copilot loads from its home.
+
+        Returns:
+            Absolute Markdown paths those instructions reference.
+        """
+        profile = self.home / ".copilot"
+        files = [profile / "copilot-instructions.md", *sorted((profile / "instructions").rglob("*.instructions.md"))]
+        return markdown_references(files)
 
     def arm_recorded(self, data: dict, *, subagent: bool) -> None:
         """Write recorded root or child usage above the configured block threshold.

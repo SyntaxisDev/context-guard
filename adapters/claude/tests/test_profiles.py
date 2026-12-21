@@ -45,20 +45,20 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual([merge.path for merge in spec.json_merges], [root / "settings.json"])
             self.assertEqual([grant.path for grant in spec.grants], [root / "settings.json"])
 
-    def record(self, key: tuple, **fields: object) -> None:
+    def record(self, key: tuple) -> None:
         """Record an entry with no ownership under `key`.
 
         Args:
             key: A target or helper key from `installation.entry_key`.
-            **fields: Extra entry fields, such as a target's components.
         """
         record = installation.load(self.home)
-        entry = {**installation.identity(key), "files": {}, "merges": {}, "edits": {}, "dirs": [], **fields}
+        entry = {**installation.identity(key), "files": {}, "merges": {}, "edits": {}, "dirs": []}
         installation.put(record, key, entry)
         installation.save(self.home, record)
 
-    def target_key(self, profile: Path) -> tuple:
-        return installation.entry_key(installation.TARGETS, {"runtime": mapping.RUNTIME, "profile": str(profile)})
+    def target_key(self, profile: Path, component: str = installation.ORCHESTRATION) -> tuple:
+        identity = {"runtime": mapping.RUNTIME, "profile": str(profile), "component": component}
+        return installation.entry_key(installation.TARGETS, identity)
 
     def test_profile_offers_ignore_other_profile_markers(self) -> None:
         first = hooks.access_offer(self.config, self.home, self.envs[0])
@@ -75,21 +75,22 @@ class ProfileTests(unittest.TestCase):
         profile = self.profiles[0]
         helper = install.helper_key(mapping.PLUGIN_ACCESS, mapping.RUNTIME, profile)
         cases = {
-            "script target with orchestration": (self.target_key(profile), {"components": ["orchestration"]}),
-            "access helper": (helper, {}),
+            "script target with orchestration": self.target_key(profile),
+            "access helper": helper,
         }
         self.assertIsNotNone(hooks.access_offer(self.config, self.home, self.envs[0]))
-        for name, (key, fields) in cases.items():
+        for name, key in cases.items():
             with self.subTest(case=name):
-                self.record(key, **fields)
+                self.record(key)
                 self.assertIsNone(hooks.access_offer(self.config, self.home, self.envs[0]))
                 installation.record_path(self.home).unlink()
         with self.subTest(case="unreadable record"):
             installation.record_path(self.home).write_text("{not json")
             self.assertIsNone(hooks.access_offer(self.config, self.home, self.envs[0]))
 
-    def test_offer_is_not_suppressed_by_a_setup_for_another_profile(self) -> None:
-        self.record(self.target_key(self.profiles[1]), components=["orchestration"])
+    def test_offer_is_not_suppressed_by_another_profile_or_an_engineering_only_target(self) -> None:
+        self.record(self.target_key(self.profiles[0], installation.ENGINEERING))
+        self.record(self.target_key(self.profiles[1]))
         self.record(install.helper_key(mapping.PLUGIN_ACCESS, mapping.RUNTIME, self.profiles[1]))
         self.assertIsNotNone(hooks.access_offer(self.config, self.home, self.envs[0]))
 
@@ -142,7 +143,7 @@ class ProfileTests(unittest.TestCase):
         spec = mapping.install_spec(self.home, self.home / "kit", Path("/python"), self.config, profile)
         key, record = self.target_key(profile), installation.load(self.home)
         if command == install.INSTALL:
-            result = install.plan(spec, record, key, extra={"components": [installation.ORCHESTRATION]})
+            result = install.plan(spec, record, key)
         else:
             result = install.plan_uninstall(spec, record, key)
         install.apply(result, self.home)

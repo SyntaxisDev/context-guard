@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from tests import harness
-from tests.driver_support import Operations, Outcome
+from tests.driver_support import Operations, Outcome, markdown_references
 
 
 class Driver(Operations):
@@ -111,6 +111,14 @@ class Driver(Operations):
         self.fire("leaf", role="investigator")
         self.now += 12 * 60
         return self.fire("tool")
+
+    def instruction_references(self) -> set[Path]:
+        """Read the global AGENTS.md that Genie loads for root and child sessions.
+
+        Returns:
+            Absolute Markdown paths those instructions reference.
+        """
+        return markdown_references([self.home / ".genie/AGENTS.md"])
 
     def arm_recorded(self, data: dict, *, subagent: bool) -> None:
         """Write native usage beside the materialized recorded parent rollout.

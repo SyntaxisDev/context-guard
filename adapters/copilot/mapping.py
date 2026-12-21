@@ -20,6 +20,8 @@ SKILLS_DIR = ".copilot/skills"
 AGENTS_DIR = ".copilot/agents"
 HOOK_SCRIPT = "adapters/copilot/hooks.py"
 HOOK_FILE = "hooks/context-guard.json"
+ENGINEERING_INSTRUCTIONS = "instructions/context-guard-engineering.instructions.md"
+ENGINEERING_HEADER = '---\napplyTo: "**"\n---\n\n'
 HOOKS_VERSION = 1
 SESSION_START = "sessionStart"
 PROMPT_SUBMITTED = "userPromptSubmitted"
@@ -93,7 +95,7 @@ def render_agent(agent: render.Agent, profile: Mapping[str, str], prefix: str = 
 
     Returns:
         The agent markdown file `<prefix><name>.agent.md` under the agents directory; the model is pinned in
-        its front matter.
+        its front matter, which also opts the agent into custom instructions such as the engineering entry.
     """
     name = f"{prefix}{agent.name}"
     lines = [
@@ -101,6 +103,7 @@ def render_agent(agent: render.Agent, profile: Mapping[str, str], prefix: str = 
         f"name: {name}",
         f"description: {json.dumps(agent.role.description)}",
         f"model: {json.dumps(profile['model'])}",
+        "include-custom-instructions: true",
         *capability_lines(agent.role.capabilities),
         "---",
     ]
@@ -167,6 +170,20 @@ def policy_text(config: dict, prefix: str = SCRIPT_PREFIX) -> str:
     names = [agent.name for agent in render.agents(runtime)]
     text = namespace_agents(render.render_policy(runtime), names, prefix)
     return render.injected_policy(text, config["context_budget"]["session_bytes"])
+
+
+def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
+    """Plan the Copilot engineering entry: one custom instructions file applied to every path.
+
+    Args:
+        kit: Installed kit root holding the engineering foundations.
+        profile: The Copilot home to render into, from `profile_dir`.
+
+    Returns:
+        The install spec for the shared installer.
+    """
+    text = ENGINEERING_HEADER + render.render_engineering(kit)
+    return InstallSpec(runtime=RUNTIME, files={profile / ENGINEERING_INSTRUCTIONS: text})
 
 
 def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:

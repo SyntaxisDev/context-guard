@@ -44,6 +44,8 @@ DISABLED_NOTE = (
 AGENTS_DIR = f"{CURSOR_DIR}/agents"
 SKILLS_DIR = f"{CURSOR_DIR}/skills"
 POLICY_FILE = f"{CURSOR_DIR}/rules/context-guard.mdc"
+ENGINEERING_RULE = "rules/context-guard-engineering.mdc"
+ENGINEERING_HEADER = "---\ndescription: context-guard engineering foundations\nalwaysApply: true\n---\n\n"
 HOOK_SCRIPT = "adapters/cursor/hooks.py"
 SESSION_MARKER = "context-guard hooks: active."
 PLUGIN_HOOKS = "cursor-hooks"
@@ -328,6 +330,19 @@ def access_directories(home: Path, config: dict) -> list[Path]:
         return []
     root, refusal = grant_root(home, config)
     return [] if refusal else [Path(root)]
+
+
+def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
+    """Plan the Cursor engineering entry: one always-applied rule file.
+
+    Args:
+        kit: Installed kit root holding the engineering foundations.
+        profile: The Cursor directory to render into, from `profile_dir`.
+
+    Returns:
+        The install spec for the shared installer.
+    """
+    return InstallSpec(RUNTIME, files={profile / ENGINEERING_RULE: ENGINEERING_HEADER + render.render_engineering(kit)})
 
 
 def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:

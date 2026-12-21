@@ -32,6 +32,7 @@ class Guarantee(Enum):
     DOCTOR = "doctor"
     SKILLS = "skills"
     EVENT_LOGGING = "event_logging"
+    ENGINEERING = "engineering"
 
 
 @unique

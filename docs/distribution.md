@@ -196,7 +196,7 @@ whose recorded source checkout has a public GitHub `origin`.
 ```
 
 Updating reinstalls every recorded script target, in every runtime and profile, with its
-recorded components; the environment of the command does not select profiles.
+recorded component; the environment of the command does not select profiles.
 
 Installs made before `installation.json` existed are not read and cannot be updated in place: the
 earlier version's `update --apply` cannot perform the transition. Uninstall them first with the
@@ -466,8 +466,8 @@ environment, require an approving review on pull requests to `main`, and conside
 change and release the workflow or the shipped instructions.
 
 Shipped agent instructions are product content: `content/` (policies, roles, skills and engineering
-principles) is included in every package and kit, and its policies, roles and skills are installed
-into users' agent runtimes. A change to it is
+principles) is included in every package and kit, and its policies, roles, skills and engineering
+principles are installed into users' agent runtimes by the script installer. A change to it is
 classified as shipped by the release-intent check, reaches `main` only through a pull request with
 the required checks, gets a CodeRabbit path instruction that flags text broadening agent authority,
 weakening safeguards or authorization rules, or instructing exfiltration or credential use, and

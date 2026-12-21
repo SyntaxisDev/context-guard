@@ -1,8 +1,9 @@
 """The installation record: which kit, targets and plugin helpers context-guard installed into a home.
 
 `<home>/.context-guard/installation.json` holds a `kit` section, a `targets` list and a `helpers` list.
-A target is a script install of selected components into one runtime profile, identified by
-`(runtime, profile)`, where `profile` is the resolved runtime configuration directory. A helper is a
+A target is a script install of one component into one runtime profile, identified by
+`(runtime, profile, component)`, where `profile` is the resolved runtime configuration directory; each
+component of a profile has its own target, so it installs and uninstalls independently. A helper is a
 plugin helper integration identified by `(name, runtime, profile, workspace)`; `workspace` is null
 for profile-wide helpers. Every entry (and the kit section) records the ownership the installer needs:
 
@@ -29,7 +30,7 @@ from core.state import write_json
 RECORD_FILE = "installation.json"
 TARGETS, HELPERS, KIT = "targets", "helpers", "kit"
 KIT_KEY = (KIT,)
-ORCHESTRATION = "orchestration"
+ORCHESTRATION, ENGINEERING = "orchestration", "engineering"
 SECTIONS = ("files", "merges", "edits")
 DIGEST = re.compile(r"[0-9a-f]{64}")
 KIT_FIELDS = {
@@ -163,15 +164,15 @@ def valid_target(entry: object) -> bool:
         entry: One item of `targets`.
 
     Returns:
-        True for a valid body with runtime, absolute profile and a non-empty components list.
+        True for a valid body with runtime, absolute profile and a non-empty component name.
     """
     return (
         valid_body(entry)
         and isinstance(entry.get("runtime"), str)
         and isinstance(entry.get("profile"), str)
         and Path(entry["profile"]).is_absolute()
-        and string_list(entry.get("components"))
-        and bool(entry["components"])
+        and isinstance(entry.get("component"), str)
+        and bool(entry["component"])
     )
 
 
@@ -303,10 +304,11 @@ def entry_key(section: str, entry: dict) -> tuple:
         entry: The entry, or a dict holding only its identity fields.
 
     Returns:
-        `(section, runtime, profile)` for a target, `(section, name, runtime, profile, workspace)` for a helper.
+        `(section, runtime, profile, component)` for a target, `(section, name, runtime, profile, workspace)`
+        for a helper.
     """
     if section == TARGETS:
-        return (TARGETS, entry["runtime"], entry["profile"])
+        return (TARGETS, entry["runtime"], entry["profile"], entry["component"])
     return (HELPERS, entry["name"], entry["runtime"], entry["profile"], entry.get("workspace"))
 
 
@@ -317,10 +319,11 @@ def identity(key: tuple) -> dict:
         key: A key from `entry_key`, or KIT_KEY.
 
     Returns:
-        The runtime and profile of a target; name, runtime, profile and workspace of a helper; nothing for the kit.
+        The runtime, profile and component of a target; name, runtime, profile and workspace of a helper;
+        nothing for the kit.
     """
     if key[0] == TARGETS:
-        return {"runtime": key[1], "profile": key[2]}
+        return dict(zip(("runtime", "profile", "component"), key[1:], strict=True))
     if key[0] == HELPERS:
         return dict(zip(("name", "runtime", "profile", "workspace"), key[1:], strict=True))
     return {}
@@ -406,14 +409,14 @@ def has_setup(record: dict | None, runtime: str, profile: Path, helper: str, com
         component: The target component that includes the step.
 
     Returns:
-        True when a target of that profile selects the component or a helper of that name is recorded for
+        True when a target of that profile installs the component or a helper of that name is recorded for
         the profile; False when neither is; None when the record is unreadable.
     """
     if record is None:
         return None
     where = str(profile)
     return any(
-        entry["profile"] == where and component in entry["components"] for entry in targets(record, runtime)
+        entry["profile"] == where and entry["component"] == component for entry in targets(record, runtime)
     ) or any(
         entry["name"] == helper and entry["runtime"] == runtime and entry["profile"] == where
         for entry in record[HELPERS]

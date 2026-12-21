@@ -164,6 +164,14 @@ established namespaced model/effort resolution. Every permission limit is descri
 parsed tool allowlists alone do not prove enforcement. Skills install under `skills/`, and an
 actual native skill invocation delivered its content to the model.
 
+## Engineering foundations
+
+`install --component engineering` writes `~/.copilot/instructions/context-guard-engineering.instructions.md`
+(`applyTo: "**"`), which references the kit's `content/engineering/*.md` by absolute path. Native
+delivery was verified for the primary session and for role-less child agents. Custom agents receive
+no custom instructions unless their frontmatter sets `include-custom-instructions: true`, which the
+rendered role agents do, so roles read the entry too; this was verified natively.
+
 ## Plugin package
 
 ```sh

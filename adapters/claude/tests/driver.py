@@ -5,7 +5,7 @@ from typing import ClassVar
 
 from adapters.claude.tests.native_lifecycle import observed_wake
 from tests import harness
-from tests.driver_support import Operations, Outcome
+from tests.driver_support import Operations, Outcome, markdown_references
 
 
 class Driver(Operations):
@@ -141,6 +141,15 @@ class Driver(Operations):
         if result.returncode:
             raise AssertionError(result.stderr)
         return (self.home / ".claude/rules/context-guard.md").read_text()
+
+    def instruction_references(self) -> set[Path]:
+        """Read the user memory and every user rule Claude loads at session start.
+
+        Returns:
+            Absolute Markdown paths those instructions reference.
+        """
+        profile = self.home / ".claude"
+        return markdown_references([profile / "CLAUDE.md", *sorted((profile / "rules").rglob("*.md"))])
 
     def arm_recorded(self, data: dict, *, subagent: bool) -> None:
         """Materialize native root and child usage for exhaustive recorded payload cases.
