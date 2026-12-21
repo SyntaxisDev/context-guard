@@ -27,7 +27,10 @@ class SandboxGrantCase(unittest.TestCase):
         self.path = self.home / ".cursor" / "sandbox.json"
         self.root = str(config_mod.handoff_dir(self.config, self.home))
         self.profile = self.home / ".cursor"
-        self.key = installation.entry_key(installation.TARGETS, {"runtime": "cursor", "profile": str(self.profile)})
+        self.key = installation.entry_key(
+            installation.TARGETS,
+            {"runtime": "cursor", "profile": str(self.profile), "component": installation.ORCHESTRATION},
+        )
 
     def spec(self) -> install.InstallSpec:
         return mapping.install_spec(self.home, self.kit, self.python, self.config, self.profile)
@@ -38,9 +41,7 @@ class SandboxGrantCase(unittest.TestCase):
         Returns:
             The install plan.
         """
-        return install.plan(
-            self.spec(), installation.load(self.home), self.key, extra={"components": ["orchestration"]}
-        )
+        return install.plan(self.spec(), installation.load(self.home), self.key)
 
     def run_install(self) -> install.Plan:
         plan = self.plan()

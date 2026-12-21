@@ -735,6 +735,23 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
     )
 
 
+def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
+    """Plan the Genie engineering entry: a marked block in the global AGENTS.md of the Genie home.
+
+    The block is appended after a blank line and removed with it; a symlinked AGENTS.md is left alone.
+
+    Args:
+        kit: Installed kit root holding the engineering foundations.
+        profile: The Genie home to render into, from `profile_dir`.
+
+    Returns:
+        The install spec for the shared installer.
+    """
+    block = render.engineering_block(kit)
+    edit = install.block_edit(profile / "AGENTS.md", block, render.ENGINEERING_BEGIN, render.ENGINEERING_END)
+    return InstallSpec(runtime=RUNTIME, text_edits=[edit])
+
+
 def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
     """Resolve the Genie home the environment selects, for installing into it.
 

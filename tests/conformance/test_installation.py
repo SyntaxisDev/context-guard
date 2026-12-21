@@ -1,8 +1,12 @@
 """Shared installation contracts, composed only by the scenario suite."""
 
 import json
+from pathlib import Path
 
 from tests import harness
+
+ENGINEERING = "engineering"
+ORCHESTRATION = "orchestration"
 
 
 class InstallationContracts:
@@ -67,3 +71,43 @@ class InstallationContracts:
         self.assertTrue(paths)
         self.assertTrue(any("handoff" in str(path) for path in paths))
         self.assertTrue(all(path.is_file() for path in paths))
+
+    def engineering_files(self) -> set[Path]:
+        """List the kit copies of every shipped engineering foundation.
+
+        Returns:
+            Absolute installed paths the native instructions must reference.
+        """
+        kit = self.home / ".context-guard/kit/content/engineering"
+        return {kit / path.name for path in (harness.ROOT / "content/engineering").glob("*.md")}
+
+    def test_engineering_installed(self) -> None:
+        originals = self.driver.seed_user_files()
+        self.assertEqual(self.driver.install(ENGINEERING).returncode, 0)
+        expected = self.engineering_files()
+        self.assertTrue(expected)
+        self.assertEqual(self.driver.instruction_references(), expected)
+        self.assertTrue(all(path.is_file() for path in expected))
+        self.assertEqual(self.driver.registered_commands(), {})
+        self.assertEqual(self.driver.installed_roles(), [])
+        self.assertEqual(self.driver.installed_skills(), [])
+        self.assertEqual(self.driver.uninstall(ENGINEERING).returncode, 0)
+        self.assertEqual(self.driver.instruction_references(), set())
+        for path, content in originals.items():
+            self.assertEqual(path.read_bytes(), content, path)
+
+    def test_engineering_independent(self) -> None:
+        self.assertEqual(self.driver.install().returncode, 0)
+        self.assertEqual(self.driver.instruction_references(), self.engineering_files())
+        self.assertEqual(self.driver.uninstall(ENGINEERING).returncode, 0)
+        self.assertTrue(self.driver.registered_commands())
+        self.assertEqual(self.driver.instruction_references(), set())
+        self.assertEqual(self.driver.install(ENGINEERING).returncode, 0)
+        self.assertEqual(self.driver.uninstall(ORCHESTRATION).returncode, 0)
+        self.assertEqual(self.driver.registered_commands(), {})
+        self.assertEqual(self.driver.installed_roles(), [])
+        self.assertEqual(self.driver.instruction_references(), self.engineering_files())
+        self.assertTrue(all(path.is_file() for path in self.engineering_files()))
+        self.assertEqual(self.driver.uninstall(ENGINEERING).returncode, 0)
+        self.assertEqual(self.driver.instruction_references(), set())
+        self.assertFalse((self.home / ".context-guard/kit").exists())

@@ -39,7 +39,10 @@ class MappingCase(unittest.TestCase):
         self.config = hooks.load(self.home, {})
         self.profile = self.home / ".cursor"
         self.spec = mapping.install_spec(self.home, self.kit, self.python, self.config, self.profile)
-        self.key = installation.entry_key(installation.TARGETS, {"runtime": "cursor", "profile": str(self.profile)})
+        self.key = installation.entry_key(
+            installation.TARGETS,
+            {"runtime": "cursor", "profile": str(self.profile), "component": installation.ORCHESTRATION},
+        )
 
     def plan(self) -> install.Plan:
         """Plan an install of the spec as the Cursor target against the current record.
@@ -47,7 +50,7 @@ class MappingCase(unittest.TestCase):
         Returns:
             The install plan.
         """
-        return install.plan(self.spec, installation.load(self.home), self.key, extra={"components": ["orchestration"]})
+        return install.plan(self.spec, installation.load(self.home), self.key)
 
 
 class RenderedFileTests(MappingCase):

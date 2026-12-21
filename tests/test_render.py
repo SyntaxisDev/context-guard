@@ -14,7 +14,7 @@ from adapters.claude import mapping as claude_mapping
 from adapters.codex import mapping as codex_mapping
 from adapters.cursor import mapping as cursor_mapping, subagents as cursor_subagents
 from adapters.genie import mapping as genie_mapping
-from core import config as config_mod, render, subagent_notes
+from core import config as config_mod, kit, render, subagent_notes
 from core.render import Agent, RenderedFile, RenderError, RuntimeMapping
 
 
@@ -85,7 +85,7 @@ class ParityTests(unittest.TestCase):
         for path in render.CONTENT_DIR.rglob("*.md"):
             with self.subTest(path=str(path.relative_to(render.CONTENT_DIR))):
                 tokens = {match[1] for match in render.TOKEN.finditer(path.read_text())}
-                self.assertLessEqual(tokens, render.RUNTIME_SLOTS)
+                self.assertLessEqual(tokens, render.RUNTIME_SLOTS | {render.ENGINEERING_SLOT})
 
     def test_handoff_authorization_reaches_policy_and_skill_in_every_channel(self) -> None:
         for mapping in MAPPINGS:
@@ -238,6 +238,14 @@ class ShippedContentTests(unittest.TestCase):
                     self.assertIn(f"{mapping.skills_dir}/{skill}/SKILL.md", script_paths)
                     self.assertIn(f"skills/{skill}/SKILL.md", plugin_paths)
                     self.assertLessEqual(len(packaged[f"skills/{skill}/SKILL.md"].encode()), 8_000)
+
+    def test_engineering_entry_references_every_foundation_the_kit_ships(self) -> None:
+        root = render.CONTENT_DIR.parent
+        cited = {Path(path) for path in re.findall(r"`([^`]+\.md)`", render.render_engineering(root))}
+        foundations = set((render.CONTENT_DIR / "engineering").glob("*.md"))
+        self.assertTrue(foundations)
+        self.assertEqual(cited, foundations)
+        self.assertLessEqual(cited, set(kit.source_files(root)))
 
 
 class FailureTests(unittest.TestCase):

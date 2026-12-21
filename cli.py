@@ -32,7 +32,7 @@ from core.state import directory_lock, file_lock, read_json, write_json
 ROOT = Path(__file__).resolve().parent
 RUNTIMES = tuple(discover())
 COMMANDS = ("install", "uninstall", "doctor", "status", "package", "update")
-COMPONENTS = ("orchestration",)
+COMPONENTS = (installation.ORCHESTRATION, installation.ENGINEERING)
 RECOVERY_HINT = (
     "If an install or update was interrupted, rerun `install` (or `update --apply`) to complete the "
     "interrupted operation, or edit or remove the kept files by hand and rerun."
@@ -103,41 +103,43 @@ class Context:
             print(line, file=self.out)
 
 
-def target_key(runtime: str, profile: Path) -> tuple:
+def target_key(runtime: str, profile: Path, component: str) -> tuple:
     """Build the installation record key of a script target.
 
     Args:
         runtime: The runtime name.
         profile: The resolved runtime profile directory.
+        component: The component installed into the profile.
 
     Returns:
         The target's record key.
     """
-    return installation.entry_key(installation.TARGETS, {"runtime": runtime, "profile": str(profile)})
+    identity = {"runtime": runtime, "profile": str(profile), "component": component}
+    return installation.entry_key(installation.TARGETS, identity)
 
 
 @dataclass(frozen=True)
 class Target:
-    """One script target: a runtime profile and the components installed into it.
+    """One script target: one component installed into a runtime profile.
 
     Attributes:
         runtime: The runtime name.
         profile: The resolved runtime profile directory everything is rendered into.
-        components: The selected components, in COMPONENTS order.
+        component: The component, one of COMPONENTS.
     """
 
     runtime: str
     profile: Path
-    components: tuple[str, ...] = COMPONENTS
+    component: str
 
     @property
     def key(self) -> tuple:
         """The target's installation record key."""
-        return target_key(self.runtime, self.profile)
+        return target_key(self.runtime, self.profile, self.component)
 
 
 def recorded_targets(record: dict) -> list[Target]:
-    """List every script target the record holds, with its recorded profile and components.
+    """List every script target the record holds, with its recorded profile and component.
 
     Args:
         record: The installation record.
@@ -146,8 +148,7 @@ def recorded_targets(record: dict) -> list[Target]:
         The targets, in record order.
     """
     return [
-        Target(entry["runtime"], Path(entry["profile"]), tuple(entry["components"]))
-        for entry in installation.targets(record)
+        Target(entry["runtime"], Path(entry["profile"]), entry["component"]) for entry in installation.targets(record)
     ]
 
 
@@ -224,13 +225,17 @@ def runtime_config(ctx: Context, runtime: str) -> dict:
     return config.load_config(runtime_sources(ctx, runtime))
 
 
-def runtime_spec(ctx: Context, runtime: str, profile: Path) -> InstallSpec:
-    """Render one runtime's install spec into a profile through its adapter mapping.
+def runtime_spec(ctx: Context, runtime: str, profile: Path, component: str) -> InstallSpec:
+    """Render one component's install spec for a runtime profile through the adapter mapping.
+
+    Orchestration renders `install_spec` (hooks, policy, roles, skills); engineering renders
+    `engineering_spec` (the instruction entry that references the kit's engineering foundations).
 
     Args:
         ctx: The command context.
         runtime: The runtime name.
         profile: The profile directory to render into; the environment is not consulted.
+        component: The component, one of COMPONENTS.
 
     Returns:
         The spec, which targets the kit and its venv python.
@@ -240,12 +245,15 @@ def runtime_spec(ctx: Context, runtime: str, profile: Path) -> InstallSpec:
     """
     mapping = runtime_mapping(ctx, runtime)
     try:
-        build = mapping.install_spec
+        build = mapping.engineering_spec if component == installation.ENGINEERING else mapping.install_spec
     except AttributeError as exc:
         msg = f"adapters/{runtime}/mapping.py is unavailable: {exc}"
         raise CliError(msg) from exc
     try:
-        spec = build(ctx.home, ctx.kit, kit.venv_python(ctx.kit), runtime_config(ctx, runtime), profile)
+        if component == installation.ENGINEERING:
+            spec = build(ctx.kit, profile)
+        else:
+            spec = build(ctx.home, ctx.kit, kit.venv_python(ctx.kit), runtime_config(ctx, runtime), profile)
     except ValueError as exc:
         msg = f"{runtime}: cannot render the install: {exc}"
         raise CliError(msg) from exc
@@ -297,12 +305,7 @@ def install_plans(ctx: Context, record: dict, targets: list[Target]) -> list[ins
     extra = {"source": str(ctx.source), **build_info.identify(ctx.source)}
     plans = [install.plan(kit_spec(ctx), record, installation.KIT_KEY, extra=extra)]
     plans += [
-        install.plan(
-            runtime_spec(ctx, target.runtime, target.profile),
-            record,
-            target.key,
-            extra={"components": list(target.components)},
-        )
+        install.plan(runtime_spec(ctx, target.runtime, target.profile, target.component), record, target.key)
         for target in targets
     ]
     return plans
@@ -334,11 +337,15 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
     python = kit.create_kit_venv(ctx.kit, base, ctx.toolchain) if base else kit.venv_python(ctx.kit)
     for plan in plans[1:]:
         install.apply(plan, ctx.home)
-    ctx.say(
-        f"[kit] hooks run {python}",
-        f"Installed {', '.join(dict.fromkeys(target.runtime for target in targets))}. Start a new session to "
-        "load the hooks; hook trust is unchanged, review new hooks in each runtime.",
-    )
+    names = ", ".join(dict.fromkeys(target.runtime for target in targets))
+    if any(target.component == installation.ORCHESTRATION for target in targets):
+        ctx.say(
+            f"[kit] hooks run {python}",
+            f"Installed {names}. Start a new session to load the hooks; hook trust is unchanged, "
+            "review new hooks in each runtime.",
+        )
+    else:
+        ctx.say(f"Installed {names}. Start a new session to load the instructions.")
     if conflicts:
         ctx.say("Some files were skipped because of conflicts (see above).")
     return EXIT_ISSUES if conflicts else EXIT_OK
@@ -347,12 +354,12 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
 def cmd_install(ctx: Context, runtimes: tuple[str, ...], components: tuple[str, ...], *, dry_run: bool) -> int:
     """Install the kit and the given components into each runtime's selected profile.
 
-    A target keeps the components it already records; the requested ones are added.
+    Each component is its own target; components already installed and not requested are left alone.
 
     Args:
         ctx: The command context.
         runtimes: The runtimes to install.
-        components: The components to add.
+        components: The components to install.
         dry_run: Whether to only print the plan.
 
     Returns:
@@ -362,9 +369,7 @@ def cmd_install(ctx: Context, runtimes: tuple[str, ...], components: tuple[str, 
     targets = []
     for runtime in runtimes:
         profile = selected_profile(ctx, runtime)
-        held = installation.find(record, target_key(runtime, profile)) or {}
-        wanted = {*held.get("components", []), *components}
-        targets.append(Target(runtime, profile, tuple(name for name in COMPONENTS if name in wanted)))
+        targets += [Target(runtime, profile, name) for name in COMPONENTS if name in components]
     return install_targets(ctx, record, targets, dry_run=dry_run, require_clean=False)
 
 
@@ -430,7 +435,7 @@ def kit_removal(ctx: Context, record: dict) -> install.Plan | None:
 def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) -> None:
     """Add the removal of a runtime's session state to its uninstall plan once nothing may need it.
 
-    The state goes only when the plan removes the runtime's last orchestration, no other profile of
+    The state goes only when the plan removes an orchestration target completely, no other profile of
     the runtime keeps orchestration, no plugin helper of the runtime is recorded, and the state is a
     real directory inside the context-guard directory that neither holds nor lies in the handoff store.
 
@@ -441,10 +446,10 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
         plan: The target's uninstall plan; changed in place.
     """
     runtime, orchestration = entry["runtime"], installation.ORCHESTRATION
-    if orchestration not in entry["components"] or (plan.entry and orchestration in plan.entry["components"]):
+    if entry["component"] != orchestration or plan.entry is not None:
         return
     others = [item for item in installation.targets(record, runtime) if item["profile"] != entry["profile"]]
-    if any(orchestration in item["components"] for item in others) or any(
+    if any(item["component"] == orchestration for item in others) or any(
         item["runtime"] == runtime for item in record[installation.HELPERS]
     ):
         return
@@ -464,14 +469,14 @@ def uninstall_plans(
 ) -> list[install.Plan]:
     """Plan removing components from each runtime's selected profile, and the kit once no target is left.
 
-    A target left without components is removed; one that keeps some is reinstalled with them.
-    Plugin helpers never keep the kit. A runtime's session state goes with its last orchestration
-    (`retire_state`).
+    Each installed component's target is reversed on its own; a runtime's engineering goes before its
+    orchestration, so a directory both use is pruned once it empties. Plugin helpers never keep the kit.
+    A runtime's session state goes with its last orchestration (`retire_state`).
 
     Args:
         ctx: The command context.
         record: The installation record as loaded.
-        runtimes: The runtimes to uninstall from; ones not installed are reported.
+        runtimes: The runtimes to uninstall from; ones with none of the components installed are reported.
         components: The components to remove.
 
     Returns:
@@ -480,18 +485,14 @@ def uninstall_plans(
     plans = []
     for runtime in runtimes:
         profile = selected_profile(ctx, runtime)
-        target = Target(runtime, profile)
-        entry = installation.find(record, target.key)
-        if entry is None:
+        targets = [Target(runtime, profile, name) for name in reversed(COMPONENTS) if name in components]
+        found = [(target, entry) for target in targets if (entry := installation.find(record, target.key))]
+        if not found:
             ctx.say(f"[{runtime}] not installed in {profile}")
-            continue
-        spec = runtime_spec(ctx, runtime, profile)
-        left = [name for name in entry["components"] if name not in components]
-        if left:
-            plans.append(install.plan(spec, record, target.key, extra={"components": left}))
-        else:
+        for target, entry in found:
+            spec = runtime_spec(ctx, runtime, profile, target.component)
             plans.append(install.plan_uninstall(spec, record, target.key))
-        retire_state(ctx, record, entry, plans[-1])
+            retire_state(ctx, record, entry, plans[-1])
     removed = {plan.key for plan in plans if plan.entry is None}
     remaining = [target for target in recorded_targets(record) if target.key not in removed]
     kit_plan = None if remaining else kit_removal(ctx, record)
@@ -517,6 +518,7 @@ def cmd_uninstall(ctx: Context, runtimes: tuple[str, ...], components: tuple[str
         return EXIT_ISSUES if conflicts else EXIT_OK
     for plan in plans:
         install.apply(plan, ctx.home)
+    install.prune_dirs([name for plan in plans for name in plan.prune])
     if conflicts:
         ctx.say(f"Edited files were kept (see above). {RECOVERY_HINT}")
     return EXIT_ISSUES if conflicts else EXIT_OK
@@ -595,9 +597,9 @@ def cmd_doctor(ctx: Context, runtimes: tuple[str, ...]) -> int:
     installed = [target for target in recorded_targets(record) if target.runtime in runtimes]
     ctx.say(*(f"[{rt}] not installed" for rt in runtimes if all(t.runtime != rt for t in installed)))
     for target in installed:
-        spec = runtime_spec(ctx, target.runtime, target.profile)
+        spec = runtime_spec(ctx, target.runtime, target.profile, target.component)
         problems = install.doctor(spec, record, target.key, ctx.kit, kit.venv_python(ctx.kit))
-        found[f"{target.runtime} {target.profile}"] = problems
+        found[f"{target.runtime} {target.component} {target.profile}"] = problems
     for label, problems in found.items():
         ctx.say(*([f"[{label}] {problem}" for problem in problems] or [f"[{label}] ok"]))
     ctx.say(*helper_lines(record, runtimes))
@@ -644,7 +646,7 @@ def runtime_status(ctx: Context, record: dict, runtime: str) -> list[str]:
         return [f"[{runtime}] not installed"]
     summary = event_summary(ctx, runtime)
     return [
-        f"[{runtime}] {entry['profile']} ({', '.join(entry['components'])}) installed "
+        f"[{runtime}] {entry['profile']} ({entry['component']}) installed "
         f"{entry.get('installed_at', '?')}: "
         + ", ".join(f"{len(entry[section])} {section}" for section in installation.SECTIONS)
         + f"; {summary}"
@@ -960,15 +962,16 @@ def valid_pending_targets(targets: object) -> bool:
         targets: The receipt's `targets` value.
 
     Returns:
-        True for a non-empty list of `{runtime, profile}` objects with absolute profiles.
+        True for a non-empty list of `{runtime, profile, component}` objects with absolute profiles.
     """
     return (
         isinstance(targets, list)
         and bool(targets)
         and all(
             isinstance(item, dict)
-            and set(item) == {"runtime", "profile"}
+            and set(item) == {"runtime", "profile", "component"}
             and isinstance(item["runtime"], str)
+            and isinstance(item["component"], str)
             and isinstance(item["profile"], str)
             and Path(item["profile"]).is_absolute()
             for item in targets
@@ -1021,11 +1024,11 @@ def pending_targets(ctx: Context, pending: dict, record: dict) -> list[Target]:
     Raises:
         CliError: A target was installed after the update started, so the receipt does not cover it.
     """
-    wanted = {(item["runtime"], item["profile"]) for item in pending["targets"]}
+    wanted = {(item["runtime"], item["profile"], item["component"]) for item in pending["targets"]}
     current = recorded_targets(record)
-    added = [target for target in current if (target.runtime, str(target.profile)) not in wanted]
+    added = [target for target in current if (target.runtime, str(target.profile), target.component) not in wanted]
     if added:
-        names = ", ".join(f"{target.runtime} ({target.profile})" for target in added)
+        names = ", ".join(f"{target.runtime} {target.component} ({target.profile})" for target in added)
         msg = (
             f"{names} was installed after this release update started; uninstall it and rerun update --apply, "
             f"or remove {update_receipt(ctx)} to start the update again"
@@ -1116,7 +1119,10 @@ def stage_update(ctx: Context, record: dict, release: releases.Release) -> int:
         OSError: The staged release could not be recorded.
         ReleaseError: The release could not be staged or verified.
     """
-    targets = [{"runtime": target.runtime, "profile": str(target.profile)} for target in recorded_targets(record)]
+    targets = [
+        {"runtime": target.runtime, "profile": str(target.profile), "component": target.component}
+        for target in recorded_targets(record)
+    ]
     if not targets:
         msg = "nothing is script-installed in this home"
         raise CliError(msg)
@@ -1152,7 +1158,7 @@ def from_recorded_source(ctx: Context, entry: dict) -> bool:
 def update_apply(ctx: Context) -> int:
     """Resume a pending release, reinstall from the recorded source checkout, or install a newer release.
 
-    Every path reinstalls every recorded target with its recorded profile and components. Only a
+    Every path reinstalls every recorded target with its recorded profile and component. Only a
     run from outside the recorded source checkout looks up published releases.
 
     Args:
@@ -1190,7 +1196,7 @@ def update_check(ctx: Context) -> int:
     """
     pending = pending_update(ctx)
     if pending:
-        names = ", ".join(f"{item['runtime']} ({item['profile']})" for item in pending["targets"])
+        names = ", ".join(f"{item['runtime']} {item['component']} ({item['profile']})" for item in pending["targets"])
         ctx.say(f"Context Guard update pending for {names}. Run update --apply to resume it.")
         return EXIT_OK
     entry = installation.load(ctx.home).get(installation.KIT) or {}

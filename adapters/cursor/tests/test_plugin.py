@@ -132,7 +132,8 @@ class HooksInstallTests(PluginTestCase):
         return install.helper_key(hooks_install.HELPER, mapping.RUNTIME, mapping.profile_dir(self.home))
 
     def target_key(self) -> tuple:
-        identity = {"runtime": mapping.RUNTIME, "profile": str(mapping.profile_dir(self.home))}
+        profile = str(mapping.profile_dir(self.home))
+        identity = {"runtime": mapping.RUNTIME, "profile": profile, "component": installation.ORCHESTRATION}
         return installation.entry_key(installation.TARGETS, identity)
 
     def entry(self, key: tuple) -> dict | None:
@@ -207,8 +208,7 @@ class HooksInstallTests(PluginTestCase):
         self.assertEqual(sorted(path.name for path in agents.iterdir()), ["mine.md"])
 
     def install_script(self) -> None:
-        extra = {"components": [installation.ORCHESTRATION]}
-        plan = install.plan(self.installed(), installation.load(self.home), self.target_key(), extra=extra)
+        plan = install.plan(self.installed(), installation.load(self.home), self.target_key())
         install.apply(plan, self.home)
 
     def uninstall_script(self) -> None:

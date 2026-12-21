@@ -33,6 +33,7 @@ SCENARIOS: dict[Feature | Guarantee, tuple[str, ...]] = {
     Guarantee.DOCTOR: ("doctor_health_and_drift",),
     Guarantee.SKILLS: ("skills_installed",),
     Guarantee.EVENT_LOGGING: ("event_prompt", "event_spawn"),
+    Guarantee.ENGINEERING: ("engineering_installed", "engineering_independent"),
 }
 
 DRIVER_METHODS = (
@@ -52,6 +53,7 @@ DRIVER_METHODS = (
     "dry_run",
     "installed_roles",
     "installed_skills",
+    "instruction_references",
     "access_config",
     "access_grants",
     "configure_access",

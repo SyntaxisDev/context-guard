@@ -263,6 +263,12 @@ The IDE uses Settings → Agents → External-File Protection, which the helper 
 IDE file-tool approval remains unverified. IDE sandbox `additionalReadwritePaths` applies to
 terminal access and does not establish approval for native file-tool writes.
 
+## Engineering foundations
+
+`install --component engineering` writes the always-applied rule `~/.cursor/rules/context-guard-engineering.mdc`,
+which references the kit's `content/engineering/*.md` by absolute path. Delivery to the primary
+agent follows Cursor's rule loading; whether subagents receive the rule is unverified.
+
 ## Tiers
 
 Agent files and the Task `model` both use the plain `call` slug (valid ids: `cursor-agent --list-models`).

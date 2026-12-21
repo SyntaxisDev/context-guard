@@ -16,6 +16,7 @@ from unittest import mock
 
 import cli
 from core import events, install, installation, kit, releases
+from core.install_spec import InstallSpec
 from tests.test_install import fake_spec, snapshot
 from tests.test_kit_staleness import git
 
@@ -39,10 +40,11 @@ TOOLCHAIN = kit.Toolchain(find_python=lambda: Path(sys.executable), create_venv=
 def fake_mapping(runtime: str) -> types.SimpleNamespace:
     """A mapping whose profile is `<home>/.<runtime>-home`, or the directory `FAKE_<RUNTIME>_HOME` names.
 
-    A profile directory must be named `.<runtime>-home`; the fake spec renders into it.
+    A profile directory must be named `.<runtime>-home`; the fake spec renders into it. The engineering
+    spec owns one rule file beside the orchestration spec's rule, so the components share a directory.
 
     Returns:
-        A namespace with `profile_dir` and `install_spec`.
+        A namespace with `profile_dir`, `install_spec` and `engineering_spec`.
     """
 
     def profile_dir(home: Path, environ: dict | None = None) -> Path:
@@ -52,7 +54,10 @@ def fake_mapping(runtime: str) -> types.SimpleNamespace:
     def install_spec(_home: Path, kit_root: Path, python: Path, config: dict, profile: Path) -> object:
         return fake_spec(profile.parent, kit_root, python, config, runtime)
 
-    return types.SimpleNamespace(profile_dir=profile_dir, install_spec=install_spec)
+    def engineering_spec(kit_root: Path, profile: Path) -> InstallSpec:
+        return InstallSpec(runtime, files={profile / "rules" / "engineering.md": f"{kit_root}/content/engineering\n"})
+
+    return types.SimpleNamespace(profile_dir=profile_dir, install_spec=install_spec, engineering_spec=engineering_spec)
 
 
 class CliCase(unittest.TestCase):
@@ -93,8 +98,8 @@ class CliCase(unittest.TestCase):
     def record(self) -> dict:
         return installation.load(self.home)
 
-    def target(self, runtime: str, profile: Path) -> dict | None:
-        return installation.find(self.record(), cli.target_key(runtime, profile))
+    def target(self, runtime: str, profile: Path, component: str = installation.ORCHESTRATION) -> dict | None:
+        return installation.find(self.record(), cli.target_key(runtime, profile, component))
 
     def commit_source(self, message: str) -> None:
         if not (self.source / ".git").exists():
@@ -128,7 +133,7 @@ class InstallCommandTests(CliCase):
         self.assertEqual(self.run_cli("install", "--runtime", "cursor")[0], cli.EXIT_OK)
         self.assertTrue(kit.venv_python(kit.kit_dir(self.home)).exists())
         target = self.target("cursor", self.home / ".cursor-home")
-        self.assertEqual(target["components"], ["orchestration"])
+        self.assertIsNotNone(self.target("cursor", self.home / ".cursor-home", installation.ENGINEERING))
         self.assertIn(str(self.home / ".cursor-home" / "agents" / "scout.md"), target["files"])
         self.assertIn(str(kit.kit_dir(self.home) / "cli.py"), self.record()["kit"]["files"])
         before = snapshot(self.home)
@@ -423,11 +428,13 @@ class RecordLifecycleTests(CliCase):
         (self.home / ".context-guard" / "handoffs").mkdir()
         code, out, _ = self.run_cli("doctor", "--runtime", "cursor")
         self.assertEqual(code, cli.EXIT_OK)
-        self.assertIn(f"[cursor {self.default}]", out)
-        self.assertIn(f"[cursor {self.alt}]", out)
+        for component in cli.COMPONENTS:
+            self.assertIn(f"[cursor {component} {self.default}] ok", out)
+            self.assertIn(f"[cursor {component} {self.alt}] ok", out)
         self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
-        self.assertIsNone(self.target("cursor", self.default))
-        self.assertIsNotNone(self.target("cursor", self.alt))
+        for component in cli.COMPONENTS:
+            self.assertIsNone(self.target("cursor", self.default, component))
+            self.assertIsNotNone(self.target("cursor", self.alt, component))
         self.assertIn("kit", self.record())
         self.assertTrue(kit.venv_python(kit.kit_dir(self.home)).exists())
         with self.in_alt_profile():
@@ -514,7 +521,8 @@ class RecordLifecycleTests(CliCase):
         self.assertEqual((code, err), (cli.EXIT_OK, ""))
         for profile in (self.default, self.alt):
             self.assertEqual((profile / "agents" / "scout.md").read_text(), "scout\n")
-            self.assertEqual(self.target("cursor", profile)["components"], ["orchestration"])
+            for component in cli.COMPONENTS:
+                self.assertIsNotNone(self.target("cursor", profile, component))
         self.assertFalse(elsewhere.parent.exists())
         self.assertEqual((kit.kit_dir(self.home) / "content" / "policy.md").read_text(), "policy two")
         self.assertIsNone(kit.behind(self.record()["kit"]))
@@ -545,21 +553,27 @@ class RecordLifecycleTests(CliCase):
                 self.assertEqual(self.run_cli(*argv, "--dry-run")[0], cli.EXIT_OK)
         self.assertEqual(snapshot(self.home), before)
 
-    def test_components_accumulate_and_survive_reinstall(self) -> None:
-        with mock.patch.object(cli, "COMPONENTS", ("orchestration", "extra")):
-            self.commit_source("one")
-            self.run_cli("install", "--runtime", "cursor", "--component", "extra")
-            self.assertEqual(self.target("cursor", self.default)["components"], ["extra"])
-            self.run_cli("install", "--runtime", "cursor", "--component", "orchestration")
-            self.assertEqual(self.target("cursor", self.default)["components"], ["orchestration", "extra"])
-            (self.source / "content" / "policy.md").write_text("policy two")
-            self.commit_source("two")
-            self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_OK)
-            self.assertEqual(self.target("cursor", self.default)["components"], ["orchestration", "extra"])
-            self.run_cli("uninstall", "--runtime", "cursor", "--component", "extra")
-            self.assertEqual(self.target("cursor", self.default)["components"], ["orchestration"])
-            self.assertIn("kit", self.record())
-            self.run_cli("uninstall", "--runtime", "cursor", "--component", "orchestration")
+    def test_components_install_update_and_uninstall_independently(self) -> None:
+        engineering = self.default / "rules" / "engineering.md"
+        self.commit_source("one")
+        self.assertEqual(self.run_cli("install", "--runtime", "cursor", "--component", "engineering")[0], cli.EXIT_OK)
+        self.assertIsNotNone(self.target("cursor", self.default, installation.ENGINEERING))
+        self.assertIsNone(self.target("cursor", self.default))
+        self.assertFalse((self.default / "agents").exists())
+        self.run_cli("install", "--runtime", "cursor", "--component", "orchestration")
+        (self.source / "content" / "policy.md").write_text("policy two")
+        self.commit_source("two")
+        engineering.unlink()
+        self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_OK)
+        self.assertTrue(engineering.is_file())
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor", "--component", "engineering")[0], 0)
+        self.assertFalse(engineering.exists())
+        self.assertIsNone(self.target("cursor", self.default, installation.ENGINEERING))
+        self.assertTrue((self.default / "rules" / "policy.md").is_file())
+        self.assertIsNotNone(self.target("cursor", self.default))
+        code, out, _ = self.run_cli("uninstall", "--runtime", "cursor", "--component", "engineering")
+        self.assertEqual((code, out), (cli.EXIT_OK, f"[cursor] not installed in {self.default}\n"))
+        self.run_cli("uninstall", "--runtime", "cursor", "--component", "orchestration")
         self.assertFalse(installation.record_path(self.home).exists())
 
     def test_component_flag_is_rejected_outside_install_and_uninstall(self) -> None:

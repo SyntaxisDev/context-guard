@@ -147,7 +147,7 @@ def plan(command: str, home: Path, config: dict, record: dict) -> install.Plan:
 
 
 def script_target(home: Path, record: dict) -> bool:
-    """Tell whether the `cursor` script install is recorded for this home's Cursor directory.
+    """Tell whether the `cursor` orchestration script target is recorded for this home's Cursor directory.
 
     Args:
         home: The user home.
@@ -156,7 +156,11 @@ def script_target(home: Path, record: dict) -> bool:
     Returns:
         Whether a script target registers its own Cursor hooks.
     """
-    identity = {"runtime": mapping.RUNTIME, "profile": str(mapping.profile_dir(home))}
+    identity = {
+        "runtime": mapping.RUNTIME,
+        "profile": str(mapping.profile_dir(home)),
+        "component": installation.ORCHESTRATION,
+    }
     return installation.find(record, installation.entry_key(installation.TARGETS, identity)) is not None
 
 

@@ -54,7 +54,7 @@ def owning_nothing(**identity: object) -> dict:
     """Build an installation record entry that owns no files, merges or edits.
 
     Args:
-        **identity: The entry's identity fields, plus `components` for a target.
+        **identity: The entry's identity fields, plus `component` for a target.
 
     Returns:
         The entry.
@@ -71,7 +71,7 @@ def target(profile: Path) -> dict:
     Returns:
         The target entry.
     """
-    return owning_nothing(runtime=mapping.RUNTIME, profile=str(profile), components=[installation.ORCHESTRATION])
+    return owning_nothing(runtime=mapping.RUNTIME, profile=str(profile), component=installation.ORCHESTRATION)
 
 
 def helper(name: str, profile: Path) -> dict:

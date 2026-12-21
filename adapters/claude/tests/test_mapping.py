@@ -33,7 +33,10 @@ class MappingTestCase(unittest.TestCase):
         self.python = self.kit / ".venv" / "bin" / "python"
         self.config = hooks.load_config(self.home, environ={})
         self.profile = self.home / ".claude"
-        self.key = installation.entry_key(installation.TARGETS, {"runtime": "claude", "profile": str(self.profile)})
+        self.key = installation.entry_key(
+            installation.TARGETS,
+            {"runtime": "claude", "profile": str(self.profile), "component": installation.ORCHESTRATION},
+        )
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -47,7 +50,7 @@ class MappingTestCase(unittest.TestCase):
         Returns:
             The install plan.
         """
-        plan = install.plan(spec, installation.load(self.home), self.key, extra={"components": ["orchestration"]})
+        plan = install.plan(spec, installation.load(self.home), self.key)
         install.apply(plan, self.home)
         return plan
 
@@ -218,7 +221,7 @@ class UnrecordedAgentTests(MappingTestCase):
         agents.mkdir(parents=True)
         (agents / "runner.md").write_text(OLD_RUNNER)
         (agents / "reviewer.md").write_text(OWN_REVIEWER)
-        plan = install.plan(self.spec(), installation.empty(), self.key, extra={"components": ["orchestration"]})
+        plan = install.plan(self.spec(), installation.empty(), self.key)
         self.assertEqual(sorted(c.path for c in plan.conflicts), [agents / "reviewer.md", agents / "runner.md"])
 
     def test_an_installed_agent_the_user_edited_stays_a_conflict(self) -> None:
@@ -226,7 +229,7 @@ class UnrecordedAgentTests(MappingTestCase):
         self.install(spec)
         scout = self.profile / "agents" / "scout.md"
         scout.write_text(scout.read_text().replace("\nmodel: ", "\nmodel: opus # ", 1))
-        plan = install.plan(spec, installation.load(self.home), self.key, extra={"components": ["orchestration"]})
+        plan = install.plan(spec, installation.load(self.home), self.key)
         self.assertNotIn(scout, [change.path for change in plan.changes])
         self.assertEqual([conflict.path for conflict in plan.conflicts], [scout])
 

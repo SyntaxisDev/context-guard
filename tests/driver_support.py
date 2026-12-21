@@ -3,6 +3,7 @@
 import importlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -100,16 +101,16 @@ class DriverProtocol(Protocol):
         """Inspect exact installed native commands."""
         ...
 
-    def install(self) -> subprocess.CompletedProcess[str]:
-        """Install through the public CLI and select registered execution."""
+    def install(self, *components: str) -> subprocess.CompletedProcess[str]:
+        """Install the components (none: the CLI default) through the public CLI and select registered execution."""
         ...
 
     def configure_access(self) -> None:
         """Configure explicit workspace access after installation."""
         ...
 
-    def uninstall(self) -> subprocess.CompletedProcess[str]:
-        """Uninstall through the public CLI."""
+    def uninstall(self, *components: str) -> subprocess.CompletedProcess[str]:
+        """Uninstall the components (none: the CLI default) through the public CLI."""
         ...
 
     def doctor(self) -> subprocess.CompletedProcess[str]:
@@ -126,6 +127,10 @@ class DriverProtocol(Protocol):
 
     def installed_skills(self) -> list[Path]:
         """Inspect installed skill bodies."""
+        ...
+
+    def instruction_references(self) -> set[Path]:
+        """Extract absolute Markdown paths from the instruction files the runtime itself loads."""
         ...
 
     def access_config(self) -> dict:
@@ -195,6 +200,31 @@ def load_driver(runtime: str, home: Path, project: Path, session: str) -> Driver
     """
     module = importlib.import_module(f"adapters.{runtime}.tests.driver")
     return module.Driver(home, project, session)
+
+
+def component_args(components: tuple[str, ...]) -> list[str]:
+    """Translate selected components to repeated public CLI options.
+
+    Args:
+        components: Selected components; empty keeps the CLI default.
+
+    Returns:
+        The `--component` arguments.
+    """
+    return [arg for component in components for arg in ("--component", component)]
+
+
+def markdown_references(paths: list[Path]) -> set[Path]:
+    """Extract absolute Markdown file references from loaded instruction files.
+
+    Args:
+        paths: Instruction files the runtime loads; missing files contribute nothing.
+
+    Returns:
+        Every absolute `.md` path mentioned in their text.
+    """
+    texts = [path.read_text() for path in paths if path.is_file()]
+    return {Path(match) for text in texts for match in re.findall(r"(?<![\w.])/[^\s`'\"()<>]+?\.md\b", text)}
 
 
 class Operations:
@@ -388,7 +418,10 @@ class Operations:
         Returns:
             The observed native result.
         """
-        hooks = json.loads((self.home / self.native_file).read_text())["hooks"]
+        path = self.home / self.native_file
+        if not path.is_file():
+            return {}
+        hooks = json.loads(path.read_text())["hooks"]
         kit = str(self.home / ".context-guard/kit")
         commands = {}
         for event, groups in hooks.items():
@@ -427,13 +460,16 @@ class Operations:
             check=False,
         )
 
-    def install(self) -> subprocess.CompletedProcess[str]:
+    def install(self, *components: str) -> subprocess.CompletedProcess[str]:
         """Install and select the exact native registered commands for later actions.
+
+        Args:
+            *components: Components to install; none selects the CLI default.
 
         Returns:
             The observed native result.
         """
-        result = self.cli("install")
+        result = self.cli("install", *component_args(components))
         if result.returncode == 0:
             self.commands = self.registered_commands()
         return result
@@ -441,13 +477,16 @@ class Operations:
     def configure_access(self) -> None:
         """Use the access configured by the normal installation."""
 
-    def uninstall(self) -> subprocess.CompletedProcess[str]:
+    def uninstall(self, *components: str) -> subprocess.CompletedProcess[str]:
         """Uninstall through the public CLI.
+
+        Args:
+            *components: Components to remove; none selects the CLI default.
 
         Returns:
             The observed native result.
         """
-        return self.cli("uninstall")
+        return self.cli("uninstall", *component_args(components))
 
     def doctor(self) -> subprocess.CompletedProcess[str]:
         """Inspect installation health through the public CLI.

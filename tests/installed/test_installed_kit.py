@@ -20,6 +20,7 @@ from tests.driver_support import load_driver
 
 CLI = harness.ROOT / "cli.py"
 CODEX_WINDOW = 258_400
+COMPONENTS = (installation.ORCHESTRATION, installation.ENGINEERING)
 ROOT_PROMPTS = {
     "cursor": "beforeSubmitPrompt-root",
     "codex": "UserPromptSubmit-root",
@@ -270,17 +271,24 @@ class InstallTests(unittest.TestCase):
         genie_config = (Kit.home / ".genie/config.toml").read_text()
         self.assertTrue(genie_config.startswith(USER_FILES[".genie/config.toml"]))
         self.assertEqual(tomllib.loads(genie_config)["sandbox_workspace_write"]["writable_roots"], [str(handoffs)])
-        for name in (".codex/AGENTS.md", ".genie/AGENTS.md", ".claude/CLAUDE.md"):
-            self.assertEqual((Kit.home / name).read_text(), USER_FILES[name])
+        self.assertEqual((Kit.home / ".claude/CLAUDE.md").read_text(), USER_FILES[".claude/CLAUDE.md"])
+        for name in (".codex/AGENTS.md", ".genie/AGENTS.md"):
+            text = (Kit.home / name).read_text()
+            self.assertTrue(text.startswith(USER_FILES[name] + "\n<!-- BEGIN context-guard engineering"), text)
 
     def test_doctor_is_clean(self) -> None:
         targets = installation.load(Kit.home)[installation.TARGETS]
-        self.assertEqual(sorted(target["runtime"] for target in targets), sorted(harness.RUNTIMES))
+        self.assertEqual(
+            sorted((target["runtime"], target["component"]) for target in targets),
+            sorted((runtime, component) for runtime in harness.RUNTIMES for component in COMPONENTS),
+        )
         result = cli(Kit.home, "doctor", "--runtime", "all")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(
             sorted(result.stdout.splitlines()),
-            sorted(["[kit] ok", *(f"[{target['runtime']} {target['profile']}] ok" for target in targets)]),
+            sorted(
+                ["[kit] ok", *(f"[{t['runtime']} {t['component']} {t['profile']}] ok" for t in targets)],
+            ),
         )
 
 
@@ -496,6 +504,20 @@ class UninstallTests(unittest.TestCase):
             ".genie/config.toml": 'model = "gpt-6.1-sol"',
         }
         self.assert_restored(self.install_then_uninstall(files), files)
+
+    def test_engineering_only_install_registers_no_hooks_and_uninstalls_to_user_files(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        home = Path(temporary.name).resolve()
+        seed(home, {**USER_FILES, **KEPT_FILES})
+        engineering = ("--runtime", "all", "--component", "engineering")
+        result = cli(home, "install", *engineering)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(registered(home), {runtime: {} for runtime in harness.RUNTIMES})
+        result = cli(home, "doctor", "--runtime", "all")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(cli(home, "uninstall", *engineering).returncode, 0)
+        self.assert_restored(home, USER_FILES)
 
     def test_install_into_an_empty_home_leaves_nothing_after_uninstall(self) -> None:
         self.assert_restored(self.install_then_uninstall({}), {})

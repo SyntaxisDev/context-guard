@@ -43,6 +43,7 @@ rearming alone does not satisfy it.
 | `DOCTOR` | Report installation health and drift. |
 | `SKILLS` | Install shared skills. |
 | `EVENT_LOGGING` | Record shared events, including subagent spawns. |
+| `ENGINEERING` | Install the engineering foundations as natively loaded instructions that reference the kit's files, independently of orchestration. |
 
 Guarantees are not `Feature` values and cannot be declared as gaps. Spawn logging is diagnostic
 event logging, not the separate activity tracking needed for silence notes.

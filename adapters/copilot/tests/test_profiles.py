@@ -25,7 +25,8 @@ class ProfileTests(unittest.TestCase):
         self.settings = self.home / ".copilot/settings.json"
         self.settings.parent.mkdir()
         self.key = installation.entry_key(
-            installation.TARGETS, {"runtime": "copilot", "profile": str(self.settings.parent)}
+            installation.TARGETS,
+            {"runtime": "copilot", "profile": str(self.settings.parent), "component": installation.ORCHESTRATION},
         )
 
     def spec(self) -> install.InstallSpec:
@@ -48,7 +49,7 @@ class ProfileTests(unittest.TestCase):
         record = installation.load(self.home)
         if uninstall:
             return install.plan_uninstall(self.spec(), record, self.key)
-        return install.plan(self.spec(), record, self.key, extra={"components": ["orchestration"]})
+        return install.plan(self.spec(), record, self.key)
 
     def installed(self) -> dict:
         """Return the recorded values of the settings merge."""

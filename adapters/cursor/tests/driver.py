@@ -1,11 +1,12 @@
 """Cursor native fixture translation and deferred response decoding."""
 
+from pathlib import Path
 from typing import ClassVar
 
 from adapters.cursor.tests.access_driver import AccessOperations
 from adapters.cursor.tests.native_lifecycle import observed_wake
 from tests import harness
-from tests.driver_support import Operations, Outcome
+from tests.driver_support import Operations, Outcome, markdown_references
 
 
 class Driver(AccessOperations, Operations):
@@ -168,6 +169,19 @@ class Driver(AccessOperations, Operations):
         path = harness.cursor_db(self.home)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"invalid sqlite database")
+
+    def instruction_references(self) -> set[Path]:
+        """Read the user rules Cursor applies to every request (frontmatter `alwaysApply: true`).
+
+        Returns:
+            Absolute Markdown paths those instructions reference.
+        """
+        rules = []
+        for path in sorted((self.home / ".cursor/rules").glob("*.mdc")):
+            opening, frontmatter, _body = (*path.read_text().split("---\n", 2), "", "")[:3]
+            if not opening and "alwaysApply: true" in frontmatter.splitlines():
+                rules.append(path)
+        return markdown_references(rules)
 
     def arm_recorded(self, data: dict, *, subagent: bool) -> None:
         """Write recorded composer usage for the materialized native conversation.

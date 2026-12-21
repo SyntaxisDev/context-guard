@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from tests import harness
-from tests.driver_support import Operations, Outcome
+from tests.driver_support import Operations, Outcome, markdown_references
 
 
 class Driver(Operations):
@@ -166,6 +166,14 @@ print(json.dumps({'mechanism':'queue', 'parent_started':result.outcome == waker.
         if (run.returncode, run.stderr) != (0, ""):
             raise AssertionError(run)
         return json.loads(run.stdout)
+
+    def instruction_references(self) -> set[Path]:
+        """Read the global AGENTS.md that Codex loads for root and child sessions.
+
+        Returns:
+            Absolute Markdown paths those instructions reference.
+        """
+        return markdown_references([self.home / ".codex/AGENTS.md"])
 
     def arm_recorded(self, data: dict, *, subagent: bool) -> None:
         """Write native usage beside the materialized recorded parent rollout.

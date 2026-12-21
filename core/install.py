@@ -27,11 +27,12 @@ import secrets
 import shutil
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 
 from core import installation
 from core.config import kit_root
-from core.install_spec import Grant, InstallSpec, JsonMerge
+from core.install_spec import Grant, InstallSpec, JsonMerge, TextEdit
 from core.state import directory_lock
 
 OFFERS_DIR = "offers"
@@ -84,6 +85,81 @@ def same_section(actual: str, expected: str) -> bool:
         Whether their lines are otherwise identical.
     """
     return actual.replace("\r\n", "\n") == expected
+
+
+def apply_block(text: str, block: str, begin: str, end: str) -> str:
+    """Put a marked block into a shared text file: replace the current one, or append it after a blank line.
+
+    A block equal to the current one apart from CRLF line endings is kept as is. A file without a final
+    newline keeps none: the appended block then ends the file without one, which `revert_block` relies on.
+
+    Args:
+        text: The current file text.
+        block: The generated block, from its `begin` line to its `end` line and a final LF.
+        begin: Opening marker line.
+        end: Closing marker line.
+
+    Returns:
+        The text with the block.
+    """
+    match = marked_section(begin, end).search(text)
+    if match is not None:
+        current = match[0]
+        if same_section(current.rstrip("\r\n"), block.rstrip("\n")):
+            return text
+        return text[: match.start()] + (block if current.endswith("\n") else block[:-1]) + text[match.end() :]
+    if text and not text.endswith("\n"):
+        return text + "\n\n" + block[:-1]
+    return text + ("\n" if text else "") + block
+
+
+def revert_block(text: str, block: str, begin: str, end: str) -> str:
+    """Remove a marked block and the blank line `apply_block` put before it.
+
+    Args:
+        text: The current file text.
+        block: The block as generated, as given to `apply_block`.
+        begin: Opening marker line.
+        end: Closing marker line.
+
+    Returns:
+        The text without the block, or unchanged when it has none.
+
+    Raises:
+        ValueError: The block differs from the generated one, i.e. the user edited it.
+    """
+    match = marked_section(begin, end).search(text)
+    if match is None:
+        return text
+    if not same_section(match[0].rstrip("\r\n"), block.rstrip("\n")):
+        changes = difflib.unified_diff(
+            block.splitlines(keepends=True), match[0].splitlines(keepends=True), "generated", "current"
+        )
+        msg = f"the context-guard section `{begin}` was edited; {RESOLVE_HINT}\n" + "".join(changes)
+        raise ValueError(msg)
+    before = text[: match.start()]
+    separator = "\r\n" if before.endswith("\r\n\r\n") else "\n"
+    if before.endswith(separator * 2):
+        before = before[: -len(separator)] if match[0].endswith("\n") else before[: -2 * len(separator)]
+    return before + text[match.end() :]
+
+
+def block_edit(path: Path, block: str, begin: str, end: str) -> TextEdit:
+    """Build the edit that keeps one marked block in a shared text file.
+
+    The edit never writes through a symlinked file (see `TextEdit.follow_symlink`).
+
+    Args:
+        path: The shared text file.
+        block: The generated block, from its `begin` line to its `end` line and a final LF.
+        begin: Opening marker line.
+        end: Closing marker line.
+
+    Returns:
+        The edit applying `apply_block` and reverting with `revert_block`.
+    """
+    markers = {"block": block, "begin": begin, "end": end}
+    return TextEdit(path, partial(apply_block, **markers), partial(revert_block, **markers), follow_symlink=False)
 
 
 @dataclass(frozen=True)
@@ -522,20 +598,22 @@ class Planner:
         """
         self.plan.changes.append(Change(kind, path, text, reason))
 
-    def kept_link(self, path: Path, message: str) -> bool:
-        """Report an owned file path that is a symlink as a conflict.
+    def kept_link(self, path: Path, message: str, section: str = "files") -> bool:
+        """Report a path that is a symlink as a conflict.
 
-        Owned files are never written or removed through a link: the target may be anything.
+        Owned files, and shared text files whose edit does not follow symlinks, are never written or
+        removed through a link: the target may be anything.
 
         Args:
-            path: The owned file path.
+            path: The owned or edited file path.
             message: The conflict message.
+            section: The ownership section holding the path's record.
 
         Returns:
             True when the path is a symlink and is left alone.
         """
         if path.is_symlink():
-            self.conflict(path, message, "files")
+            self.conflict(path, message, section)
             return True
         return False
 
@@ -606,7 +684,7 @@ class Planner:
         `installed_at` is kept when nothing else in the entry changed.
 
         Args:
-            extra: Further entry fields such as components or the kit version, or None.
+            extra: Further entry fields such as the kit version, or None.
 
         Returns:
             The plan.
@@ -773,8 +851,10 @@ class InstallPlanner(Planner):
         return placed, [transfer for transfer in retired if transfer]
 
     def edits(self) -> None:
-        """Plan every text edit; an unreadable file conflicts."""
+        """Plan every text edit; an unreadable file, or a symlink the edit must not follow, conflicts."""
         for item in self.spec.text_edits:
+            if not item.follow_symlink and self.kept_link(item.path, f"{SYMLINK}; {RESOLVE_HINT}", "edits"):
+                continue
             try:
                 text = read_text(item.path)
                 new = item.apply(text or "")
@@ -800,7 +880,7 @@ def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = No
         spec: The spec to install.
         record: The installation record as loaded.
         key: The entry's installation record key.
-        extra: Further entry fields such as components or the kit version.
+        extra: Further entry fields such as the kit version.
 
     Returns:
         The plan, with its conflicts left out of the changes.
@@ -891,6 +971,8 @@ class UninstallPlanner(Planner):
             path = Path(name)
             if path not in items:
                 self.conflict(path, UNKNOWN_REVERSAL, "edits")
+                continue
+            if not items[path].follow_symlink and self.kept_link(path, f"{SYMLINK}; {RESOLVE_HINT}", "edits"):
                 continue
             try:
                 text = read_text(path)

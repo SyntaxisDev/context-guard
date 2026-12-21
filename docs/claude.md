@@ -104,6 +104,13 @@ To opt out, set `"handoff_access": {"enabled": false}` in `~/.context-guard/conf
 `access.py uninstall` (plugin) or rerun `cli.py install --runtime claude` (script install), or
 delete the rule by hand.
 
+## Engineering foundations
+
+`install --component engineering` writes the owned rule `~/.claude/rules/context-guard-engineering.md`,
+which references the kit's `content/engineering/*.md` by absolute path and tells the agent to read
+them (plain path references, the same on every runtime). Claude Code loads the rule natively at
+launch; this delivery was verified.
+
 ## Tiers
 
 <!-- BEGIN generated: tiers -->

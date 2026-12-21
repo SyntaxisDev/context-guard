@@ -34,7 +34,8 @@ class SpecCase(unittest.TestCase):
         self.codex = self.home / ".codex"
         self.spec = mapping.install_spec(self.home, self.kit, self.python, self.config, self.codex)
         self.key = installation.entry_key(
-            installation.TARGETS, {"runtime": mapping.RUNTIME, "profile": str(self.codex)}
+            installation.TARGETS,
+            {"runtime": mapping.RUNTIME, "profile": str(self.codex), "component": installation.ORCHESTRATION},
         )
 
     def plan(self, spec: InstallSpec) -> install.Plan:
@@ -43,7 +44,7 @@ class SpecCase(unittest.TestCase):
         Returns:
             The install plan.
         """
-        return install.plan(spec, installation.load(self.home), self.key, extra={"components": ["orchestration"]})
+        return install.plan(spec, installation.load(self.home), self.key)
 
     def install(self, spec: InstallSpec) -> None:
         """Plan and apply an install of the spec as the target."""
@@ -400,6 +401,74 @@ class UnrecordedAgentTests(SpecCase):
         plan = self.plan(self.spec)
         self.assertEqual(sorted(c.path for c in plan.conflicts), [agents / "reviewer.toml", agents / "runner.toml"])
         self.assertEqual((agents / "runner.toml").read_text(), old)
+
+
+class EngineeringTests(SpecCase):
+    """The engineering entry: one marked block in the Codex home's AGENTS.md and nothing else."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.agents_md = self.codex / "AGENTS.md"
+        self.spec = mapping.engineering_spec(self.kit, self.codex)
+        self.key = installation.entry_key(
+            installation.TARGETS,
+            {"runtime": mapping.RUNTIME, "profile": str(self.codex), "component": installation.ENGINEERING},
+        )
+
+    def test_block_is_appended_to_user_notes_and_uninstall_restores_their_bytes(self) -> None:
+        self.codex.mkdir()
+        user = b"# My notes\r\n\r\nKeep answers short."
+        self.agents_md.write_bytes(user)
+        self.install(self.spec)
+        text = self.agents_md.read_text()
+        self.assertIn(f"`{self.kit / 'content' / 'engineering' / 'good-code.md'}`", text)
+        self.assertEqual(sorted(path.name for path in self.codex.iterdir()), ["AGENTS.md"])
+        self.install(self.spec)
+        self.assertEqual(self.agents_md.read_text(), text)
+        self.assertFalse(self.uninstall(self.spec).conflicts)
+        self.assertEqual(self.agents_md.read_bytes(), user)
+
+    def test_a_changed_entry_replaces_the_block_in_place(self) -> None:
+        self.codex.mkdir()
+        self.agents_md.write_text("# Notes\n")
+        self.install(self.spec)
+        moved = self.home / "moved-kit"
+        self.install(mapping.engineering_spec(moved, self.codex))
+        text = self.agents_md.read_text()
+        self.assertEqual(text.count(render.ENGINEERING_BEGIN), 1)
+        self.assertTrue(text.startswith("# Notes\n\n"))
+        self.assertIn(str(moved / "content" / "engineering"), text)
+        self.assertNotIn(str(self.kit), text)
+
+    def test_a_created_file_is_removed_with_its_directory(self) -> None:
+        self.install(self.spec)
+        self.assertTrue(self.agents_md.read_text().startswith(render.ENGINEERING_BEGIN))
+        self.uninstall(self.spec)
+        self.assertFalse(self.codex.exists())
+
+    def test_a_symlinked_agents_file_is_a_conflict_and_never_written_through(self) -> None:
+        shared = self.home / "shared-agents.md"
+        shared.write_text("# Shared notes\n")
+        self.codex.mkdir()
+        self.agents_md.symlink_to(shared)
+        plan = self.plan(self.spec)
+        install.apply(plan, self.home)
+        self.assertEqual([conflict.path for conflict in plan.conflicts], [self.agents_md])
+        self.assertEqual((shared.read_text(), self.agents_md.readlink()), ("# Shared notes\n", shared))
+        self.agents_md.unlink()
+        self.install(self.spec)
+        installed = self.agents_md.read_bytes()
+        self.agents_md.rename(shared)
+        self.agents_md.symlink_to(shared)
+        self.assertEqual([conflict.path for conflict in self.uninstall(self.spec).conflicts], [self.agents_md])
+        self.assertEqual(shared.read_bytes(), installed)
+
+    def test_an_edited_block_is_kept_and_reported_on_uninstall(self) -> None:
+        self.install(self.spec)
+        edited = self.agents_md.read_text().replace("More specific", "Project")
+        self.agents_md.write_text(edited)
+        self.assertEqual([conflict.path for conflict in self.uninstall(self.spec).conflicts], [self.agents_md])
+        self.assertEqual(self.agents_md.read_text(), edited)
 
 
 if __name__ == "__main__":
