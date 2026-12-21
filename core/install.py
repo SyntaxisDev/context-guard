@@ -6,9 +6,11 @@ install created it, the default keys and list elements (grants) it added and the
 wrote, per shared text file whether the install created it, and the directories it created.
 An owned file whose current hash differs from the record was edited by the user: it is reported
 as a conflict and kept unless forced, as is an unrecorded file that differs from the rendering.
-A file another entry owns is left to that entry. Every replaced or removed user path is backed
-up first. Reversing a merge writes the reversed object; a file the install created is removed
-when reversing empties it. Planning never writes; dry runs only describe the plan.
+A file another entry owns is left to that entry. A replaced or removed user path is backed up
+first, except a shared file's reversal (the record reverses it exactly) and a shared file the entry
+already holds; only the newest MAX_BACKUPS backup directories are kept. Reversing a merge writes
+the reversed object; a file the install created is removed when reversing empties it.
+Planning never writes; dry runs only describe the plan.
 
 JsonMerge.merge and TextEdit.apply must be idempotent: doctor treats merge(current) ==
 current as installed, and reinstalling an unchanged home plans no changes.
@@ -35,6 +37,8 @@ from core.state import directory_lock
 
 BACKUPS_DIR = "backups"
 OFFERS_DIR = "offers"
+MAX_BACKUPS = 5
+BACKUP_NAME = re.compile(r"\d{8}-\d{6}-\d{6}")
 DIFF_LINES = 40
 WRITE, REMOVE, REMOVE_TREE, MKDIR = "write", "remove", "remove-tree", "mkdir"
 SECTIONS = installation.SECTIONS
@@ -765,11 +769,11 @@ class InstallPlanner(Planner):
             self.plan.notes.extend(Conflict(path, message) for message in bound.notes(current))
         if not merged and (text is None or created):
             if text is not None:
-                self.change(REMOVE, path, reason="merge")
+                self.change(REMOVE, path, reason="merge", backup=not held)
             return
         new = text if text is not None and merged == current else dump_object(merged)
         if new != text:
-            self.change(WRITE, path, new, "merge")
+            self.change(WRITE, path, new, "merge", backup=not held)
         if bound is None and not grants:
             return
         entry: dict = {"created": created}
@@ -828,7 +832,7 @@ class InstallPlanner(Planner):
             if text is None and not new:
                 continue
             if new != text:
-                self.change(WRITE, item.path, new, "edit")
+                self.change(WRITE, item.path, new, "edit", backup=not self.held("edits", item.path))
             self.recorded["edits"][str(item.path)] = {
                 "created": self.held("edits", item.path).get("created", text is None)
             }
@@ -905,9 +909,9 @@ class UninstallPlanner(Planner):
             if bound and bound.notes:
                 self.plan.notes.extend(Conflict(path, message) for message in bound.notes(current))
             if not restored and held["created"]:
-                self.change(REMOVE, path, reason="merges")
+                self.change(REMOVE, path, reason="merges", backup=False)
             elif restored != current:
-                self.change(WRITE, path, dump_object(restored), "merges")
+                self.change(WRITE, path, dump_object(restored), "merges", backup=False)
 
     def unmerged(self, bound: JsonMerge | None, path: Path, held: dict, current: dict) -> tuple[dict, list[Transfer]]:
         """Reverse one file's merge, grants and added defaults.
@@ -947,9 +951,9 @@ class UninstallPlanner(Planner):
             if restored is None:
                 continue
             if not restored.strip() and held["created"]:
-                self.change(REMOVE, path, reason="edits")
+                self.change(REMOVE, path, reason="edits", backup=False)
             elif restored != text:
-                self.change(WRITE, path, restored, "edits")
+                self.change(WRITE, path, restored, "edits", backup=False)
 
 
 def plan_uninstall(spec: InstallSpec, record: dict, key: tuple, *, force: bool = False) -> Plan:
@@ -1070,7 +1074,8 @@ def apply_change(change: Change, backup: Backup) -> list[str]:
     if change.kind == MKDIR:
         change.path.mkdir(parents=True, exist_ok=True)
     elif change.kind == REMOVE_TREE:
-        shutil.rmtree(change.path)
+        with contextlib.suppress(FileNotFoundError):
+            shutil.rmtree(change.path)
     else:
         change.path.unlink(missing_ok=True)
     return []
@@ -1087,6 +1092,23 @@ def prune_dirs(dirs: list[str]) -> None:
             Path(name).rmdir()
         except OSError:
             continue
+
+
+def prune_backups(directory: Path) -> None:
+    """Delete the oldest backup directories beside this run's so that MAX_BACKUPS remain.
+
+    Args:
+        directory: This run's backup directory, which is never deleted.
+    """
+    if not directory.parent.is_dir():
+        return
+    older = sorted(
+        path.name
+        for path in directory.parent.iterdir()
+        if BACKUP_NAME.fullmatch(path.name) and path.is_dir() and not path.is_symlink() and path != directory
+    )
+    for name in older[: max(0, len(older) + 1 - MAX_BACKUPS)]:
+        shutil.rmtree(directory.parent / name, ignore_errors=True)
 
 
 def claimed_merge(held: dict, new: dict) -> dict:
@@ -1215,6 +1237,8 @@ def apply(plan: Plan, home: Path, backup_directory: Path) -> None:
         created += apply_change(change, backup)
     record_entry(plan, home, created)
     prune_dirs(plan.prune)
+    if backup.count:
+        prune_backups(backup_directory)
 
 
 INSTALL, UNINSTALL = "install", "uninstall"

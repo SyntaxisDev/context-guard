@@ -25,7 +25,7 @@ from types import ModuleType
 from typing import TextIO
 
 from adapters.registry import discover
-from core import build_info, config, events, install, installation, kit, package, releases
+from core import build_info, config, events, install, installation, kit, package, releases, retire
 from core.install_spec import InstallSpec
 from core.state import directory_lock, file_lock, read_json, write_json
 
@@ -423,7 +423,55 @@ def kit_removal(ctx: Context, record: dict, *, force: bool) -> install.Plan | No
         install.Change(install.REMOVE_TREE, cache, reason="bytecode", backup=False)
         for cache in kit.bytecode_dirs(ctx.kit)
     ]
+    if plan.entry is None:
+        plan.changes += retire.kit_residue(config.kit_root(ctx.home))
     return plan
+
+
+def retire_runtime(ctx: Context, record: dict, runtime: str, entry: dict, plan: install.Plan) -> None:
+    """Add the removal of a runtime's session state and offer markers to its uninstall plan when nothing needs them.
+
+    They are kept while this run left the runtime's orchestration in place, while another profile
+    of the runtime keeps it, or while a plugin helper of the runtime is recorded (an externally
+    managed plugin may still run hooks that write them).
+
+    Args:
+        ctx: The command context.
+        record: The installation record as loaded.
+        runtime: The runtime the plan uninstalls from.
+        entry: The runtime target's record entry before this run.
+        plan: The runtime's uninstall plan; changed in place.
+    """
+    kept = plan.entry is not None and installation.ORCHESTRATION in plan.entry["components"]
+    others = [item for item in installation.targets(record, runtime) if item["profile"] != entry["profile"]]
+    helpers = [item for item in record[installation.HELPERS] if item["runtime"] == runtime]
+    had = installation.ORCHESTRATION in entry["components"]
+    if kept or not had or helpers or any(installation.ORCHESTRATION in item["components"] for item in others):
+        return
+    state = config.state_dir(runtime_config(ctx, runtime), ctx.home, runtime)
+    changes, notes, prune = retire.runtime_resources(config.kit_root(ctx.home), state, runtime)
+    plan.changes += changes
+    plan.notes += notes
+    plan.prune += prune
+
+
+def retire_backups(ctx: Context, record: dict, plans: list[install.Plan]) -> None:
+    """Add removal of the installer's backups to the last plan once nothing is left to recover.
+
+    Backups stay while any target, helper or kit entry remains or any plan reports a conflict. The
+    backup directory this run creates is not listed, so content a forced removal discarded stays.
+
+    Args:
+        ctx: The command context.
+        record: The installation record as loaded.
+        plans: This run's plans; the last one is changed in place.
+    """
+    kept = any(plan.entry is not None or plan.conflicts for plan in plans)
+    if kept or not plans or record[installation.HELPERS]:
+        return
+    changes, prune = retire.backup_retirement(config.kit_root(ctx.home))
+    plans[-1].changes += changes
+    plans[-1].prune += prune
 
 
 def uninstall_plans(
@@ -432,7 +480,9 @@ def uninstall_plans(
     """Plan removing components from each runtime's selected profile, and the kit once no target is left.
 
     A target left without components is removed; one that keeps some is reinstalled with them.
-    Plugin helpers never keep the kit.
+    Plugin helpers never keep the kit. A runtime that loses its last orchestration also loses its
+    session state and offer markers, and a complete removal also retires the installer's backups
+    and the kit's update residue; incomplete or conflicting removals keep them.
 
     Args:
         ctx: The command context.
@@ -458,10 +508,14 @@ def uninstall_plans(
             plans.append(install.plan(spec, record, target.key, force=force, extra={"components": left}))
         else:
             plans.append(install.plan_uninstall(spec, record, target.key, force=force))
+        retire_runtime(ctx, record, runtime, entry, plans[-1])
     removed = {plan.key for plan in plans if plan.entry is None}
     remaining = [target for target in recorded_targets(record) if target.key not in removed]
     kit_plan = None if remaining else kit_removal(ctx, record, force=force)
-    return plans + ([kit_plan] if kit_plan else [])
+    plans += [kit_plan] if kit_plan else []
+    if not remaining:
+        retire_backups(ctx, record, plans)
+    return plans
 
 
 def cmd_uninstall(

@@ -476,7 +476,8 @@ class UninstallTests(unittest.TestCase):
         self.assertFalse(installation.record_path(home).exists())
         for name, text in KEPT_FILES.items():
             self.assertEqual((home / name).read_text(), text)
-        self.assertTrue(any((home / ".context-guard/state").rglob("*")))
+        self.assertFalse((home / ".context-guard/state").exists())
+        self.assertFalse((home / ".context-guard/backups").exists())
         leftovers = [
             str(p.relative_to(home))
             for runtime in (".cursor", ".codex", ".genie", ".claude", ".copilot")

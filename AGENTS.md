@@ -37,7 +37,7 @@ mapping placeholders.
   Role bodies are runtime-neutral responsibilities; model assignments live in adapter
   `config.json`.
 - `core/` is runtime-neutral: config, observation, policy, handoffs, state, events, render,
-  install, install_spec, kit, package, deadline, processes, and the optional `runner/`. It never imports an adapter
+  install, install_spec, retire, kit, package, deadline, processes, and the optional `runner/`. It never imports an adapter
   and never names or discovers a runtime home, executable or database; paths come in as arguments.
 - `adapters/<runtime>/` owns `hooks.py` (payload to `Observation`, `Decision` to native
   response), `mapping.py` (tiers, capabilities, channel, `install_spec`), `config.json`,

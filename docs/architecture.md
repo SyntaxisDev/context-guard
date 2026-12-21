@@ -8,7 +8,7 @@ Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 content/   policy, roles.json + role bodies, skills, defaults.json   (what users receive)
            engineering/ principles and project foundations           (packaged, not yet installed)
 core/      config, observation, policy, compose, handoffs, state, events,     (runtime-neutral logic)
-           render, install, install_spec, kit, package, deadline, processes, runner/
+           render, install, install_spec, retire, kit, package, deadline, processes, runner/
 adapters/<runtime>/  hooks.py, mapping.py, config.json, runner.py, tests/
            (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py)
 cli.py     install | uninstall | doctor | status | package
@@ -387,8 +387,11 @@ target with its recorded profile and components ([distribution.md](distribution.
    kept even when empty, and only what removing our handlers emptied goes.
 2. **Conflicts.** An owned file whose hash differs from the record (user edited) is reported and
    skipped unless `--force`, as is an unrecorded file that differs from the rendering; an
-   unrecorded file identical to the rendering is adopted. Replaced and removed user paths are
-   backed up under `~/.context-guard/backups/<ts>/`. A file another record entry owns is left to
+   unrecorded file identical to the rendering is adopted. A user path an install replaces or
+   removes is backed up under `~/.context-guard/backups/<ts>/` the first time the entry touches a
+   shared file (its original content) and whenever `--force` discards an edited file or symlink.
+   Uninstall backs up nothing it reverses exactly from the record, and each run that creates
+   backups keeps only the newest five backup directories. A file another record entry owns is left to
    that entry, so removing one install never deletes a file another still needs. An owned file path
    that is a symlink (dangling or not) is never written or removed through the link: it is a
    conflict, and `--force` replaces or removes the link itself. JSON merges leave
@@ -418,6 +421,8 @@ target with its recorded profile and components ([distribution.md](distribution.
    unmerged semantically (the reversed object is written; a file the install created is removed
    when reversing empties it) and text edits revert exactly, including a missing final newline in
    `config.toml`. Conflicted parts stay in the entry for a later run or `--force`.
+   `core/retire.py` plans the operational resources an uninstall then retires (see
+   [Resource retirement](#resource-retirement)).
 6. **Doctor** re-renders, diffs against disk, checks hook commands and the interpreter.
 
 **Atomicity and recovery.** Each file and the record are replaced atomically, but an install,
@@ -431,6 +436,29 @@ values it wrote (Copilot CLI's agent preferences) claims the values it is about 
 entry's `pending` list, so the recorded and the new values both count as owned until the final
 write: a rerun completes the update and `uninstall` removes either.
 
+### Resource retirement
+
+`uninstall` also removes what only the removed install needed, as ordinary plan changes (so dry
+runs list them and conflicts are reported the same way):
+
+- **Session state and offer markers.** When a run removes a runtime's last orchestration, the
+  runtime's `paths.state_dir/<runtime>/` directory and the offer markers named
+  `~/.context-guard/state/offers/<runtime>-*` go. They stay while another profile of the runtime
+  keeps orchestration, while the runtime's removal conflicted, while a plugin helper of the
+  runtime is recorded (it shows an externally managed plugin that may still write them), and for
+  a runtime the run did not uninstall. A state directory that is a symlink or lies outside
+  `~/.context-guard` is kept and reported as a note. A plugin used without a recorded helper is
+  invisible to the record: its state is removed with the last script target and recreated on
+  demand, and its offers are made once more. Helper uninstalls retire nothing.
+- **Backups.** When the run leaves no target, helper or kit entry and reports no conflict, every
+  backup directory that existed before it is removed, except the directory the run itself
+  creates for content a `--force` removal discarded. Any conflict or remaining entry keeps them.
+- **Kit residue.** Removing the kit also removes `kit-update.log`, its lock and the
+  `release-sources/` update staging tree (last, since the running installer may be a staged
+  checkout). Superseded staged checkouts of a kept kit are not pruned.
+
+`config.json`, `config.json.lock`, `handoffs/` and plugin-owned files are never removed.
+
 ### Kit
 
 One shared copy at `~/.context-guard/kit` (`core/`, `content/`, `adapters/`, `cli.py`) with
@@ -438,9 +466,9 @@ One shared copy at `~/.context-guard/kit` (`core/`, `content/`, `adapters/`, `cl
 `<kit>/.venv/bin/python <kit>/adapters/<rt>/hooks.py <event>`.
 
 The kit is retained while any script target remains; helpers never retain it. Removing the last
-script target removes the kit files, the venv, bytecode caches and the `kit` section, and keeps
-`config.json`, `handoffs/`, `state/`, `backups/`, `plugins/`, `release-sources/` and helper
-entries. Script installs run hooks from the kit; plugin helpers belong to an externally managed
+script target removes the kit files, the venv, bytecode caches, the update log and staging tree
+and the `kit` section, and keeps `config.json`, `handoffs/`, helper entries and what
+[Resource retirement](#resource-retirement) keeps. Script installs run hooks from the kit; plugin helpers belong to an externally managed
 plugin, which `install` and `uninstall` never change.
 
 On the `session` event (not `compact`), unless `kit_check.enabled` is false,

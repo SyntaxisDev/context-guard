@@ -228,7 +228,8 @@ stops the command before installation. If installation is interrupted or blocked
 `update` reports the pending targets. Fix the reported conflict if present, then rerun
 `update --apply`: it resumes from the verified local checkout and skips targets uninstalled in the
 meantime. A target installed after the update started makes the resume refuse; uninstall it or
-remove `pending.json` to start again. Older staged checkouts remain available for manual rollback.
+remove `pending.json` to start again. Older staged checkouts remain available for manual rollback; uninstalling the kit removes the
+staging directory.
 
 ## Releases
 

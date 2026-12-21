@@ -236,7 +236,7 @@ class LifecycleTests(CliCase):
         self.assertEqual(snapshot(self.home, ignored), before)
         self.assertEqual(
             sorted(p.name for p in (self.home / ".context-guard").iterdir()),
-            ["backups", "config.json", "config.json.lock", "handoffs"],
+            ["config.json", "config.json.lock", "handoffs"],
         )
 
     def test_doctor_detects_drift_and_broken_interpreter(self) -> None:
@@ -430,7 +430,8 @@ class RecordLifecycleTests(CliCase):
         self.assertFalse(kit.kit_dir(self.home).exists())
         self.assertFalse(installation.record_path(self.home).exists())
         self.assertFalse((self.alt / "agents").exists())
-        for kept in ("config.json", "handoffs", "state/cursor"):
+        self.assertFalse((self.home / ".context-guard" / "state").exists())
+        for kept in ("config.json", "handoffs"):
             self.assertTrue((self.home / ".context-guard" / kept).exists(), kept)
 
     def test_interrupted_install_converges_on_rerun_and_uninstall_removes_only_owned_content(self) -> None:
