@@ -429,11 +429,12 @@ def kit_removal(ctx: Context, record: dict, *, force: bool) -> install.Plan | No
 
 
 def retire_runtime(ctx: Context, record: dict, runtime: str, entry: dict, plan: install.Plan) -> None:
-    """Add the removal of a runtime's session state and offer markers to its uninstall plan when nothing needs them.
+    """Add the removal of a runtime's session state to its uninstall plan when nothing needs it.
 
-    They are kept while this run left the runtime's orchestration in place, while another profile
+    It is kept while this run left the runtime's orchestration in place, while another profile
     of the runtime keeps it, or while a plugin helper of the runtime is recorded (an externally
-    managed plugin may still run hooks that write them).
+    managed plugin may still run hooks that write it), or while the handoff store overlaps it. Offer
+    markers are never removed.
 
     Args:
         ctx: The command context.
@@ -448,8 +449,12 @@ def retire_runtime(ctx: Context, record: dict, runtime: str, entry: dict, plan: 
     had = installation.ORCHESTRATION in entry["components"]
     if kept or not had or helpers or any(installation.ORCHESTRATION in item["components"] for item in others):
         return
-    state = config.state_dir(runtime_config(ctx, runtime), ctx.home, runtime)
-    changes, notes, prune = retire.runtime_resources(config.kit_root(ctx.home), state, runtime)
+    settings = runtime_config(ctx, runtime)
+    state = config.state_dir(settings, ctx.home, runtime)
+    if retire.overlaps(config.handoff_dir(settings, ctx.home), state):
+        plan.notes.append(install.Conflict(state, "handoff store overlaps session state; kept"))
+        return
+    changes, notes, prune = retire.session_state(config.kit_root(ctx.home), state, runtime)
     plan.changes += changes
     plan.notes += notes
     plan.prune += prune
@@ -458,8 +463,9 @@ def retire_runtime(ctx: Context, record: dict, runtime: str, entry: dict, plan: 
 def retire_backups(ctx: Context, record: dict, plans: list[install.Plan]) -> None:
     """Add removal of the installer's backups to the last plan once nothing is left to recover.
 
-    Backups stay while any target, helper or kit entry remains or any plan reports a conflict. The
-    backup directory this run creates is not listed, so content a forced removal discarded stays.
+    Backups stay while any target, helper or kit entry remains or any plan reports a conflict. Only
+    backups of safety copies of shared files are retired; backups of discarded user content,
+    including the directory this run creates, stay.
 
     Args:
         ctx: The command context.
@@ -481,7 +487,7 @@ def uninstall_plans(
 
     A target left without components is removed; one that keeps some is reinstalled with them.
     Plugin helpers never keep the kit. A runtime that loses its last orchestration also loses its
-    session state and offer markers, and a complete removal also retires the installer's backups
+    session state, and a complete removal also retires the installer's backups
     and the kit's update residue; incomplete or conflicting removals keep them.
 
     Args:

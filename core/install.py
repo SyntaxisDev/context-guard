@@ -7,9 +7,12 @@ wrote, per shared text file whether the install created it, and the directories 
 An owned file whose current hash differs from the record was edited by the user: it is reported
 as a conflict and kept unless forced, as is an unrecorded file that differs from the rendering.
 A file another entry owns is left to that entry. A replaced or removed user path is backed up
-first, except a shared file's reversal (the record reverses it exactly) and a shared file the entry
-already holds; only the newest MAX_BACKUPS backup directories are kept. Reversing a merge writes
-the reversed object; a file the install created is removed when reversing empties it.
+first, except a shared file's reversal (the record reverses it exactly, so uninstall makes none).
+An install that rewrites an existing shared file (JSON merge or text edit) always saves its prior
+bytes; an unchanged reinstall plans no change and saves nothing. Backups of discarded user content
+(forced replacement or removal) are kept until the user deletes them. Safety copies of shared
+files are marked expendable, and only the newest MAX_BACKUPS backup directories made of them are
+kept. Reversing a merge writes the reversed object; a file the install created is removed when reversing empties it.
 Planning never writes; dry runs only describe the plan.
 
 JsonMerge.merge and TextEdit.apply must be idempotent: doctor treats merge(current) ==
@@ -103,6 +106,9 @@ class Change:
         diff: A diff shown with the change, empty for none.
         through_link: Whether a WRITE to a symlink replaces its target (shared files) rather than
             the link itself (owned files).
+        expendable: Whether the backup is only a safety copy of a shared file whose content uninstall
+            restores exactly, so retention and final removal may delete it; otherwise it holds
+            discarded user content and is kept.
     """
 
     kind: str
@@ -112,6 +118,7 @@ class Change:
     backup: bool = True
     diff: str = ""
     through_link: bool = True
+    expendable: bool = False
 
 
 @dataclass(frozen=True)
@@ -544,6 +551,7 @@ class Planner:
         backup: bool = True,
         diff: str = "",
         through_link: bool = True,
+        expendable: bool = False,
     ) -> None:
         """Queue a change; unmodified owned files skip the backup because they are re-renderable.
 
@@ -555,8 +563,9 @@ class Planner:
             backup: Whether to back up the current path first.
             diff: A diff shown with the change.
             through_link: Whether a WRITE to a symlink replaces its target instead of the link.
+            expendable: Whether the backup is only a safety copy of a shared file.
         """
-        self.plan.changes.append(Change(kind, path, text, reason, backup, diff, through_link))
+        self.plan.changes.append(Change(kind, path, text, reason, backup, diff, through_link, expendable))
 
     def kept_link(self, path: Path, message: str) -> bool:
         """Report an owned file path that is a symlink as a conflict unless forced.
@@ -769,11 +778,11 @@ class InstallPlanner(Planner):
             self.plan.notes.extend(Conflict(path, message) for message in bound.notes(current))
         if not merged and (text is None or created):
             if text is not None:
-                self.change(REMOVE, path, reason="merge", backup=not held)
+                self.change(REMOVE, path, reason="merge", expendable=True)
             return
         new = text if text is not None and merged == current else dump_object(merged)
         if new != text:
-            self.change(WRITE, path, new, "merge", backup=not held)
+            self.change(WRITE, path, new, "merge", expendable=True)
         if bound is None and not grants:
             return
         entry: dict = {"created": created}
@@ -832,7 +841,7 @@ class InstallPlanner(Planner):
             if text is None and not new:
                 continue
             if new != text:
-                self.change(WRITE, item.path, new, "edit", backup=not self.held("edits", item.path))
+                self.change(WRITE, item.path, new, "edit", expendable=True)
             self.recorded["edits"][str(item.path)] = {
                 "created": self.held("edits", item.path).get("created", text is None)
             }
@@ -995,11 +1004,12 @@ class Backup:
     def __init__(self, directory: Path, runtime: str) -> None:
         self.directory, self.runtime, self.count = directory, runtime, 0
 
-    def save(self, path: Path) -> None:
+    def save(self, path: Path, *, expendable: bool = False) -> None:
         """Copy a file, symlink or directory and log its original path in `paths.jsonl`.
 
         Args:
             path: The path to back up; a missing path is skipped.
+            expendable: Whether the copy is only a safety copy of a shared file; recorded in its entry.
         """
         if not path.exists() and not path.is_symlink():
             return
@@ -1011,7 +1021,8 @@ class Backup:
         else:
             shutil.copy2(path, self.directory / name, follow_symlinks=path.is_file())
         with (self.directory / "paths.jsonl").open("a") as handle:
-            handle.write(json.dumps({"path": str(path), "backup": name}) + "\n")
+            entry = {"path": str(path), "backup": name, **({"expendable": True} if expendable else {})}
+            handle.write(json.dumps(entry) + "\n")
 
 
 def missing_parents(path: Path) -> list[str]:
@@ -1065,7 +1076,7 @@ def apply_change(change: Change, backup: Backup) -> list[str]:
         The directories the change created.
     """
     if change.backup:
-        backup.save(change.path)
+        backup.save(change.path, expendable=change.expendable)
     if change.kind == WRITE:
         created = missing_parents(change.path)
         change.path.parent.mkdir(parents=True, exist_ok=True)
@@ -1094,18 +1105,42 @@ def prune_dirs(dirs: list[str]) -> None:
             continue
 
 
+def expendable_backup(directory: Path) -> bool:
+    """Tell whether a backup directory holds only safety copies of shared files.
+
+    Args:
+        directory: A backup directory.
+
+    Returns:
+        True when `paths.jsonl` is readable, non-empty and every entry is marked expendable; a
+        missing, unreadable or malformed log means the backup may hold user content, so False.
+    """
+    try:
+        lines = (directory / "paths.jsonl").read_text().splitlines()
+        entries = [json.loads(line) for line in lines]
+    except OSError, ValueError:
+        return False
+    return bool(entries) and all(isinstance(item, dict) and item.get("expendable") is True for item in entries)
+
+
 def prune_backups(directory: Path) -> None:
-    """Delete the oldest backup directories beside this run's so that MAX_BACKUPS remain.
+    """Delete the oldest expendable backup directories beside this run's so that MAX_BACKUPS remain.
+
+    Backups holding discarded user content are never deleted and do not count toward the limit.
 
     Args:
         directory: This run's backup directory, which is never deleted.
     """
-    if not directory.parent.is_dir():
+    if directory.parent.is_symlink() or not directory.parent.is_dir():
         return
     older = sorted(
         path.name
         for path in directory.parent.iterdir()
-        if BACKUP_NAME.fullmatch(path.name) and path.is_dir() and not path.is_symlink() and path != directory
+        if BACKUP_NAME.fullmatch(path.name)
+        and path.is_dir()
+        and not path.is_symlink()
+        and path != directory
+        and expendable_backup(path)
     )
     for name in older[: max(0, len(older) + 1 - MAX_BACKUPS)]:
         shutil.rmtree(directory.parent / name, ignore_errors=True)

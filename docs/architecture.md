@@ -388,10 +388,14 @@ target with its recorded profile and components ([distribution.md](distribution.
 2. **Conflicts.** An owned file whose hash differs from the record (user edited) is reported and
    skipped unless `--force`, as is an unrecorded file that differs from the rendering; an
    unrecorded file identical to the rendering is adopted. A user path an install replaces or
-   removes is backed up under `~/.context-guard/backups/<ts>/` the first time the entry touches a
-   shared file (its original content) and whenever `--force` discards an edited file or symlink.
-   Uninstall backs up nothing it reverses exactly from the record, and each run that creates
-   backups keeps only the newest five backup directories. A file another record entry owns is left to
+   removes is backed up under `~/.context-guard/backups/<ts>/`: a shared JSON or text file whenever an
+   install rewrites it (a safety copy; unchanged reinstalls save none), and whatever `--force` discards (an edited file or symlink,
+   a conflicting path). Uninstall reversals of recorded merges and edits make no backup: they remove the recorded hook
+   handlers and sections by identity, so manual edits inside a kit-owned handler or section are not
+   preserved by uninstall. Backups of
+   discarded user content are kept until the user deletes them; the safety copies are marked
+   `expendable` in the backup's `paths.jsonl`, and each run that creates backups keeps only the
+   newest five backup directories made of them. A file another record entry owns is left to
    that entry, so removing one install never deletes a file another still needs. An owned file path
    that is a symlink (dangling or not) is never written or removed through the link: it is a
    conflict, and `--force` replaces or removes the link itself. JSON merges leave
@@ -441,21 +445,25 @@ write: a rerun completes the update and `uninstall` removes either.
 `uninstall` also removes what only the removed install needed, as ordinary plan changes (so dry
 runs list them and conflicts are reported the same way):
 
-- **Session state and offer markers.** When a run removes a runtime's last orchestration, the
-  runtime's `paths.state_dir/<runtime>/` directory and the offer markers named
-  `~/.context-guard/state/offers/<runtime>-*` go. They stay while another profile of the runtime
+- **Session state.** When a run removes a runtime's last orchestration, the runtime's
+  `paths.state_dir/<runtime>/` directory goes. It stays while another profile of the runtime
   keeps orchestration, while the runtime's removal conflicted, while a plugin helper of the
-  runtime is recorded (it shows an externally managed plugin that may still write them), and for
+  runtime is recorded (it shows an externally managed plugin that may still write it), while the
+  configured handoff store equals, lies inside or contains it (a note is reported), and for
   a runtime the run did not uninstall. A state directory that is a symlink or lies outside
   `~/.context-guard` is kept and reported as a note. A plugin used without a recorded helper is
   invisible to the record: its state is removed with the last script target and recreated on
-  demand, and its offers are made once more. Helper uninstalls retire nothing.
+  demand. Offer markers (`state/offers/`) are never removed: only externally managed plugins and
+  helpers write them, so deleting one would re-offer a step the user already declined. Helper
+  uninstalls retire nothing.
 - **Backups.** When the run leaves no target, helper or kit entry and reports no conflict, every
-  backup directory that existed before it is removed, except the directory the run itself
-  creates for content a `--force` removal discarded. Any conflict or remaining entry keeps them.
+  backup directory made only of safety copies of shared files is removed. Backups of discarded
+  user content (forced replacement or removal), and any directory with a missing or malformed
+  `paths.jsonl`, are kept, as is the directory the run itself creates. Any conflict or remaining
+  entry keeps all backups.
 - **Kit residue.** Removing the kit also removes `kit-update.log`, its lock and the
-  `release-sources/` update staging tree (last, since the running installer may be a staged
-  checkout). Superseded staged checkouts of a kept kit are not pruned.
+  `release-sources/` update staging tree. Superseded staged checkouts of a kept kit are not pruned. Removal takes the
+  home lock, not the update lock, so finish a running update before removing the kit.
 
 `config.json`, `config.json.lock`, `handoffs/` and plugin-owned files are never removed.
 

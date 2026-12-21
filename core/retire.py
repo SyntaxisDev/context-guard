@@ -8,7 +8,7 @@ reported as a note.
 
 from pathlib import Path
 
-from core.install import BACKUP_NAME, BACKUPS_DIR, OFFERS_DIR, REMOVE, REMOVE_TREE, Change, Conflict
+from core.install import BACKUP_NAME, BACKUPS_DIR, REMOVE, REMOVE_TREE, Change, Conflict, expendable_backup
 from core.kit import UPDATE_LOG
 
 STAGING_DIR = "release-sources"
@@ -27,13 +27,29 @@ def inside(path: Path, root: Path) -> bool:
     return not path.is_symlink() and path.resolve().is_relative_to(root.resolve())
 
 
-def runtime_resources(root: Path, state: Path, runtime: str) -> tuple[list[Change], list[Conflict], list[str]]:
-    """Plan removal of one runtime's session state directory and offer markers.
+def overlaps(handoffs: Path, state: Path) -> bool:
+    """Tell whether the handoff store equals, lies inside or contains a session state directory.
+
+    Args:
+        handoffs: The configured handoff directory.
+        state: The runtime's session state directory.
+
+    Returns:
+        Whether removing `state` could remove handoffs.
+    """
+    handoffs, state = handoffs.resolve(), state.resolve()
+    return handoffs.is_relative_to(state) or state.is_relative_to(handoffs)
+
+
+def session_state(root: Path, state: Path, runtime: str) -> tuple[list[Change], list[Conflict], list[str]]:
+    """Plan removal of one runtime's session state directory.
+
+    Offer markers are kept: only externally managed plugins and helpers write them.
 
     Args:
         root: The context-guard directory.
         state: The runtime's session state directory, as configured.
-        runtime: The runtime name; its offer markers are named `<runtime>-*`.
+        runtime: The runtime name, used in notes.
 
     Returns:
         The changes, the notes for resources kept, and the directories to prune when empty.
@@ -45,21 +61,14 @@ def runtime_resources(root: Path, state: Path, runtime: str) -> tuple[list[Chang
             changes.append(Change(REMOVE_TREE, state, reason="session state", backup=False))
         else:
             notes.append(Conflict(state, f"{runtime} session state is not a plain directory inside {root}; kept"))
-    offers = root / "state" / OFFERS_DIR
-    if offers.is_dir() and inside(offers, root):
-        changes += [
-            Change(REMOVE, marker, reason="offer marker", backup=False)
-            for marker in sorted(offers.glob(f"{runtime}-*"))
-            if marker.is_file() and not marker.is_symlink()
-        ]
-    prune = [str(offers), str(root / "state")]
-    if inside(state.parent, root):
-        prune.append(str(state.parent))
+    prune = [str(state.parent)] if inside(state.parent, root) else []
     return changes, notes, prune
 
 
 def backup_retirement(root: Path) -> tuple[list[Change], list[str]]:
-    """Plan removal of every timestamped backup directory that exists now.
+    """Plan removal of every timestamped backup directory that holds only safety copies of shared files.
+
+    Backups of discarded user content are kept.
 
     Args:
         root: The context-guard directory.
@@ -73,7 +82,7 @@ def backup_retirement(root: Path) -> tuple[list[Change], list[str]]:
     old = [
         Change(REMOVE_TREE, path, reason="backup", backup=False)
         for path in sorted(backups.iterdir())
-        if BACKUP_NAME.fullmatch(path.name) and path.is_dir() and not path.is_symlink()
+        if BACKUP_NAME.fullmatch(path.name) and path.is_dir() and not path.is_symlink() and expendable_backup(path)
     ]
     return old, [str(backups)]
 

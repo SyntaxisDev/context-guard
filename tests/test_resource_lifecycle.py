@@ -12,6 +12,7 @@ from tests.test_cli import CliCase
 from tests.test_install import snapshot
 
 STAMP = "20200101-0000{:02d}-000000"
+EXPENDABLE_ENTRY = '{"path": "/x", "backup": "x", "expendable": true}\n'
 
 
 class ResourceCase(CliCase):
@@ -48,7 +49,7 @@ class ResourceCase(CliCase):
             (offers / f"{runtime}-agents-0123abcd").touch()
 
     def seed_backups(self, count: int) -> list[str]:
-        """Create timestamped backup directories holding one file each.
+        """Create timestamped backup directories holding only a safety copy of a shared file.
 
         Args:
             count: How many.
@@ -59,7 +60,7 @@ class ResourceCase(CliCase):
         names = [STAMP.format(number) for number in range(count)]
         for name in names:
             (self.guard / "backups" / name).mkdir(parents=True)
-            (self.guard / "backups" / name / "paths.jsonl").write_text("")
+            (self.guard / "backups" / name / "paths.jsonl").write_text(EXPENDABLE_ENTRY)
         return names
 
     def backup_names(self) -> list[str]:
@@ -93,9 +94,9 @@ class ResourceCase(CliCase):
 
 
 class RuntimeResourceTests(ResourceCase):
-    """Session state and offer markers go with the runtime's last orchestration, and only then."""
+    """Session state goes with the runtime's last orchestration, and only then; offer markers always stay."""
 
-    def test_final_removal_leaves_only_user_files_and_other_runtimes_keep_theirs(self) -> None:
+    def test_final_removal_leaves_user_files_and_offer_markers_and_other_runtimes_keep_theirs(self) -> None:
         self.run_cli("install", "--runtime", "cursor", "--set", "events.max_lines=10")
         self.run_cli("install", "--runtime", "claude")
         (self.guard / "handoffs").mkdir()
@@ -104,15 +105,21 @@ class RuntimeResourceTests(ResourceCase):
         (self.guard / "state" / "offers" / "cursorish").touch()
         self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
         self.assertFalse((self.guard / "state" / "cursor").exists())
-        self.assertEqual(
-            sorted(path.name for path in (self.guard / "state" / "offers").iterdir()),
-            ["claude-agents-0123abcd", "claude-handoff-access", "cursorish"],
-        )
         self.assertTrue((self.guard / "state" / "claude" / "events.jsonl").exists())
-        (self.guard / "state" / "offers" / "cursorish").unlink()
         self.assertEqual(self.run_cli("uninstall", "--runtime", "claude")[0], cli.EXIT_OK)
         self.assertEqual(
-            sorted(path.name for path in self.guard.iterdir()), ["config.json", "config.json.lock", "handoffs"]
+            sorted(path.name for path in self.guard.iterdir()), ["config.json", "config.json.lock", "handoffs", "state"]
+        )
+        self.assertEqual(
+            sorted(path.name for path in (self.guard / "state").rglob("*")),
+            [
+                "claude-agents-0123abcd",
+                "claude-handoff-access",
+                "cursor-agents-0123abcd",
+                "cursor-handoff-access",
+                "cursorish",
+                "offers",
+            ],
         )
         self.assertEqual((self.guard / "handoffs" / "task.md").read_text(), "notes")
         self.assertEqual(json.loads((self.guard / "config.json").read_text()), {"events": {"max_lines": 10}})
@@ -127,7 +134,8 @@ class RuntimeResourceTests(ResourceCase):
         self.assertTrue((self.guard / "state" / "offers" / "cursor-handoff-access").exists())
         with self.in_alt_profile():
             self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
-        self.assertFalse((self.guard / "state").exists())
+        self.assertFalse((self.guard / "state" / "cursor").exists())
+        self.assertTrue((self.guard / "state" / "offers" / "cursor-handoff-access").exists())
 
     def test_recorded_helper_of_the_runtime_keeps_state_and_markers(self) -> None:
         self.run_cli("install", "--runtime", "cursor")
@@ -153,6 +161,16 @@ class RuntimeResourceTests(ResourceCase):
         self.assertTrue((outside / "cursor" / "events.jsonl").exists())
         self.assertIn(f"{outside / 'cursor'}", out)
         self.assertIn("kept", out)
+
+    def test_handoff_store_inside_state_keeps_the_state_with_a_note(self) -> None:
+        handoffs = self.guard / "state" / "cursor" / "handoffs"
+        self.run_cli("install", "--runtime", "cursor", "--set", f"paths.handoff_dir={handoffs}")
+        handoffs.mkdir(parents=True)
+        (handoffs / "task.md").write_text("notes")
+        code, out, _ = self.run_cli("uninstall", "--runtime", "cursor")
+        self.assertEqual(code, cli.EXIT_OK)
+        self.assertEqual((handoffs / "task.md").read_text(), "notes")
+        self.assertIn("handoff store overlaps session state; kept", out)
 
     def test_state_directory_symlink_is_not_followed(self) -> None:
         self.run_cli("install", "--runtime", "cursor")
@@ -195,7 +213,7 @@ class DryRunAndIdempotenceTests(ResourceCase):
         before = snapshot(self.home)
         code, out, _ = self.run_cli("uninstall", "--runtime", "all", "--dry-run")
         self.assertEqual(code, cli.EXIT_OK)
-        for expected in ("session state", "offer marker", "backup", "update log", "update staging"):
+        for expected in ("session state", "backup", "update log", "update staging"):
             self.assertIn(expected, out)
         self.assertEqual(snapshot(self.home), before)
 
@@ -277,6 +295,66 @@ class BackupTests(ResourceCase):
         (self.default / "agents" / "scout.md").write_text("mine\n")
         self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor", "--force")[0], cli.EXIT_OK)
         self.assertEqual(len(self.backup_names()), 1)
+
+    def test_forced_replacement_of_user_content_survives_final_uninstall(self) -> None:
+        agent = self.default / "agents" / "scout.md"
+        agent.parent.mkdir(parents=True)
+        agent.write_text("mine\n")
+        self.assertEqual(self.run_cli("install", "--runtime", "cursor")[0], cli.EXIT_ISSUES)
+        self.assertEqual(self.run_cli("install", "--runtime", "cursor", "--force")[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
+        [name] = self.backup_names()
+        [saved] = (self.guard / "backups" / name).glob("*scout.md")
+        self.assertEqual(saved.read_text(), "mine\n")
+
+    def test_retention_never_deletes_discarded_user_content(self) -> None:
+        discarded = self.guard / "backups" / "20190101-000000-000000"
+        discarded.mkdir(parents=True)
+        (discarded / "paths.jsonl").write_text('{"path": "/x", "backup": "x"}\n')
+        self.seed_backups(7)
+        self.preexisting_settings()
+        self.run_cli("install", "--runtime", "cursor")
+        kept = self.backup_names()
+        self.assertIn(discarded.name, kept)
+        self.assertEqual(len(kept), install.MAX_BACKUPS + 1)
+
+    def test_backup_without_a_readable_log_is_kept_by_retention_and_retirement(self) -> None:
+        unreadable = ("20190101-000000-000000", None), ("20190101-000001-000000", ""), ("20190101-000002-000000", '{"p')
+        for name, text in unreadable:
+            directory = self.guard / "backups" / name
+            directory.mkdir(parents=True)
+            if text is not None:
+                (directory / "paths.jsonl").write_text(text)
+        directories = [path.name for path in (self.guard / "backups").iterdir()]
+        self.seed_backups(7)
+        self.preexisting_settings()
+        self.run_cli("install", "--runtime", "cursor")
+        self.run_cli("uninstall", "--runtime", "cursor")
+        self.assertEqual(sorted(self.backup_names()), sorted(directories))
+
+    def test_reinstall_backs_up_a_rewritten_text_edit_only_when_it_changes_the_file(self) -> None:
+        self.run_cli("install", "--runtime", "cursor")
+        self.assertEqual(self.backup_names(), [])
+        config = self.default / "config.toml"
+        config.write_text("mine = 1\n")
+        self.assertEqual(self.run_cli("install", "--runtime", "cursor")[0], cli.EXIT_OK)
+        [name] = self.backup_names()
+        [saved] = (self.guard / "backups" / name).glob("*config.toml")
+        self.assertEqual(saved.read_text(), "mine = 1\n")
+        self.run_cli("install", "--runtime", "cursor")
+        self.assertEqual(self.backup_names(), [name])
+
+    def test_symlinked_backups_directory_is_not_pruned(self) -> None:
+        target = self.home.parent / "elsewhere"
+        names = [STAMP.format(number) for number in range(7)]
+        for name in names:
+            (target / name).mkdir(parents=True)
+            (target / name / "paths.jsonl").write_text(EXPENDABLE_ENTRY)
+        self.guard.mkdir()
+        (self.guard / "backups").symlink_to(target)
+        self.preexisting_settings()
+        self.run_cli("install", "--runtime", "cursor")
+        self.assertTrue(set(names) <= {path.name for path in target.iterdir()})
 
     def test_helper_entry_keeps_every_backup(self) -> None:
         self.preexisting_settings()
