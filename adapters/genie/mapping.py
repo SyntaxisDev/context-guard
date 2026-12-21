@@ -356,19 +356,7 @@ def apply_section(text: str, section: str, names: Collection[str]) -> str:
         The edited text.
     """
     text = evict_foreign_tables(text, names)
-    match = SECTION.search(text)
-    if match is not None:
-        current = match[0]
-        replacement = (
-            current
-            if install.same_section(current.rstrip("\r\n"), section.rstrip("\n"))
-            else (section if current.endswith("\n") else section[:-1])
-        )
-        result = text[: match.start()] + replacement + text[match.end() :]
-    elif text and not text.endswith("\n"):
-        result = text + "\n\n" + section[:-1]
-    else:
-        result = text + ("\n" if text else "") + section
+    result = install.apply_block(text, section, SECTION_BEGIN, SECTION_END)
     check_registrations(text, result, names)
     return result
 

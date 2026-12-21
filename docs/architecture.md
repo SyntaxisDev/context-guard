@@ -223,7 +223,7 @@ with delayed delivery stated explicitly.
 Every channel receives the composer's output within `context_budget`; setup offers are
 low-priority keyed items that come after handoffs and are recorded only when delivered.
 
-User `CLAUDE.md` and `AGENTS.md` are never edited. Skills (`delegation`, `handoff`,
+User `CLAUDE.md` and project `AGENTS.md` files are never edited; the engineering component adds one marked block to the Codex and Genie profile `AGENTS.md` ([Install engine](#install-engine)). Skills (`delegation`, `handoff`,
 `install-context-guard`) and agents are native files owned through the installation record
 ([Install engine](#install-engine)).
 
@@ -383,10 +383,12 @@ profile)`:
 into the profile the environment selects for each runtime; every (runtime, profile, component)
 gets its own target and plan, and resources a target records but no longer renders are retired.
 `uninstall --runtime <rt> [--component ...]` removes the targets of the given components (all by
-default) from the selected profile, a runtime's engineering before its orchestration so a shared
-directory such as Claude's `rules/` is pruned once empty. Removing the last target removes the
-kit. A shared text file whose edit must not follow symlinks (the `AGENTS.md` block) is reported as
-a conflict and left alone when it is a symlink; an edited block is a conflict, never replaced.
+default) from the selected profile. A directory context-guard created is recorded by every target
+with a path in it, so the last of them to go prunes it once empty. Removing the last target removes
+the kit. A shared text file whose edit must not follow symlinks (the `AGENTS.md` block) is reported
+as a conflict and left alone when it is a symlink; a target that would own nothing because every part
+conflicted is not recorded. Install and update rewrite the managed block to its current rendering;
+uninstall keeps an edited block as a conflict.
 `doctor` and `status` report the kit and every recorded target of the selected runtimes in every
 profile, and list helpers as managed by their plugin. Updating reinstalls every recorded target
 with its recorded profile and component ([distribution.md](distribution.md#updating-script-installs-from-a-published-release)).

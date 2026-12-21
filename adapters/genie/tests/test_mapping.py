@@ -456,6 +456,7 @@ class EngineeringTests(SpecCase):
         plan = self.plan(self.spec)
         install.apply(plan, self.home)
         self.assertEqual([conflict.path for conflict in plan.conflicts], [self.agents_md])
+        self.assertIsNone(plan.entry)
         self.assertEqual((shared.read_text(), self.agents_md.readlink()), ("# Shared notes\n", shared))
         self.agents_md.unlink()
         self.install(self.spec)

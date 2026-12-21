@@ -883,7 +883,8 @@ def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = No
         extra: Further entry fields such as the kit version.
 
     Returns:
-        The plan, with its conflicts left out of the changes.
+        The plan, with its conflicts left out of the changes. Its entry is None when the entry would own
+        nothing because every part conflicted, so a failed first install records no target.
     """
     planner = InstallPlanner(spec, record, key)
     planner.directories()
@@ -891,7 +892,10 @@ def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = No
     planner.stale_files()
     planner.merges()
     planner.edits()
-    return planner.finish(extra)
+    result = planner.finish(extra)
+    if result.conflicts and not any(result.entry[section] for section in (*SECTIONS, "dirs")):
+        result.entry = None
+    return result
 
 
 UNKNOWN_REVERSAL = "the current adapter no longer knows how to remove its change; edit it by hand"
@@ -1170,8 +1174,30 @@ def receive(entry: dict | None, transfer: Transfer) -> None:
             grant["added"] = True
 
 
+def shared_dirs(record: dict, key: tuple, entry: dict) -> set[str]:
+    """Find the directories other entries created that hold a path this entry owns.
+
+    Recording them in both entries lets whichever entry is removed last prune them.
+
+    Args:
+        record: The installation record.
+        key: The entry's key.
+        entry: The entry.
+
+    Returns:
+        The directory paths.
+    """
+    owned = [Path(name) for section in SECTIONS for name in entry[section]]
+    return {
+        name
+        for _, other in installation.others(record, key)
+        for name in other.get("dirs", [])
+        if any(Path(name) in path.parents for path in owned)
+    }
+
+
 def record_entry(plan: Plan, home: Path, created: list[str]) -> None:
-    """Write the plan's entry with every created directory, or drop it, and pass on grant ownership.
+    """Write the plan's entry with every created or shared directory, or drop it, and pass on grant ownership.
 
     Args:
         plan: The applied plan.
@@ -1181,7 +1207,8 @@ def record_entry(plan: Plan, home: Path, created: list[str]) -> None:
     record = installation.load(home)
     entry = None
     if plan.entry is not None:
-        entry = {**plan.entry, "dirs": sorted(set(plan.entry["dirs"]) | set(created))}
+        dirs = set(plan.entry["dirs"]) | set(created) | shared_dirs(record, plan.key, plan.entry)
+        entry = {**plan.entry, "dirs": sorted(dirs)}
     if installation.find(record, plan.key) == entry and not plan.transfers:
         return
     for transfer in plan.transfers:

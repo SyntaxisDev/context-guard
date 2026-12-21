@@ -131,8 +131,8 @@ empty. The block references the kit's `content/engineering/*.md` by absolute pat
 file for the primary session and for every subagent, role-less or custom-role, and it survives
 compaction; this was verified natively. A more specific `AGENTS.override.md` in the same directory
 replaces `AGENTS.md`, so the block is not loaded then. A symlinked `AGENTS.md` is reported as a
-conflict and left alone, so the install never writes through the link into a shared target; an edited block is a
-conflict too.
+conflict and left alone, so the install never writes through the link into a shared target. Install and update
+rewrite the block to its current rendering; uninstall keeps an edited block as a conflict.
 
 ## Tiers
 

@@ -469,8 +469,7 @@ def uninstall_plans(
 ) -> list[install.Plan]:
     """Plan removing components from each runtime's selected profile, and the kit once no target is left.
 
-    Each installed component's target is reversed on its own; a runtime's engineering goes before its
-    orchestration, so a directory both use is pruned once it empties. Plugin helpers never keep the kit.
+    Each installed component's target is reversed on its own. Plugin helpers never keep the kit.
     A runtime's session state goes with its last orchestration (`retire_state`).
 
     Args:
@@ -485,10 +484,10 @@ def uninstall_plans(
     plans = []
     for runtime in runtimes:
         profile = selected_profile(ctx, runtime)
-        targets = [Target(runtime, profile, name) for name in reversed(COMPONENTS) if name in components]
+        targets = [Target(runtime, profile, name) for name in COMPONENTS if name in components]
         found = [(target, entry) for target in targets if (entry := installation.find(record, target.key))]
         if not found:
-            ctx.say(f"[{runtime}] not installed in {profile}")
+            ctx.say(f"[{runtime}] {', '.join(components)} not installed in {profile}")
         for target, entry in found:
             spec = runtime_spec(ctx, runtime, profile, target.component)
             plans.append(install.plan_uninstall(spec, record, target.key))
@@ -518,7 +517,6 @@ def cmd_uninstall(ctx: Context, runtimes: tuple[str, ...], components: tuple[str
         return EXIT_ISSUES if conflicts else EXIT_OK
     for plan in plans:
         install.apply(plan, ctx.home)
-    install.prune_dirs([name for plan in plans for name in plan.prune])
     if conflicts:
         ctx.say(f"Edited files were kept (see above). {RECOVERY_HINT}")
     return EXIT_ISSUES if conflicts else EXIT_OK

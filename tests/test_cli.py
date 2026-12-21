@@ -572,9 +572,10 @@ class RecordLifecycleTests(CliCase):
         self.assertTrue((self.default / "rules" / "policy.md").is_file())
         self.assertIsNotNone(self.target("cursor", self.default))
         code, out, _ = self.run_cli("uninstall", "--runtime", "cursor", "--component", "engineering")
-        self.assertEqual((code, out), (cli.EXIT_OK, f"[cursor] not installed in {self.default}\n"))
+        self.assertEqual((code, out), (cli.EXIT_OK, f"[cursor] engineering not installed in {self.default}\n"))
         self.run_cli("uninstall", "--runtime", "cursor", "--component", "orchestration")
         self.assertFalse(installation.record_path(self.home).exists())
+        self.assertFalse((self.default / "rules").exists())
 
     def test_component_flag_is_rejected_outside_install_and_uninstall(self) -> None:
         code, _, err = self.run_cli("status", "--runtime", "cursor", "--component", "orchestration")
