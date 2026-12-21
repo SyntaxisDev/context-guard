@@ -158,6 +158,35 @@ class SettingsMergeTests(unittest.TestCase):
                 install.apply(removal, self.home, backup)
                 self.assertFalse(self.settings.exists())
 
+    def test_a_preference_edited_after_an_interruption_is_kept_and_untouched_ones_stay_owned(self) -> None:
+        config = json.loads(json.dumps(self.config))
+        config["tiers"]["cheap"]["model"] = "changed-model"
+        updated = mapping.install_spec(self.home, self.home / "kit", Path("/py"), config, self.profile)
+        operations = {"first install": (self.spec, None), "update": (updated, self.spec)}
+        backup = self.home / "backups"
+        user = {"model": "my-model"}
+        for operation, (spec, earlier) in operations.items():
+            with self.subTest(operation=operation):
+                if earlier is not None:
+                    install.apply(
+                        install.plan(earlier, installation.load(self.home), self.key, extra=COMPONENTS),
+                        self.home,
+                        backup,
+                    )
+                planned = install.plan(spec, installation.load(self.home), self.key, extra=COMPONENTS)
+                with (
+                    mock.patch.object(install, "record_entry", side_effect=KeyboardInterrupt),
+                    self.assertRaises(KeyboardInterrupt),
+                ):
+                    install.apply(planned, self.home, backup)
+                data = json.loads(self.settings.read_text())
+                data["subagents"]["agents"][SCOUT] = user
+                self.settings.write_text(json.dumps(data))
+                removal = install.plan_uninstall(spec, installation.load(self.home), self.key)
+                install.apply(removal, self.home, backup)
+                self.assertEqual(json.loads(self.settings.read_text()), {"subagents": {"agents": {SCOUT: user}}})
+                self.settings.unlink()
+
     def test_non_object_subagents_is_left_alone(self) -> None:
         entries = mapping.subagent_settings(self.config)
         self.assertEqual(mapping.merge_subagents({"subagents": []}, entries), {"subagents": []})

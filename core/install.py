@@ -460,13 +460,14 @@ def recorded_defaults(item: JsonMerge, held: dict, current: dict, merged: dict) 
 
 
 def bound_merge(item: JsonMerge, held: dict, current: dict) -> JsonMerge:
-    """Bind a merge to the recorded values the file on disk holds.
+    """Bind a merge to the recorded values the file on disk holds, entry by entry.
 
-    An interrupted update leaves the values it was about to write in the entry's `pending` list
-    (see `claimed_merge`). The file is replaced in one write, so it holds either the recorded
-    `installed` values or one pending set: the binding under which the fewest owned entries
-    read as edited or missing is the one on disk. On a tie the newest set wins, because a set
-    whose every value is on disk with no fewer notes was written.
+    An interrupted install or update leaves the values it was about to write in the entry's
+    `pending` list (see `claimed_merge`). Each recorded name is owned with the first of its
+    recorded or pending values that the file holds unchanged (an entry bound alone reports no
+    notes). A name the file holds with none of them keeps its recorded value, so a user edit or
+    removal after a completed write is reported and kept; a name only a pending set holds is not
+    owned, so a write that never happened is retried and a user value is never taken for ours.
 
     Args:
         item: The merge as currently rendered.
@@ -476,8 +477,17 @@ def bound_merge(item: JsonMerge, held: dict, current: dict) -> JsonMerge:
     Returns:
         The bound merge.
     """
-    bindings = [item.bind(values) for values in [*reversed(held.get(PENDING, [])), held.get("installed", {})]]
-    return min(bindings, key=lambda bound: len(bound.notes(current)) if bound.notes else 0)
+    installed = held.get("installed", {})
+    if item.notes is None:
+        return item.bind(installed)
+    candidates = [installed, *reversed(held.get(PENDING, []))]
+    owned = {}
+    for name in dict.fromkeys(name for values in candidates for name in values):
+        values = [values[name] for values in candidates if name in values]
+        held_value = next((value for value in values if not item.bind({name: value}).notes(current)), None)
+        if held_value is not None or name in installed:
+            owned[name] = installed[name] if held_value is None else held_value
+    return item.bind(owned)
 
 
 class Planner:

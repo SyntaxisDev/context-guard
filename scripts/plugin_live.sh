@@ -144,7 +144,16 @@ remove_script_install() {
     if ((${#args[@]} == 0)); then ui_step skip Kit "no script install of the selected tools"; return 0; fi
     ui_start Kit "removing the script install"
     ui_run "${PY[@]}" "$ROOT/cli.py" uninstall "${args[@]}" --home "$HOME" || return 1
-    ui_done ok "removed the script install of $names: $(grep -c '] remove' <<<"$UI_OUTPUT" || true) files removed$UI_SEP$(grep -c '] write ' <<<"$UI_OUTPUT" || true) settings files updated"
+    local summary left=""
+    summary="$(grep -c '] remove' <<<"$UI_OUTPUT" || true) files removed$UI_SEP$(grep -c '] write ' <<<"$UI_OUTPUT" || true) settings files updated"
+    if ((!DRY_RUN)); then
+        for runtime in $(script_installed); do
+            if wanted "$runtime"; then left+="${left:+, }$runtime"; fi
+        done
+    fi
+    # uninstall removes the profile the environment selects; other recorded profiles stay installed.
+    if [[ -n $left ]]; then ui_done warn "$summary${UI_SEP}still installed in another profile: $left (cli.py status lists them)"; return 1; fi
+    ui_done ok "removed the script install of $names: $summary"
 }
 
 install_claude() {
