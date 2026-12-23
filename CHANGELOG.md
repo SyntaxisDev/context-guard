@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.4.0](https://github.com/SyntaxisDev/context-guard/compare/v0.3.0...v0.4.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* the `cursor` runtime, its hooks, runner and plugin are removed, and `grok` installs only native rules, skills and agents for the `grok` CLI. Uninstall `cursor` with the previous version first; `runtimes.cursor` in user configuration no longer has any effect.
+* **config:** `--set` no longer works with install, uninstall, doctor or status; use `config set`.
+* **install:** install, uninstall and update no longer accept --force and no longer write backups.
+* **install:** install manifests are replaced by `installation.json`; installs made by earlier versions must be uninstalled with those versions and installed again, and Copilot script role agents are renamed to `context-guard-<role>`.
+
+### Features
+
+* **config:** add config list, get, set and unset and remove install-time --set ([#52](https://github.com/SyntaxisDev/context-guard/issues/52)) ([76f27f7](https://github.com/SyntaxisDev/context-guard/commit/76f27f7acf6641c7cca3e6d4874004bf72a4b8e9))
+* **engineering:** establish authoritative engineering foundations ([#40](https://github.com/SyntaxisDev/context-guard/issues/40)) ([546c111](https://github.com/SyntaxisDev/context-guard/commit/546c11153a2412c3c12f443217d24d23b73640c9))
+* **install:** install the engineering foundations through native instructions on every runtime ([#51](https://github.com/SyntaxisDev/context-guard/issues/51)) ([a477bda](https://github.com/SyntaxisDev/context-guard/commit/a477bdab3cbdac4bae3e3af1d1b9a4e3f107cf87))
+
+
+### Bug Fixes
+
+* **install:** grant Claude Code read access to the installed engineering foundations ([#53](https://github.com/SyntaxisDev/context-guard/issues/53)) ([38050eb](https://github.com/SyntaxisDev/context-guard/commit/38050eb5d9069b32300e2852aa70cc53dd8743a4))
+* **install:** retire clearly owned resources on removal and drop backups and --force ([#50](https://github.com/SyntaxisDev/context-guard/issues/50)) ([93589ca](https://github.com/SyntaxisDev/context-guard/commit/93589ca14301ac4d8fc78fc43fdd5bc2e7363fe7))
+
+
+### Code Refactoring
+
+* **install:** replace install manifests with one installation record ([#44](https://github.com/SyntaxisDev/context-guard/issues/44)) ([701f919](https://github.com/SyntaxisDev/context-guard/commit/701f9199901a213a64fc2292d56383f713a1330d))
+* replace the Cursor adapter with a native Grok adapter ([#54](https://github.com/SyntaxisDev/context-guard/issues/54)) ([6c01094](https://github.com/SyntaxisDev/context-guard/commit/6c0109417ccf7a4bd88d2c1dd3bd0170ff3bdeb3))
+
 ## [0.3.0](https://github.com/SyntaxisDev/context-guard/compare/v0.2.1...v0.3.0) (2026-12-20)
 
 
