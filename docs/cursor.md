@@ -2,6 +2,27 @@
 
 Shared behaviour is in [architecture.md](architecture.md). This page lists only what differs.
 
+## Runtime surfaces
+
+Cursor is now named Grok Build. This adapter covers its two surfaces that use `~/.cursor`: the
+desktop app and the `cursor-agent` CLI, which the
+[vendor documentation](https://docs.grok.com/build/agents-window/customize-cursor#what-each-surface-reads-from-your-home-folder)
+calls the legacy CLI. "Cursor" on this page means those two. The Grok Build Terminal UI (`grok`)
+is a separate product configured under `~/.grok`; context-guard does not support it.
+
+### User rules
+
+context-guard installs its policy and engineering guidance as always-applied `.mdc` files in
+`~/.cursor/rules`. The CLI has no separate user-rules lookup: it reads `.cursor/rules` in the
+workspace and in each parent directory. User rules therefore reach the primary agent and `Task`
+subagents only when the workspace is inside the home directory (checked with CLI 2026.12.15).
+For a workspace elsewhere, put a copy of the rule files in its `.cursor/rules`.
+
+The vendor documentation describes `~/.cursor/rules` as
+[user rule files](https://docs.grok.com/build/agents-window/help/customization/rules) that stay on
+the machine. Its instructions for setting rules for every project in the desktop app name the
+in-app User Rules setting instead.
+
 ## Directory overrides
 
 Cursor documents `CURSOR_CONFIG_DIR` for its CLI configuration file, but does not establish
@@ -17,7 +38,7 @@ contract before an override can safely relocate the installed files.
 | Events | `sessionStart`, `preCompact`, `beforeSubmitPrompt`, `preToolUse` (matcher `Task`, spawns only), `postToolUse`, `stop` (`loop_limit` 1) in `~/.cursor/hooks.json`, each with the shared hook timeout (5 s), registered by `mapping.py` and merged without touching other hooks; a file that already holds exactly these entries is left as is. `subagentStart`/`subagentStop` are not registered: they can only pass. |
 | Subagent detection | `parent_tool_call_id` on tool hooks. `sessionStart`, `beforeSubmitPrompt` and `stop` do not fire inside subagents, so leaf observations come from tool hooks only. `is_background_agent` is a cloud agent, not a subagent. Leaf state and telemetry are keyed by `conversation_id`, which assumes each subagent has its own conversation id (as in every recorded subagent payload). A subagent carrying its parent's id would read the parent's tokens and share its state: the budget note would follow the parent's size, and a leaf observation under the note threshold would re-arm the parent's fired tiers. |
 | Compaction | `preCompact` records a pending session/generation; only its matching explicitly completed, non-loop stop confirms it. The next model-context opportunity (`postToolUse` or `sessionStart`) delivers the recovery header and handoff facts and rearms warning tiers once. Low usage alone never confirms recovery or rearms tiers. |
-| Channel | Policy in `~/.cursor/rules/context-guard.mdc` (`alwaysApply`, reaches subagents); handoff list through `sessionStart` `additional_context` (fire-and-forget, best effort), which always starts with the marker line `context-guard hooks: active.` so the plugin rule can tell running hooks from missing ones. The marker is the composer's reserved prefix, so it stays first under overflow. Session context uses `context_budget.session_bytes`, post-tool notes `note_bytes`. The client drops a post-tool `additional_context` above 10,000 UTF-16 code units whole, so every capacity is capped at 10,000 bytes when composing a `postToolUse` response (notes and compaction recovery alike) and a `beforeSubmitPrompt` note (which waits for a tool result to carry it), whatever larger budget is configured; UTF-8 bytes never undercount UTF-16 units. A `postToolUse` response whose reserved text alone still exceeds 10,000 UTF-16 units is not sent: the hook passes, nothing is consumed, and a held note waits for `sessionStart`, which has no known cap. Context added by other installed `postToolUse` hooks merges into the same limit and is outside this cap. |
+| Channel | Policy in `~/.cursor/rules/context-guard.mdc` (`alwaysApply`, reaches subagents; see [User rules](#user-rules) for the CLI's workspace condition); handoff list through `sessionStart` `additional_context` (fire-and-forget, best effort), which always starts with the marker line `context-guard hooks: active.` so the plugin rule can tell running hooks from missing ones. The marker is the composer's reserved prefix, so it stays first under overflow. Session context uses `context_budget.session_bytes`, post-tool notes `note_bytes`. The client drops a post-tool `additional_context` above 10,000 UTF-16 code units whole, so every capacity is capped at 10,000 bytes when composing a `postToolUse` response (notes and compaction recovery alike) and a `beforeSubmitPrompt` note (which waits for a tool result to carry it), whatever larger budget is configured; UTF-8 bytes never undercount UTF-16 units. A `postToolUse` response whose reserved text alone still exceeds 10,000 UTF-16 units is not sent: the hook passes, nothing is consumed, and a held note waits for `sessionStart`, which has no known cap. Context added by other installed `postToolUse` hooks merges into the same limit and is outside this cap. |
 | Notes | `beforeSubmitPrompt` cannot add model context, so a prompt note is held (also across a `stop` that sends no follow-up) and delivered as `additional_context` after the next tool result or at the next `sessionStart`; a tool-result note goes out as `additional_context` at once. Each delivered note is logged as `note_delivered`; a held note is dropped when its tier re-arms, when a tool result writes the handoff, or, for a tier note, when `stop` sends its refresh follow-up, which supersedes it; a held untiered note (a runner report) waits for the next response that can carry it. A held note larger than `note_bytes` (its prompt composition overflowed, with the warning, routed notes and report frames over `note_bytes`) is delivered whole as mandatory text, like any overflowing mandatory text, rather than waiting for a capacity it can never fit, unless that response would exceed the client's 10,000-unit limit (see Channel). Block: `{"continue": false, "user_message"}`. Stop refresh: `followup_message`. |
 | Unreturned subagents | A foreground Task result is lost when the parent turn is aborted or Cursor retries the parent request after a dropped connection; the subagent may keep running. `adapters/cursor/subagents.py` records each spawn under the parent's Task `tool_use_id` (role, parent conversation, spawn time, transcript directory `<parent transcript dir>/subagents`, and from the subagent's tool hooks its agent id and last activity, kept to the minute). A foreground spawn closes when the parent's Task `postToolUse` reports `status` `success` (output without a status counts as returned). A background spawn (`"isBackground": true` in that result, which also names its `agentId`) is detached instead: it is tracked until the subagent's own `stop` reports `completed` (mapped through the parent call its tool hooks recorded) or, because Cursor does not send that hook for background subagents (none fired in 3.26), until its transcript `<transcript dir>/<agent id>.jsonl` ends with a `{"type": "turn_ended", ...}` record. Cursor 3.26 sends `"transcript_path": null` on the Task `preToolUse` and `postToolUse` and on subagent tool hooks, so a spawn recorded without a transcript directory takes it from the parent's later hooks that carry one (only the last 4 KiB are read, only for detached spawns idle for a minute or spawns past the silence threshold). At any parent `stop` with `loop_count` 0 (completed, aborted or error), each foreground spawn still open is logged as `subagent_unreturned` (role, agent, status) and a note naming the role, agent id, last activity and transcript is queued. A parent `postToolUse` of a non-Task tool that started more than 30 s after a still-open foreground spawn (start = now − `duration` ms) means the parent moved on without its result: the spawn is detached, logged as `subagent_orphaned` (role, agent) and an orphan note queued; tools started within 30 s of the spawn may run beside it in the same step and are ignored, as are Task results. On each parent `postToolUse` and `sessionStart`, every open or detached spawn whose last activity (else its spawn time) is older than `subagents.silence_minutes` (10) and whose transcript does not show a finished turn gets one note per silence period (role, agent id, minutes, transcript, what to check) and a `subagent_silent` event (role, agent, minutes). Queued notes are appended once to the parent's next tool-result or `sessionStart` `additional_context`; subagents never get them. |
 | Agents | `~/.cursor/agents/<role>.md`, frontmatter `name, description, model, readonly`; `model` is the tier's plain `call` slug (an option list such as `[effort=low]` is not a valid id: Cursor silently falls back to the parent's model; Cursor has no per-agent context size, so `-long` variants differ only in name). Cursor strips `model` from plugin agents, which then inherit the parent's model, but keeps it for disk agents, which win over a same-named plugin agent in the IDE. `hooks_install.py install` therefore also writes the role files to `~/.cursor/agents` (owned by its helper entry unless the script install already owns them; `uninstall` removes only the files it owns). `cursor-agent` (CLI) reads only the workspace `.cursor/agents` and plugin agents, never `~/.cursor/agents`. |
@@ -99,7 +120,7 @@ Use one path per machine: the script install and `hooks_install.py` both registe
 
 ## Compaction recovery
 
-The adapter registers [`preCompact`](https://cursor.com/docs/hooks#precompact) as observation only.
+The adapter registers [`preCompact`](https://docs.grok.com/build/agents-window/hooks#precompact) as observation only.
 It records a pending generation under the native session identity. Only a `stop` with the same
 session and generation, explicit `status: completed` and zero loop count confirms completion.
 Cancelled, failed, missing-status and mismatched stops cannot confirm it. Duplicate initiations
@@ -256,8 +277,7 @@ remain overrides, so an installed grant alone is not proof of effective access.
 The project grant allows external Writes without approval; an ungranted external Write
 can prompt for approval and explicit denies still block writes.
 OS temporary directory exemptions can independently permit ungranted writes: this grant is
-an auto-approval mechanism, not an exclusive filesystem boundary. See the
-[CLI permission contract](https://cursor.com/docs/cli/reference/permissions).
+an auto-approval mechanism, not an exclusive filesystem boundary.
 
 The IDE uses Settings → Agents → External-File Protection, which the helper does not change.
 IDE file-tool approval remains unverified. IDE sandbox `additionalReadwritePaths` applies to
@@ -266,11 +286,10 @@ terminal access and does not establish approval for native file-tool writes.
 ## Engineering foundations
 
 `install --component engineering` writes the always-applied rule `~/.cursor/rules/context-guard-engineering.mdc`,
-which references the kit's `content/engineering/*.md` by absolute path. With a byte-identical copy
-of the rule in a project's `.cursor/rules`, Cursor CLI 2026.12.15 delivered it to the primary agent
-and to a `Task` subagent; each read the foundations outside the workspace without a grant and
-applied conventions found only in them. That the user-global `~/.cursor/rules` file itself reaches
-the primary agent and subagents was not tested.
+which references the kit's `content/engineering/*.md` by absolute path. It is delivered as described
+in [User rules](#user-rules). With the rule loaded from a project's `.cursor/rules`, the primary agent
+and a `Task` subagent in Cursor CLI 2026.12.15 each read the foundations outside the workspace
+without a grant and applied conventions found only in them.
 
 ## Tiers
 
@@ -291,7 +310,7 @@ Agent files and the Task `model` both use the plain `call` slug (valid ids: `cur
 
 ## Unverified
 
-- `~/.cursor/rules/*.mdc` as a global always-on channel is observed but undocumented.
+- Which workspaces load `~/.cursor/rules/*.mdc` in the desktop app has not been checked.
 - `parent_tool_call_id` is undocumented (present in observed payloads and wire protos); based on a small sample.
 - That every subagent gets its own `conversation_id` rests on the same small sample.
 - `sessionStart` additional-context size limit and delivery ordering are unknown: no client-side cap appears in `cursor-agent` 2026.11.11, and server-side handling cannot be checked offline. Post-tool `additional_context` is capped in the client: the merged output of one hook step above 10,000 UTF-16 code units is dropped whole with a warning.
