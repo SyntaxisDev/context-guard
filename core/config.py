@@ -512,24 +512,6 @@ def flatten(config: Mapping, prefix: str = "") -> dict[str, object]:
     return leaves
 
 
-def lookup(layer: Mapping, path: str) -> object:
-    """Find a dotted path in a nested layer.
-
-    Args:
-        layer: One layer's nested values.
-        path: Dotted path.
-
-    Returns:
-        The value, or MISSING when any step is absent.
-    """
-    node: object = layer
-    for key in path.split("."):
-        if not isinstance(node, Mapping) or key not in node:
-            return MISSING
-        node = node[key]
-    return node
-
-
 def same_value(first: object, second: object) -> bool:
     """Compare two JSON values by type and content, so `True` never equals `1`.
 
@@ -572,8 +554,9 @@ def effective_settings(sources: ConfigSources, environ: Mapping[str, str] | None
         ("default", defaults),
     )
     found: dict[str, Setting] = {}
+    named = [(name, flatten(layer)) for name, layer in layers]
     for path, value in flatten(effective).items():
-        origin = next(name for name, layer in layers if same_value(lookup(layer, path), value))
+        origin = next(name for name, layer in named if same_value(layer.get(path, MISSING), value))
         if origin == "env":
             origin = f"env {env_name(*path.split('.', 1))}"
         found[path] = Setting(value, origin)

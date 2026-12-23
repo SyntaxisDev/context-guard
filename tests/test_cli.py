@@ -278,6 +278,14 @@ class ConfigCommandTests(CliCase):
                     self.run_cli("config", "get", name, "--runtime", "grok", source=cli.ROOT)[0], cli.EXIT_ERROR
                 )
 
+    def test_an_unknown_user_key_containing_a_dot_is_listed_with_its_origin(self) -> None:
+        path = self.home / ".context-guard" / "config.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('{"metadata": {"tool.version": "1"}}')
+        code, listed, _ = self.run_cli("config", "list", "--runtime", "grok", source=cli.ROOT)
+        self.assertEqual(code, cli.EXIT_OK)
+        self.assertIn('metadata.tool.version="1"  # user\n', listed)
+
     def test_unset_restores_the_lower_layer_and_prunes_emptied_objects(self) -> None:
         self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)
         self.run_cli("config", "set", "events.enabled", "false", source=cli.ROOT)

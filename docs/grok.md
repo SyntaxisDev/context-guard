@@ -116,6 +116,8 @@ permission rules. With context-guard installed for both runtimes:
   Code's tools and models.
 - Skills and agents with the same name are listed once, and the Grok Build copy wins.
 - context-guard's Claude Code hooks start but do nothing: they recognise Grok Build and exit.
+  Versions up to 0.3 do not, and can record Grok Build sessions in Claude Code's state. Installing for Grok
+  Build does not update a Claude Code plugin, so update the plugin too, or turn hook imports off.
 
 Imports are your setting, and context-guard does not change or deduplicate them. To turn them off, edit
 `$GROK_HOME/config.toml` or set the variable to `0`:
