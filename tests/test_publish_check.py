@@ -69,7 +69,7 @@ class PublishCheckTests(unittest.TestCase):
         ]
 
     def test_complete_assets_of_the_authorized_commit_in_a_draft_may_publish(self) -> None:
-        self.assertEqual(len(publish_check.runtimes(publish_check.ROOT)), 5)
+        self.assertEqual(len(publish_check.runtimes(publish_check.ROOT)), 4)
         self.assertEqual(self.run_check(), (0, []))
 
     def test_a_published_release_or_another_tag_or_commit_is_refused(self) -> None:

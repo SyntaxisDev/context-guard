@@ -15,7 +15,7 @@ import cli
 from core import installation, kit, releases
 from tests.test_kit_staleness import body, git
 
-PROFILE_ENV = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "GENIE_HOME")
+PROFILE_ENV = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "GENIE_HOME", "GROK_HOME")
 
 
 @unittest.skipUnless(shutil.which("git"), "git is needed to exercise a release checkout")
@@ -151,7 +151,7 @@ class ReleaseUpdateTests(unittest.TestCase):
         self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
         with patch.dict(os.environ, {"CODEX_HOME": str(alt)}):
             self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
-        profiles = [("codex", self.home / ".codex"), ("codex", alt), ("grok", self.home / ".cursor")]
+        profiles = [("codex", self.home / ".codex"), ("codex", alt), ("grok", self.home / ".grok")]
         removed = []
         for runtime, profile in profiles:
             for component in cli.COMPONENTS:
@@ -200,7 +200,7 @@ class ReleaseUpdateTests(unittest.TestCase):
 
     def test_conflict_detected_at_apply_leaves_kit_entry_unchanged(self) -> None:
         before = self.record()[installation.KIT]
-        managed = Path(next(iter(self.target("grok", self.home / ".cursor", installation.ORCHESTRATION)["files"])))
+        managed = Path(next(iter(self.target("grok", self.home / ".grok", installation.ORCHESTRATION)["files"])))
         managed.write_text("custom file\n")
         self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_ISSUES)
         self.assertEqual(self.record()[installation.KIT], before)

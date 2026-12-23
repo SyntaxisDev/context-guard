@@ -36,7 +36,7 @@ class HandoffContracts:
 
     def test_refresh_loop_guard(self) -> None:
         self.driver.tokens(NOTE_TOKENS)
-        self.assertFalse(self.driver.fire("stop", stop_hook_active=True, loop_count=1).text)
+        self.assertFalse(self.driver.fire("stop", stop_hook_active=True).text)
         self.assertNotIn("handoff_requested", self.names())
 
     def test_refresh_file_credit(self) -> None:

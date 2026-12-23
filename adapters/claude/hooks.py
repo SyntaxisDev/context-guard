@@ -94,8 +94,9 @@ def load_config(home: Path, environ: Mapping[str, str] | None = None) -> dict:
 def valid_payload(payload: object) -> bool:
     """Tell whether a Claude Code hook payload has fields the hook can interpret.
 
-    The Grok Build desktop app imports Claude Code plugins and runs their hooks with its own payloads;
-    those belong to the Grok Build adapter, so a payload naming another host is not interpreted.
+    The Grok Build desktop app imports Claude Code plugins and runs their hooks with its own payloads,
+    marked by `cursor_version`. A payload naming another host is not interpreted, which keeps that
+    host's chats out of Claude Code's state.
 
     Args:
         payload: Decoded stdin JSON of the hook call.
@@ -115,8 +116,8 @@ def foreign_host(environ: Mapping[str, str] | None = None) -> bool:
     """Tell whether another runtime started this hook process.
 
     The `grok` CLI runs the hooks in Claude Code's settings with payloads that look like Claude
-    Code's. It sets this variable for hook processes only, so Claude Code started from a `grok`
-    shell command does not inherit it.
+    Code's. Ignoring them keeps `grok` sessions out of Claude Code's state. `grok` sets this variable
+    for hook processes only, so Claude Code started from a `grok` shell command does not inherit it.
 
     Args:
         environ: Environment to read; None reads the process environment.
@@ -668,7 +669,7 @@ def run(event: str, payload: object, home: Path, environ: Mapping[str, str] | No
 
 def main() -> None:
     """Run the hook process: argv names the event, stdin holds the payload, stdout gets one response."""
-    hook.main(KIT_ROOT, sys.argv[1:], runner.services, run, lambda _event: {})
+    hook.main(KIT_ROOT, sys.argv[1:], runner.services, run)
 
 
 if __name__ == "__main__":

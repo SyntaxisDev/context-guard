@@ -1,51 +1,12 @@
-"""Recorder selection of a genuine terminal compaction stop."""
+"""Projection of recorded fixtures into neutral evidence."""
 
-import json
-import tempfile
 import unittest
-from pathlib import Path
 
-from scripts.record_payloads import Scrubber, project_fixture, record_grok_capture
+from scripts.record_payloads import project_fixture
 
 
-class GrokBuildCaptureTests(unittest.TestCase):
-    """Only the first matching successful terminal stop confirms compaction."""
-
-    def test_first_matching_cancelled_stop_rejects_later_success(self) -> None:
-        for status, loop in (("aborted", 0), ("completed", 1), ("completed", 2)):
-            with self.subTest(status=status, loop=loop), tempfile.TemporaryDirectory() as temporary:
-                root = Path(temporary)
-                pre = {"hook_event_name": "preCompact", "conversation_id": "c", "session_id": "s", "generation_id": "g"}
-                stop = {**pre, "hook_event_name": "stop", "status": status, "loop_count": loop}
-                success = {**stop, "status": "completed", "loop_count": 0}
-                read = {**pre, "hook_event_name": "postToolUse", "tool_name": "Read"}
-                rows = [
-                    {"event": event, "payload": payload}
-                    for event, payload in (
-                        ("preCompact", pre),
-                        ("stop", {**success, "generation_id": "other"}),
-                        ("stop", stop),
-                        ("stop", success),
-                        ("postToolUse", read),
-                    )
-                ]
-                path = root / "capture.jsonl"
-                path.write_text("\n".join(map(json.dumps, rows)) + "\n")
-                with self.assertRaises(ValueError):
-                    record_grok_capture(path, Scrubber(root))
-
-    def test_missing_loop_count_accepts_first_matching_completed_stop(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            pre = {"hook_event_name": "preCompact", "conversation_id": "c", "session_id": "s", "generation_id": "g"}
-            rows = [
-                {"event": "preCompact", "payload": pre},
-                {"event": "stop", "payload": {**pre, "hook_event_name": "stop", "status": "completed"}},
-                {"event": "postToolUse", "payload": {**pre, "hook_event_name": "postToolUse", "tool_name": "Read"}},
-            ]
-            path = root / "capture.jsonl"
-            path.write_text("\n".join(map(json.dumps, rows)) + "\n")
-            self.assertIn("stop-compaction-completed", record_grok_capture(path, Scrubber(root)))
+class ProjectionTests(unittest.TestCase):
+    """Projected fixtures keep native evidence and drop investigation details."""
 
     def test_projection_keeps_native_marker_and_excludes_investigation_files(self) -> None:
         fixture = {

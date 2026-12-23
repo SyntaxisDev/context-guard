@@ -22,16 +22,16 @@ python3 <repo>/cli.py status    --runtime grok|codex|claude|all [--home <dir>]
    generated files are reported and kept; resolve them with the user.
 4. Run `doctor` and report its result: installed files compared with freshly
    rendered ones, and the pinned interpreter.
-5. Tell the user what remains: restart or start a new session, and, when orchestration
-   was installed, review the new or changed hooks through the runtime's own hook review.
+5. Tell the user what remains: restart or start a new session, and, when the install
+   registered hooks, review the new or changed ones through the runtime's own hook review.
    Never write or bypass runtime hook trust.
 
-Components: `orchestration` (hooks, policy, roles, skills) and `engineering` (engineering
+Components: `orchestration` (policy, roles, skills and, except on Grok Build, hooks) and `engineering` (engineering
 foundations only, no hooks); both by default. Install or remove either alone with `--component`.
 
 The installer copies one kit to `~/.context-guard/kit/` with its own virtual
-environment, and writes only kit-owned files into the runtime home: hook
-registrations, the always-on policy, agents and skills, the engineering instruction entry, tracked in
+environment, and writes only kit-owned entries into the runtime home: hook
+registrations where the runtime has them, the always-on policy, agents and skills, the engineering instruction entry, tracked in
 `~/.context-guard/installation.json`; an install made by a version without that file must first
 be uninstalled with that version. User instruction files and unrelated hooks and settings are preserved.
 User configuration lives in `~/.context-guard/config.json` (optional

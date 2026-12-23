@@ -22,11 +22,10 @@ def more(count: int) -> str:
 class ComposeTests(unittest.TestCase):
     """Compose within capacities chosen to force each selection rule."""
 
-    def test_everything_fits_in_priority_order_after_prefix_and_mandatory(self) -> None:
+    def test_everything_fits_in_priority_order_after_the_mandatory_texts(self) -> None:
         result = compose.compose(
             1000,
-            prefix="FIRST",
-            mandatory=("POLICY",),
+            mandatory=("FIRST", "POLICY"),
             groups=(Group(HANDOFF, "H", ("h1",), more),),
             items=(Item(NOTICE, "offer", "o"), Item(PENDING, "pending")),
         )
@@ -63,7 +62,7 @@ class ComposeTests(unittest.TestCase):
     def test_overflow_emits_mandatory_complete_and_nothing_optional(self) -> None:
         group = Group(PENDING, "H", ("entry",), more)
         result = compose.compose(
-            10, prefix="FIRST LINE", mandatory=("P" * 50,), groups=(group,), items=(Item(RECOVERY, "n", "k"),)
+            10, mandatory=("FIRST LINE", "P" * 50), groups=(group,), items=(Item(RECOVERY, "n", "k"),)
         )
         self.assertEqual(result.text, "FIRST LINE\n\n" + "P" * 50 + "\n\nH\n1 more in /store")
         self.assertTrue(result.overflow)
@@ -92,7 +91,6 @@ class ContributionTests(unittest.TestCase):
 
     def test_block_carries_only_its_message_and_marks_nothing(self) -> None:
         part = policy.Contribution(
-            prefix="PREFIX",
             mandatory=("MANDATORY",),
             groups=(Group(PENDING, "GROUP"),),
             items=(Item(NOTICE, "ITEM", "k"),),

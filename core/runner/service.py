@@ -55,17 +55,16 @@ def time_to_schedule() -> bool:
     return limit is None or limit.remaining() >= SCHEDULE_RESERVE_SECONDS
 
 
-def confirm_staged(response: object, passed: object) -> None:
+def confirm_staged(response: dict) -> None:
     """Release this process's staged jobs once the hook printed and flushed its response.
 
-    A staged job always comes with a blocking response, so when `response` is the pass
-    response the prompt went on and the jobs are dropped instead.
+    A staged job always comes with a blocking response, so when `response` is the
+    empty pass response the prompt went on and the jobs are dropped instead.
 
     Args:
         response: The native response the hook printed.
-        passed: The runtime's native pass response.
     """
-    if response == passed:
+    if not response:
         mechanical.STAGED_JOBS.clear()
     else:
         mechanical.confirm_staged()

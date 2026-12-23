@@ -35,6 +35,13 @@ class Guarantee(Enum):
     ENGINEERING = "engineering"
 
 
+HOOK_FEATURES = frozenset(Feature) - {Feature.BACKGROUND_RESULT_WAKE, Feature.HANDOFF_ACCESS, Feature.ROLES}
+"""Capabilities only hooks can provide; an adapter without hooks must declare each one as a gap."""
+
+HOOK_GUARANTEES = frozenset({Guarantee.HOOK_BOUNDARY, Guarantee.EVENT_LOGGING})
+"""Guarantees about hook processes, which say nothing about an adapter without hooks."""
+
+
 @unique
 class GapKind(Enum):
     """Reason a capability is absent from an adapter."""
@@ -65,15 +72,12 @@ class Adapter:
 
     Args:
         name: Unique runtime name matching the adapter package.
-        hooks: Import path of the runtime hook module.
+        hooks: Import path of the runtime hook module, or None when the adapter registers no hooks.
         mapping: Import path of the runtime installation and rendering module.
         gaps: Unsupported capabilities with reasons and documentation.
-        scope: One sentence naming the native surfaces the declared capabilities cover, when that
-            is not all of the product's surfaces; empty when it is.
     """
 
     name: str
-    hooks: str
+    hooks: str | None
     mapping: str
     gaps: Mapping[Feature, Gap]
-    scope: str = ""

@@ -71,7 +71,7 @@ class CliCase(unittest.TestCase):
         for relative, text in (
             ("core/__init__.py", ""),
             ("content/policy.md", "policy"),
-            ("adapters/grok/hooks.py", "hooks"),
+            ("adapters/codex/hooks.py", "hooks"),
             ("cli.py", "cli"),
             ("pyproject.toml", '[project]\nversion = "9.9.9"\n'),
         ):
@@ -223,12 +223,12 @@ class ConfigCommandTests(CliCase):
     def test_set_writes_the_shared_scope_and_the_runtime_scope(self) -> None:
         self.assertEqual(self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)[0], cli.EXIT_OK)
         code, _, _ = self.run_cli(
-            "config", "set", "tiers.standard.call", "my-model", "--runtime", "grok", source=cli.ROOT
+            "config", "set", "tiers.standard.model", "my-model", "--runtime", "grok", source=cli.ROOT
         )
         self.assertEqual(code, cli.EXIT_OK)
         self.assertEqual(
             self.user_config(),
-            {"events": {"max_lines": 10}, "runtimes": {"grok": {"tiers": {"standard": {"call": "my-model"}}}}},
+            {"events": {"max_lines": 10}, "runtimes": {"grok": {"tiers": {"standard": {"model": "my-model"}}}}},
         )
 
     def test_invalid_settings_are_rejected_and_write_nothing(self) -> None:
@@ -250,7 +250,7 @@ class ConfigCommandTests(CliCase):
 
     def test_origins_follow_the_precedence_layers(self) -> None:
         self.assertEqual(self.origin("events.max_lines"), "default")
-        self.assertEqual(self.origin("tiers.standard.call"), "adapter")
+        self.assertEqual(self.origin("tiers.standard.model"), "adapter")
         self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)
         self.assertEqual(self.origin("events.max_lines"), "user")
         self.assertEqual(self.origin("events.max_lines", "claude"), "user")
@@ -266,11 +266,11 @@ class ConfigCommandTests(CliCase):
             self.assertIn("events.max_lines=30  # env CONTEXT_GUARD_EVENTS_MAX_LINES\n", listed)
 
     def test_get_prints_the_bare_value_and_list_prints_every_setting(self) -> None:
-        self.run_cli("config", "set", "tiers.standard.call", "my-model", "--runtime", "grok", source=cli.ROOT)
-        _, out, _ = self.run_cli("config", "get", "tiers.standard.call", "--runtime", "grok", source=cli.ROOT)
+        self.run_cli("config", "set", "tiers.standard.model", "my-model", "--runtime", "grok", source=cli.ROOT)
+        _, out, _ = self.run_cli("config", "get", "tiers.standard.model", "--runtime", "grok", source=cli.ROOT)
         self.assertEqual(out, "my-model\n")
         _, listed, _ = self.run_cli("config", "list", "--runtime", "grok", source=cli.ROOT)
-        self.assertIn('tiers.standard.call="my-model"  # user runtimes.grok\n', listed)
+        self.assertIn('tiers.standard.model="my-model"  # user runtimes.grok\n', listed)
         self.assertIn("events.enabled=true  # default\n", listed)
         for name in ("events", "events.nothing"):
             with self.subTest(name=name):
@@ -402,9 +402,9 @@ class LifecycleTests(CliCase):
         self.assertIn("policy.md differs", out)
 
     def test_status_reports_version_record_and_events(self) -> None:
-        self.assertIn("[kit] not installed", self.run_cli("status", "--runtime", "grok")[1])
-        self.run_cli("install", "--runtime", "grok")
-        state = self.home / ".context-guard" / "state" / "grok"
+        self.assertIn("[kit] not installed", self.run_cli("status", "--runtime", "claude")[1])
+        self.run_cli("install", "--runtime", "claude")
+        state = self.home / ".context-guard" / "state" / "claude"
         state.mkdir(parents=True)
         (state / events.EVENTS_FILE).write_text(json.dumps({"ts": 0, "event": "note"}) + "\n")
         code, out, _ = self.run_cli("status", "--runtime", "all")
@@ -549,6 +549,20 @@ class RecordLifecycleTests(CliCase):
                 self.assertEqual(path.read_bytes(), b"{not json")
                 # update --apply takes its update lock before it reads the record.
                 self.assertEqual(snapshot(self.home, (".context-guard/release-sources",)), before)
+
+    def test_a_recorded_runtime_this_version_dropped_is_refused_before_the_kit_changes(self) -> None:
+        self.run_cli("install", "--runtime", "grok")
+        path = installation.record_path(self.home)
+        record = json.loads(path.read_text())
+        record["targets"][0]["runtime"] = "retired"
+        path.write_text(json.dumps(record))
+        before = snapshot(self.home)
+        for argv in (("install", "--runtime", "grok"), ("install", "--runtime", "grok", "--dry-run")):
+            with self.subTest(argv=argv):
+                code, _, err = self.run_cli(*argv)
+                self.assertEqual(code, cli.EXIT_ERROR)
+                self.assertIn("retired", err)
+                self.assertEqual(snapshot(self.home), before)
 
     def test_kit_stays_until_the_last_profile_is_uninstalled(self) -> None:
         self.install_both_profiles()

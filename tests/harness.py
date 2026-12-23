@@ -3,7 +3,7 @@
 Fixtures under tests/fixtures/<runtime>/ come from scripts/record_payloads.py: payloads hold
 {HOME}/{PROJECT} placeholders that materialize() fills with a temporary home. Response
 contracts are the hook output schemas embedded in the codex binary (recorded beside the
-payloads) and, for Grok Build and Claude Code, the documented response fields as JSON schemas.
+payloads) and, for Claude Code, the documented response fields as JSON schemas.
 """
 
 import datetime as dt
@@ -12,7 +12,6 @@ import io
 import json
 import os
 import re
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -30,9 +29,9 @@ from core import deadline
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 RUNTIMES = tuple(discover())
+HOOK_RUNTIMES = tuple(name for name, adapter in discover().items() if adapter.hooks is not None)
 HOOK_SECONDS = 30
 WAKE_PARENT_ENV = "CONTEXT_GUARD_SUBAGENTS_WAKE_PARENT"
-VARINT_PAYLOAD = 0x7F
 STRING = {"type": "string"}
 COMMON_CLAUDE = {
     "continue": {"type": "boolean"},
@@ -73,21 +72,6 @@ def claude_specific(event: str, **extra: object) -> dict:
     }
 
 
-GROK_RESPONSES = {
-    "preCompact": obj({}),
-    "sessionStart": obj({"env": {"type": "object"}, "additional_context": STRING}),
-    "beforeSubmitPrompt": obj({"continue": {"type": "boolean"}, "user_message": STRING}, ("continue",)),
-    "preToolUse": obj(
-        {
-            "permission": {"enum": ["allow", "deny", "ask"]},
-            "user_message": STRING,
-            "agent_message": STRING,
-            "updated_input": {"type": "object"},
-        }
-    ),
-    "postToolUse": obj({"additional_context": STRING, "updated_mcp_tool_output": {}}),
-    "stop": obj({"followup_message": STRING}),
-}
 CLAUDE_RESPONSES = {
     "SessionStart": obj({**COMMON_CLAUDE, **claude_specific("SessionStart")}),
     "UserPromptSubmit": obj({**COMMON_CLAUDE, **BLOCK, **claude_specific("UserPromptSubmit")}),
@@ -120,9 +104,7 @@ class Recorded:
     @property
     def subagent(self) -> bool:
         """Whether the payload was sent from inside a subagent."""
-        return bool(
-            self.payload.get("agent_id") or self.payload.get("parent_tool_call_id") or self.payload.get("agentId")
-        )
+        return bool(self.payload.get("agent_id") or self.payload.get("agentId"))
 
 
 def read_fixture(runtime: str, name: str) -> dict:
@@ -331,7 +313,7 @@ def response_schema(runtime: str, event: str) -> dict:
     """
     if runtime in ("codex", "genie"):
         return compatible_schema(runtime, event, "output")
-    return (GROK_RESPONSES if runtime == "grok" else CLAUDE_RESPONSES)[event]
+    return CLAUDE_RESPONSES[event]
 
 
 def response_problems(runtime: str, event: str, response: object) -> list[str]:
@@ -368,7 +350,7 @@ def hook_env(home: Path, extra: dict | None = None) -> dict:
         key: value
         for key, value in os.environ.items()
         if not key.startswith("CONTEXT_GUARD_")
-        and key not in ("PYTHONPATH", "CODEX_HOME", "GENIE_HOME", "CLAUDE_CONFIG_DIR", "COPILOT_HOME")
+        and key not in ("PYTHONPATH", "CODEX_HOME", "GENIE_HOME", "CLAUDE_CONFIG_DIR", "COPILOT_HOME", "GROK_HOME")
     }
     env.update({"HOME": str(home), WAKE_PARENT_ENV: "0", **(extra or {})})
     return env
@@ -445,140 +427,6 @@ def source_hook(runtime: str, event: str) -> list[str]:
         The interpreter, the adapter's hooks.py and the event.
     """
     return [sys.executable, str(ROOT / "adapters" / runtime / "hooks.py"), event]
-
-
-def grok_db(home: Path) -> Path:
-    """The Grok Build desktop app state database under a home, for the current platform.
-
-    Args:
-        home: The temporary home.
-
-    Returns:
-        The database path the Grok Build adapter is configured to read.
-    """
-    configured = json.loads((ROOT / "adapters/grok/config.json").read_text())["telemetry"]["platform_state_db"]
-    return home / configured.get(sys.platform, configured["linux"]).removeprefix("~/")
-
-
-def write_grok_chat(home: Path, conversation: str, tokens: int, limit: int = 200_000) -> None:
-    """Store a Grok Build desktop app composer record with the given context usage, updated now.
-
-    Args:
-        home: The temporary home.
-        conversation: The composer (conversation) id.
-        tokens: The context tokens used.
-        limit: The context token limit.
-    """
-    record = dict(
-        read_fixture("grok", "composer-data")["record"],
-        contextTokensUsed=tokens,
-        contextTokenLimit=limit,
-        contextUsagePercent=100 * tokens / limit,
-        lastUpdatedAt=dt.datetime.now(dt.UTC).timestamp() * 1000,
-    )
-    database = grok_db(home)
-    database.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(database) as connection:
-        connection.execute("create table if not exists cursorDiskKV (key text primary key, value blob)")
-        connection.execute(
-            "insert or replace into cursorDiskKV values (?, ?)", ("composerData:" + conversation, json.dumps(record))
-        )
-    connection.close()
-
-
-def proto_varint(value: int) -> bytes:
-    """Encode a non-negative integer as a protobuf varint.
-
-    Args:
-        value: The integer to encode.
-
-    Returns:
-        The varint bytes.
-    """
-    out = bytearray()
-    while value > VARINT_PAYLOAD:
-        out.append(value & VARINT_PAYLOAD | 0x80)
-        value >>= 7
-    return bytes(out + bytes([value]))
-
-
-def proto_field(number: int, value: int | bytes) -> bytes:
-    """Encode one protobuf field.
-
-    Args:
-        number: The field number.
-        value: An int (varint wire type) or bytes (length-delimited).
-
-    Returns:
-        The tagged field bytes.
-    """
-    if isinstance(value, int):
-        return proto_varint(number << 3) + proto_varint(value)
-    return proto_varint(number << 3 | 2) + proto_varint(len(value)) + value
-
-
-def cli_root(tokens: int | None = None, window: int | None = None) -> bytes:
-    """A `cursor-agent` root blob around the recorded usage message.
-
-    Args:
-        tokens: Context tokens appended to the usage message; the last value wins.
-        window: Context window appended to the usage message; the last value wins.
-
-    Returns:
-        The encoded root blob.
-    """
-    usage = bytes.fromhex(read_fixture("grok", "cli-store")["record"]["usage_hex"])
-    usage += (proto_field(1, tokens) if tokens is not None else b"") + (
-        proto_field(2, window) if window is not None else b""
-    )
-    blob_ids = b"".join(proto_field(1, bytes([index]) * 32) for index in range(2))
-    return blob_ids + proto_field(5, usage) + proto_field(10, 1) + proto_field(26, 1_792_346_409_316)
-
-
-def write_cli_chat(
-    home: Path,
-    conversation: str,
-    tokens: int | None = None,
-    window: int | None = None,
-    meta: str | None = None,
-    root: bytes | None = None,
-) -> Path:
-    """Write a `cursor-agent` store.db under the default chats directory.
-
-    Args:
-        home: The temporary home.
-        conversation: The agent (conversation) id.
-        tokens: Context tokens in the root blob.
-        window: Context window in the root blob.
-        meta: Hex text replacing the valid meta record.
-        root: Bytes replacing the valid root blob.
-
-    Returns:
-        The database path.
-    """
-    chats = json.loads((ROOT / "adapters/grok/config.json").read_text())["telemetry"]["cli_chats"]
-    database = home / chats.removeprefix("~/") / "0123456789abcdef0123456789abcdef" / conversation / "store.db"
-    database.parent.mkdir(parents=True, exist_ok=True)
-    record = {
-        "agentId": conversation,
-        "latestRootBlobId": "f" * 64,
-        "name": "<scrubbed>",
-        "mode": "default",
-        "createdAt": 1_792_346_000_000,
-        "lastUsedModel": "default",
-    }
-    with sqlite3.connect(database) as connection:
-        connection.execute("create table if not exists meta (key text primary key, value text)")
-        connection.execute("create table if not exists blobs (id text primary key, data blob)")
-        connection.execute(
-            "insert or replace into meta values ('0', ?)",
-            (json.dumps(record).encode().hex() if meta is None else meta,),
-        )
-        connection.execute(
-            "insert or replace into blobs values (?, ?)", ("f" * 64, cli_root(tokens, window) if root is None else root)
-        )
-    connection.close()
-    return database
 
 
 def token_count(tokens: int, window: int | None = 258_400) -> dict:

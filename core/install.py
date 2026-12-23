@@ -2,7 +2,7 @@
 
 Every install (a script target, a plugin helper or the kit) owns one entry of
 `core.installation`'s record: the sha256 of every owned file, per shared JSON file whether the
-install created it, the default keys and list elements (grants) it added and the values it last
+install created it, the list elements (grants) it added and the values it last
 wrote, per shared text file whether the install created it, and the directories it created.
 An owned file whose current hash differs from the record was edited by the user: it is reported
 as a conflict and kept, as are an unrecorded file that differs from the rendering and an owned
@@ -37,7 +37,7 @@ from core.state import directory_lock
 
 OFFERS_DIR = "offers"
 DIFF_LINES = 40
-WRITE, REMOVE, REMOVE_TREE, MKDIR = "write", "remove", "remove-tree", "mkdir"
+WRITE, REMOVE, REMOVE_TREE = "write", "remove", "remove-tree"
 SECTIONS = installation.SECTIONS
 OWNERSHIP = (*SECTIONS, "dirs", "installed_at")
 PENDING = "pending"
@@ -167,7 +167,7 @@ class Change:
     """One planned file system change.
 
     Attributes:
-        kind: WRITE, REMOVE, REMOVE_TREE or MKDIR.
+        kind: WRITE, REMOVE or REMOVE_TREE.
         path: The path changed.
         text: The full new text for WRITE, None otherwise.
         reason: Why the change is planned, shown in the report.
@@ -504,23 +504,6 @@ def owned_elsewhere(record: dict, key: tuple) -> set[str]:
     return {path for _, entry in installation.others(record, key) for path in entry.get("files", {})}
 
 
-def recorded_defaults(item: JsonMerge, held: dict, current: dict, merged: dict) -> list[str]:
-    """List the default keys this install added and that still hold their default value.
-
-    Args:
-        item: The merge.
-        held: The entry's recorded merge for the file, empty when none.
-        current: The object before the merge.
-        merged: The object after the merge.
-
-    Returns:
-        The default keys to record, sorted.
-    """
-    kept = {key for key in held.get("defaults", []) if key in item.defaults and merged.get(key) == item.defaults[key]}
-    added = {key for key, value in item.defaults.items() if key not in current and merged.get(key) == value}
-    return sorted(kept | added)
-
-
 def bound_merge(item: JsonMerge, held: dict, current: dict) -> JsonMerge:
     """Bind a merge to the recorded values the file on disk holds, entry by entry.
 
@@ -594,7 +577,7 @@ class Planner:
         """Queue a change.
 
         Args:
-            kind: WRITE, REMOVE, REMOVE_TREE or MKDIR.
+            kind: WRITE, REMOVE or REMOVE_TREE.
             path: The path changed.
             text: The full new text for WRITE.
             reason: Why the change is planned.
@@ -760,12 +743,6 @@ class InstallPlanner(Planner):
         super().__init__(spec, record, key)
         self.known = self.entry.get("files", {})
 
-    def directories(self) -> None:
-        """Plan creation of each missing directory the spec needs; uninstall never removes them."""
-        for path in self.spec.directories:
-            if not path.is_dir():
-                self.change(MKDIR, path, reason="directory")
-
     def files(self) -> None:
         """Plan every owned file another entry does not own: write missing or owned ones, conflict on others."""
         for path, text in self.spec.files.items():
@@ -847,8 +824,6 @@ class InstallPlanner(Planner):
         if bound is None and not grants:
             return
         entry: dict = {"created": created}
-        defaults = recorded_defaults(bound, held, current, merged) if bound else []
-        entry |= {"defaults": defaults} if defaults else {}
         entry |= {"grants": grants} if grants else {}
         if bound and bound.owned:
             entry["installed"] = bound.owned(current, merged)
@@ -924,7 +899,6 @@ def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = No
         nothing because every part conflicted, so a failed first install records no target.
     """
     planner = InstallPlanner(spec, record, key)
-    planner.directories()
     planner.files()
     planner.stale_files()
     planner.merges()
@@ -1004,7 +978,7 @@ class UninstallPlanner(Planner):
         return [] if heir is None else [Transfer(heir, str(path), (), "", 0, file_created=True)]
 
     def unmerged(self, bound: JsonMerge | None, path: Path, held: dict, current: dict) -> tuple[dict, list[Transfer]]:
-        """Reverse one file's merge, grants and added defaults.
+        """Reverse one file's merge and grants.
 
         Args:
             bound: The merge bound to its recorded values, or None when only grants changed the file.
@@ -1019,9 +993,6 @@ class UninstallPlanner(Planner):
         """
         restored = bound.unmerge(copy.deepcopy(current)) if bound else copy.deepcopy(current)
         retired = [self.retire(restored, path, grant, file_created=held["created"]) for grant in held.get("grants", [])]
-        for key in held.get("defaults", []) if bound else []:
-            if key in bound.defaults and key in restored and restored[key] == bound.defaults[key]:
-                del restored[key]
         return restored, [transfer for transfer in retired if transfer]
 
     def edits(self) -> None:
@@ -1122,9 +1093,7 @@ def apply_change(change: Change) -> list[str]:
         change.path.parent.mkdir(parents=True, exist_ok=True)
         replace_text(change.path, change.text)
         return created
-    if change.kind == MKDIR:
-        change.path.mkdir(parents=True, exist_ok=True)
-    elif change.kind == REMOVE_TREE:
+    if change.kind == REMOVE_TREE:
         shutil.rmtree(change.path)
     else:
         change.path.unlink(missing_ok=True)
@@ -1148,7 +1117,7 @@ def claimed_merge(held: dict, new: dict) -> dict:
     """Combine a recorded merge with the planned one for the claim made before applying.
 
     The recorded `created` and `installed` win, so an interruption never forgets the true origin;
-    grants and defaults the plan adds are claimed, as is an element the plan re-adds. Newly
+    grants the plan adds are claimed, as is an element the plan re-adds. Newly
     planned `installed` values are added to `pending`, so the values on disk are owned whether
     or not the write happened (`bound_merge` picks the matching set); a first claim records no
     `installed` values, so values that were never written are not taken for removed ones.
@@ -1165,7 +1134,6 @@ def claimed_merge(held: dict, new: dict) -> dict:
         element = (tuple(grant["keys"]), grant["value"])
         if element not in grants or (grant["added"] and not grants[element]["added"]):
             grants[element] = grant
-    defaults = sorted(set(held.get("defaults", [])) | set(new.get("defaults", [])))
     claim = {**new, **held}
     if "installed" in new and "installed" not in held:
         claim["installed"] = {}
@@ -1173,7 +1141,6 @@ def claimed_merge(held: dict, new: dict) -> dict:
     if "installed" in new and new["installed"] not in [claim["installed"], *pending]:
         claim[PENDING] = [*pending, new["installed"]]
     claim |= {"grants": list(grants.values())} if grants else {}
-    claim |= {"defaults": defaults} if defaults else {}
     return claim
 
 
@@ -1366,7 +1333,7 @@ def describe(plan: Plan, *, dry_run: bool) -> list[str]:
     """
     prefix = f"[{plan.runtime}]"
     verb = "would " if dry_run else ""
-    labels = {WRITE: "write", REMOVE: "remove", REMOVE_TREE: "remove directory", MKDIR: "create directory"}
+    labels = {WRITE: "write", REMOVE: "remove", REMOVE_TREE: "remove directory"}
     lines = [
         f"{prefix} {verb}{labels[c.kind]} {c.path} ({c.reason})" + (f"\n{c.diff}" if c.diff else "")
         for c in plan.changes
@@ -1493,10 +1460,8 @@ def doctor(spec: InstallSpec, record: dict, key: tuple, kit: Path, python: Path)
     entry = installation.find(record, key)
     if not entry:
         return ["not installed"]
-    missing = [f"missing directory {path}" for path in spec.directories if not path.is_dir()]
     return (
         file_problems(spec, entry, owned_elsewhere(record, key))
         + change_problems(spec, entry)
         + hook_problems(spec, kit, python)
-        + missing
     )

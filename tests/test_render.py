@@ -13,7 +13,8 @@ from pathlib import Path
 from adapters.claude import mapping as claude_mapping
 from adapters.codex import mapping as codex_mapping
 from adapters.genie import mapping as genie_mapping
-from adapters.grok import mapping as grok_mapping, subagents as grok_subagents
+from adapters.grok import mapping as grok_mapping
+from adapters.registry import discover
 from core import config as config_mod, kit, render, subagent_notes
 from core.render import Agent, RenderedFile, RenderError, RuntimeMapping
 
@@ -41,7 +42,6 @@ def fake_mapping(
         render_agent=agent_file,
         skills_dir=f".{name}/skills",
         policy_file=f".{name}/rules/context-guard.md" if channel == "rule_file" else None,
-        wrap_policy=lambda text: "---\nalwaysApply: true\n---\n" + text if name == "alpha" else text,
     )
 
 
@@ -186,15 +186,16 @@ class ShippedContentTests(unittest.TestCase):
         """Render real adapter configs and their plugin-native files.
 
         Returns:
-            One runtime mapping and package content per registered runtime.
+            One runtime mapping and package content per registered runtime; the content is empty without a plugin.
         """
         variants = []
-        for name in ("claude", "codex", "genie", "grok", "copilot"):
+        for name in discover():
             config = json.loads((render.CONTENT_DIR / "defaults.json").read_text())
             adapter_config = render.CONTENT_DIR.parent / "adapters" / name / "config.json"
             config_mod.deep_merge(config, json.loads(adapter_config.read_text()))
             mapping = importlib.import_module(f"adapters.{name}.mapping").runtime_mapping(config)
-            packaged = importlib.import_module(f"adapters.{name}.plugin").native_files(config)
+            has_plugin = (render.CONTENT_DIR.parent / "adapters" / name / "plugin.py").is_file()
+            packaged = importlib.import_module(f"adapters.{name}.plugin").native_files(config) if has_plugin else {}
             variants.append((name, mapping, packaged))
         return variants
 
@@ -207,37 +208,28 @@ class ShippedContentTests(unittest.TestCase):
             if name == "copilot":
                 continue  # The Copilot plugin uses the same runtime policy at sessionStart.
             for path, text in packaged.items():
-                if path.startswith("policy/") or path.endswith(".mdc"):
+                if path.startswith("policy/"):
                     with self.subTest(runtime=name, variant=path):
-                        if name != "grok":  # Its static plugin rule includes the hooks bootstrap.
-                            self.assertLessEqual(len(text.encode()), 5_000)
+                        self.assertLessEqual(len(text.encode()), 5_000)
                         self.assertIn("`delegation` skill", text)
             if name in ("codex", "genie"):
                 self.assertIn("omit `agent_type`", packaged["policy/context-guard-roleless.md"])
             if name == "claude":
                 self.assertIn("| `context-guard:scout` |", packaged["policy/context-guard.md"])
-            if name == "grok":
-                rule = packaged["rules/context-guard.mdc"]
-                self.assertIn("## Hooks", rule)
-                self.assertLessEqual(len(rule.encode()) - len(mapping.wrap_policy(native).encode()), 950)
 
     def test_shipped_skill_sizes_and_named_references_hold_in_every_channel(self) -> None:
-        note_text = " ".join(
-            (subagent_notes.RECOVERY, grok_subagents.unreturned_note({}), grok_subagents.orphan_note({}))
-        )
         for name, mapping, packaged in self.variants():
             skills = render.render_skills(mapping)
             script_paths = {file.path for file in render.rendered_files(mapping)}
-            plugin_paths = set(packaged)
-            sources = (render.render_policy(mapping), note_text)
+            sources = (render.render_policy(mapping), subagent_notes.RECOVERY)
             cited = {match for source in sources for match in re.findall(r"`(delegation|handoff)` skill", source)}
             self.assertEqual(cited, {"delegation", "handoff"})
             for skill in cited:
                 with self.subTest(runtime=name, skill=skill):
                     self.assertLessEqual(len(skills[skill].encode()), 8_000)
                     self.assertIn(f"{mapping.skills_dir}/{skill}/SKILL.md", script_paths)
-                    self.assertIn(f"skills/{skill}/SKILL.md", plugin_paths)
-                    self.assertLessEqual(len(packaged[f"skills/{skill}/SKILL.md"].encode()), 8_000)
+                    if packaged:
+                        self.assertLessEqual(len(packaged[f"skills/{skill}/SKILL.md"].encode()), 8_000)
 
     def test_engineering_entry_references_every_foundation_the_kit_ships(self) -> None:
         root = render.CONTENT_DIR.parent

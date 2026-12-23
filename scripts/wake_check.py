@@ -10,7 +10,6 @@ prints goes to the log. The verdict is one stdout line, `ok <detail>` (exit 0) o
 
     wake_check.py codex --token T --cwd DIR --log FILE --waker-log FILE -- codex app-server ...
     wake_check.py claude --token T --cwd DIR --log FILE -- claude -p --input-format stream-json ...
-    wake_check.py grok --token T --cwd DIR --log FILE -- cursor-agent -p --output-format stream-json ...
     wake_check.py clean-handoffs --store DIR --workspace DIR
 """
 
@@ -44,11 +43,6 @@ CLAUDE_PROMPT = (
     "shell command: sleep {sleep}. Then reply with exactly: {token}'. Do not wait for it or check on it: end "
     "your turn now by replying with only the word spawned. When its result arrives, reply with one short "
     "line quoting it."
-)
-GROK_PROMPT = (
-    "Use the Task tool to start one subagent in the background (do not wait for it) with the task: 'Run the "
-    "shell command: sleep {sleep}. Then reply with exactly: {token}'. End your turn now by replying with "
-    "only the word spawned. When its result arrives, reply with one short line quoting it."
 )
 
 
@@ -410,80 +404,6 @@ def check_claude(args: argparse.Namespace, deadline: float) -> str:
         session.close()
 
 
-def background_task(tool_call: object) -> bool:
-    """Tell whether a Grok Build tool call is a Task whose result reports a background subagent.
-
-    Args:
-        tool_call: The `tool_call` object of a stream-json `tool_call` message.
-
-    Returns:
-        True when it holds `taskToolCall` with `isBackground: true` anywhere in it.
-    """
-    if not isinstance(tool_call, dict) or "taskToolCall" not in tool_call:
-        return False
-    pending = [tool_call]
-    while pending:
-        value = pending.pop()
-        if isinstance(value, dict):
-            if value.get("isBackground") is True:
-                return True
-            pending.extend(value.values())
-        elif isinstance(value, list):
-            pending.extend(value)
-    return False
-
-
-def grok_wake(messages: Iterable[dict], token: str) -> str:
-    """Check a Grok Build print run: a background Task returned, then the final reply quotes the token.
-
-    Print mode waits for background subagents and runs the parent's follow-up turn itself, then
-    prints one `result` with the parent's reply.
-
-    Args:
-        messages: Stream-json messages in order.
-        token: The subagent's answer.
-
-    Returns:
-        The success detail.
-
-    Raises:
-        CheckError: No Task ran in the background, or the reply never quoted the token.
-    """
-    background = False
-    for message in messages:
-        if message.get("type") == "tool_call" and message.get("subtype") == "completed":
-            background = background or background_task(message.get("tool_call"))
-        elif message.get("type") == "result":
-            text = message.get("result")
-            if not background:
-                msg = "no Task subagent ran in the background"
-                raise CheckError(msg)
-            if isinstance(text, str) and token in text:
-                return "the parent's reply after the background subagent quoted the token"
-            msg = "the parent's final reply did not quote the token"
-            raise CheckError(msg)
-    msg = "cursor-agent printed no result" if background else "no Task subagent ran in the background"
-    raise CheckError(msg)
-
-
-def check_grok(args: argparse.Namespace, deadline: float) -> str:
-    """Run the Grok Build case as one `cursor-agent -p` run with the prompt appended.
-
-    Args:
-        args: Parsed arguments.
-        deadline: `time.monotonic()` value to give up at.
-
-    Returns:
-        The success detail.
-    """
-    prompt = GROK_PROMPT.format(sleep=SLEEP_SECONDS, token=args.token)
-    session = Session([*args.command, prompt], args.cwd, args.log)
-    try:
-        return grok_wake(session.messages(deadline), args.token)
-    finally:
-        session.close()
-
-
 def strip_private(path: str) -> str:
     """Drop macOS's `/private` prefix so both spellings of a temporary path compare equal.
 
@@ -552,7 +472,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="case", required=True)
-    for name in ("codex", "claude", "grok"):
+    for name in ("codex", "claude"):
         case = commands.add_parser(name)
         case.add_argument("--token", required=True)
         case.add_argument("--cwd", type=Path, required=True)
@@ -584,7 +504,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse(sys.argv[1:] if argv is None else argv)
     if args.case == "clean-handoffs":
         return clean_handoffs(args)
-    checks = {"codex": check_codex, "claude": check_claude, "grok": check_grok}
+    checks = {"codex": check_codex, "claude": check_claude}
     started = time.monotonic()
     try:
         detail = checks[args.case](args, started + args.timeout)

@@ -79,7 +79,7 @@ class SessionStateTests(ResourceCase):
     def test_offer_markers_are_never_removed(self) -> None:
         self.run_cli("install", "--runtime", "grok")
         self.seed_state("grok")
-        marker = self.guard / "state" / "offers" / "grok-hooks"
+        marker = self.guard / "state" / "offers" / "grok-helper"
         marker.parent.mkdir()
         marker.touch()
         self.run_cli("uninstall", "--runtime", "grok")
@@ -99,7 +99,7 @@ class SessionStateTests(ResourceCase):
 
     def test_recorded_helper_of_the_runtime_keeps_its_state(self) -> None:
         self.run_cli("install", "--runtime", "grok")
-        helper = {"name": "grok-hooks", "runtime": "grok", "profile": str(self.default), "workspace": None}
+        helper = {"name": "grok-helper", "runtime": "grok", "profile": str(self.default), "workspace": None}
         helper |= {"files": {}, "merges": {}, "edits": {}, "dirs": []}
         record = self.record()
         installation.put(record, installation.entry_key(installation.HELPERS, helper), helper)

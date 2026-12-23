@@ -7,7 +7,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -59,18 +58,6 @@ class RegistryConsumerTests(unittest.TestCase):
                 self.assertIn(f"[{gap.kind.value}]({gap.documentation})", result)
         self.assertIn("| Capability | " + " | ".join(discover()) + " |", result)
         self.assertEqual(gen_docs.declared_support(result), result)
-
-    def test_generated_matrix_states_the_scope_of_partial_declarations_only(self) -> None:
-        found = discover()
-        scoped = {
-            **found,
-            "codex": replace(found["codex"], scope="Covers one surface."),
-            "grok": replace(found["grok"], scope=""),
-        }
-        with patch.object(gen_docs, "discover", return_value=scoped):
-            result = gen_docs.declared_support(f"{gen_docs.SUPPORT_BEGIN}\n{gen_docs.SUPPORT_END}")
-        self.assertGreater(result.index("- `codex`: Covers one surface."), result.index("| `runner` |"))
-        self.assertNotIn("- `grok`:", result)
 
     def test_doc_check_includes_readme_support_block(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

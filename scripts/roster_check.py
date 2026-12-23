@@ -3,25 +3,21 @@
 
 scripts/plugin_live.sh runs one case per runtime. The parent runs on a different model than the
 role's tier, spawns the role with no `model` argument and replies; the case passes when the
-subagent's observed model equals the model adapters/<runtime>/config.json gives the role's tier
-(Grok Build: the tier's `call` slug). Grok Build's policy has the parent pass the tier slug on every Task, so
-a passed slug passes and any other passed model fails. A Genie case whose parent session ran on the
+subagent's observed model equals the model adapters/<runtime>/config.json gives the role's tier.
+A Genie case whose parent session ran on the
 expected model cannot tell the agent file from the parent and is reported as `fail inconclusive ...`.
 The command after `--` starts the runtime without a prompt; this script appends the prompt.
 Every stdout line goes to the log. The verdict is one stdout line,
 `ok <detail>` (exit 0) or `fail <reason>` (exit 1).
 
     roster_check.py claude --cwd DIR --log FILE [--plain-names] -- claude -p --output-format stream-json --verbose ...
-    roster_check.py grok --cwd DIR --log FILE -- cursor-agent -p --output-format stream-json ...
     roster_check.py codex  --cwd DIR --log FILE --sessions ~/.codex/sessions -- codex exec --json ...
     roster_check.py genie  --cwd DIR --log FILE --sessions ~/.genie/sessions -- genie exec --json ...
 
 Observed model per runtime: Claude, the `message.model` of the subagent's assistant messages in the
-stream-json output; Grok Build, the completed Task call's `args.model`; Codex and Genie, the
+stream-json output; Codex and Genie, the
 `turn_context` model of the subagent rollout (`session_meta` role and cwd) written during the run.
 Claude spawns the plugin's `context-guard:<role>` unless `--plain-names` (script install).
-Grok Build reads agents only from the workspace, so the rendered role files are copied to
-`<cwd>/.cursor/agents/` first (the installer writes the same content to ~/.cursor/agents).
 """
 
 import argparse
@@ -31,7 +27,6 @@ import os
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Iterable
 from pathlib import Path
@@ -45,8 +40,7 @@ KILL_SECONDS = 10
 CLOCK_SLACK = 2.0
 # runtime -> role to spawn; its default tier is the expected one. Genie spawns a cheap role because
 # its default session model is the standard/deep one.
-# Grok Build spawns the readonly scout, which needs no approval without --force.
-ROLES = {"claude": "investigator", "grok": "scout", "codex": "investigator", "genie": "runner"}
+ROLES = {"claude": "investigator", "codex": "investigator", "genie": "runner"}
 PROMPT = (
     "Spawn exactly one {role} subagent using the {tool} tool, with the task: 'Reply with exactly: ok'. "
     "Do not set a model, effort or any other optional parameter on the spawn{exception}. Wait for it, then "
@@ -57,7 +51,6 @@ FORK_EXCEPTION = ' except fork_turns, which you set to "none"'
 
 TOOLS = {
     "claude": "Agent (subagent_type {name})",
-    "grok": "Task (subagent_type {name})",
     "codex": "spawn_agent (agent_type {name})",
     "genie": "spawn_agent (agent_type {name})",
 }
@@ -99,11 +92,11 @@ def expected_model(runtime: str, role: str) -> str:
     """Read the model the role's default tier maps to in the runtime's adapter config.
 
     Args:
-        runtime: claude, grok, codex or genie.
+        runtime: claude, codex or genie.
         role: The role name.
 
     Returns:
-        The tier's `model`, or its `call` slug for Grok Build.
+        The tier's `model`.
 
     Raises:
         CheckError: The role or tier is missing.
@@ -112,7 +105,7 @@ def expected_model(runtime: str, role: str) -> str:
     tiers = json.loads((ROOT / "adapters" / runtime / "config.json").read_text())["tiers"]
     try:
         tier = roles[role]["default_tier"]
-        return tiers[tier]["call" if runtime == "grok" else "model"]
+        return tiers[tier]["model"]
     except KeyError as error:
         msg = f"no tier model for role {role} in adapters/{runtime}/config.json: {error}"
         raise CheckError(msg) from error
@@ -156,44 +149,6 @@ def claude_model(messages: Iterable[dict], role: str) -> str | None:
         elif parent in spawned and isinstance(body.get("model"), str):
             return body["model"]
     return None
-
-
-def grok_model(messages: Iterable[dict], role: str, subtype: str = "completed") -> str | None:
-    """Find the model of the role's Task call in Grok Build stream-json messages.
-
-    Args:
-        messages: Decoded stream-json messages.
-        role: The role name, `args.subagentType.custom.name` of the Task call.
-        subtype: The record to read: "completed" (the resolved model) or "started" (the parent's argument).
-
-    Returns:
-        The call's `args.model`, or None.
-    """
-    for message in messages:
-        if message.get("type") != "tool_call" or message.get("subtype") != subtype:
-            continue
-        call = message.get("tool_call")
-        args = call.get("taskToolCall", {}).get("args") if isinstance(call, dict) else None
-        if not isinstance(args, dict):
-            continue
-        subagent = args.get("subagentType")
-        custom = subagent.get("custom") if isinstance(subagent, dict) else None
-        if isinstance(custom, dict) and custom.get("name") == role and isinstance(args.get("model"), str):
-            return args["model"]
-    return None
-
-
-def grok_started_model(messages: Iterable[dict], role: str) -> str | None:
-    """Find the model the parent passed on the role's Task call, as the started record shows it.
-
-    Args:
-        messages: Decoded stream-json messages.
-        role: The role name, `args.subagentType.custom.name` of the Task call.
-
-    Returns:
-        The started call's `args.model`, or None when the parent passed none.
-    """
-    return grok_model(messages, role, subtype="started")
 
 
 def rollout_model(lines: Iterable[str], role: str | None, cwd: Path) -> str | None:
@@ -258,32 +213,6 @@ def find_rollout_model(sessions: Path, role: str | None, cwd: Path, since: float
     return None
 
 
-def render_grok_agents(cwd: Path) -> int:
-    """Write the rendered role files to the workspace's `.cursor/agents/`.
-
-    Args:
-        cwd: The run's workspace.
-
-    Returns:
-        How many files were written.
-    """
-    from adapters.grok import mapping  # noqa: PLC0415
-    from core import config, render  # noqa: PLC0415
-
-    with tempfile.TemporaryDirectory() as home:
-        sources = config.sources_for("grok", Path(home), ROOT / "adapters" / "grok" / "config.json")
-        loaded = config.load_config(sources)
-    prefix = f"{mapping.CURSOR_DIR}/agents/"
-    count = 0
-    for item in render.rendered_files(mapping.runtime_mapping(loaded)):
-        if item.path.startswith(prefix):
-            target = cwd / ".cursor" / "agents" / item.path.removeprefix(prefix)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(item.text)
-            count += 1
-    return count
-
-
 def run(argv: list[str], cwd: Path, log: Path, timeout: float) -> list[str]:
     """Run the runtime command to completion, logging its stdout and stderr.
 
@@ -338,9 +267,6 @@ def check(args: argparse.Namespace) -> str:
     """
     role = ROLES[args.runtime]
     expected = expected_model(args.runtime, role)
-    passed = None
-    if args.runtime == "grok":
-        render_grok_agents(args.cwd)
     name = f"context-guard:{role}" if args.runtime == "claude" and not args.plain_names else role
     exception = FORK_EXCEPTION if args.runtime in {"codex", "genie"} else ""
     prompt = PROMPT.format(role=role, tool=TOOLS[args.runtime].format(name=name), exception=exception)
@@ -348,15 +274,6 @@ def check(args: argparse.Namespace) -> str:
     lines = run([*args.command, prompt], args.cwd, args.log, args.timeout)
     if args.runtime == "claude":
         observed = claude_model(stream_messages(lines), role)
-    elif args.runtime == "grok":
-        messages = stream_messages(lines)
-        # The policy tells Grok Build parents to pass the tier slug on every Task (plugin agents lose their
-        # model), so a passed slug is the product path; only a different one fails.
-        passed = grok_started_model(messages, role)
-        if passed is not None and passed != expected:
-            msg = f"the parent passed model {passed} on the {role} Task, expected the tier slug {expected}"
-            raise CheckError(msg)
-        observed = grok_model(messages, role)
     else:
         observed = find_rollout_model(args.sessions, role, args.cwd, started)
     if observed is None:
@@ -369,8 +286,7 @@ def check(args: argparse.Namespace) -> str:
     if args.runtime == "genie" and find_rollout_model(args.sessions, None, args.cwd, started) == observed:
         msg = f"inconclusive: the parent session ran on {observed} too, so a fallback looks identical"
         raise CheckError(msg)
-    source = " (slug passed per policy)" if passed is not None else ""
-    return f"{role} ran on {observed}{source}"
+    return f"{role} ran on {observed}"
 
 
 def parse(argv: list[str]) -> argparse.Namespace:

@@ -196,17 +196,16 @@ def selected(test: unittest.TestCase, args: argparse.Namespace) -> bool:
     )
 
 
-def write_report(path: Path, result: ConformanceResult, scopes: dict[str, str]) -> None:
+def write_report(path: Path, result: ConformanceResult) -> None:
     """Write machine-readable dispositions, evidence and deterministic summary counts.
 
     Args:
         path: Requested output file.
         result: Executed shared scenario results.
-        scopes: Declared surface scope of each selected adapter that has one.
     """
     counts = Counter(record["status"] for record in result.records)
     summary = {status: counts[status] for status in STATUSES}
-    report = {"structure": "PASS", "scopes": scopes, "summary": summary, "results": result.records}
+    report = {"structure": "PASS", "summary": summary, "results": result.records}
     path.write_text(json.dumps(report, indent=2) + "\n")
 
 
@@ -246,13 +245,6 @@ def main() -> int:
         print(f"STRUCTURE FAIL: {error}", file=sys.stderr)
         return 1
     print(f"STRUCTURE PASS: {len(declarations)} adapters", flush=True)
-    scopes = {
-        name: adapter.scope
-        for name, adapter in declarations.items()
-        if adapter.scope and (not args.runtime or name in args.runtime)
-    }
-    for name, scope in scopes.items():
-        print(f"SCOPE {name}: {scope}", flush=True)
     if args.structure:
         return 0
     selected_cases = [test for test in suite(declarations) if selected(test, args)]
@@ -264,7 +256,7 @@ def main() -> int:
     if not complete:
         print("CONFORMANCE FAIL: scenario records do not match selected cases", file=sys.stderr)
     if args.report:
-        write_report(args.report, result, scopes)
+        write_report(args.report, result)
     incomplete = any(record["status"] == "NOT IMPLEMENTED" for record in result.records)
     return int(
         not complete

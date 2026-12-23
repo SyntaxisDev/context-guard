@@ -122,7 +122,6 @@ class RuntimeMapping:
         render_agent: Render one agent with its tier's native profile.
         skills_dir: Directory the skills are rendered into.
         policy_file: Policy file path; required by the "rule_file" channel.
-        wrap_policy: Wrap the rendered policy in the runtime's rule format.
         enforced_limits: The denied capabilities the runtime enforces for a role's capabilities.
     """
 
@@ -138,7 +137,6 @@ class RuntimeMapping:
     render_agent: Callable[[Agent, Mapping[str, str]], RenderedFile]
     skills_dir: str
     policy_file: str | None = None
-    wrap_policy: Callable[[str], str] = str
     enforced_limits: Callable[[Mapping[str, bool]], frozenset[str]] = no_enforced_limits
 
 
@@ -412,7 +410,7 @@ def render_policy(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> str:
         content: The content directory.
 
     Returns:
-        The policy text, before `wrap_policy`.
+        The policy text.
     """
     return render(read_text(content / "policy" / "orchestrator.md"), slot_values(mapping, content))
 
@@ -542,7 +540,7 @@ def rendered_files(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> list
         if not mapping.policy_file:
             msg = f"{mapping.runtime}: rule_file channel needs policy_file"
             raise RenderError(msg)
-        files.append(RenderedFile(mapping.policy_file, mapping.wrap_policy(render_policy(mapping, content))))
+        files.append(RenderedFile(mapping.policy_file, render_policy(mapping, content)))
     files += [
         RenderedFile(f"{mapping.skills_dir}/{name}/SKILL.md", text)
         for name, text in render_skills(mapping, content).items()

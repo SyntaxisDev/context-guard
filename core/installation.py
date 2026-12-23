@@ -8,7 +8,7 @@ plugin helper integration identified by `(name, runtime, profile, workspace)`; `
 for profile-wide helpers. Every entry (and the kit section) records the ownership the installer needs:
 
 - `files`: owned file paths mapped to the sha256 of what was written;
-- `merges`: per shared JSON file, whether the install created it, the default keys it added, the
+- `merges`: per shared JSON file, whether the install created it, the
   list elements it grants (`grants`) and, where needed, the values it last wrote (`installed`)
   plus those an interrupted update was writing (`pending`);
 - `edits`: per shared text file, whether the install created it;
@@ -106,15 +106,14 @@ def valid_merge(entry: object) -> bool:
         entry: One value of an entry's `merges`.
 
     Returns:
-        True when `created` is a boolean and the optional `defaults`, `grants`, `installed` and
+        True when `created` is a boolean and the optional `grants`, `installed` and
         `pending` (a list of `installed` values an interrupted update was writing) are valid.
     """
     if not isinstance(entry, dict) or not isinstance(entry.get("created"), bool):
         return False
     pending = entry.get("pending", [])
     return (
-        string_list(entry.get("defaults", []))
-        and isinstance(entry.get("grants", []), list)
+        isinstance(entry.get("grants", []), list)
         and all(valid_grant(grant) for grant in entry.get("grants", []))
         and isinstance(pending, list)
         and all(valid_installed(values) for values in [entry.get("installed", {}), *pending])

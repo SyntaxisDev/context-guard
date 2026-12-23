@@ -185,15 +185,13 @@ class PromptAndToolTests(HookTestCase):
             self.assertEqual(hooks.run("UserPromptSubmit", payload, self.home), {})
         self.assertEqual(self.hook("UserPromptSubmit", prompt="go")["decision"], "block")
 
-    def test_grok_payloads_from_an_imported_plugin_are_ignored(self) -> None:
+    def test_desktop_payloads_from_an_imported_plugin_are_ignored(self) -> None:
         self.usage(10_000_000)
-        for event, name in (
-            ("SessionStart", "sessionStart-root"),
-            ("UserPromptSubmit", "beforeSubmitPrompt-root"),
-            ("PostToolUse", "postToolUse-read"),
-            ("Stop", "stop-completed"),
-        ):
-            payload = harness.payload("grok", name, self.home, self.project) | {"transcript_path": str(self.transcript)}
+        for event in ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"):
+            payload = harness.payload("claude", RECORDED[event], self.home, self.project) | {
+                "transcript_path": str(self.transcript),
+                "cursor_version": "3.9.0",
+            }
             with self.subTest(event=event):
                 self.assertEqual(hooks.handle(event, payload, self.config, self.home, environ={}), {})
         self.assertEqual(list(self.home.rglob("events.jsonl")), [])

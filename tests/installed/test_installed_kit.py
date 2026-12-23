@@ -1,8 +1,8 @@
 """The installed kit end to end, from `cli.py install --runtime all --home <tmp>` to uninstall.
 
 Install uses real interpreter discovery, then the exact command strings written to hooks.json /
-settings.json run as the runtime would run them, fed recorded payloads, with telemetry (Grok Build
-state.vscdb, Codex rollouts, Claude transcripts) under the temporary home.
+settings.json run as the runtime would run them, fed recorded payloads, with telemetry
+(Codex rollouts, Claude transcripts) under the temporary home.
 """
 
 import json
@@ -22,7 +22,6 @@ CLI = harness.ROOT / "cli.py"
 CODEX_WINDOW = 258_400
 COMPONENTS = (installation.ORCHESTRATION, installation.ENGINEERING)
 ROOT_PROMPTS = {
-    "grok": "beforeSubmitPrompt-root",
     "codex": "UserPromptSubmit-root",
     "genie": "UserPromptSubmit-root",
     "claude": "UserPromptSubmit-root",
@@ -31,15 +30,9 @@ ROOT_PROMPTS = {
 USER_FILES = {
     ".copilot/hooks/user.json": '{"version":1,"hooks":{"agentStop":[{"type":"command","bash":"true"}]}}\n',
     ".copilot/settings.json": '{"user_setting":"preserve me"}\n',
-    ".cursor/hooks.json": json.dumps(
-        {"version": 1, "hooks": {"afterFileEdit": [{"command": "./format.sh"}], "stop": [{"command": "say done"}]}},
-        indent=2,
-    )
-    + "\n",
-    ".cursor/sandbox.json": json.dumps(
-        {"type": "workspace_readwrite", "additionalReadwritePaths": ["/opt/user-tools"]}, indent=2
-    )
-    + "\n",
+    ".grok/AGENTS.md": "# My global Grok notes\n",
+    ".grok/config.toml": "[compat.claude]\nhooks = false\n",
+    ".grok/rules/mine.md": "Prefer short answers.\n",
     ".codex/hooks.json": json.dumps(
         {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}}, indent=2
     )
@@ -100,7 +93,7 @@ def registered(home: Path) -> dict[str, dict[str, str]]:
     """
     return {
         runtime: load_driver(runtime, home, home / "dev/project", "installed-registration").registered_commands()
-        for runtime in harness.RUNTIMES
+        for runtime in harness.HOOK_RUNTIMES
     }
 
 
@@ -162,13 +155,7 @@ class HomeResolutionTests(unittest.TestCase):
     """Installed hooks log under the kit home and stay inert for another CONTEXT_GUARD_HOME."""
 
     def prompt(self, runtime: str, session: str, env: dict) -> dict:
-        ids = (
-            {"conversation_id": session}
-            if runtime == "grok"
-            else {"sessionId": session}
-            if runtime == "copilot"
-            else {}
-        )
+        ids = {"sessionId": session} if runtime == "copilot" else {}
         data = harness.payload(
             runtime, ROOT_PROMPTS[runtime], Kit.home, Kit.project, session_id=session, transcript_path=None, **ids
         )
@@ -189,7 +176,7 @@ class HomeResolutionTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         other = Path(temporary.name) / "real-home"
-        for runtime in harness.RUNTIMES:
+        for runtime in harness.HOOK_RUNTIMES:
             with self.subTest(runtime=runtime):
                 kit_session, env_session = str(uuid.uuid4()), str(uuid.uuid4())
                 self.prompt(runtime, kit_session, {"HOME": str(other)})
@@ -201,12 +188,11 @@ class HomeResolutionTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         override = Path(temporary.name) / "override"
-        passing = {runtime: {"continue": True} if runtime == "grok" else {} for runtime in harness.RUNTIMES}
-        for runtime in harness.RUNTIMES:
+        for runtime in harness.HOOK_RUNTIMES:
             with self.subTest(runtime=runtime):
                 session = str(uuid.uuid4())
                 response = self.prompt(runtime, session, {"CONTEXT_GUARD_HOME": str(override)})
-                self.assertEqual(response, passing[runtime])
+                self.assertEqual(response, {})
                 self.assertNotIn(session, self.sessions(Kit.home, runtime))
                 key = state.session_key(runtime, session)
                 self.assertFalse(list((Kit.home / ".context-guard/state" / runtime).glob(f"{key}*")))
@@ -226,7 +212,6 @@ class InstallTests(unittest.TestCase):
         ).stdout.strip()
         self.assertEqual(version, "True")
         expected = {
-            "grok": {"sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "stop", "preCompact"},
             "codex": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"},
             "genie": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"},
             "copilot": {
@@ -253,18 +238,13 @@ class InstallTests(unittest.TestCase):
                 self.assertTrue(all(command.startswith(str(python)) for command in Kit.commands[runtime].values()))
 
     def test_user_hooks_and_settings_survive_install(self) -> None:
-        registered = json.loads((Kit.home / ".cursor/hooks.json").read_text())["hooks"]
-        self.assertEqual(registered["afterFileEdit"], [{"command": "./format.sh"}])
-        self.assertIn({"command": "say done"}, registered["stop"])
         claude = json.loads((Kit.home / ".claude/settings.json").read_text())
         handoffs = Kit.home / ".context-guard" / "handoffs"
         foundations = Kit.home / ".context-guard" / "kit" / "content" / "engineering"
         allow = ["Bash(ls:*)", f"Edit(/{handoffs}/**)", f"Read(/{foundations}/**)"]
         self.assertEqual((claude["model"], claude["permissions"]), ("sonnet", {"allow": allow}))
-        sandbox = json.loads((Kit.home / ".cursor/sandbox.json").read_text())
-        self.assertEqual(
-            sandbox, {"type": "workspace_readwrite", "additionalReadwritePaths": ["/opt/user-tools", str(handoffs)]}
-        )
+        for name in (".grok/AGENTS.md", ".grok/config.toml", ".grok/rules/mine.md"):
+            self.assertEqual((Kit.home / name).read_text(), USER_FILES[name])
         codex_config = (Kit.home / ".codex/config.toml").read_text()
         self.assertTrue(codex_config.startswith(USER_FILES[".codex/config.toml"]))
         self.assertEqual(tomllib.loads(codex_config)["sandbox_workspace_write"]["writable_roots"], [str(handoffs)])
@@ -289,39 +269,6 @@ class InstallTests(unittest.TestCase):
             sorted(
                 ["[kit] ok", *(f"[{t['runtime']} {t['component']} {t['profile']}] ok" for t in targets)],
             ),
-        )
-
-
-class GrokBuildInstalledTests(InstalledCase):
-    """The installed Grok Build hooks walk note, refresh, block and resend."""
-
-    runtime = "grok"
-
-    def ids(self) -> dict:
-        return {"conversation_id": self.session, "session_id": self.session}
-
-    def chat(self, tokens: int) -> None:
-        harness.write_grok_chat(self.home, self.session, tokens, 200_000)
-
-    def fire(self, fixture: str, **overrides: object) -> dict:
-        return super().fire(fixture, cwd=self.home / ".cursor", **overrides)
-
-    def test_registered_commands_list_note_refresh_block_and_resend(self) -> None:
-        self.assertIn(str(self.handoff_file()), self.fire("sessionStart-root")["additional_context"])
-        self.chat(120_000)
-        self.assertEqual(self.fire("beforeSubmitPrompt-root", prompt="Ship the parser"), {"continue": True})
-        self.assertTrue(self.fire("postToolUse-shell")["additional_context"].startswith("Context check"))
-        self.assertEqual(self.fire("preToolUse-task"), {})
-        call = harness.read_fixture("grok", "preToolUse-task")["payload"]["tool_use_id"]
-        self.assertEqual(self.fire("postToolUse-task", tool_use_id=call), {})
-        self.assertTrue(self.fire("stop-completed", loop_count=0)["followup_message"].startswith("[context-guard]"))
-        self.chat(190_000)
-        blocked = self.fire("beforeSubmitPrompt-root", prompt="Next step")
-        self.assertFalse(blocked["continue"])
-        self.assertIn("190k", blocked["user_message"])
-        self.assertEqual(self.fire("beforeSubmitPrompt-root", prompt=" Next step "), {"continue": True})
-        self.assertEqual(
-            self.walked(), ["note", "note_delivered", "subagent_spawn", "handoff_requested", "block", "resend"]
         )
 
 
@@ -464,7 +411,7 @@ class UninstallTests(unittest.TestCase):
         self.assertEqual(cli(home, "install", "--runtime", "all").returncode, 0)
         project = home / "dev" / "project"
         (project / ".git").mkdir(parents=True)
-        for runtime in harness.RUNTIMES:
+        for runtime in harness.HOOK_RUNTIMES:
             fixture = load_driver(runtime, home, project, "uninstall").fixtures["start"]
             data = harness.payload(runtime, fixture, home, project)
             command = registered(home)[runtime][harness.read_fixture(runtime, fixture)["event"]]
@@ -487,7 +434,7 @@ class UninstallTests(unittest.TestCase):
         self.assertFalse((home / ".context-guard/state").exists())
         leftovers = [
             str(p.relative_to(home))
-            for runtime in (".cursor", ".codex", ".genie", ".claude", ".copilot")
+            for runtime in (".grok", ".codex", ".genie", ".claude", ".copilot")
             for p in (home / runtime).rglob("*")
             if p.is_file() and p.relative_to(home).as_posix() not in files
         ]
@@ -498,7 +445,6 @@ class UninstallTests(unittest.TestCase):
 
     def test_uninstall_restores_hand_formatted_user_files(self) -> None:
         files = {
-            ".cursor/hooks.json": '{"version": 1,\n    "hooks": {"stop": [{"command": "say done"}]}}',
             ".claude/settings.json": '{\n    "model": "opus"\n}',
             ".codex/config.toml": 'model = "gpt-6.1-sol"',
             ".genie/config.toml": 'model = "gpt-6.1-sol"',
@@ -513,7 +459,7 @@ class UninstallTests(unittest.TestCase):
         engineering = ("--runtime", "all", "--component", "engineering")
         result = cli(home, "install", *engineering)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(registered(home), {runtime: {} for runtime in harness.RUNTIMES})
+        self.assertEqual(registered(home), {runtime: {} for runtime in harness.HOOK_RUNTIMES})
         result = cli(home, "doctor", "--runtime", "all")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(cli(home, "uninstall", *engineering).returncode, 0)
@@ -521,18 +467,6 @@ class UninstallTests(unittest.TestCase):
 
     def test_install_into_an_empty_home_leaves_nothing_after_uninstall(self) -> None:
         self.assert_restored(self.install_then_uninstall({}), {})
-
-    def test_grok_sandbox_grant_is_added_then_removed_from_a_home_without_the_file(self) -> None:
-        files = {".cursor/hooks.json": USER_FILES[".cursor/hooks.json"]}
-        temporary = tempfile.TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        home = Path(temporary.name).resolve()
-        seed(home, files)
-        self.assertEqual(cli(home, "install", "--runtime", "grok").returncode, 0)
-        grant = json.loads((home / ".cursor/sandbox.json").read_text())
-        self.assertEqual(grant, {"additionalReadwritePaths": [str(home / ".context-guard" / "handoffs")]})
-        self.assertEqual(cli(home, "uninstall", "--runtime", "grok").returncode, 0)
-        self.assertFalse((home / ".cursor/sandbox.json").exists())
 
 
 if __name__ == "__main__":

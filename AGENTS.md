@@ -39,9 +39,9 @@ mapping placeholders.
 - `core/` is runtime-neutral: config, observation, policy, handoffs, state, events, render,
   install, install_spec, kit, package, deadline, processes, and the optional `runner/`. It never imports an adapter
   and never names or discovers a runtime home, executable or database; paths come in as arguments.
-- `adapters/<runtime>/` owns `hooks.py` (payload to `Observation`, `Decision` to native
-  response), `mapping.py` (tiers, capabilities, channel, `install_spec`), `config.json`,
-  `runner.py` and `tests/`, plus runtime-specific extras: Codex `rollout.py` and `tools.py`,
+- `adapters/<runtime>/` owns `adapter.py` (declared gaps), `mapping.py` (tiers, capabilities,
+  channel, `install_spec`), `config.json` and `tests/`; `hooks.py` (payload to `Observation`,
+  `Decision` to native response) and `runner.py` where the runtime supports them; plus runtime-specific extras: Codex `rollout.py` and `tools.py`,
   Claude `transcript.py` and `plugin.py` (the package spec). No dispatcher superclass; an adapter never reads another runtime's home.
 - `cli.py` is the install/uninstall/doctor/status/package entry point; `scripts/gen_docs.py`
   regenerates the tier tables in `docs/<runtime>.md`.
@@ -84,7 +84,7 @@ findings rather than extending it, and keep any `noqa` targeted to one rule.
 - Never write or bypass runtime hook trust.
 - Precedence is defaults, adapter config, user config, environment override.
 - No backward-compatibility layers; only user-owned files and handoff data are preserved.
-- Never touch live homes (`~/.cursor`, `~/.codex`, `~/.genie`, `~/.claude`, `~/.copilot`, `~/.context-guard`) in tests or
+- Never touch live homes (`~/.grok`, `~/.codex`, `~/.genie`, `~/.claude`, `~/.copilot`, `~/.context-guard`) in tests or
   verification; use `--home` with a temporary directory.
 - Routine task handoff saves in `~/.context-guard/handoffs` are expected agent bookkeeping,
   with standing user authorization; save them without requesting permission again. They are
@@ -138,7 +138,7 @@ payloads; add a hand-written payload only for a case no runtime has produced.
 
 ```sh
 uv run --python 3.14 python scripts/record_payloads.py --runtime all
-scripts/sandbox_smoke.sh [--only claude|codex|genie|grok] [--dry-run]
+scripts/sandbox_smoke.sh [--only claude|codex|genie] [--dry-run]
 scripts/plugin_live.sh install|check [--run]|checklist|uninstall [--only <rt>] [--dry-run]  # real-home plugin install and smoke; run only when asked
 ```
 

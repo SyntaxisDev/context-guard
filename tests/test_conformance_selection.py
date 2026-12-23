@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from adapters.registry import discover
-from core.features import Feature, Gap, GapKind, Guarantee
+from core.features import HOOK_GUARANTEES, Feature, Gap, GapKind, Guarantee
 from scripts import conformance
 from tests.conformance import discovery
 from tests.conformance.catalogue import SCENARIOS
@@ -122,38 +122,20 @@ class ConformanceSelectionTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "report.json"
-            conformance.write_report(path, result, {})
+            conformance.write_report(path, result)
             report = json.loads(path.read_text())
         self.assertEqual(report["summary"], {"PASS": 0, "FAIL": 0, "GAP": 0, "NOT IMPLEMENTED": 1})
         self.assertEqual(report["results"][0]["scenario"], "prompt_warning_once")
         selectors.runtime = ["unselected"]
         self.assertFalse(any(conformance.selected(case, selectors) for case in cases))
 
-    def test_declared_scope_is_printed_and_reported_only_for_selected_runtimes(self) -> None:
-        for runtime, scoped in (("grok", True), ("codex", False)):
-            with self.subTest(runtime=runtime), tempfile.TemporaryDirectory() as directory:
-                path = Path(directory) / "report.json"
-                argv = [
-                    "conformance.py",
-                    "--runtime",
-                    runtime,
-                    "--scenario",
-                    "prompt_warning_once",
-                    "--json",
-                    str(path),
-                ]
-                with (
-                    mock.patch("sys.argv", argv),
-                    mock.patch("sys.stdout", new_callable=io.StringIO) as output,
-                    mock.patch("sys.stderr", new_callable=io.StringIO),
-                ):
-                    self.assertEqual(conformance.main(), 0)
-                scopes = json.loads(path.read_text())["scopes"]
-                self.assertEqual(set(scopes), {runtime} if scoped else set())
-                self.assertEqual("SCOPE " in output.getvalue(), scoped)
-                if scoped:
-                    self.assertIn("`cursor-agent`", scopes[runtime])
-                    self.assertIn(f"SCOPE {runtime}: {scopes[runtime]}\n", output.getvalue())
+    def test_hook_guarantees_of_an_adapter_without_hooks_are_never_reported_as_passing(self) -> None:
+        adapter = replace(next(iter(discover().values())), hooks=None, gaps={})
+        with mock.patch.object(discovery, "validate", return_value={adapter.name: adapter}):
+            cases = list(discovery.suite())
+        gaps = [conformance.identity(case)[1] for case in cases if isinstance(case, discovery.GapCase)]
+        self.assertEqual(set(gaps), {contract.value for contract in HOOK_GUARANTEES})
+        self.assertEqual(len(gaps), sum(len(SCENARIOS[contract]) for contract in HOOK_GUARANTEES))
 
     def test_filter_does_not_hide_structure_failure(self) -> None:
         selectors = argparse.Namespace(runtime=["absent"], contract=None, scenario=None, structure=False, report=None)

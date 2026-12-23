@@ -53,7 +53,6 @@ class PluginLiveTests(unittest.TestCase):
             "claude": CLAUDE_STUB,
             "codex": CODEX_STUB,
             "genie": GENIE_STUB,
-            "cursor-agent": "#!/bin/sh\nexit 1\n",
         }
         for runtime, text in stubs.items():
             stub = self.root / "bin" / runtime
@@ -117,27 +116,21 @@ class PluginLiveTests(unittest.TestCase):
             "$ genie plugin remove context-guard-genie@context-guard",
             "$ genie plugin add context-guard-genie@context-guard",
             "hooks/context-guard-hook adapters/genie/agents.py install",
-            "$ cp -R ~/.context-guard/plugins/grok/plugins/context-guard ~/.cursor/plugins/local/context-guard",
-            "context-guard/hooks/context-guard-hook adapters/grok/hooks_install.py install",
             "Next steps",
             "/hooks",
         )
-        for tool in ("Package", "Claude", "Codex", "Genie", "Grok Build"):
+        for tool in ("Package", "Claude", "Codex", "Genie"):
             self.assertRegex(stdout, rf"\[dry\] +{tool} ")
         self.assertNotIn("claude plugin marketplace add", stdout)
         self.assertNotIn("Full log", stdout)
 
     def test_check_shows_a_status_table_without_commands_and_logs_them(self) -> None:
         stdout = self.script("check", dry_run=False)
-        # Rows are keyed by their first word, so "Grok Build" is "Grok".
         rows = {line.split()[0]: line for line in stdout.splitlines() if line.startswith("  ")}
         self.assertIn("[ok] 0.1.0, user scope", rows["Claude"])
         self.assertIn("agents 0/5", rows["Codex"])
         self.assertIn("agents 0/5", rows["Genie"])
-        self.assertIn("[FAIL] not installed", rows["Grok"])
-        self.assertIn("hooks not registered", rows["Grok"])
         self.assertNotIn("$ ", stdout)
-        self.assertIn("install the plugins", stdout)
         (log,) = (self.root / "tmp").iterdir()
         self.assertIn(f"Full log: {log}", stdout)
         self.assertIn("claude plugin list --json", log.read_text())
@@ -150,19 +143,16 @@ class PluginLiveTests(unittest.TestCase):
             "claude -p --model haiku --add-dir ~/.context-guard/handoffs",
             "codex exec resume --last",
             "genie exec resume --last",
-            "grok_interactive.exp",
-            "-- cursor-agent --trust --workspace $TMPDIR/",
             "'Use your file-reading tool once to read",
             "wake_check.py claude --log $TMPDIR/",
             "claude -p --input-format stream-json",
             "--waker-log ~/.context-guard/state/codex/waker.log -- codex app-server",
             "--enable multi_agent_v2",
-            "-- cursor-agent -p --output-format stream-json --force",
             "unsupported: Genie has no public idle-thread queue command",
             "wake_check.py clean-handoffs --store ~/.context-guard/handoffs --workspace $TMPDIR/",
             "dry run: nothing was changed and no model was called",
         )
-        for tool in ("Claude", "Codex", "Genie", "Grok Build", "Claude wake", "Codex wake", "Grok Build wake"):
+        for tool in ("Claude", "Codex", "Genie", "Claude wake", "Codex wake"):
             self.assertRegex(stdout, rf"\[dry\] +{tool} ")
         self.assertNotIn("--setting-sources", stdout)
         self.assertNotIn("CONTEXT_GUARD_HOME", stdout)
@@ -179,14 +169,12 @@ class PluginLiveTests(unittest.TestCase):
             "adapters/genie/agents.py uninstall --home ~",
             "$ genie plugin remove context-guard-genie@context-guard",
             "$ genie plugin marketplace remove context-guard",
-            "adapters/grok/hooks_install.py uninstall --home ~",
-            "$ rm -rf ~/.cursor/plugins/local/context-guard",
             "cli.py install --runtime all",
         )
 
     def test_checklist_numbers_the_steps_of_every_tool(self) -> None:
         stdout = self.script("checklist")
-        for heading in ("Grok Build desktop app", "Claude Code", "Codex", "Genie", "Cross-runtime"):
+        for heading in ("Claude Code", "Codex", "Genie", "Cross-runtime"):
             self.assertRegex(stdout, rf"(?m)^{heading}.*\n  1\. ")
         self.assert_prints(stdout, "CoWork", "/hooks")
 
@@ -195,8 +183,7 @@ class PluginLiveTests(unittest.TestCase):
         self.assert_prints(stdout, "codex plugin add")
         self.assertNotIn("claude plugin", stdout)
         self.assertNotIn("genie plugin", stdout)
-        self.assertNotIn("cp -R", stdout)
-        for args in (["install", "--only", "vim"], []):
+        for args in (["install", "--only", "vim"], ["install", "--only", "grok"], []):
             result = subprocess.run(["/bin/bash", str(SCRIPT), *args], capture_output=True, check=False)
             self.assertEqual(result.returncode, 2)
 

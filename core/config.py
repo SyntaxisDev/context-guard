@@ -25,7 +25,6 @@ KIT_DIRNAME = ".context-guard"
 KIT_NAME = "kit"
 HOME_ENV = "CONTEXT_GUARD_HOME"
 RUNTIMES_KEY = "runtimes"
-FAIL_CLOSED_KEY = "fail_closed_on_unreadable_user_config"
 MISSING = object()
 TRUE_WORDS = {"1", "true", "yes", "on"}
 FALSE_WORDS = {"0", "false", "no", "off"}
@@ -456,11 +455,7 @@ def read_user_file(path: Path) -> tuple[dict, bool]:
 def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None) -> dict:
     """Load one runtime's configuration in precedence order.
 
-    Missing or malformed files count as empty. The one exception is opt-in: an adapter config may
-    list top-level sections under FAIL_CLOSED_KEY, and when the user file exists but cannot be read
-    as a JSON object, those sections get `enabled: false` (an opt-out in the file may have been
-    lost, so a grant must not be re-applied). Only an environment override enables them then.
-    FAIL_CLOSED_KEY is removed from the returned configuration and cannot be set by the user.
+    Missing or malformed files count as empty.
 
     Args:
         sources: Files to merge.
@@ -472,20 +467,14 @@ def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None
     config = read_json(sources.defaults)
     if sources.adapter is not None:
         deep_merge(config, read_json(sources.adapter))
-    listed = config.pop(FAIL_CLOSED_KEY, [])
-    fail_closed = [name for name in listed if isinstance(config.get(name), dict)] if isinstance(listed, list) else []
     schema = copy.deepcopy(config)
-    user, unreadable = read_user_file(sources.user)
-    if unreadable:
-        for name in fail_closed:
-            config[name] = {**config[name], "enabled": False}
+    user, _ = read_user_file(sources.user)
     runtimes = user.pop(RUNTIMES_KEY, None)
     keeping_minimums(config, lambda: merge_user_overrides(config, user))
     section = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
     if isinstance(section, dict):
         keeping_minimums(config, lambda: merge_user_overrides(config, section))
     keeping_minimums(config, lambda: apply_env(config, schema, os.environ if environ is None else environ))
-    config.pop(FAIL_CLOSED_KEY, None)
     return config
 
 
@@ -495,8 +484,8 @@ class Setting:
 
     Attributes:
         value: The effective value.
-        origin: The layer: `default`, `adapter`, `user`, `user runtimes.<runtime>`,
-            `env <VARIABLE>` or `fail-closed` (an unreadable user file disabled a guarded section).
+        origin: The layer: `default`, `adapter`, `user`, `user runtimes.<runtime>`
+            or `env <VARIABLE>`.
     """
 
     value: object
@@ -572,7 +561,6 @@ def effective_settings(sources: ConfigSources, environ: Mapping[str, str] | None
     defaults = read_json(sources.defaults)
     adapter = read_json(sources.adapter) if sources.adapter is not None else {}
     schema = deep_merge(copy.deepcopy(defaults), adapter)
-    schema.pop(FAIL_CLOSED_KEY, None)
     user, _ = read_user_file(sources.user)
     runtimes = user.pop(RUNTIMES_KEY, None)
     section = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
@@ -585,10 +573,7 @@ def effective_settings(sources: ConfigSources, environ: Mapping[str, str] | None
     )
     found: dict[str, Setting] = {}
     for path, value in flatten(effective).items():
-        origin = next(
-            (name for name, layer in layers if same_value(lookup(layer, path), value)),
-            "fail-closed",
-        )
+        origin = next(name for name, layer in layers if same_value(lookup(layer, path), value))
         if origin == "env":
             origin = f"env {env_name(*path.split('.', 1))}"
         found[path] = Setting(value, origin)

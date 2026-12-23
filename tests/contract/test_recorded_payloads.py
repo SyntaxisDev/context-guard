@@ -21,22 +21,20 @@ from core import deadline
 from tests import harness
 from tests.driver_support import load_driver
 
-PROMPT_EVENTS = ("beforeSubmitPrompt", "UserPromptSubmit", "userPromptSubmitted")
-STOP_EVENTS = ("stop", "Stop", "agentStop")
+PROMPT_EVENTS = ("UserPromptSubmit", "userPromptSubmitted")
+STOP_EVENTS = ("Stop", "agentStop")
 HUNG_EVENTS = {
     runtime: driver.event_name("prompt", driver.payload("prompt"))
-    for runtime in harness.RUNTIMES
+    for runtime in harness.HOOK_RUNTIMES
     for driver in [load_driver(runtime, Path("/unused"), Path("/unused/project"), "inventory")]
 }
 ROOT_EXPECTED = {
     "sessionStart": "context",
     "SessionStart": "context",
-    "beforeSubmitPrompt": "block",
     "UserPromptSubmit": "block",
     "postToolUse": "note",
     "PostToolUse": "note",
     "preToolUse": "pass",
-    "stop": "refresh",
     "Stop": "refresh",
     "PreCompact": "pass",
     "PostCompact": "pass",
@@ -61,8 +59,8 @@ def registered_events(runtime: str) -> set[str]:
 def expected(rec: harness.Recorded, state: str = "armed") -> str:
     """The decision class a recorded payload must produce in a state.
 
-    Without telemetry only Codex SessionStart (the Codex policy channel) and Grok Build sessionStart
-    (the hooks-active marker) speak. A recorded event the runtime does not register passes.
+    Without telemetry only the session-start events that carry the policy speak. A recorded
+    event the runtime does not register passes.
 
     Returns:
         pass, block, note, budget, refresh or context.
@@ -71,11 +69,10 @@ def expected(rec: harness.Recorded, state: str = "armed") -> str:
         bare_context = {
             ("codex", "SessionStart"),
             ("genie", "SessionStart"),
-            ("grok", "sessionStart"),
             ("copilot", "sessionStart"),
         }
         return "context" if state == "bare" and (rec.runtime, rec.event) in bare_context else "pass"
-    if rec.name == "stop-aborted" or rec.event not in registered_events(rec.runtime):
+    if rec.event not in registered_events(rec.runtime):
         return "pass"
     if rec.runtime == "copilot" and rec.event in {"subagentStart", "subagentStop", "preCompact"}:
         return "pass"
@@ -92,14 +89,7 @@ def classify(event: str, response: dict) -> str:
     if response.get("continue") is False or (response.get("decision") == "block" and event in PROMPT_EVENTS):
         return "block"
     specific = response.get("hookSpecificOutput") or {}
-    text = (
-        response.get("additional_context")
-        or response.get("additionalContext")
-        or specific.get("additionalContext")
-        or response.get("followup_message")
-        or response.get("reason")
-        or ""
-    )
+    text = response.get("additionalContext") or specific.get("additionalContext") or response.get("reason") or ""
     if "subagent budget" in text:
         return "budget"
     if event in STOP_EVENTS and text.startswith("[context-guard]"):
@@ -154,7 +144,7 @@ class RecordedPayloadContractTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cases = [
             (rec, state)
-            for runtime in harness.RUNTIMES
+            for runtime in harness.HOOK_RUNTIMES
             for rec in harness.recorded(runtime)
             for state in ("bare", "armed", "corrupt")
         ]
@@ -171,7 +161,7 @@ class RecordedPayloadContractTests(unittest.TestCase):
         return response
 
     def test_every_registered_event_has_a_recorded_payload(self) -> None:
-        for runtime in harness.RUNTIMES:
+        for runtime in harness.HOOK_RUNTIMES:
             with self.subTest(runtime=runtime):
                 self.assertLessEqual(registered_events(runtime), {rec.event for rec in harness.recorded(runtime)})
 
@@ -192,7 +182,7 @@ class RecordedPayloadContractTests(unittest.TestCase):
     def test_unparseable_stdin_passes_for_every_registered_event(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
-            for runtime in harness.RUNTIMES:
+            for runtime in harness.HOOK_RUNTIMES:
                 for event in sorted(registered_events(runtime)):
                     with self.subTest(runtime=runtime, event=event):
                         run = harness.run_hook(harness.source_hook(runtime, event), "{not json", home)
@@ -202,7 +192,7 @@ class RecordedPayloadContractTests(unittest.TestCase):
     def test_a_payload_that_never_ends_passes_within_the_hook_deadline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             started = time.monotonic()
-            processes = {runtime: start_hung(runtime, Path(tmp)) for runtime in harness.RUNTIMES}
+            processes = {runtime: start_hung(runtime, Path(tmp)) for runtime in harness.HOOK_RUNTIMES}
             for runtime, process in processes.items():
                 with self.subTest(runtime=runtime), process:
                     returncode = process.wait(timeout=harness.HOOK_SECONDS)
@@ -234,7 +224,7 @@ class FixtureHygieneTests(unittest.TestCase):
             with self.subTest(fixture=str(path.relative_to(harness.FIXTURES))):
                 self.assertNotRegex(text, r"/Users/|/home/\w")
                 self.assertEqual(set(EMAIL.findall(text)) - {"user@example.com"}, set())
-        prompts = {rec.payload.get("prompt") for rt in harness.RUNTIMES for rec in harness.recorded(rt)}
+        prompts = {rec.payload.get("prompt") for rt in harness.HOOK_RUNTIMES for rec in harness.recorded(rt)}
         self.assertLessEqual(prompts, {None, "recorded prompt (scrubbed)"})
 
 

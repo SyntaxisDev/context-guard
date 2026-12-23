@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import adapters
-from core.features import Adapter, Feature, Gap, GapKind
+from core.features import HOOK_FEATURES, Adapter, Feature, Gap, GapKind
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -52,16 +52,16 @@ def validate_declaration(adapter: object, package: str) -> Adapter:
         The validated adapter declaration.
 
     Raises:
-        ValueError: The declaration or a feature gap is invalid.
+        ValueError: The declaration or a feature gap is invalid, or an adapter without hooks claims a
+            capability only hooks can provide.
     """
     module_name = f"adapters.{package}.adapter"
     if (
         not isinstance(adapter, Adapter)
         or adapter.name != package
-        or adapter.hooks != f"adapters.{package}.hooks"
+        or adapter.hooks not in {None, f"adapters.{package}.hooks"}
         or adapter.mapping != f"adapters.{package}.mapping"
         or not isinstance(adapter.gaps, Mapping)
-        or not isinstance(adapter.scope, str)
     ):
         msg = f"Invalid adapter declaration: {module_name}"
         raise ValueError(msg)
@@ -77,6 +77,10 @@ def validate_declaration(adapter: object, package: str) -> Adapter:
         ):
             msg = f"Invalid feature gap in {module_name}"
             raise ValueError(msg)
+    if adapter.hooks is None and (undeclared := HOOK_FEATURES - set(adapter.gaps)):
+        names = ", ".join(sorted(feature.value for feature in undeclared))
+        msg = f"{module_name} registers no hooks but declares no gap for: {names}"
+        raise ValueError(msg)
     return adapter
 
 
@@ -99,8 +103,8 @@ def validate_adapter_documentation(adapter: Adapter) -> None:
 def discover() -> dict[str, Adapter]:
     """Discover explicit registration markers in alphabetical runtime order.
 
-    Runtime packages with hooks must declare metadata. Marked packages are validated
-    even when they lack hooks; arbitrary unmarked directories are ignored.
+    Runtime packages with hooks must declare metadata, and a declared hook module must exist.
+    Arbitrary unmarked directories are ignored.
 
     Returns:
         Runtime names mapped to their adapter declarations.
@@ -123,6 +127,9 @@ def discover() -> dict[str, Adapter]:
             msg = f"Cannot load adapter declaration: {module_name}: {exc}"
             raise ValueError(msg) from exc
         adapter = validate_declaration(getattr(module, "ADAPTER", None), package.name)
+        if (package / "hooks.py").is_file() != (adapter.hooks is not None):
+            msg = f"Adapter declaration and hooks.py disagree: {module_name}"
+            raise ValueError(msg)
         if adapter.name in result:
             msg = f"Duplicate adapter identity: {adapter.name}"
             raise ValueError(msg)

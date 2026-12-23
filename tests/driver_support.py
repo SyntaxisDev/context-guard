@@ -81,10 +81,6 @@ class DriverProtocol(Protocol):
         """Execute a semantic action through a validated native subprocess."""
         ...
 
-    def deliver_prompt(self) -> Outcome:
-        """Return direct delivery or advance the native deferred-delivery recipe."""
-        ...
-
     def events(self) -> list[dict]:
         """Read observed native hook events."""
         ...
@@ -243,8 +239,6 @@ class Operations:
     response_runtime: str
     grouped_hooks = True
     command_key = "command"
-    deferred_prompt = False
-    runtime_cwd = False
     toml_config = False
 
     def __init__(self, home: Path, project: Path, session: str) -> None:
@@ -252,7 +246,6 @@ class Operations:
         self.agent = "agent-conformance"
         self.call = "call-conformance"
         self.transcript = home / f"{self.native_dir}/sessions/rollout-2026-10-18T09-00-00-{session}.jsonl"
-        self.last_prompt: Outcome | None = None
         self.commands: dict[str, str] | None = None
         self.now: float | None = None
 
@@ -269,7 +262,7 @@ class Operations:
         """Name the runtime's native home directory, the first component of its hook file.
 
         Returns:
-            The directory name relative to the home, such as `.cursor`.
+            The directory name relative to the home, such as `.codex`.
         """
         return Path(self.native_file).parts[0]
 
@@ -342,7 +335,7 @@ class Operations:
         command = self.commands[event] if self.commands is not None else harness.source_hook(self.runtime, event)
         if self.now is not None:
             command = self.timed_command(event)
-        run = harness.run_hook(command, data, self.home, self.invocation_cwd())
+        run = harness.run_hook(command, data, self.home, self.project)
         if run.returncode != 0 or run.stderr:
             msg = f"{self.runtime}/{event}: exit={run.returncode}, stderr={run.stderr!r}"
             raise AssertionError(msg)
@@ -353,10 +346,7 @@ class Operations:
         problems = self.response_problems(event, raw)
         if problems:
             raise AssertionError(problems)
-        outcome = self.decode(raw)
-        if action == "prompt":
-            self.last_prompt = outcome
-        return outcome
+        return self.decode(raw)
 
     def timed_command(self, event: str) -> list[str]:
         """Run a real hook with only its native activity clock controlled.
@@ -377,34 +367,6 @@ class Operations:
         )
         return [sys.executable, "-c", script]
 
-    def invocation_cwd(self) -> Path:
-        """Return the native invocation cwd, including Grok Build's runtime directory.
-
-        Returns:
-            The observed native result.
-        """
-        if self.runtime_cwd:
-            directory = self.home / ".cursor"
-            directory.mkdir(exist_ok=True)
-            return directory
-        return self.project
-
-    def deliver_prompt(self) -> Outcome:
-        """Advance Grok Build to its declared delivery opportunity; preserve direct output.
-
-        Returns:
-            The observed native result.
-
-        Raises:
-            AssertionError: When the native operation violates its contract.
-        """
-        if self.deferred_prompt:
-            return self.fire("tool")
-        if self.last_prompt is None:
-            msg = "deliver_prompt requires a preceding prompt action"
-            raise AssertionError(msg)
-        return self.last_prompt
-
     def events(self) -> list[dict]:
         """Read the adapter's observed event log without changing policy state.
 
@@ -420,14 +382,6 @@ class Operations:
             The observed native result.
         """
         return harness.seed_handoff(self.home, self.project)
-
-    def fixture_events(self) -> set[str]:
-        """Derive the native event inventory from recorded payloads.
-
-        Returns:
-            The observed native result.
-        """
-        return {item.event for item in harness.recorded(self.runtime)}
 
     def registered_commands(self) -> dict[str, str]:
         """Read exact installed commands independently of production mappings.
@@ -712,7 +666,7 @@ class Operations:
             raise AssertionError(msg)
         path = staged[-1]
         staged_status = json.loads(path.read_text())["status"]
-        service.confirm_staged(raw, hooks.passing(event) if self.runtime == "grok" else {})
+        service.confirm_staged(raw)
         confirmed_status = json.loads(path.read_text())["status"]
         code = runner.services(self.home).work(["--worker", str(path)])
         return staged_status, confirmed_status, code, json.loads(path.read_text())
@@ -745,7 +699,7 @@ class Operations:
                 log = scratch / "copilot-home/session-state/fake/events.jsonl"
                 log.parent.mkdir(parents=True)
                 log.write_text('{"type":"session.start","data":{}}\n')
-            stdout = json.dumps({"result": text}) if self.runtime in {"claude", "grok"} else text
+            stdout = json.dumps({"result": text}) if self.runtime == "claude" else text
             if self.runtime == "codex":
                 stdout = '{"item":{"type":"agent_message"}}'
             return subprocess.CompletedProcess(argv, 0, stdout=stdout, stderr="")

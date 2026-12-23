@@ -44,7 +44,7 @@ class InstallationContracts:
     def test_install_uninstall_preservation(self) -> None:
         originals = self.driver.seed_user_files()
         self.assertEqual(self.driver.install().returncode, 0)
-        self.assertTrue(self.driver.registered_commands())
+        self.assertEqual(bool(self.driver.registered_commands()), self.adapter.hooks is not None)
         self.assertEqual(self.driver.uninstall().returncode, 0)
         for path, content in originals.items():
             if path.suffix == ".json":
@@ -103,7 +103,7 @@ class InstallationContracts:
         self.assertEqual(self.driver.install().returncode, 0)
         self.assertEqual(self.driver.instruction_references(), self.engineering_files())
         self.assertEqual(self.driver.uninstall(ENGINEERING).returncode, 0)
-        self.assertTrue(self.driver.registered_commands())
+        self.assertEqual(bool(self.driver.registered_commands()), self.adapter.hooks is not None)
         self.assertEqual(self.driver.instruction_references(), set())
         self.assertEqual(self.driver.install(ENGINEERING).returncode, 0)
         self.assertEqual(self.driver.uninstall(ORCHESTRATION).returncode, 0)

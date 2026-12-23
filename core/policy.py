@@ -600,7 +600,6 @@ class Contribution:
     """Context a contributor adds to one response, and what it does once that response is delivered.
 
     Attributes:
-        prefix: Reserved text that comes first (for example an adapter's first line).
         mandatory: Reserved texts that are never shortened or omitted.
         groups: Groups with reserved frames and optional entries.
         items: Optional complete items; keyed items are once-only.
@@ -613,7 +612,6 @@ class Contribution:
             records on `OSError`; any other I/O must catch it.
     """
 
-    prefix: str = ""
     mandatory: tuple[str, ...] = ()
     groups: tuple[compose.Group, ...] = ()
     items: tuple[compose.Item, ...] = ()
@@ -676,7 +674,6 @@ def joined(*parts: Contribution) -> Contribution:
         if any(group.priority == compose.PENDING for group in result.groups):
             part = replace(part, groups=tuple(g for g in part.groups if g.priority != compose.PENDING))  # noqa: PLW2901
         result = Contribution(
-            compose.SECTION_SEPARATOR.join(text for text in (result.prefix, part.prefix) if text),
             (*result.mandatory, *part.mandatory),
             (*result.groups, *part.groups),
             (*result.items, *part.items),
@@ -725,7 +722,6 @@ def composed(
         return replace(decision, message=composition.text, groups=(), items=()), composition
     composition = compose.compose(
         limit,
-        prefix=part.prefix,
         mandatory=(decision.message, *part.mandatory),
         groups=(*decision.groups, *part.groups),
         items=(*decision.items, *part.items),

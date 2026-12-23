@@ -29,15 +29,14 @@ class ContextContracts:
 
     def test_prompt_warning_once(self) -> None:
         self.warning()
-        self.driver.fire("prompt", prompt="Continue implementation")
-        self.assertNotIn("Context check", self.driver.deliver_prompt().text)
+        outcome = self.driver.fire("prompt", prompt="Continue implementation")
+        self.assertNotIn("Context check", outcome.text)
         self.assertEqual(self.names().count("note_delivered"), 1)
 
     def test_prompt_warning_tier_escalation(self) -> None:
         self.warning()
         self.driver.tokens(min(200_000, int(self.driver.window * 0.75)) + 1_000)
-        self.driver.fire("prompt", prompt="Continue implementation")
-        outcome = self.driver.deliver_prompt()
+        outcome = self.driver.fire("prompt", prompt="Continue implementation")
         self.assertIn("Context check", outcome.text)
         self.assertFalse(outcome.blocked)
         tiers = [event["tier"] for event in self.driver.events() if event["event"] == "note_delivered"]
@@ -45,8 +44,9 @@ class ContextContracts:
 
     def test_prompt_warning_below_threshold(self) -> None:
         self.driver.tokens(1_000)
-        self.assertFalse(self.driver.fire("prompt").blocked)
-        self.assertNotIn("Context check", self.driver.deliver_prompt().text)
+        outcome = self.driver.fire("prompt")
+        self.assertFalse(outcome.blocked)
+        self.assertNotIn("Context check", outcome.text)
         self.assertNotIn("note", self.names())
 
     def test_prompt_block_resend(self) -> None:
@@ -93,8 +93,6 @@ class ContextContracts:
                 driver.tokens(BLOCK_TOKENS)
                 report = driver.fire("prompt", prompt=prompt)
                 self.assertFalse(report.blocked)
-                if driver.deferred_prompt:
-                    report = driver.fire("tool")
                 self.assertTrue(report.text)
                 self.assertTrue(driver.fire("prompt", prompt="Continue implementing the feature.").blocked)
 

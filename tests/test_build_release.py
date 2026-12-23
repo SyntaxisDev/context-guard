@@ -167,7 +167,7 @@ class BuildReleaseTests(unittest.TestCase):
         self.refused(self.out, package.BUILD_INFO)
 
     def test_runtimes_from_different_commits_are_refused(self) -> None:
-        [root] = (self.out / "grok" / package.PLUGINS_DIR).iterdir()
+        [root] = (self.out / "copilot" / package.PLUGINS_DIR).iterdir()
         info = root / package.BUILD_INFO
         info.write_text(json.dumps(json.loads(info.read_text()) | {"commit": "b" * 40}))
         self.refused(self.out, "different commits")
@@ -193,8 +193,8 @@ class BuildReleaseTests(unittest.TestCase):
         self.refused(bare, "--marketplace")
 
     def test_tree_missing_a_runtime_fails_before_writing(self) -> None:
-        shutil.rmtree(self.out / "grok")
-        self.refused(self.out, "no package for grok")
+        shutil.rmtree(self.out / "copilot")
+        self.refused(self.out, "no package for copilot")
 
 
 if __name__ == "__main__":

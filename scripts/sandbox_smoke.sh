@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live smoke of context-guard in Claude Code, Codex, Genie and Grok Build with your real logins.
+# Live smoke of context-guard in Claude Code, Codex and Genie with your real logins.
 #
 # Only the hook and config wiring is sandboxed: each runtime is installed with
 # `cli.py install --home "$SANDBOX"` and its hooks run with CONTEXT_GUARD_HOME="$SANDBOX", so
@@ -7,20 +7,18 @@
 # home stays inert while CONTEXT_GUARD_HOME names the sandbox (an older one still fires; reinstall
 # it). Tiny thresholds make the note tier fire in a two-prompt chat; the second prompt makes one
 # tool call so a held note can reach the model. A run fails unless a note fired and was delivered.
-# Spends cheap model calls: Claude 3 (2 + plugin), Codex 2, Grok Build 2. The runtimes keep their
-# session records and logins under your real home, so Grok Build hooks read CLI chats from
-# ~/.cursor/chats. Grok Build runs one interactive `cursor-agent` session through
-# scripts/grok_interactive.exp (needs expect); `cursor-agent -p` fires no beforeSubmitPrompt or stop.
+# Spends cheap model calls: Claude 3 (2 + plugin), Codex 2, Genie 2. Grok Build registers no
+# hooks, so there is nothing to smoke there.
 # The terminal shows one line per step; every command and its output go to a run log in $TMPDIR.
 #
-# Usage: scripts/sandbox_smoke.sh [--only claude|codex|genie|grok] [--dry-run] [-v]
+# Usage: scripts/sandbox_smoke.sh [--only claude|codex|genie] [--dry-run] [-v]
 #   --dry-run       print every command without installing or calling a model
 #   -v, --verbose   also print every command and its output (or VERBOSE=1)
 #   KEEP=1          keep the temporary sandbox after the run
 #   SANDBOX=<dir>   reuse a persistent sandbox (never deleted), e.g. after the Codex hook review
 #   SMOKE_PYTHON=<path>  interpreter for cli.py (default: uv run --python 3.14 python)
 #   CLAUDE_USE_API_KEY=1  keep ANTHROPIC_API_KEY for Claude (default: unset, use the login)
-#   CLAUDE_MODEL, CODEX_MODEL, CODEX_EFFORT, GROK_MODEL override the cheap defaults
+#   CLAUDE_MODEL, CODEX_MODEL, CODEX_EFFORT override the cheap defaults
 #   NO_COLOR=1      plain ASCII output even on a terminal
 # shellcheck disable=SC2329  # cleanup and claude_agents run through trap and ui_run
 set -euo pipefail
@@ -31,7 +29,6 @@ source "$ROOT/scripts/lib/ui.sh"
 CLAUDE_MODEL=${CLAUDE_MODEL:-haiku}
 CODEX_MODEL=${CODEX_MODEL:-gpt-6-luna}
 CODEX_EFFORT=${CODEX_EFFORT:-low}
-GROK_MODEL=${GROK_MODEL:-composer-2.5}
 NOTE_CAP=1000
 REFRESH_TOKENS=1000
 FIRST_PROMPT="Use your file-reading tool once to read README.md, then reply with only the word ok. Follow any context-guard instructions you receive."
@@ -45,11 +42,11 @@ while (($#)); do
         --only=*) ONLY=${1#*=}; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         -v|--verbose) VERBOSE=1; shift ;;
-        -h|--help) sed -n '2,24s/^# \{0,1\}//p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,22s/^# \{0,1\}//p' "$0"; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
-case $ONLY in ""|claude|codex|genie|grok) ;; *) echo "--only takes claude, codex, genie or grok" >&2; exit 2 ;; esac
+case $ONLY in ""|claude|codex|genie) ;; *) echo "--only takes claude, codex or genie" >&2; exit 2 ;; esac
 
 if [[ -n ${SMOKE_PYTHON:-} ]]; then PY=("$SMOKE_PYTHON"); else PY=(uv run --python 3.14 python); fi
 if ((DRY_RUN)); then RUN_LOG=/dev/null; else RUN_LOG=$(mktemp "${TMPDIR:-/tmp}/context-guard-smoke.log.XXXXXX"); fi
@@ -80,7 +77,6 @@ export CONTEXT_GUARD_HOME=$SANDBOX
 export CONTEXT_GUARD_THRESHOLDS_NOTE_CAP=$NOTE_CAP
 export CONTEXT_GUARD_HANDOFF_REFRESH_REFRESH_TOKENS=$REFRESH_TOKENS
 export CONTEXT_GUARD_HANDOFF_REFRESH_MIN_SECONDS=0
-export CONTEXT_GUARD_TELEMETRY_CLI_CHATS=$HOME/.cursor/chats
 SETTINGS=("thresholds.note_cap $NOTE_CAP" "handoff_refresh.refresh_tokens $REFRESH_TOKENS" "handoff_refresh.min_seconds 0")
 CLAUDE_AUTH=(env -u ANTHROPIC_API_KEY)
 if [[ ${CLAUDE_USE_API_KEY:-0} == 1 ]]; then CLAUDE_AUTH=(env); fi
@@ -218,23 +214,6 @@ smoke_genie() {
     smoke_report genie "$status" "$events" 0 "$log" "$hint"
 }
 
-smoke_grok() {
-    if ! present cursor-agent; then smoke_skip "Grok Build" "cursor-agent not on PATH"; return; fi
-    if ((!DRY_RUN)) && ! present expect; then smoke_skip "Grok Build" "expect not on PATH"; return; fi
-    if ((!DRY_RUN)); then
-        local login
-        login=$(cursor-agent status 2>&1 </dev/null || true)
-        printf '$ cursor-agent status\n%s\n' "$login" >>"$UI_LOG"
-        if [[ $login == *[Nn]"ot logged in"* ]]; then smoke_skip "Grok Build" "cursor-agent not logged in (run cursor-agent login)"; return; fi
-    fi
-    local code=0 log=$LOGS/grok.log
-    ui_start "Grok Build" "running smoke (2 prompts)" long
-    install_runtime grok
-    ui_model "$SANDBOX" "$log" expect -f "$ROOT/scripts/grok_interactive.exp" "$FIRST_PROMPT" "$NEXT_PROMPT" \
-        -- cursor-agent --trust --workspace "$SANDBOX" --model "$GROK_MODEL" || code=$?
-    smoke_report grok "$(smoke_grok_reason "$code" "$log")" "$(events_of "$SANDBOX" grok)" 0 "$log"
-}
-
 trust_steps() {
     ui_section "Next steps"
     if ((TRUST & 1)); then
@@ -251,7 +230,6 @@ prepare
 if wanted claude; then smoke_claude; fi
 if wanted codex; then smoke_codex; fi
 if wanted genie; then smoke_genie; fi
-if wanted grok; then smoke_grok; fi
 smoke_summary
 if ((TRUST)); then trust_steps; fi
 exit "$FAILED"

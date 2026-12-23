@@ -29,7 +29,7 @@ The layers below describe responsibilities, not a directory or package structure
 
 | Layer | Responsibility | Status |
 | --- | --- | --- |
-| Context infrastructure | Context warnings and the pre-compaction block, handoffs, session context and recovery, subagent tracking and result delivery, runtime adapters and the optional runner. | Implemented for all five runtimes, with gaps declared in the [feature registry](feature-registry.md). |
+| Context infrastructure | Context warnings and the pre-compaction block, handoffs, session context and recovery, subagent tracking and result delivery, runtime adapters and the optional runner. | Implemented for the runtimes whose hooks can carry it, with gaps declared in the [feature registry](feature-registry.md); Grok Build gets handoffs through the skill only. |
 | Orchestration | Delegation policy, roles with capabilities and model tiers, briefs, isolation, recovery, and the orchestrator's ownership of integration and the final result. | Implemented as the shipped policy, roles and the `delegation` and `handoff` skills. |
 | Engineering foundations | Principles for code, testing and documentation; project foundations; a technical debt decision framework. | Partly implemented. The code, testing and documentation principles and the project foundations are authoritative in `content/engineering/`, read by contributor guidance, and installable on their own with `install --component engineering` on every runtime (plugin-only installs do not deliver them). The technical debt framework is intended. |
 | Engineering capabilities | Reusable procedures for investigation, testing review, architecture and documentation review, planning, implementation, review and integration, deferred work, and agent guidance review. | Intended. The `delegation` skill's modes and the shipped roles cover how such work is dispatched; no standalone engineering procedure ships. |
@@ -97,7 +97,7 @@ Accepted direction, not yet implemented:
 - Installation preserves user-owned files, valuable user state and security boundaries, and
   remains reversible.
 
-Today, Claude Code and Grok Build script installs and the Grok Build plugin already deliver their policy
+Today, Claude Code and Grok Build script installs already deliver their policy
 as a static rules file; every other installation injects it from a session-start hook, and no installation delivers
 engineering guidance. Plugin-only installations on Claude Code, Codex and Genie cannot ship
 instruction files, so their static delivery path is open.
@@ -150,7 +150,7 @@ states; validate at the boundary that owns each guarantee.
   check for and apply published releases with the kit's `update` command
   ([distribution.md](distribution.md#updating-script-installs-from-a-published-release)). Plugins
   use their host's marketplace update first, then the runtime-specific steps on the runtime pages,
-  such as a restart, a role-agent reinstall or a hook review; the Grok Build flow is unverified
+  such as a restart, a role-agent reinstall or a hook review
   ([distribution.md](distribution.md#marketplace-branch)).
 - A release delivers something users can install and use. Shipped content that no installation
   delivers yet waits for the increment that does.
