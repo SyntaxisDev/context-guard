@@ -1,7 +1,7 @@
 # Architecture
 
 context-guard warns about growing chat context, keeps task handoffs, and routes work to
-role-based subagents. One runtime-neutral core and one content source serve Cursor, Codex,
+role-based subagents. One runtime-neutral core and one content source serve Grok Build, Codex,
 Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 
 ```text
@@ -66,7 +66,7 @@ unknown tokens fail open.
   prompt and still gets tier warnings.
 - **Handoff writes.** Any write into the handoff store, requested or not, credits the session:
   it records the turn and the current tokens as the last handoff, adopts that file as the
-  session's handoff path and acknowledges a pending request. Writes are Cursor's write tools
+  session's handoff path and acknowledges a pending request. Writes are Grok Build's write tools
   and `Shell`, Codex and Genie `apply_patch` and shell or code-mode commands, and Claude `Write`/`Edit`/`MultiEdit`/
   `NotebookEdit` and `Bash`; a shell command writes when the handoff is a `>` or `>>` target,
   any `tee` operand (options such as `-a` allowed), or the destination (last operand) of `cp`,
@@ -82,7 +82,7 @@ unknown tokens fail open.
   started); with nothing produced yet (no edit, no finding) keep working, otherwise report
   what is done and what is left, say explicitly if the remainder cannot be split, then stop
   unless finishing is a few steps away. The budget is the role's optional `budget_tokens` in `roles.json` when the adapter
-  knows the role (`Observation.role`: Codex, Genie and Claude `agent_type`, Cursor the `subagent_type`
+  knows the role (`Observation.role`: Codex, Genie and Claude `agent_type`, Grok Build the `subagent_type`
   its Task spawn recorded under the `tool_use_id` that subagent tool hooks carry as
   `parent_tool_call_id`), else `subagent_budget.tokens` (80k). The policy text tells the parent
   how to continue: re-spawn from the summary, step up a tier or variant, split, or finish it,
@@ -112,7 +112,7 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
   and compact context and for any response that carries a compaction recovery, `note_bytes` for
   other prompt and tool notes. Both sit below each runtime's known per-output cap (the native
   limits and their evidence are in each runtime doc). Separators count.
-- **Selection.** Reserved text always appears: the prefix (Cursor's marker line), mandatory
+- **Selection.** Reserved text always appears: the prefix (Grok Build's marker line), mandatory
   text (policy, the tier or refresh note, routing labels, an adapter recovery header) and each
   group's header, trailer and worst-case fallback line. Optional items fill the rest by priority
   `pending > recovery > handoff > notices and offers`; an item that does not fit whole is
@@ -214,7 +214,7 @@ with delayed delivery stated explicitly.
 
 | runtime     | policy                                              | handoff list and notes                                    |
 | ----------- | --------------------------------------------------- | --------------------------------------------------------- |
-| Cursor      | `~/.cursor/rules/context-guard.mdc` (`alwaysApply`) | `sessionStart` additional context; notes via tool results |
+| Grok Build      | `~/.cursor/rules/context-guard.mdc` (`alwaysApply`) | `sessionStart` additional context; notes via tool results |
 | Codex       | SessionStart additionalContext                      | SessionStart (also `source: compact`)                     |
 | Genie       | SessionStart additionalContext                      | SessionStart (also `source: compact`)                     |
 | Claude      | `~/.claude/rules/context-guard.md`                  | SessionStart additionalContext                            |
@@ -264,14 +264,14 @@ pushes the tree `scripts/build_marketplace.py` extracts from the published asset
 (appends fail open):
 `{ts, runtime, session, event, tokens, window, tier?, detail{}}` with `event` in `prompt`,
 `note`, `note_delivered` (a note's text was handed to the model in a native response: the same
-hook in Claude Code, Codex and Genie, a later tool result or session start for a held Cursor prompt
+hook in Claude Code, Codex and Genie, a later tool result or session start for a held Grok Build prompt
 note), `block`, `resend`,
 `context_overflow` (bytes, capacity and omitted count when reserved text alone exceeded the
 capacity), `handoff_requested` (source `user`, `refresh` or `unwritten`), `handoff_written`, `handoff_read`,
 `subagent_spawn` (role, tier, model,
-effort), `subagent_budget` (role, budget), `subagent_unreturned` (Cursor: role, agent, parent stop
-status, for a Task subagent whose result never reached the parent), `subagent_orphaned` (Cursor:
-role, agent, for a foreground subagent the parent moved on from), `subagent_silent` (Cursor and Claude
+effort), `subagent_budget` (role, budget), `subagent_unreturned` (Grok Build: role, agent, parent stop
+status, for a Task subagent whose result never reached the parent), `subagent_orphaned` (Grok Build:
+role, agent, for a foreground subagent the parent moved on from), `subagent_silent` (Grok Build and Claude
 Code: role, agent, minutes without activity; wording shared in `core/subagent_notes.py`),
 `subagent_wake` (Codex: outcome `sent`, `skipped` or `failed`, reason, agent, name, matched, for
 the idle-root wake after a background subagent finished; session is the root thread).
@@ -285,7 +285,7 @@ shipped value; malformed values are ignored, unknown keys kept, except that a ne
 nested section of objects (tier profiles) must be an object. A user file that exists but is not a JSON
 object (invalid JSON, another JSON type, undecodable bytes) counts as empty for every runtime, with one
 opt-in exception: an adapter config may list sections under the top-level key
-`fail_closed_on_unreadable_user_config` (Cursor lists `handoff_access`), and those get `enabled: false`
+`fail_closed_on_unreadable_user_config` (Grok Build lists `handoff_access`), and those get `enabled: false`
 then, because a grant of filesystem access must not be applied when an opt-out may have been unreadable;
 only an environment override enables them. The key is read from the adapter config alone and is not part of
 the loaded configuration. A missing or blank file is absent. The user file is
@@ -308,9 +308,9 @@ Precedence is unchanged. `--set` is accepted only by `package`.
 model-facing context; minimums and below-minimum behaviour are in
 [Context composition](#context-composition). Claude Code, Codex, Genie and Copilot inject the
 policy into session context, so their install checks it against the portability ceiling and the
-`session_bytes` reserve (`render.injected_policy`). Cursor delivers the policy as an always-applied
+`session_bytes` reserve (`render.injected_policy`). Grok Build delivers the policy as an always-applied
 rule file, not session context, so that check does not apply to it; its post-tool context is instead
-capped at the fixed client limit `POST_TOOL_CONTEXT_LIMIT` (10,000), see [cursor.md](cursor.md).
+capped at the fixed client limit `POST_TOOL_CONTEXT_LIMIT` (10,000), see [grok-build.md](grok-build.md).
 
 `handoff_access.enabled` (default `true`) lets the agent write handoffs without a runtime
 approval: handoffs live in `paths.handoff_dir`, outside the workspace, where sandboxes and
@@ -318,9 +318,9 @@ permission modes ask before writing. Codex and Genie get the directory in
 `[sandbox_workspace_write].writable_roots` of `config.toml`, Claude Code an `Edit(//<dir>/**)`
 allow rule in `settings.json`; the script install includes it, and plugin users get a one-time
 SessionStart offer of `adapters/<rt>/access.py install`. Only the handoff directory is granted,
-never `~/.context-guard` (which also holds the kit and hook code). Cursor's script and plugin-hook
+never `~/.context-guard` (which also holds the kit and hook code). Grok Build's script and plugin-hook
 installs add it to `~/.cursor/sandbox.json` `additionalReadwritePaths`, which only the sandboxed shell honours
-([cursor.md](cursor.md#handoff-writes-outside-the-workspace)). With `false`,
+([grok-build.md](grok-build.md#handoff-writes-outside-the-workspace)). With `false`,
 install adds nothing, no offer is made, and a reinstall or uninstall removes an unedited grant.
 
 Copilot grants directories per workspace, so its install adds no handoff grant and no session
@@ -357,7 +357,7 @@ installed into a home, in three sections:
   default) and its `component` (`orchestration` or `engineering`). Each component of a profile is
   its own target, with its own ownership.
 - `helpers`: plugin helper integrations run through the plugin launcher (handoff access, plugin
-  agents, Cursor's hook copy, workspace access). A helper is identified by
+  agents, Grok Build's hook copy, workspace access). A helper is identified by
   `(name, runtime, profile, workspace)`; `workspace` is null for profile-wide helpers.
 
 Every entry, and the kit section, records its ownership: `files` (owned path to the sha256 of what
@@ -387,7 +387,7 @@ profile)`:
 | runtime | engineering entry |
 | --- | --- |
 | Claude Code | owned file `rules/context-guard-engineering.md`, plus the grant `Read(//<kit>/content/engineering/**)` in `settings.json` |
-| Cursor | owned file `rules/context-guard-engineering.mdc` (`alwaysApply: true`) |
+| Grok Build | owned file `rules/context-guard-engineering.mdc` (`alwaysApply: true`) |
 | Copilot CLI | owned file `instructions/context-guard-engineering.instructions.md` (`applyTo: "**"`) |
 | Codex, Genie | marked block in the global `AGENTS.md`, appended after a blank line and removed with it |
 
@@ -415,7 +415,7 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
 1. **Plan** compares the rendered spec with disk and the record: create, update, remove,
    JSON merges (unrelated hooks and settings preserved), list grants and text edits.
    `InstallSpec.directories` are created when missing, before any merge that names them, and are
-   never removed on uninstall because they hold user data (Cursor's handoff directory).
+   never removed on uninstall because they hold user data (Grok Build's handoff directory).
    `core/hookfile.py` holds the hook command (`shlex`-joined python, script, event), hook
    ownership (the kit's hook script is one token of the command, so a wrapper or `hooks.py.bak` is
    not ours) and the grouped `{"hooks": {event: [{matcher?, hooks: [...]}]}}` merge used by Codex,
@@ -434,7 +434,7 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
    through `TextEdit.notice`; the plan prints it as `[<rt>] note: <path>: <message>`, which is not
    a conflict and does not change the exit code.
 3. **Grants** are single elements an install adds to a user-owned JSON list (Claude Code's
-   handoff allow rule, Cursor's `sandbox.json` directory and workspace `cli.json` allow rule,
+   handoff allow rule, Grok Build's `sandbox.json` directory and workspace `cli.json` allow rule,
    Copilot CLI's `allowed_directories`, Claude Code's engineering read rule). Each recorded grant states whether this entry added the element; an
    element that was already present is recorded as not added and is never removed. Uninstall
    removes only the elements an entry added, plus the containers it created once they are empty.
@@ -632,7 +632,7 @@ cross-runtime questions:
 - Skill activation: the policy names the `delegation` skill for routing detail, but whether
   each runtime's model reads a named skill when instructed has not been measured.
 - Re-delivery after compaction where it is not hook-driven (Claude skills, Copilot policy,
-  Cursor dynamic context) is tracked in each runtime's Unverified list.
+  Grok Build dynamic context) is tracked in each runtime's Unverified list.
 
 Diagnostic event appends are best effort and never wait for another event-log writer.
 Contention drops those diagnostic records so a committed hook response can still reach

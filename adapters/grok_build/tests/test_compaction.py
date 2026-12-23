@@ -4,14 +4,14 @@ import time
 import unittest
 from unittest.mock import patch
 
-from adapters.cursor import hooks, mapping, recovery
-from adapters.cursor.tests.driver import Driver
-from adapters.cursor.tests.test_hooks import CursorHookCase
+from adapters.grok_build import hooks, mapping, recovery
+from adapters.grok_build.tests.driver import Driver
+from adapters.grok_build.tests.test_hooks import GrokBuildHookCase
 from core import compose, deadline, events, state
 from tests import harness
 
 
-class CompactionTests(CursorHookCase):
+class CompactionTests(GrokBuildHookCase):
     """Replay genuine lifecycle payloads, varying only distinct failure conditions."""
 
     def fire(self, fixture: str, **fields: object) -> dict:
@@ -25,7 +25,7 @@ class CompactionTests(CursorHookCase):
             Native hook response.
         """
         payload = harness.payload(
-            "cursor", fixture, self.home, self.project, conversation_id="c1", session_id="c1", **fields
+            "grok-build", fixture, self.home, self.project, conversation_id="c1", session_id="c1", **fields
         )
         return hooks.run(payload["hook_event_name"], payload, self.home, {})
 
@@ -84,7 +84,12 @@ class CompactionTests(CursorHookCase):
         self.fire("preCompact-root")
         self.fire("stop-compaction-completed", generation_id="different")
         payload = harness.payload(
-            "cursor", "stop-compaction-completed", self.home, self.project, conversation_id="other", session_id="other"
+            "grok-build",
+            "stop-compaction-completed",
+            self.home,
+            self.project,
+            conversation_id="other",
+            session_id="other",
         )
         hooks.run("stop", payload, self.home, {})
         self.assertEqual(self.fire("postToolUse-recovery-read"), {})
@@ -204,11 +209,11 @@ class CompactionTests(CursorHookCase):
         self.complete()
         self.tokens("c1", 120000)
         payload = harness.payload(
-            "cursor", "postToolUse-recovery-read", self.home, self.project, conversation_id="c1", session_id="c1"
+            "grok-build", "postToolUse-recovery-read", self.home, self.project, conversation_id="c1", session_id="c1"
         )
         with state.file_lock(self.state_dir / f"{events.EVENTS_FILE}.lock"):
             started = time.monotonic()
-            run = harness.run_hook(harness.source_hook("cursor", "postToolUse"), payload, self.home, self.project)
+            run = harness.run_hook(harness.source_hook("grok-build", "postToolUse"), payload, self.home, self.project)
             self.assertLess(time.monotonic() - started, 2)
         self.assertEqual((run.returncode, run.stderr), (0, ""))
         self.assertIn("Recovery context", run.response()["additional_context"])

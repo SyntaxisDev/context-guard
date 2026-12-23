@@ -61,7 +61,7 @@ def registered_events(runtime: str) -> set[str]:
 def expected(rec: harness.Recorded, state: str = "armed") -> str:
     """The decision class a recorded payload must produce in a state.
 
-    Without telemetry only Codex SessionStart (the Codex policy channel) and Cursor sessionStart
+    Without telemetry only Codex SessionStart (the Codex policy channel) and Grok Build sessionStart
     (the hooks-active marker) speak. A recorded event the runtime does not register passes.
 
     Returns:
@@ -71,7 +71,7 @@ def expected(rec: harness.Recorded, state: str = "armed") -> str:
         bare_context = {
             ("codex", "SessionStart"),
             ("genie", "SessionStart"),
-            ("cursor", "sessionStart"),
+            ("grok-build", "sessionStart"),
             ("copilot", "sessionStart"),
         }
         return "context" if state == "bare" and (rec.runtime, rec.event) in bare_context else "pass"

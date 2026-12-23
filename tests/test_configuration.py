@@ -11,6 +11,7 @@ from unittest import mock
 from adapters.registry import discover
 from core import config
 from core.config import ConfigLoader, ConfigSources
+from core.features import package_name
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,14 +40,14 @@ class ConfigurationTests(unittest.TestCase):
             "user.json",
             {
                 "policy": {"c": 3, "d": 3, "e": 3},
-                "runtimes": {"codex": {"policy": {"d": 4, "e": 4}}, "cursor": {"policy": {"d": 40}}},
+                "runtimes": {"codex": {"policy": {"d": 4, "e": 4}}, "grok-build": {"policy": {"d": 40}}},
             },
         )
         loaded = config.load_config(self.sources(defaults, adapter), {"CONTEXT_GUARD_POLICY_E": "5"})
         self.assertEqual(loaded["policy"], {"a": 1, "b": 2, "c": 3, "d": 4, "e": 5})
         self.assertEqual(loaded["tiers"], {"cheap": "x"})
         self.assertNotIn("runtimes", loaded)
-        other = config.load_config(self.sources(defaults, adapter, "cursor"), {})
+        other = config.load_config(self.sources(defaults, adapter, "grok-build"), {})
         self.assertEqual(other["policy"]["d"], 40)
         self.assertEqual(config.load_config(self.sources(defaults, None, "claude"), {})["policy"]["b"], 1)
 
@@ -252,7 +253,7 @@ class HandoffAccessFailClosedTests(unittest.TestCase):
 
     def load(self, environ: dict[str, str] | None = None, *, opted_in: bool = True) -> dict:
         adapter = self.adapter if opted_in else None
-        return config.load_config(ConfigSources("cursor", self.defaults, adapter, self.user), environ or {})
+        return config.load_config(ConfigSources("grok-build", self.defaults, adapter, self.user), environ or {})
 
     def test_an_unreadable_user_file_disables_an_opted_in_grant_and_keeps_other_defaults(self) -> None:
         for name, content in UNREADABLE_USER_FILES.items():
@@ -272,7 +273,7 @@ class HandoffAccessFailClosedTests(unittest.TestCase):
     def test_the_opt_in_cannot_be_set_by_the_user(self) -> None:
         self.adapter.write_text("{}")
         self.user.write_text(
-            json.dumps({FAIL_CLOSED: ["handoff_access"], "runtimes": {"cursor": {FAIL_CLOSED: ["x"]}}})
+            json.dumps({FAIL_CLOSED: ["handoff_access"], "runtimes": {"grok-build": {FAIL_CLOSED: ["x"]}}})
         )
         loaded = self.load()
         self.assertTrue(loaded["handoff_access"]["enabled"])
@@ -290,9 +291,9 @@ class HandoffAccessFailClosedTests(unittest.TestCase):
         self.user.write_bytes(UNREADABLE_USER_FILES["invalid JSON"])
         for runtime in discover():
             with self.subTest(runtime=runtime):
-                adapter = ROOT / "adapters" / runtime / "config.json"
+                adapter = ROOT / "adapters" / package_name(runtime) / "config.json"
                 loaded = config.load_config(ConfigSources(runtime, config.DEFAULTS_FILE, adapter, self.user), {})
-                self.assertEqual(loaded["handoff_access"]["enabled"], runtime != "cursor")
+                self.assertEqual(loaded["handoff_access"]["enabled"], runtime != "grok-build")
                 self.assertNotIn(FAIL_CLOSED, loaded)
 
     def test_a_missing_or_blank_user_file_keeps_the_default(self) -> None:

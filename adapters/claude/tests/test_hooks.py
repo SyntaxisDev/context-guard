@@ -184,7 +184,7 @@ class PromptAndToolTests(HookTestCase):
             self.assertEqual(hooks.run("UserPromptSubmit", payload, self.home), {})
         self.assertEqual(self.hook("UserPromptSubmit", prompt="go")["decision"], "block")
 
-    def test_cursor_payloads_from_an_imported_plugin_are_ignored(self) -> None:
+    def test_grok_build_payloads_from_an_imported_plugin_are_ignored(self) -> None:
         self.usage(10_000_000)
         for event, name in (
             ("SessionStart", "sessionStart-root"),
@@ -192,7 +192,7 @@ class PromptAndToolTests(HookTestCase):
             ("PostToolUse", "postToolUse-read"),
             ("Stop", "stop-completed"),
         ):
-            payload = harness.payload("cursor", name, self.home, self.project) | {
+            payload = harness.payload("grok-build", name, self.home, self.project) | {
                 "transcript_path": str(self.transcript)
             }
             with self.subTest(event=event):

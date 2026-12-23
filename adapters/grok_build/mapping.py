@@ -1,4 +1,4 @@
-"""Cursor-native rendering of the shared content and the install plan for ~/.cursor."""
+"""Grok Build-native rendering of the shared content and the install plan for ~/.cursor."""
 
 import json
 from collections.abc import Callable, Mapping
@@ -12,7 +12,7 @@ from core.observation import PROMPT, SESSION, STOP, TOOL
 
 
 class HookEvent(NamedTuple):
-    """How a native Cursor hook event is registered and observed.
+    """How a native Grok Build hook event is registered and observed.
 
     Attributes:
         event: The core event the native hook maps to.
@@ -25,7 +25,7 @@ class HookEvent(NamedTuple):
     spawn_only: bool = False
 
 
-RUNTIME = "cursor"
+RUNTIME = "grok-build"
 CURSOR_DIR = ".cursor"
 HOOKS_NAME = "hooks.json"
 HOOKS_FILE = f"{CURSOR_DIR}/{HOOKS_NAME}"
@@ -34,7 +34,7 @@ SANDBOX_NAME = "sandbox.json"
 SANDBOX_KEY = "additionalReadwritePaths"
 ENABLE_HINT = (
     'To enable it, set "handoff_access": {{"enabled": true}} in {config} (or run '
-    '`cli.py config set handoff_access.enabled true`), change or remove any "runtimes": {{"cursor": '
+    '`cli.py config set handoff_access.enabled true`), change or remove any "runtimes": {{"grok-build": '
     '{{"handoff_access": ...}}}} override there and unset CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED '
     "if it is false, then rerun install."
 )
@@ -46,9 +46,9 @@ SKILLS_DIR = f"{CURSOR_DIR}/skills"
 POLICY_FILE = f"{CURSOR_DIR}/rules/context-guard.mdc"
 ENGINEERING_RULE = "rules/context-guard-engineering.mdc"
 ENGINEERING_HEADER = "---\ndescription: context-guard engineering foundations\nalwaysApply: true\n---\n\n"
-HOOK_SCRIPT = "adapters/cursor/hooks.py"
+HOOK_SCRIPT = "adapters/grok_build/hooks.py"
 SESSION_MARKER = "context-guard hooks: active."
-PLUGIN_HOOKS = "cursor-hooks"
+PLUGIN_HOOKS = "grok-build-hooks"
 # The client drops a post-tool `additional_context` above 10,000 UTF-16 code units whole; a UTF-8
 # byte count is never smaller, so capping the byte capacity at this value keeps responses deliverable.
 POST_TOOL_CONTEXT_LIMIT = 10_000
@@ -62,10 +62,12 @@ HOOK_EVENTS = {
 }
 OVERRIDE_SYNTAX = (
     "the Task tool `model` argument set to the tier's slug from this table; pass it on every Task, not only to "
-    "override, because plugin agents inherit the parent's model and the Cursor CLI ignores `~/.cursor/agents`. Use "
+    "override, because plugin agents inherit the parent's model and the `cursor-agent` ignores `~/.cursor/agents`. Use "
     "the role's default tier slug unless you are stepping up. The user authorises this; never omit it"
 )
-TRANSCRIPTS = "Cursor keeps chat transcripts as JSONL files under `~/.cursor/projects/<workspace>/agent-transcripts/`."
+TRANSCRIPTS = (
+    "Grok Build keeps chat transcripts as JSONL files under `~/.cursor/projects/<workspace>/agent-transcripts/`."
+)
 POLICY_FRONTMATTER = (
     "---\ndescription: context-guard delegation, context and handoff policy\nalwaysApply: true\n---\n\n"
 )
@@ -84,10 +86,10 @@ def describe_tier(profile: dict[str, str]) -> str:
 
 
 def render_agent(agent: render.Agent, profile: dict[str, str]) -> render.RenderedFile:
-    """Render a role as a Cursor agent file.
+    """Render a role as a Grok Build agent file.
 
-    Cursor can only restrict a role by `readonly`, which also removes the shell. The model is
-    the tier's plain `call` slug: Cursor reads no option list there and silently falls back to
+    Grok Build can only restrict a role by `readonly`, which also removes the shell. The model is
+    the tier's plain `call` slug: Grok Build reads no option list there and silently falls back to
     the parent's model for an unknown id. It has no per-agent context size, so variants differ
     only in name.
 
@@ -112,7 +114,7 @@ def render_agent(agent: render.Agent, profile: dict[str, str]) -> render.Rendere
 
 
 def enforced_limits(capabilities: dict[str, bool]) -> frozenset[str]:
-    """Name the capability limits Cursor enforces for a role.
+    """Name the capability limits Grok Build enforces for a role.
 
     `readonly` blocks edits and the shell; everything else a shell role could do anyway.
 
@@ -126,7 +128,7 @@ def enforced_limits(capabilities: dict[str, bool]) -> frozenset[str]:
 
 
 def wrap_policy(text: str) -> str:
-    """Wrap the rendered policy as an always-applied Cursor rule.
+    """Wrap the rendered policy as an always-applied Grok Build rule.
 
     Args:
         text: Rendered policy markdown.
@@ -138,17 +140,17 @@ def wrap_policy(text: str) -> str:
 
 
 def runtime_mapping(config: dict) -> render.RuntimeMapping:
-    """Describe Cursor's rendering of the shared content.
+    """Describe Grok Build's rendering of the shared content.
 
     Args:
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
 
     Returns:
         The runtime mapping the renderer uses for agents, skills and the policy rule.
     """
     return render.RuntimeMapping(
         runtime=RUNTIME,
-        runtime_name="Cursor",
+        runtime_name="Grok Build",
         handoff_dir=config["paths"]["handoff_dir"],
         tiers=config["tiers"],
         override_syntax=OVERRIDE_SYNTAX,
@@ -249,7 +251,7 @@ def grant_root(home: Path, config: dict) -> tuple[str, str | None]:
 
     Args:
         home: The user home that `~` in the configured path stands for.
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
 
     Returns:
         The canonical directory, and the refusal reason or None when it may be granted.
@@ -268,9 +270,9 @@ def access_grants(profile: Path, home: Path, config: dict) -> list[Grant]:
     """Declare the sandbox.json entry that lets the sandboxed shell write the handoff directory.
 
     Args:
-        profile: The Cursor directory holding sandbox.json, from `profile_dir`.
+        profile: The Grok Build directory holding sandbox.json, from `profile_dir`.
         home: The user home that `~` in the configured path stands for.
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
 
     Returns:
         The grant, or none when handoff access is disabled or the directory is refused (an earlier
@@ -289,9 +291,9 @@ def refused_access(profile: Path, home: Path, config: dict) -> list[JsonMerge]:
     file without writing it; reversing it changes nothing.
 
     Args:
-        profile: The Cursor directory holding sandbox.json, from `profile_dir`.
+        profile: The Grok Build directory holding sandbox.json, from `profile_dir`.
         home: The user home that `~` in the configured path stands for.
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
 
     Returns:
         One refusing merge, or none when access is disabled or the directory may be granted.
@@ -321,7 +323,7 @@ def access_directories(home: Path, config: dict) -> list[Path]:
 
     Args:
         home: The user home that `~` in the configured path stands for.
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
 
     Returns:
         The handoff directory, or nothing when handoff access is disabled or the directory is refused.
@@ -333,11 +335,11 @@ def access_directories(home: Path, config: dict) -> list[Path]:
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
-    """Plan the Cursor engineering entry: one always-applied rule file.
+    """Plan the Grok Build engineering entry: one always-applied rule file.
 
     Args:
         kit: Installed kit root holding the engineering foundations.
-        profile: The Cursor directory to render into, from `profile_dir`.
+        profile: The Grok Build directory to render into, from `profile_dir`.
 
     Returns:
         The install spec for the shared installer.
@@ -346,7 +348,7 @@ def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
 
 
 def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
-    """Resolve the Cursor configuration directory; Cursor has no environment override.
+    """Resolve the Grok Build configuration directory; Grok Build has no environment override.
 
     Args:
         home: The user home.
@@ -360,14 +362,14 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
 
 
 def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Path) -> InstallSpec:
-    """Plan the Cursor install: rendered files, the hooks.json merge and the sandbox.json grant.
+    """Plan the Grok Build install: rendered files, the hooks.json merge and the sandbox.json grant.
 
     Args:
         home: User home that `~` in configured paths stands for.
         kit: Installed kit root.
         python: Interpreter that runs the hook script.
-        config: Loaded Cursor adapter configuration.
-        profile: The Cursor directory to render into, from `profile_dir`.
+        config: Loaded Grok Build adapter configuration.
+        profile: The Grok Build directory to render into, from `profile_dir`.
 
     Returns:
         The install spec for the shared installer.

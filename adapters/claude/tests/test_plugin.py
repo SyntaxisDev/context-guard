@@ -94,7 +94,7 @@ class LayoutTests(PluginTestCase):
         self.assertTrue((root / plugin.POLICY_FILE).read_text().startswith("# Orchestrator mode"))
         shipped = [p.relative_to(root).parts for p in root.rglob("*")]
         self.assertFalse([parts for parts in shipped if {"tests", "__pycache__", ".venv"} & set(parts)])
-        self.assertFalse((root / "adapters" / "cursor").exists())
+        self.assertFalse((root / "adapters" / "grok_build").exists())
         for name in package.LICENSE_FILES:
             with self.subTest(name=name):
                 self.assertEqual((root / name).read_text(), (ROOT / name).read_text())

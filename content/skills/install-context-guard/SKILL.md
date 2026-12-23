@@ -1,6 +1,6 @@
 ---
 name: install-context-guard
-description: Install, update, check or uninstall context-guard for Cursor, Codex or Claude Code.
+description: Install, update, check or uninstall context-guard for Grok Build, Codex or Claude Code.
 ---
 
 # Install context-guard
@@ -9,10 +9,10 @@ Context-guard is installed from a checkout of its repository with one command li
 interface. Requires Python 3.14+ (resolved through `uv` when available).
 
 ```sh
-python3 <repo>/cli.py install   --runtime cursor|codex|claude|all [--home <dir>] [--component orchestration|engineering] [--dry-run]
-python3 <repo>/cli.py uninstall --runtime cursor|codex|claude|all [--home <dir>] [--dry-run]
-python3 <repo>/cli.py doctor    --runtime cursor|codex|claude|all [--home <dir>]
-python3 <repo>/cli.py status    --runtime cursor|codex|claude|all [--home <dir>]
+python3 <repo>/cli.py install   --runtime grok-build|codex|claude|all [--home <dir>] [--component orchestration|engineering] [--dry-run]
+python3 <repo>/cli.py uninstall --runtime grok-build|codex|claude|all [--home <dir>] [--dry-run]
+python3 <repo>/cli.py doctor    --runtime grok-build|codex|claude|all [--home <dir>]
+python3 <repo>/cli.py status    --runtime grok-build|codex|claude|all [--home <dir>]
 ```
 
 1. Pick the runtime from the request; use `all` only when asked. This session runs in {{runtime_name}}.

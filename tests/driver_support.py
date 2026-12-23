@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Protocol
 from unittest import mock
 
+from core.features import package_name
 from core.runner import mechanical, service
 from tests import harness
 
@@ -198,7 +199,7 @@ def load_driver(runtime: str, home: Path, project: Path, session: str) -> Driver
     Returns:
         The observed native result.
     """
-    module = importlib.import_module(f"adapters.{runtime}.tests.driver")
+    module = importlib.import_module(f"adapters.{package_name(runtime)}.tests.driver")
     return module.Driver(home, project, session)
 
 
@@ -251,10 +252,27 @@ class Operations:
         self.home, self.project, self.session = home, project, session
         self.agent = "agent-conformance"
         self.call = "call-conformance"
-        self.transcript = home / f".{self.runtime}/sessions/rollout-2026-10-18T09-00-00-{session}.jsonl"
+        self.transcript = home / f"{self.native_dir}/sessions/rollout-2026-10-18T09-00-00-{session}.jsonl"
         self.last_prompt: Outcome | None = None
         self.commands: dict[str, str] | None = None
         self.now: float | None = None
+
+    def hooks_path(self) -> str:
+        """Locate the adapter's hook entry point.
+
+        Returns:
+            The absolute path of `hooks.py` in the adapter package.
+        """
+        return str(harness.ROOT / "adapters" / package_name(self.runtime) / "hooks.py")
+
+    @property
+    def native_dir(self) -> str:
+        """Name the runtime's native home directory, the first component of its hook file.
+
+        Returns:
+            The directory name relative to the home, such as `.cursor`.
+        """
+        return Path(self.native_file).parts[0]
 
     def payload(self, action: str, **overrides: object) -> dict:
         """Materialize native data in each adapter.
@@ -354,14 +372,14 @@ class Operations:
             "import runpy,sys; from unittest.mock import patch; "
             f"sys.path.insert(0,{str(harness.ROOT)!r}); "
             f"sys.argv=['hooks.py',{event!r}]; "
-            f"p=patch('adapters.{self.runtime}.subagents.clock',return_value={self.now!r}); "
+            f"p=patch('adapters.{package_name(self.runtime)}.subagents.clock',return_value={self.now!r}); "
             "p.start(); "
-            f"runpy.run_path({str(harness.ROOT / 'adapters' / self.runtime / 'hooks.py')!r},run_name='__main__')"
+            f"runpy.run_path({self.hooks_path()!r},run_name='__main__')"
         )
         return [sys.executable, "-c", script]
 
     def invocation_cwd(self) -> Path:
-        """Return the native invocation cwd, including Cursor's runtime directory.
+        """Return the native invocation cwd, including Grok Build's runtime directory.
 
         Returns:
             The observed native result.
@@ -373,7 +391,7 @@ class Operations:
         return self.project
 
     def deliver_prompt(self) -> Outcome:
-        """Advance Cursor to its declared delivery opportunity; preserve direct output.
+        """Advance Grok Build to its declared delivery opportunity; preserve direct output.
 
         Returns:
             The observed native result.
@@ -510,7 +528,7 @@ class Operations:
         Returns:
             The observed native result.
         """
-        return sorted((self.home / f".{self.runtime}/agents").glob("*"))
+        return sorted((self.home / f"{self.native_dir}/agents").glob("*"))
 
     def installed_skills(self) -> list[Path]:
         """Find installed shared skill bodies.
@@ -518,7 +536,7 @@ class Operations:
         Returns:
             The observed native result.
         """
-        return sorted((self.home / f".{self.runtime}/skills").glob("*/SKILL.md"))
+        return sorted((self.home / f"{self.native_dir}/skills").glob("*/SKILL.md"))
 
     def access_config(self) -> dict:
         """Parse native access settings without using the production mapping.
@@ -527,7 +545,7 @@ class Operations:
             The observed native result.
         """
         if self.toml_config:
-            return tomllib.loads((self.home / f".{self.runtime}/config.toml").read_text())
+            return tomllib.loads((self.home / f"{self.native_dir}/config.toml").read_text())
         return json.loads((self.home / self.native_file).read_text())
 
     def seed_user_files(self) -> dict[Path, bytes]:
@@ -545,7 +563,7 @@ class Operations:
         target.write_text(json.dumps(data, indent=3) + "\n")
         files = {target: target.read_bytes()}
         if self.toml_config:
-            name = f".{self.runtime}/config.toml"
+            name = f"{self.native_dir}/config.toml"
             path = self.home / name
             path.write_text('model = "user-model"\n')
             files[path] = path.read_bytes()
@@ -591,7 +609,7 @@ class Operations:
             "deadline.run_within=functools.partial(deadline.run_within,seconds=0.1); "
             "sys.stdin=Mock(buffer=Mock(read=lambda *_: time.sleep(5) or b'{}')); "
             f"sys.argv=['hooks.py',{event!r}]; "
-            f"runpy.run_path({str(harness.ROOT / 'adapters' / self.runtime / 'hooks.py')!r},run_name='__main__')"
+            f"runpy.run_path({self.hooks_path()!r},run_name='__main__')"
         )
         started = time.monotonic()
         try:
@@ -655,7 +673,7 @@ class Operations:
             "import runpy,sys; from unittest.mock import patch; "
             f"sys.path.insert(0,{str(harness.ROOT)!r}); "
             f"sys.argv=['hooks.py',{event!r}]; "
-            f"m=runpy.run_path({str(harness.ROOT / 'adapters' / self.runtime / 'hooks.py')!r}); "
+            f"m=runpy.run_path({str(harness.ROOT / 'adapters' / package_name(self.runtime) / 'hooks.py')!r}); "
             "f=m['main']; f.__globals__['handle']=lambda *_: (_ for _ in ()).throw(AttributeError('boom')); f()"
         )
         run = harness.run_hook([sys.executable, "-c", script], {}, self.home, self.project)
@@ -695,7 +713,7 @@ class Operations:
             raise AssertionError(msg)
         path = staged[-1]
         staged_status = json.loads(path.read_text())["status"]
-        service.confirm_staged(raw, hooks.passing(event) if self.runtime == "cursor" else {})
+        service.confirm_staged(raw, hooks.passing(event) if self.runtime == "grok-build" else {})
         confirmed_status = json.loads(path.read_text())["status"]
         code = runner.services(self.home).work(["--worker", str(path)])
         return staged_status, confirmed_status, code, json.loads(path.read_text())
@@ -706,9 +724,9 @@ class Operations:
         Returns:
             Observed routing, model pinning, staging, execution and rejection.
         """
-        hooks = importlib.import_module(f"adapters.{self.runtime}.hooks")
-        runner = importlib.import_module(f"adapters.{self.runtime}.runner")
-        shipped = json.loads((harness.ROOT / "adapters" / self.runtime / "config.json").read_text())
+        hooks = importlib.import_module(f"adapters.{package_name(self.runtime)}.hooks")
+        runner = importlib.import_module(f"adapters.{package_name(self.runtime)}.runner")
+        shipped = json.loads((harness.ROOT / "adapters" / package_name(self.runtime) / "config.json").read_text())
         expected_model = shipped["tiers"]["cheap"].get("model") or shipped["tiers"]["cheap"]["call"]
         calls: list[list[str]] = []
         executions: list[list[str]] = []
@@ -728,7 +746,7 @@ class Operations:
                 log = scratch / "copilot-home/session-state/fake/events.jsonl"
                 log.parent.mkdir(parents=True)
                 log.write_text('{"type":"session.start","data":{}}\n')
-            stdout = json.dumps({"result": text}) if self.runtime in {"claude", "cursor"} else text
+            stdout = json.dumps({"result": text}) if self.runtime in {"claude", "grok-build"} else text
             if self.runtime == "codex":
                 stdout = '{"item":{"type":"agent_message"}}'
             return subprocess.CompletedProcess(argv, 0, stdout=stdout, stderr="")

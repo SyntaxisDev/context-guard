@@ -8,8 +8,8 @@ from functools import partial
 from pathlib import Path
 from unittest import mock
 
-from adapters.cursor import hooks, hooks_install, mapping
-from adapters.cursor.tests.driver import Driver
+from adapters.grok_build import hooks, hooks_install, mapping
+from adapters.grok_build.tests.driver import Driver
 from core import config as config_mod, install, installation
 from core.install_spec import Grant
 
@@ -29,7 +29,7 @@ class SandboxGrantCase(unittest.TestCase):
         self.profile = self.home / ".cursor"
         self.key = installation.entry_key(
             installation.TARGETS,
-            {"runtime": "cursor", "profile": str(self.profile), "component": installation.ORCHESTRATION},
+            {"runtime": "grok-build", "profile": str(self.profile), "component": installation.ORCHESTRATION},
         )
 
     def spec(self) -> install.InstallSpec:
@@ -388,7 +388,7 @@ class ConformanceDriverTests(unittest.TestCase):
         self.assertEqual(self.driver.sandbox_grants(), set())
         self.assertIn("handoff_access.enabled is false", out.getvalue())
         self.assertIn("config set handoff_access.enabled true", out.getvalue())
-        self.assertIn('"runtimes": {"cursor"', out.getvalue())
+        self.assertIn('"runtimes": {"grok-build"', out.getvalue())
 
 
 if __name__ == "__main__":

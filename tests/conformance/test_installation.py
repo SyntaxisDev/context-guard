@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from core.features import package_name
 from tests import harness
 
 ENGINEERING = "engineering"
@@ -28,7 +29,9 @@ class InstallationContracts:
     def test_roles_models(self) -> None:
         self.assertEqual(self.driver.install().returncode, 0)
         roles = json.loads((harness.ROOT / "content/roles/roles.json").read_text())["roles"]
-        tiers = json.loads((harness.ROOT / "adapters" / self.adapter.name / "config.json").read_text())["tiers"]
+        tiers = json.loads((harness.ROOT / "adapters" / package_name(self.adapter.name) / "config.json").read_text())[
+            "tiers"
+        ]
         expected = {
             name: tiers[role["default_tier"]].get("model", tiers[role["default_tier"]].get("call"))
             for name, role in roles.items()

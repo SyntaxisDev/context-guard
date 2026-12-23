@@ -32,6 +32,7 @@ from pathlib import Path
 
 from core import installation
 from core.config import kit_root
+from core.features import package_name
 from core.install_spec import Grant, InstallSpec, JsonMerge, TextEdit
 from core.state import directory_lock
 
@@ -1462,7 +1463,7 @@ def hook_problems(spec: InstallSpec, kit: Path, python: Path) -> list[str]:
     Returns:
         One message per file that runs the hook from elsewhere or with another interpreter.
     """
-    marker = f"adapters/{spec.runtime}/hooks.py"
+    marker = f"adapters/{package_name(spec.runtime)}/hooks.py"
     problems = []
     for path in dict.fromkeys([m.path for m in spec.json_merges] + [e.path for e in spec.text_edits]):
         try:

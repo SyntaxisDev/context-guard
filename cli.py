@@ -27,6 +27,7 @@ from typing import TextIO
 
 from adapters.registry import discover
 from core import build_info, config, events, install, installation, kit, package, releases, settings
+from core.features import package_name
 from core.install_spec import InstallSpec
 from core.state import directory_lock, file_lock, read_json, write_json
 
@@ -67,7 +68,7 @@ def import_plugin(runtime: str) -> ModuleType:
     Returns:
         The `adapters.<runtime>.plugin` module.
     """
-    return importlib.import_module(f"adapters.{runtime}.plugin")
+    return importlib.import_module(f"adapters.{package_name(runtime)}.plugin")
 
 
 @dataclass(frozen=True)
@@ -170,7 +171,7 @@ def runtime_mapping(ctx: Context, runtime: str) -> ModuleType:
     try:
         return ctx.load_mapping(runtime)
     except ImportError as exc:
-        msg = f"adapters/{runtime}/mapping.py is unavailable: {exc}"
+        msg = f"adapters/{package_name(runtime)}/mapping.py is unavailable: {exc}"
         raise CliError(msg) from exc
 
 
@@ -191,7 +192,7 @@ def selected_profile(ctx: Context, runtime: str) -> Path:
     try:
         resolve = mapping.profile_dir
     except AttributeError as exc:
-        msg = f"adapters/{runtime}/mapping.py is unavailable: {exc}"
+        msg = f"adapters/{package_name(runtime)}/mapping.py is unavailable: {exc}"
         raise CliError(msg) from exc
     try:
         return Path(resolve(ctx.home))
@@ -210,7 +211,7 @@ def runtime_sources(ctx: Context, runtime: str) -> config.ConfigSources:
     Returns:
         The defaults, the adapter config when the source has one, and the user config.
     """
-    adapter = ctx.source / "adapters" / runtime / "config.json"
+    adapter = ctx.source / "adapters" / package_name(runtime) / "config.json"
     return config.sources_for(runtime, ctx.home, adapter if adapter.is_file() else None)
 
 
@@ -249,7 +250,7 @@ def runtime_spec(ctx: Context, runtime: str, profile: Path, component: str) -> I
     try:
         build = mapping.engineering_spec if component == installation.ENGINEERING else mapping.install_spec
     except AttributeError as exc:
-        msg = f"adapters/{runtime}/mapping.py is unavailable: {exc}"
+        msg = f"adapters/{package_name(runtime)}/mapping.py is unavailable: {exc}"
         raise CliError(msg) from exc
     try:
         if component == installation.ENGINEERING:
@@ -260,7 +261,7 @@ def runtime_spec(ctx: Context, runtime: str, profile: Path, component: str) -> I
         msg = f"{runtime}: cannot render the install: {exc}"
         raise CliError(msg) from exc
     if spec.runtime != runtime:
-        msg = f"adapters/{runtime}/mapping.py returned a spec for {spec.runtime!r}"
+        msg = f"adapters/{package_name(runtime)}/mapping.py returned a spec for {spec.runtime!r}"
         raise CliError(msg)
     return spec
 
@@ -772,7 +773,9 @@ def settings_schema(ctx: Context, runtimes: tuple[str, ...] = RUNTIMES) -> dict:
     Returns:
         Sections mapped to their known keys and default values.
     """
-    return settings.build_schema(ctx.source / "adapters" / runtime / "config.json" for runtime in runtimes)
+    return settings.build_schema(
+        ctx.source / "adapters" / package_name(runtime) / "config.json" for runtime in runtimes
+    )
 
 
 def package_overrides(ctx: Context, assignments: list[str]) -> dict:
@@ -841,7 +844,7 @@ def runtime_settings(ctx: Context, runtime: str) -> dict[str, config.Setting]:
     Returns:
         Dotted setting name to setting, from the process environment and the home's user config.
     """
-    sources = config.sources_for(runtime, ctx.home, ctx.source / "adapters" / runtime / "config.json")
+    sources = config.sources_for(runtime, ctx.home, ctx.source / "adapters" / package_name(runtime) / "config.json")
     if config.read_user_file(sources.user)[1]:
         print(f"context-guard: warning: {sources.user} is not a readable JSON object; ignored", file=sys.stderr)
     return config.effective_settings(sources)
@@ -991,7 +994,7 @@ def package_config(ctx: Context, runtime: str, overrides: dict) -> dict:
     """
     merged = config.deep_merge(
         read_json(ctx.source / "content" / "defaults.json"),
-        read_json(ctx.source / "adapters" / runtime / "config.json"),
+        read_json(ctx.source / "adapters" / package_name(runtime) / "config.json"),
     )
     return config.deep_merge(merged, overrides)
 
@@ -1024,7 +1027,7 @@ def package_runtime(
         module = ctx.load_plugin(runtime)
         build, listing_for = module.plugin_spec, module.marketplace
     except (ImportError, AttributeError) as exc:
-        msg = f"{runtime} has no plugin package (adapters/{runtime}/plugin.py): {exc}"
+        msg = f"{runtime} has no plugin package (adapters/{package_name(runtime)}/plugin.py): {exc}"
         raise CliError(msg) from exc
     try:
         spec = build(package_config(ctx, runtime, overrides))
@@ -1067,12 +1070,12 @@ def packaged_runtimes(ctx: Context, runtimes: tuple[str, ...], *, every: bool) -
     Raises:
         CliError: An explicitly selected runtime has no plugin, or no selected runtime has one.
     """
-    found = tuple(rt for rt in runtimes if (ctx.source / "adapters" / rt / "plugin.py").is_file())
+    found = tuple(rt for rt in runtimes if (ctx.source / "adapters" / package_name(rt) / "plugin.py").is_file())
     missing = [rt for rt in runtimes if rt not in found]
     if missing and not every:
-        msg = f"{missing[0]} has no plugin package (adapters/{missing[0]}/plugin.py)"
+        msg = f"{missing[0]} has no plugin package (adapters/{package_name(missing[0])}/plugin.py)"
         raise CliError(msg)
-    ctx.say(*(f"[{rt}] skipped: no plugin package (adapters/{rt}/plugin.py)" for rt in missing))
+    ctx.say(*(f"[{rt}] skipped: no plugin package (adapters/{package_name(rt)}/plugin.py)" for rt in missing))
     if not found:
         msg = "no selected runtime has a plugin package"
         raise CliError(msg)

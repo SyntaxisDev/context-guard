@@ -1,9 +1,9 @@
-"""Track Cursor Task subagents so a parent learns about a subagent that is lost, orphaned or silent.
+"""Track Grok Build Task subagents so a parent learns about a subagent that is lost, orphaned or silent.
 
 Each spawn is recorded under the parent's Task `tool_use_id`. A foreground spawn stays open
 until the parent's Task result arrives; a parent stop turns every foreground spawn still open
 into an unreturned note. A background spawn, or a foreground one whose parent moved on without
-its result (orphaned, e.g. after Cursor retried a dropped parent request), is detached: it runs
+its result (orphaned, e.g. after Grok Build retried a dropped parent request), is detached: it runs
 until the subagent's own stop hook completes or its transcript ends with a `turn_ended` record.
 Background subagents may finish without a stop hook, and Task payloads may report no transcript
 path, so the transcript directory is also taken from the parent's later hooks.
@@ -15,7 +15,7 @@ import json
 import time
 from pathlib import Path
 
-from adapters.cursor.mapping import RUNTIME
+from adapters.grok_build.mapping import RUNTIME
 from core import compose, events, policy, state as state_mod, subagent_notes
 from core.config import valid_text
 from core.observation import STOP, TOOL, Observation
@@ -40,10 +40,10 @@ def clock() -> float:
 
 
 def state_path(directory: Path, key: str) -> Path:
-    """Name the state file of a Cursor session or spawn record.
+    """Name the state file of a Grok Build session or spawn record.
 
     Args:
-        directory: Cursor state directory.
+        directory: Grok Build state directory.
         key: A conversation id, or SPAWN_RECORD followed by the parent's Task `tool_use_id`.
 
     Returns:
@@ -68,7 +68,7 @@ def read_record(directory: Path, call: str) -> dict:
     """Read a spawn record without locking it.
 
     Args:
-        directory: Cursor state directory.
+        directory: Grok Build state directory.
         call: The parent's Task `tool_use_id`.
 
     Returns:
@@ -95,7 +95,7 @@ def spawned_role(directory: Path, call: str | None) -> str | None:
     """Look up the role a subagent was spawned as.
 
     Args:
-        directory: Cursor state directory.
+        directory: Grok Build state directory.
         call: The parent's Task `tool_use_id`, or None for the main chat.
 
     Returns:
@@ -145,7 +145,7 @@ def remember_spawn(directory: Path, payload: dict[str, object], role: str | None
     a subagent are not tracked as open.
 
     Args:
-        directory: Cursor state directory.
+        directory: Grok Build state directory.
         payload: The validated preToolUse payload of the Task call.
         role: The spawned role, if named.
     """
@@ -168,7 +168,7 @@ def touch(directory: Path, payload: dict[str, object], now: float) -> None:
     The activity time is kept to ACTIVITY_SECONDS so most tool hooks do not write state.
 
     Args:
-        directory: Cursor state directory.
+        directory: Grok Build state directory.
         payload: The validated tool hook payload of a subagent.
         now: Current time in epoch seconds.
     """
@@ -189,7 +189,7 @@ def move_spawns(
     """Take spawns out of a parent's open and detached lists, optionally detach them, and queue notes.
 
     Args:
-        directory: Cursor state directory.
+        directory: Grok Build state directory.
         parent: The parent's conversation id.
         calls: The parent's Task `tool_use_id`s to move.
         detach: Whether the spawns join the detached list rather than leave tracking.
@@ -229,7 +229,7 @@ def mark_returned(directory: Path, payload: dict[str, object]) -> None:
     returned, so changed telemetry raises no note.
 
     Args:
-        directory: Cursor state directory.
+        directory: Grok Build state directory.
         payload: The validated postToolUse payload of the parent's Task call.
     """
     call, parent = payload.get("tool_use_id"), payload.get("conversation_id")
@@ -370,8 +370,8 @@ def close_spawns(config: dict, directory: Path, payload: dict[str, object]) -> N
     skipped. Detached spawns stay tracked.
 
     Args:
-        config: Loaded Cursor adapter configuration.
-        directory: Cursor state directory.
+        config: Loaded Grok Build adapter configuration.
+        directory: Grok Build state directory.
         payload: The validated stop payload.
     """
     parent = payload.get("conversation_id")
@@ -394,7 +394,7 @@ def finish_spawn(directory: Path, payload: dict[str, object]) -> None:
     recorded by the subagent's earlier tool hooks.
 
     Args:
-        directory: Cursor state directory.
+        directory: Grok Build state directory.
         payload: The validated stop payload.
     """
     conversation = payload.get("conversation_id")
@@ -416,8 +416,8 @@ def detect_orphans(config: dict, directory: Path, payload: dict[str, object], no
     counts as none.
 
     Args:
-        config: Loaded Cursor adapter configuration.
-        directory: Cursor state directory.
+        config: Loaded Grok Build adapter configuration.
+        directory: Grok Build state directory.
         payload: The validated postToolUse payload of a parent's non-Task tool.
         now: Current time in epoch seconds.
     """
@@ -449,7 +449,7 @@ def silence_scan(
     idle past the threshold. A spawn with no activity yet is measured from its spawn time.
 
     Args:
-        directory: Cursor state directory.
+        directory: Grok Build state directory.
         adapter: The adapter section of the parent's state.
         payload: The validated hook payload of the parent, which may name the transcript directory.
         threshold: Seconds of silence that raise a note.
@@ -479,8 +479,8 @@ def check_silence(config: dict, directory: Path, payload: dict[str, object], now
     Each note is logged as `subagent_silent` with the minutes of silence.
 
     Args:
-        config: Loaded Cursor adapter configuration.
-        directory: Cursor state directory.
+        config: Loaded Grok Build adapter configuration.
+        directory: Grok Build state directory.
         payload: The validated postToolUse or sessionStart payload of a parent.
         now: Current time in epoch seconds.
     """
@@ -510,9 +510,9 @@ def track(config: dict, directory: Path, native: str, payload: dict[str, object]
     """Update spawn bookkeeping for one hook call, whatever the hook answers.
 
     Args:
-        config: Loaded Cursor adapter configuration.
-        directory: Cursor state directory.
-        native: Cursor hook event name.
+        config: Loaded Grok Build adapter configuration.
+        directory: Grok Build state directory.
+        native: Grok Build hook event name.
         payload: The validated hook payload.
     """
     now = clock()

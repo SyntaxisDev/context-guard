@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from adapters.cursor import hooks, mapping, subagents
+from adapters.grok_build import hooks, mapping, subagents
 from core import compose, deadline, policy, state
 from core.runner import service
 from tests import harness
@@ -20,17 +20,17 @@ RECORDED = {
 }
 
 
-class CursorHookCase(harness.RuntimeHookCase):
-    """A Cursor home with its chat state database and helpers that record usage and run hooks on recorded payloads."""
+class GrokBuildHookCase(harness.RuntimeHookCase):
+    """A Grok Build home with its chat state database and helpers that record usage and run recorded-payload hooks."""
 
-    runtime = "cursor"
+    runtime = "grok-build"
 
     def setUp(self) -> None:
         super().setUp()
         self.config = hooks.load(self.home, {})
         self.database = hooks.state_db_path(self.config, self.home)
         if self.database is None:
-            self.skipTest("no Cursor state database location for this platform")
+            self.skipTest("no Grok Build state database location for this platform")
 
     def chat(self, conversation: str, value: str | dict | list) -> None:
         self.database.parent.mkdir(parents=True, exist_ok=True)
@@ -43,10 +43,10 @@ class CursorHookCase(harness.RuntimeHookCase):
         database.close()
 
     def tokens(self, conversation: str, used: int, limit: int = 200000) -> None:
-        harness.write_cursor_chat(self.home, conversation, used, limit)
+        harness.write_grok_build_chat(self.home, conversation, used, limit)
 
     def hook(self, native: str, **fields: object) -> dict:
-        recorded = harness.payload("cursor", RECORDED.get(native, "postToolUse-shell"), self.home, self.project)
+        recorded = harness.payload("grok-build", RECORDED.get(native, "postToolUse-shell"), self.home, self.project)
         payload = {
             **recorded,
             "conversation_id": "c1",
@@ -75,7 +75,7 @@ class CursorHookCase(harness.RuntimeHookCase):
         return records[-1]["tokens"], records[-1]["window"]
 
 
-class SessionTests(CursorHookCase):
+class SessionTests(GrokBuildHookCase):
     """sessionStart marks the hooks as active and lists open handoffs, without policy text."""
 
     def test_session_start_lists_handoffs_after_the_marker_without_policy_text(self) -> None:
@@ -92,7 +92,7 @@ class SessionTests(CursorHookCase):
         self.assertEqual(self.hook("sessionStart"), {"additional_context": mapping.SESSION_MARKER})
 
 
-class PromptTests(CursorHookCase):
+class PromptTests(GrokBuildHookCase):
     """Prompt notes and blocks, and delivery of held notes on the next tool result or session."""
 
     def test_classifier_and_runner_notes_reach_model_on_next_tool(self) -> None:
@@ -306,7 +306,7 @@ class PromptTests(CursorHookCase):
         self.assertFalse(self.hook("beforeSubmitPrompt", prompt="next")["continue"])
 
 
-class TelemetryTests(CursorHookCase):
+class TelemetryTests(GrokBuildHookCase):
     """Missing or changed chat telemetry and invalid payloads pass; the window falls back without a chat limit."""
 
     def test_missing_or_changed_telemetry_passes(self) -> None:
@@ -358,11 +358,11 @@ class TelemetryTests(CursorHookCase):
         self.assertEqual(self.logged(), [])
 
 
-class CliTelemetryTests(CursorHookCase):
-    """The Cursor CLI chat store as a telemetry source behind the IDE record."""
+class CliTelemetryTests(GrokBuildHookCase):
+    """The `cursor-agent` chat store as a telemetry source behind the desktop app record."""
 
     def test_recorded_cli_store_gives_tokens_and_window(self) -> None:
-        recorded = harness.read_fixture("cursor", "cli-store")["record"]
+        recorded = harness.read_fixture("grok-build", "cli-store")["record"]
         harness.write_cli_chat(self.home, "c1")
         self.assertEqual(self.prompted(), (recorded["tokens"], recorded["window"]))
 
@@ -400,7 +400,7 @@ class CliTelemetryTests(CursorHookCase):
         self.assertEqual(self.prompted("../c-not-a-database"), (None, None))
 
 
-class LeafTests(CursorHookCase):
+class LeafTests(GrokBuildHookCase):
     """Subagents get one budget message for the role recorded at spawn and no tier notes."""
 
     def test_subagent_gets_one_budget_message_and_no_tier_notes(self) -> None:
@@ -435,7 +435,7 @@ class LeafTests(CursorHookCase):
         self.assertEqual(self.logged(), [])
 
 
-class StopTests(CursorHookCase):
+class StopTests(GrokBuildHookCase):
     """stop asks for a handoff refresh only on the first completed stop."""
 
     def test_refresh_follow_up_only_on_completed_first_stop(self) -> None:
@@ -455,15 +455,15 @@ class StopTests(CursorHookCase):
         self.assertNotIn("handoff_requested", self.names())
 
 
-class SubagentTrackingTests(CursorHookCase):
+class SubagentTrackingTests(GrokBuildHookCase):
     """Spawned subagents whose result is lost, orphaned or silent leave one note per occurrence for the parent."""
 
-    parent = harness.read_fixture("cursor", "preToolUse-task")["payload"]["conversation_id"]
-    call = harness.read_fixture("cursor", "preToolUse-task")["payload"]["tool_use_id"]
-    agent = harness.read_fixture("cursor", "postToolUse-subagent-read")["payload"]["conversation_id"]
+    parent = harness.read_fixture("grok-build", "preToolUse-task")["payload"]["conversation_id"]
+    call = harness.read_fixture("grok-build", "preToolUse-task")["payload"]["tool_use_id"]
+    agent = harness.read_fixture("grok-build", "postToolUse-subagent-read")["payload"]["conversation_id"]
 
     def recorded(self, name: str, **fields: object) -> dict:
-        payload = harness.payload("cursor", name, self.home, self.project, **fields)
+        payload = harness.payload("grok-build", name, self.home, self.project, **fields)
         return hooks.run(payload["hook_event_name"], payload, self.home, {})
 
     def task_result(self, *, background: bool = False) -> dict:
@@ -561,7 +561,7 @@ class SubagentTrackingTests(CursorHookCase):
 
     def test_queued_notes_left_out_by_the_budget_arrive_with_later_tool_results(self) -> None:
         notes = [f"Subagent note {index}: {'x' * 600}" for index in range(6)]
-        with state.session_state(self.state_dir, "cursor", self.parent, commit=True) as parent:
+        with state.session_state(self.state_dir, "grok-build", self.parent, commit=True) as parent:
             parent.setdefault("adapter", {})[subagents.NOTES] = notes
         delivered: list[str] = []
         for _ in notes:
@@ -666,7 +666,7 @@ class SubagentTrackingTests(CursorHookCase):
         self.assertEqual(self.unreturned(), [])
 
 
-class ToolEventTests(CursorHookCase):
+class ToolEventTests(GrokBuildHookCase):
     """Task spawns and handoff reads and writes are logged from tool events."""
 
     def spawns(self) -> list[dict]:
@@ -749,8 +749,8 @@ class ToolEventTests(CursorHookCase):
         )
 
 
-class EntryPointTests(harness.HookBoundaryChecks, CursorHookCase):
-    """The Cursor hook process entry passes on missing arguments, errors, overruns and bad user tiers."""
+class EntryPointTests(harness.HookBoundaryChecks, GrokBuildHookCase):
+    """The Grok Build hook process entry passes on missing arguments, errors, overruns and bad user tiers."""
 
     hook_module, hook_event, pass_response = hooks, "beforeSubmitPrompt", {"continue": True}
 

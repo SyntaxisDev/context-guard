@@ -28,13 +28,13 @@ def lifecycle(native: str, payload: dict, config: dict, home: Path) -> bool:
     generation = payload.get("generation_id")
     if not session or not generation:
         return native == "preCompact"
-    directory = config_mod.state_dir(config, home, "cursor")
+    directory = config_mod.state_dir(config, home, "grok-build")
     if native == "stop":
-        path = directory / f"{state_mod.session_key('cursor', session)}.json"
+        path = directory / f"{state_mod.session_key('grok-build', session)}.json"
         existing = state_mod.read_json(path).get("adapter", {}).get(RECOVERY, {})
         if existing.get("pending") != generation:
             return False
-    with state_mod.session_state(directory, "cursor", session, commit=True) as state:
+    with state_mod.session_state(directory, "grok-build", session, commit=True) as state:
         adapter = state.setdefault("adapter", {})
         recovery = adapter.setdefault(RECOVERY, {})
         seen = recovery.setdefault("seen", [])
@@ -57,7 +57,7 @@ def contribution(obs: Observation, state: dict, config: dict, home: Path) -> pol
 
     The caller decides that the response can carry model context. The recovery header is
     mandatory; the open handoff listing and pending reports follow as groups, except on a session
-    start, whose own context already carries them. Cursor's policy lives in its rule file, so none
+    start, whose own context already carries them. Grok Build's policy lives in its rule file, so none
     is injected. Consumption (and the rearm of warning tiers) happens in `mark`, only when the
     response delivers.
 

@@ -10,8 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from adapters.cursor import access, hooks, mapping, plugin
-from adapters.cursor.tests.driver import Driver
+from adapters.grok_build import access, hooks, mapping, plugin
+from adapters.grok_build.tests.driver import Driver
 from core import install, installation, package
 from tests import harness
 from tests.conformance.test_installation import InstallationContracts
@@ -170,7 +170,7 @@ class AccessTests(unittest.TestCase):
     def test_packaged_launcher_executes_public_helper(self) -> None:
         output = self.home / "package"
         spec = plugin.plugin_spec(hooks.load(self.home, {}))
-        package.write(output, spec, package.plan(harness.ROOT, "cursor", spec))
+        package.write(output, spec, package.plan(harness.ROOT, "grok-build", spec))
         output = package.plugin_dir(output, spec)
         env = harness.hook_env(self.home)
         env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
@@ -178,7 +178,7 @@ class AccessTests(unittest.TestCase):
             [
                 "sh",
                 str(output / package.LAUNCHER),
-                "adapters/cursor/access.py",
+                "adapters/grok_build/access.py",
                 "install",
                 "--home",
                 str(self.home),
@@ -230,16 +230,16 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.path.read_text(), original)
         self.assertIn("handoff_access.enabled is false", text)
         self.assertIn("config set handoff_access.enabled true", text)
-        self.assertIn('"runtimes": {"cursor"', text)
+        self.assertIn('"runtimes": {"grok-build"', text)
         self.assertIn("CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED", text)
         self.assertIn(str(self.home / ".context-guard/config.json"), text)
         self.assertEqual(self.run_helper("uninstall"), 0)
         self.assertEqual(self.path.read_text(), original)
 
-    def test_cursor_override_disables_the_helper_even_when_the_shared_setting_is_true(self) -> None:
+    def test_grok_build_override_disables_the_helper_even_when_the_shared_setting_is_true(self) -> None:
         (self.home / ".context-guard").mkdir(exist_ok=True)
         (self.home / ".context-guard/config.json").write_text(
-            '{"handoff_access": {"enabled": true}, "runtimes": {"cursor": {"handoff_access": {"enabled": false}}}}'
+            '{"handoff_access": {"enabled": true}, "runtimes": {"grok-build": {"handoff_access": {"enabled": false}}}}'
         )
         original = '{"permissions": {"allow": ["Read(*)"]}}'
         self.path.write_text(original)
@@ -305,7 +305,7 @@ class AccessTests(unittest.TestCase):
             json.dumps(
                 {
                     "paths": {"handoff_dir": "~/missing"},
-                    "runtimes": {"cursor": {"paths": {"handoff_dir": "~/store-alias"}}},
+                    "runtimes": {"grok-build": {"paths": {"handoff_dir": "~/store-alias"}}},
                 }
             )
         )

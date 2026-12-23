@@ -9,6 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from core import package
+from core.features import package_name
 from scripts import build_release, marketplace_layout, publish_check
 from tests.test_build_release import attest, package_runtime
 
@@ -77,7 +78,7 @@ class MarketplaceLayoutTests(unittest.TestCase):
         self.assertEqual(sorted(marketplace_layout.LISTINGS), runtimes)
         self.assertEqual(sorted(marketplace_layout.MANIFESTS), runtimes)
         for runtime in runtimes:
-            adapter = importlib.import_module(f"adapters.{runtime}.plugin")
+            adapter = importlib.import_module(f"adapters.{package_name(runtime)}.plugin")
             with self.subTest(runtime=runtime):
                 self.assertEqual(marketplace_layout.LISTINGS[runtime], adapter.MARKETPLACE_FILE)
                 self.assertEqual(marketplace_layout.MANIFESTS[runtime], adapter.MANIFEST_FILE)
@@ -92,7 +93,7 @@ class MarketplaceLayoutTests(unittest.TestCase):
                 ("context-guard-genie", "./plugins/genie/context-guard-genie"),
             ],
         )
-        for runtime in ("claude", "copilot", "cursor"):
+        for runtime in ("claude", "copilot", "grok-build"):
             listing = json.loads((self.tree / marketplace_layout.LISTINGS[runtime]).read_text())
             self.assertEqual(
                 [marketplace_layout.entry_source(entry) for entry in listing["plugins"]],
@@ -130,7 +131,7 @@ class MarketplaceLayoutTests(unittest.TestCase):
 
         def build_info(**fields: object) -> Callable[[Path], None]:
             def apply(tree: Path) -> None:
-                path = tree / package.PLUGINS_DIR / "cursor" / "context-guard" / package.BUILD_INFO
+                path = tree / package.PLUGINS_DIR / "grok-build" / "context-guard" / package.BUILD_INFO
                 edit_json(path, lambda d: d.update(fields))
 
             return apply
@@ -144,7 +145,7 @@ class MarketplaceLayoutTests(unittest.TestCase):
                 "must be",
             ),
             (retarget("claude", "../outside"), "must be"),
-            (retarget("cursor", "./plugins/claude/context-guard"), "must be"),
+            (retarget("grok-build", "./plugins/claude/context-guard"), "must be"),
             (retarget("copilot", "/abs/plugins/copilot/context-guard"), "must be"),
             (other_package, "expected exactly one"),
             (unknown_runtime, "unknown runtime"),
@@ -152,9 +153,11 @@ class MarketplaceLayoutTests(unittest.TestCase):
             (change_agents(lambda d: d["plugins"][1].update(name="other")), "the genie entry must be"),
             (change_agents(lambda d: d["plugins"].pop()), "lists 1 plugins"),
             (genie_named_like_codex, "are not distinct"),
-            (lambda t: (t / marketplace_layout.LISTINGS["cursor"]).unlink(), "cannot read"),
+            (lambda t: (t / marketplace_layout.LISTINGS["grok-build"]).unlink(), "cannot read"),
             (
-                lambda t: edit_json(t / marketplace_layout.LISTINGS["cursor"], lambda d: d.update(name="elsewhere")),
+                lambda t: edit_json(
+                    t / marketplace_layout.LISTINGS["grok-build"], lambda d: d.update(name="elsewhere")
+                ),
                 "different marketplaces",
             ),
             (lambda t: shutil.rmtree(t / package.PLUGINS_DIR / "genie"), "no package for genie"),

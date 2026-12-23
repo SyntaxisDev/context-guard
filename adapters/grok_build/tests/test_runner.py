@@ -1,4 +1,4 @@
-"""Cursor runner provider: cursor-agent argv, answer parsing and prompt-path wiring behind the flags."""
+"""Grok Build runner provider: cursor-agent argv, answer parsing and prompt-path wiring behind the flags."""
 
 import json
 import tempfile
@@ -6,15 +6,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from adapters.cursor import hooks, runner
-from adapters.cursor.tests.test_hooks import CursorHookCase
+from adapters.grok_build import hooks, runner
+from adapters.grok_build.tests.test_hooks import GrokBuildHookCase
 from core.runner import service
 
 ENABLED = {"CONTEXT_GUARD_RUNNER_ENABLED": "true"}
 
 
 class ProviderTests(unittest.TestCase):
-    """The Cursor runner provider's command line, answer parsing and services."""
+    """The Grok Build runner provider's command line, answer parsing and services."""
 
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -22,7 +22,7 @@ class ProviderTests(unittest.TestCase):
         self.home = Path(temporary.name)
         self.config = hooks.load(self.home, {})
 
-    def test_argv_runs_cursor_agent_in_ask_mode(self) -> None:
+    def test_argv_runs_grok_build_agent_in_ask_mode(self) -> None:
         model = self.config["tiers"]["cheap"]["call"]
         call = runner.command("/bin/cursor-agent", model, "classify this", self.home, None)
         self.assertEqual(
@@ -59,8 +59,8 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(services.provider.executable, "cursor-agent")
 
 
-class WiringTests(CursorHookCase):
-    """An enabled runner can take a prompt through the Cursor prompt hook."""
+class WiringTests(GrokBuildHookCase):
+    """An enabled runner can take a prompt through the Grok Build prompt hook."""
 
     def test_enabled_runner_routing_blocks_the_prompt(self) -> None:
         self.tokens("c1", 120_000)

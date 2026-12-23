@@ -1,4 +1,4 @@
-"""Independent project CLI permission operations for the Cursor conformance driver."""
+"""Independent project CLI permission operations for the Grok Build conformance driver."""
 
 import json
 import subprocess
@@ -9,7 +9,7 @@ from tests import harness
 
 
 class AccessOperations:
-    """Compose public access setup and native grant inspection into a Cursor driver."""
+    """Compose public access setup and native grant inspection into a Grok Build driver."""
 
     home: Path
     project: Path
@@ -24,7 +24,7 @@ class AccessOperations:
         result = subprocess.run(  # noqa: S603
             [
                 sys.executable,
-                str(harness.ROOT / "adapters/cursor/access.py"),
+                str(harness.ROOT / "adapters/grok_build/access.py"),
                 "install",
                 "--home",
                 str(self.home),
@@ -64,7 +64,7 @@ class AccessOperations:
         return set(data.get("additionalReadwritePaths", []))
 
     def access_grants(self) -> set[str]:
-        """Report the directories reachable by both Cursor mechanisms.
+        """Report the directories reachable by both Grok Build mechanisms.
 
         The CLI Write tool honours the project `cli.json` grant and the sandboxed shell honours
         the `sandbox.json` grant; a directory counts only when both admit it.

@@ -1,7 +1,7 @@
 """The installed kit end to end, from `cli.py install --runtime all --home <tmp>` to uninstall.
 
 Install uses real interpreter discovery, then the exact command strings written to hooks.json /
-settings.json run as the runtime would run them, fed recorded payloads, with telemetry (Cursor
+settings.json run as the runtime would run them, fed recorded payloads, with telemetry (Grok Build
 state.vscdb, Codex rollouts, Claude transcripts) under the temporary home.
 """
 
@@ -22,7 +22,7 @@ CLI = harness.ROOT / "cli.py"
 CODEX_WINDOW = 258_400
 COMPONENTS = (installation.ORCHESTRATION, installation.ENGINEERING)
 ROOT_PROMPTS = {
-    "cursor": "beforeSubmitPrompt-root",
+    "grok-build": "beforeSubmitPrompt-root",
     "codex": "UserPromptSubmit-root",
     "genie": "UserPromptSubmit-root",
     "claude": "UserPromptSubmit-root",
@@ -164,7 +164,7 @@ class HomeResolutionTests(unittest.TestCase):
     def prompt(self, runtime: str, session: str, env: dict) -> dict:
         ids = (
             {"conversation_id": session}
-            if runtime == "cursor"
+            if runtime == "grok-build"
             else {"sessionId": session}
             if runtime == "copilot"
             else {}
@@ -201,7 +201,7 @@ class HomeResolutionTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         override = Path(temporary.name) / "override"
-        passing = {runtime: {"continue": True} if runtime == "cursor" else {} for runtime in harness.RUNTIMES}
+        passing = {runtime: {"continue": True} if runtime == "grok-build" else {} for runtime in harness.RUNTIMES}
         for runtime in harness.RUNTIMES:
             with self.subTest(runtime=runtime):
                 session = str(uuid.uuid4())
@@ -226,7 +226,7 @@ class InstallTests(unittest.TestCase):
         ).stdout.strip()
         self.assertEqual(version, "True")
         expected = {
-            "cursor": {"sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "stop", "preCompact"},
+            "grok-build": {"sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "stop", "preCompact"},
             "codex": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"},
             "genie": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"},
             "copilot": {
@@ -253,9 +253,9 @@ class InstallTests(unittest.TestCase):
                 self.assertTrue(all(command.startswith(str(python)) for command in Kit.commands[runtime].values()))
 
     def test_user_hooks_and_settings_survive_install(self) -> None:
-        cursor = json.loads((Kit.home / ".cursor/hooks.json").read_text())["hooks"]
-        self.assertEqual(cursor["afterFileEdit"], [{"command": "./format.sh"}])
-        self.assertIn({"command": "say done"}, cursor["stop"])
+        registered = json.loads((Kit.home / ".cursor/hooks.json").read_text())["hooks"]
+        self.assertEqual(registered["afterFileEdit"], [{"command": "./format.sh"}])
+        self.assertIn({"command": "say done"}, registered["stop"])
         claude = json.loads((Kit.home / ".claude/settings.json").read_text())
         handoffs = Kit.home / ".context-guard" / "handoffs"
         foundations = Kit.home / ".context-guard" / "kit" / "content" / "engineering"
@@ -292,16 +292,16 @@ class InstallTests(unittest.TestCase):
         )
 
 
-class CursorInstalledTests(InstalledCase):
-    """The installed Cursor hooks walk note, refresh, block and resend."""
+class GrokBuildInstalledTests(InstalledCase):
+    """The installed Grok Build hooks walk note, refresh, block and resend."""
 
-    runtime = "cursor"
+    runtime = "grok-build"
 
     def ids(self) -> dict:
         return {"conversation_id": self.session, "session_id": self.session}
 
     def chat(self, tokens: int) -> None:
-        harness.write_cursor_chat(self.home, self.session, tokens, 200_000)
+        harness.write_grok_build_chat(self.home, self.session, tokens, 200_000)
 
     def fire(self, fixture: str, **overrides: object) -> dict:
         return super().fire(fixture, cwd=self.home / ".cursor", **overrides)
@@ -312,7 +312,7 @@ class CursorInstalledTests(InstalledCase):
         self.assertEqual(self.fire("beforeSubmitPrompt-root", prompt="Ship the parser"), {"continue": True})
         self.assertTrue(self.fire("postToolUse-shell")["additional_context"].startswith("Context check"))
         self.assertEqual(self.fire("preToolUse-task"), {})
-        call = harness.read_fixture("cursor", "preToolUse-task")["payload"]["tool_use_id"]
+        call = harness.read_fixture("grok-build", "preToolUse-task")["payload"]["tool_use_id"]
         self.assertEqual(self.fire("postToolUse-task", tool_use_id=call), {})
         self.assertTrue(self.fire("stop-completed", loop_count=0)["followup_message"].startswith("[context-guard]"))
         self.chat(190_000)
@@ -522,16 +522,16 @@ class UninstallTests(unittest.TestCase):
     def test_install_into_an_empty_home_leaves_nothing_after_uninstall(self) -> None:
         self.assert_restored(self.install_then_uninstall({}), {})
 
-    def test_cursor_sandbox_grant_is_added_then_removed_from_a_home_without_the_file(self) -> None:
+    def test_grok_build_sandbox_grant_is_added_then_removed_from_a_home_without_the_file(self) -> None:
         files = {".cursor/hooks.json": USER_FILES[".cursor/hooks.json"]}
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         home = Path(temporary.name).resolve()
         seed(home, files)
-        self.assertEqual(cli(home, "install", "--runtime", "cursor").returncode, 0)
+        self.assertEqual(cli(home, "install", "--runtime", "grok-build").returncode, 0)
         grant = json.loads((home / ".cursor/sandbox.json").read_text())
         self.assertEqual(grant, {"additionalReadwritePaths": [str(home / ".context-guard" / "handoffs")]})
-        self.assertEqual(cli(home, "uninstall", "--runtime", "cursor").returncode, 0)
+        self.assertEqual(cli(home, "uninstall", "--runtime", "grok-build").returncode, 0)
         self.assertFalse((home / ".cursor/sandbox.json").exists())
 
 

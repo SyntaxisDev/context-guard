@@ -1,28 +1,28 @@
-"""Install or remove the context-guard hooks for a Cursor plugin: `python hooks_install.py install|uninstall`.
+"""Install or remove the context-guard hooks for a Grok Build plugin: `python hooks_install.py install|uninstall`.
 
-The Cursor app runs a plugin's own hooks only while Settings > Agents > Third-Party Imports is on,
+The Grok Build app runs a plugin's own hooks only while Settings > Agents > Third-Party Imports is on,
 and that setting also imports Claude Code and Codex configuration. The plugin therefore registers
 no hooks; a plugin user who wants them runs this once through the packaged launcher. It merges the
-hook entries into `~/.cursor/hooks.json`, which Cursor reads whatever that setting says, keeping
+hook entries into `~/.cursor/hooks.json`, which Grok Build reads whatever that setting says, keeping
 every other hook, and records everything it writes so uninstall removes only that. A hooks.json
 the install created is deleted again; one it changed gets its other entries back unchanged.
 
 A marketplace install lives in a versioned cache directory that a plugin update replaces, so the
 registered commands cannot name the plugin root. Install copies the code the hook runs (the
-vendored core/, content/, adapters/cursor/, LICENSE and NOTICE of the tree this script runs from)
-plus the launcher into `~/.context-guard/cursor-hooks`, owned through the same record, and
-registers `sh "<that dir>/hooks/context-guard-hook" adapters/cursor/hooks.py <event>`. The copy
-keeps working when the plugin moves or is removed, needs no lookup of Cursor's undocumented cache
+vendored core/, content/, adapters/grok_build/, LICENSE and NOTICE of the tree this script runs from)
+plus the launcher into `~/.context-guard/grok-build-hooks`, owned through the same record, and
+registers `sh "<that dir>/hooks/context-guard-hook" adapters/grok_build/hooks.py <event>`. The copy
+keeps working when the plugin moves or is removed, needs no lookup of Grok Build's undocumented cache
 layout, and fails open through the launcher like the plugin itself. Rerunning install after a
 plugin update refreshes the copy; an unchanged copy is left as is. Install also creates the
-`~/.context-guard/state/offers/cursor-hooks` marker, so the plugin rule never offers the step again.
+`~/.context-guard/state/offers/grok-build-hooks` marker, so the plugin rule never offers the step again.
 
-Cursor runs a plugin's agents on the parent's model (it strips their `model`), but keeps the `model`
+Grok Build runs a plugin's agents on the parent's model (it strips their `model`), but keeps the `model`
 of agents under `~/.cursor/agents` and lets them win over a same-named plugin agent. Install
 therefore also writes the rendered role files there (each on its tier's model): uninstall removes
-exactly those, and an unchanged file is left as is. Role files that the `cursor` script install
+exactly those, and an unchanged file is left as is. Role files that the `grok-build` script install
 already owns stay with it (and it leaves ours), so uninstalling one never deletes the other's. The
-Cursor CLI reads no `~/.cursor/agents`, which the policy covers by passing the tier model on every
+`cursor-agent` reads no `~/.cursor/agents`, which the policy covers by passing the tier model on every
 Task.
 
 Everything this helper writes is recorded as its helper entry of the installation record
@@ -42,12 +42,12 @@ KIT = Path(__file__).resolve().parents[2]
 if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
-from adapters.cursor import hooks, mapping  # noqa: E402
+from adapters.grok_build import hooks, mapping  # noqa: E402
 from core import config as config_mod, install, installation, kit, package, render  # noqa: E402
 from core.install_spec import InstallSpec, JsonMerge  # noqa: E402
 
 HELPER = mapping.PLUGIN_HOOKS
-HOOKS_DIRNAME = "cursor-hooks"
+HOOKS_DIRNAME = "grok-build-hooks"
 COMMANDS = ("install", "uninstall")
 EXIT_OK, EXIT_ISSUES, EXIT_ERROR = 0, 1, 2
 
@@ -59,7 +59,7 @@ def hooks_dir(home: Path) -> Path:
         home: The user home.
 
     Returns:
-        `<home>/.context-guard/cursor-hooks`.
+        `<home>/.context-guard/grok-build-hooks`.
     """
     return config_mod.kit_root(home) / HOOKS_DIRNAME
 
@@ -69,7 +69,7 @@ def hook_command(launcher: Path, event: str) -> str:
 
     Args:
         launcher: The launcher inside the stable copy.
-        event: Native Cursor hook event.
+        event: Native Grok Build hook event.
 
     Returns:
         The shell-quoted command running the hook script through the launcher.
@@ -80,15 +80,15 @@ def hook_command(launcher: Path, event: str) -> str:
 def hooks_spec(home: Path, source: Path, config: dict, profile: Path) -> InstallSpec:
     """Plan the stable hook copy, the role agent files, the hooks.json merge and the sandbox grant.
 
-    Agent files use the same paths as the `cursor` script target, so the planner leaves any that
+    Agent files use the same paths as the `grok-build` script target, so the planner leaves any that
     the target owns to it. A missing LICENSE or NOTICE in `source` raises
     `core.package.PackageError` (a ValueError).
 
     Args:
         home: The user home.
         source: The plugin root or source checkout whose code is copied.
-        config: Loaded Cursor adapter configuration, whose tiers set the agents' models.
-        profile: The Cursor directory, from `mapping.profile_dir`.
+        config: Loaded Grok Build adapter configuration, whose tiers set the agents' models.
+        profile: The Grok Build directory, from `mapping.profile_dir`.
 
     Returns:
         The install spec owning the copied files, the agent files and our hooks.json entries.
@@ -127,8 +127,8 @@ def plan(command: str, home: Path, config: dict, record: dict) -> install.Plan:
 
     Args:
         command: "install" or "uninstall".
-        home: The user home that holds the Cursor directory, the stable copy and the record.
-        config: Loaded Cursor adapter configuration.
+        home: The user home that holds the Grok Build directory, the stable copy and the record.
+        config: Loaded Grok Build adapter configuration.
         record: The installation record as loaded.
 
     Returns:
@@ -147,14 +147,14 @@ def plan(command: str, home: Path, config: dict, record: dict) -> install.Plan:
 
 
 def script_target(home: Path, record: dict) -> bool:
-    """Tell whether the `cursor` orchestration script target is recorded for this home's Cursor directory.
+    """Tell whether the `grok-build` orchestration script target is recorded for this home's Grok Build directory.
 
     Args:
         home: The user home.
         record: The installation record as loaded.
 
     Returns:
-        Whether a script target registers its own Cursor hooks.
+        Whether a script target registers its own Grok Build hooks.
     """
     identity = {
         "runtime": mapping.RUNTIME,
@@ -202,13 +202,13 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
         return EXIT_ERROR
     lines = install.describe(result, dry_run=args.dry_run)
     if args.command == install.INSTALL and script_target(home, record):
-        lines.append("Warning: the script install also registers Cursor hooks; uninstall one so hooks run once.")
+        lines.append("Warning: the script install also registers Grok Build hooks; uninstall one so hooks run once.")
     if args.command == install.INSTALL and not config["handoff_access"]["enabled"]:
         lines.append(mapping.DISABLED_NOTE.format(config=config_mod.user_config_file(home)))
     if args.dry_run:
         lines.append("Dry run: nothing was written.")
     elif result.changes:
-        lines.append("Reload the Cursor window to load the change.")
+        lines.append("Reload the Grok Build window to load the change.")
     print("\n".join(lines), file=out or sys.stdout)
     return EXIT_ISSUES if result.conflicts else EXIT_OK
 

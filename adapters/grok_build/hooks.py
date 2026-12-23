@@ -1,6 +1,6 @@
-"""Cursor hook entry: `python hooks.py <hookEventName>` reads the payload on stdin.
+"""Grok Build hook entry: `python hooks.py <hookEventName>` reads the payload on stdin.
 
-Token counts come from Cursor's own chat record (composerData in state.vscdb). Cursor CLI
+Token counts come from Grok Build's own chat record (composerData in state.vscdb). `cursor-agent`
 chats are not in that database; they keep their own store at
 `<cli_chats>/<workspace hash>/<conversation_id>/store.db`, whose latest root blob (protobuf)
 holds the context usage message in field 5: tokens used (1) and context window (2). Missing or
@@ -19,7 +19,7 @@ KIT_ROOT = Path(__file__).resolve().parents[2]
 if str(KIT_ROOT) not in sys.path:
     sys.path.insert(0, str(KIT_ROOT))
 
-from adapters.cursor import mapping, recovery, runner, subagents
+from adapters.grok_build import mapping, recovery, runner, subagents
 from core import compose, config as config_mod, events, handoffs, hook, policy, spawn, state as state_mod
 from core.config import valid_text
 from core.observation import (
@@ -40,7 +40,7 @@ from core.observation import (
     ToolUse,
 )
 
-RUNTIME = "cursor"
+RUNTIME = "grok-build"
 PROMPT_HOOK = "beforeSubmitPrompt"
 ADAPTER_CONFIG = Path(__file__).resolve().parent / "config.json"
 COMPOSER_KEY = "composerData:"
@@ -72,7 +72,7 @@ FIXED_SIZES = {1: 8, 5: 4}
 
 @dataclass(frozen=True)
 class Telemetry:
-    """Context usage read from a Cursor chat record.
+    """Context usage read from a Grok Build chat record.
 
     Attributes:
         tokens: Tokens in the live context, or None when unknown.
@@ -99,10 +99,10 @@ def count(value: object) -> bool:
 
 
 def validate_payload(payload: object) -> dict[str, object]:
-    """Reject Cursor payload shapes the hook cannot interpret.
+    """Reject Grok Build payload shapes the hook cannot interpret.
 
     Args:
-        payload: Decoded stdin JSON of one Cursor hook call.
+        payload: Decoded stdin JSON of one Grok Build hook call.
 
     Returns:
         The payload, unchanged, once its text, list and count fields have the expected types.
@@ -132,10 +132,10 @@ def validate_payload(payload: object) -> dict[str, object]:
 
 
 def event_spec(native: str) -> mapping.HookEvent:
-    """Look up the registration of a native Cursor hook event.
+    """Look up the registration of a native Grok Build hook event.
 
     Args:
-        native: Cursor hook event name from the command line, e.g. `postToolUse`.
+        native: Grok Build hook event name from the command line, e.g. `postToolUse`.
 
     Returns:
         The core event and options the native event maps to.
@@ -145,16 +145,16 @@ def event_spec(native: str) -> mapping.HookEvent:
     """
     spec = mapping.HOOK_EVENTS.get(native)
     if spec is None:
-        msg = f"unknown Cursor hook event {native!r}"
+        msg = f"unknown Grok Build hook event {native!r}"
         raise ValueError(msg)
     return spec
 
 
 def state_db_path(config: dict, home: Path) -> Path | None:
-    """Resolve Cursor's state.vscdb: the configured path, else the platform default.
+    """Resolve Grok Build's state.vscdb: the configured path, else the platform default.
 
     Args:
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
         home: Home directory that `~` expands against.
 
     Returns:
@@ -169,7 +169,7 @@ def parse_chat(value: object) -> Telemetry | None:
     """Read context usage from a decoded composerData chat record.
 
     Args:
-        value: Decoded JSON of Cursor's chat record.
+        value: Decoded JSON of Grok Build's chat record.
 
     Returns:
         Tokens used and context limit (a zero limit reads as unknown), or None when the record
@@ -184,11 +184,11 @@ def parse_chat(value: object) -> Telemetry | None:
 
 
 def read_chat(database: Path | None, conversation_id: str, timeout: float) -> Telemetry | None:
-    """Read an IDE chat's context usage from state.vscdb, opened read-only.
+    """Read a desktop app chat's context usage from state.vscdb, opened read-only.
 
     Args:
         database: Path of state.vscdb, or None when unknown.
-        conversation_id: Cursor conversation id of the chat.
+        conversation_id: Grok Build conversation id of the chat.
         timeout: Seconds SQLite waits for a locked database.
 
     Returns:
@@ -217,10 +217,10 @@ def read_chat(database: Path | None, conversation_id: str, timeout: float) -> Te
 
 
 def cli_chats_path(config: dict, home: Path) -> Path | None:
-    """Resolve the Cursor CLI chat store directory.
+    """Resolve the `cursor-agent` chat store directory.
 
     Args:
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
         home: Home directory that `~` expands against.
 
     Returns:
@@ -291,7 +291,7 @@ def cli_usage(root: bytes) -> tuple[int | None, int | None] | None:
     A malformed blob raises ValueError from `proto_fields`.
 
     Args:
-        root: Encoded root blob of a Cursor CLI chat.
+        root: Encoded root blob of a `cursor-agent` chat.
 
     Returns:
         Tokens used and context window, either None when absent (protobuf omits a zero count),
@@ -326,7 +326,7 @@ def cli_root_id(meta: object) -> str | None:
 
 
 def read_cli_root(database: Path, timeout: float) -> bytes | None:
-    """Read the latest root blob of a Cursor CLI chat store, opened read-only.
+    """Read the latest root blob of a `cursor-agent` chat store, opened read-only.
 
     Args:
         database: Path of the chat's store.db.
@@ -354,8 +354,8 @@ def cli_store(chats: Path | None, conversation_id: str) -> Path | None:
     """Find a conversation's store.db under any workspace hash of the CLI chat directory.
 
     Args:
-        chats: Cursor CLI chat directory, or None when unknown.
-        conversation_id: Cursor conversation id; ids that are not plain word characters match nothing.
+        chats: `cursor-agent` chat directory, or None when unknown.
+        conversation_id: Grok Build conversation id; ids that are not plain word characters match nothing.
 
     Returns:
         The first matching store in sorted order, or None.
@@ -366,11 +366,11 @@ def cli_store(chats: Path | None, conversation_id: str) -> Path | None:
 
 
 def read_cli_chat(chats: Path | None, conversation_id: str, timeout: float) -> Telemetry | None:
-    """Read a Cursor CLI chat's context usage from its store.
+    """Read a `cursor-agent` chat's context usage from its store.
 
     Args:
-        chats: Cursor CLI chat directory, or None when unknown.
-        conversation_id: Cursor conversation id of the chat.
+        chats: `cursor-agent` chat directory, or None when unknown.
+        conversation_id: Grok Build conversation id of the chat.
         timeout: Seconds SQLite waits for a locked database.
 
     Returns:
@@ -409,7 +409,7 @@ def spawn_detail(config: dict, tool_input: dict[str, object]) -> dict[str, str |
     A Task without `model` runs the role's agent file, i.e. its default tier.
 
     Args:
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
         tool_input: The Task tool input from the payload.
 
     Returns:
@@ -442,7 +442,7 @@ def shell_use(config: dict, payload: dict[str, object], home: Path) -> ToolUse:
     """Classify a shell tool call by the handoff it reads or writes, if any.
 
     Args:
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
         payload: The validated hook payload of a shell tool.
         home: Home directory that the handoff store resolves against.
 
@@ -461,7 +461,7 @@ def tool_use(config: dict, payload: dict[str, object], home: Path, *, spawn_only
     """Classify the native tool of a tool hook; spawns are logged once, before the subagent runs.
 
     Args:
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
         payload: The validated hook payload.
         home: Home directory that the handoff store resolves against.
         spawn_only: Whether the hook only observes spawns (preToolUse) rather than results.
@@ -522,10 +522,10 @@ def stop_skipped(payload: dict[str, object]) -> bool:
 
 
 def telemetry_for(config: dict, home: Path, event: str, payload: dict[str, object], *, spawn_only: bool) -> Telemetry:
-    """Read context usage for an event from the IDE database, else the CLI chat store.
+    """Read context usage for an event from the desktop app database, else the CLI chat store.
 
     Args:
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
         home: Home directory that configured paths expand against.
         event: Core event of the hook.
         payload: The validated hook payload.
@@ -551,7 +551,7 @@ def remember_parent(directory: Path, payload: dict[str, object]) -> None:
     so this is how those learn they belong to a subagent.
 
     Args:
-        directory: Cursor state directory.
+        directory: Grok Build state directory.
         payload: The validated hook payload.
     """
     call = payload.get("parent_tool_call_id")
@@ -564,7 +564,7 @@ def recorded_parent(directory: Path, conversation: str) -> str | None:
     """Look up the parent Task call recorded for a conversation.
 
     Args:
-        directory: Cursor state directory.
+        directory: Grok Build state directory.
         conversation: The conversation id.
 
     Returns:
@@ -576,15 +576,15 @@ def recorded_parent(directory: Path, conversation: str) -> str | None:
 
 
 def observe(native: str, payload: object, config: dict, home: Path) -> Observation | None:
-    """Translate one Cursor hook payload into an observation.
+    """Translate one Grok Build hook payload into an observation.
 
     An unknown event or an invalid payload raises ValueError from `event_spec` or
     `validate_payload`.
 
     Args:
-        native: Cursor hook event name.
+        native: Grok Build hook event name.
         payload: Decoded stdin JSON of the hook call.
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
         home: Home directory that configured paths expand against.
 
     Returns:
@@ -737,7 +737,7 @@ def deferred(obs: Observation, state: dict, config: dict, home: Path) -> policy.
 
 
 def contribute(obs: Observation, state: dict, config: dict, home: Path) -> policy.Contribution:
-    """Gather Cursor's context for one response: the session marker and deferred main-session facts.
+    """Gather Grok Build's context for one response: the session marker and deferred main-session facts.
 
     Args:
         obs: Current observation.
@@ -766,7 +766,7 @@ def post_tool_config(config: dict) -> dict:
     Applied to prompts as well as tool calls: a prompt note waits for a tool result to carry it.
 
     Args:
-        config: Loaded Cursor configuration; not modified.
+        config: Loaded Grok Build configuration; not modified.
 
     Returns:
         A copy whose `context_budget` values are at most `mapping.POST_TOOL_CONTEXT_LIMIT`.
@@ -776,7 +776,7 @@ def post_tool_config(config: dict) -> dict:
 
 
 def utf16_units(text: str) -> int:
-    """Measure text as the Cursor client does.
+    """Measure text as the Grok Build client does.
 
     Args:
         text: Text to measure; lone surrogates count as one unit each.
@@ -788,7 +788,7 @@ def utf16_units(text: str) -> int:
 
 
 def respond(decision: Decision, event: str) -> dict[str, object]:
-    """Render a composed decision as the Cursor hook response for its core event.
+    """Render a composed decision as the Grok Build hook response for its core event.
 
     Args:
         decision: The composed decision to render.
@@ -810,27 +810,27 @@ def respond(decision: Decision, event: str) -> dict[str, object]:
     if decision.kind == PASS or not decision.message:
         return {}
     if event == TOOL and decision.kind == NOTE and utf16_units(decision.message) > mapping.POST_TOOL_CONTEXT_LIMIT:
-        msg = "Cursor post-tool context exceeds the client limit"
+        msg = "Grok Build post-tool context exceeds the client limit"
         raise ValueError(msg)
     if (event, decision.kind) in ((TOOL, NOTE), (SESSION, CONTEXT)):
         return {"additional_context": decision.message}
     if event == STOP and decision.kind == CONTEXT:
         return {"followup_message": decision.message}
     if event in (TOOL, SESSION):
-        msg = "Cursor model context response was not rendered"
+        msg = "Grok Build model context response was not rendered"
         raise ValueError(msg)
     return {}
 
 
 def handle(native: str, payload: object, config: dict, home: Path) -> dict[str, object]:
-    """Observe, evaluate and answer one Cursor hook call.
+    """Observe, evaluate and answer one Grok Build hook call.
 
     Invalid payloads raise ValueError from `observe`; `run` turns that into a pass.
 
     Args:
-        native: Cursor hook event name.
+        native: Grok Build hook event name.
         payload: Decoded stdin JSON of the hook call.
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
         home: Home directory of the context-guard install.
 
     Returns:
@@ -863,7 +863,7 @@ def handle(native: str, payload: object, config: dict, home: Path) -> dict[str, 
 
 
 def load(home: Path, environ: Mapping[str, str] | None = None) -> dict:
-    """Load the Cursor configuration: defaults, adapter config, user config, environment.
+    """Load the Grok Build configuration: defaults, adapter config, user config, environment.
 
     Args:
         home: Home directory holding the user configuration.
@@ -876,10 +876,10 @@ def load(home: Path, environ: Mapping[str, str] | None = None) -> dict:
 
 
 def passing(native: str) -> dict[str, object]:
-    """Build the response that lets a Cursor hook pass.
+    """Build the response that lets a Grok Build hook pass.
 
     Args:
-        native: Cursor hook event name.
+        native: Grok Build hook event name.
 
     Returns:
         `{"continue": true}` for beforeSubmitPrompt, `{}` for every other event.
@@ -888,10 +888,10 @@ def passing(native: str) -> dict[str, object]:
 
 
 def run(native: str, payload: object, home: Path, environ: Mapping[str, str] | None = None) -> dict[str, object]:
-    """Answer one Cursor hook call, failing open.
+    """Answer one Grok Build hook call, failing open.
 
     Args:
-        native: Cursor hook event name.
+        native: Grok Build hook event name.
         payload: Decoded stdin JSON of the hook call.
         home: Home directory of the context-guard install.
         environ: Environment overrides; None reads the process environment.

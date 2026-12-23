@@ -1,4 +1,4 @@
-"""Independently verify measured Cursor Task wake from native captured evidence."""
+"""Independently verify measured Grok Build Task wake from native captured evidence."""
 
 import re
 
@@ -376,7 +376,7 @@ def observed_wake(fixture: dict) -> dict:
         "mechanism": "native",
         "parent_started": False,
         "result_delivered": False,
-        "observation": "Measured Cursor CLI capture; offline replay, not fresh host execution or IDE proof",
+        "observation": "Measured `cursor-agent` capture; offline replay, not fresh host execution or desktop app proof",
     }
     artifacts = fixture.get("provenance", {}).get("artifacts", [])
     required = {

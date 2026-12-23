@@ -1,4 +1,4 @@
-"""Project explicit Cursor captures into scrubbed independent lifecycle evidence."""
+"""Project explicit Grok Build captures into scrubbed independent lifecycle evidence."""
 
 import hashlib
 import json
@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
+# The sentinel the recorded captures carry; fixture content is never rewritten.
 MARKER = re.compile(r"NATIVE_CURSOR_WAKE_[a-f0-9]+")
 IDENTITIES = ("session_id", "generation_id", "tool_use_id", "parent_tool_call_id", "agent_id")
 
@@ -121,7 +122,7 @@ def artifact(path: Path, name: str) -> dict:
     return {"name": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def record_cursor_lifecycle(root: Path, fake_id: Callable[[str], str]) -> dict[str, dict]:
+def record_grok_build_lifecycle(root: Path, fake_id: Callable[[str], str]) -> dict[str, dict]:
     """Record only explicit capture files, without consulting runtime homes or databases.
 
     Args:
@@ -139,7 +140,7 @@ def record_cursor_lifecycle(root: Path, fake_id: Callable[[str], str]) -> dict[s
     native = json.loads((root / "native-allowlisted-events.json").read_text())
     tokens = set(MARKER.findall(json.dumps(native)))
     if len(starts) != 1 or len(tokens) != 1:
-        msg = "Cursor capture requires one root and one controlled token"
+        msg = "Grok Build capture requires one root and one controlled token"
         raise ValueError(msg)
     transcripts = sorted(root.glob("native-*.jsonl"))
     names = (
@@ -155,7 +156,7 @@ def record_cursor_lifecycle(root: Path, fake_id: Callable[[str], str]) -> dict[s
     terminal = [json.loads(line) for line in (root / "terminal-chronology.jsonl").read_text().splitlines()]
     originals = json.loads((root / "native-source-hashes.json").read_text())
     fixture = {
-        "source": "Measured Cursor CLI capture; offline replay, not fresh host execution or IDE proof",
+        "source": "Measured `cursor-agent` capture; offline replay, not fresh host execution or desktop app proof",
         "root_session": fake_id(starts[0]),
         "token": tokens.pop(),
         "provenance": {

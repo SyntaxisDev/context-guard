@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import adapters
-from core.features import Adapter, Feature, Gap, GapKind
+from core.features import Adapter, Feature, Gap, GapKind, package_name
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -41,12 +41,12 @@ def validate_documentation(runtime: str, link: str) -> None:
         raise ValueError(msg)
 
 
-def validate_declaration(adapter: object, runtime: str) -> Adapter:
+def validate_declaration(adapter: object, package: str) -> Adapter:
     """Validate one declaration and its documented feature gaps.
 
     Args:
         adapter: The registration module's ADAPTER value.
-        runtime: The containing runtime package name.
+        package: The containing adapter package name, which the declared runtime id must map to.
 
     Returns:
         The validated adapter declaration.
@@ -54,12 +54,12 @@ def validate_declaration(adapter: object, runtime: str) -> Adapter:
     Raises:
         ValueError: The declaration or a feature gap is invalid.
     """
-    module_name = f"adapters.{runtime}.adapter"
+    module_name = f"adapters.{package}.adapter"
     if (
         not isinstance(adapter, Adapter)
-        or adapter.name != runtime
-        or adapter.hooks != f"adapters.{runtime}.hooks"
-        or adapter.mapping != f"adapters.{runtime}.mapping"
+        or package_name(adapter.name) != package
+        or adapter.hooks != f"adapters.{package}.hooks"
+        or adapter.mapping != f"adapters.{package}.mapping"
         or not isinstance(adapter.gaps, Mapping)
     ):
         msg = f"Invalid adapter declaration: {module_name}"

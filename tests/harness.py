@@ -3,7 +3,7 @@
 Fixtures under tests/fixtures/<runtime>/ come from scripts/record_payloads.py: payloads hold
 {HOME}/{PROJECT} placeholders that materialize() fills with a temporary home. Response
 contracts are the hook output schemas embedded in the codex binary (recorded beside the
-payloads) and, for Cursor and Claude Code, the documented response fields as JSON schemas.
+payloads) and, for Grok Build and Claude Code, the documented response fields as JSON schemas.
 """
 
 import datetime as dt
@@ -26,6 +26,7 @@ from unittest import mock
 
 from adapters.registry import discover
 from core import deadline
+from core.features import package_name
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -73,7 +74,7 @@ def claude_specific(event: str, **extra: object) -> dict:
     }
 
 
-CURSOR_RESPONSES = {
+GROK_BUILD_RESPONSES = {
     "preCompact": obj({}),
     "sessionStart": obj({"env": {"type": "object"}, "additional_context": STRING}),
     "beforeSubmitPrompt": obj({"continue": {"type": "boolean"}, "user_message": STRING}, ("continue",)),
@@ -331,7 +332,7 @@ def response_schema(runtime: str, event: str) -> dict:
     """
     if runtime in ("codex", "genie"):
         return compatible_schema(runtime, event, "output")
-    return (CURSOR_RESPONSES if runtime == "cursor" else CLAUDE_RESPONSES)[event]
+    return (GROK_BUILD_RESPONSES if runtime == "grok-build" else CLAUDE_RESPONSES)[event]
 
 
 def response_problems(runtime: str, event: str, response: object) -> list[str]:
@@ -444,24 +445,24 @@ def source_hook(runtime: str, event: str) -> list[str]:
     Returns:
         The interpreter, the adapter's hooks.py and the event.
     """
-    return [sys.executable, str(ROOT / "adapters" / runtime / "hooks.py"), event]
+    return [sys.executable, str(ROOT / "adapters" / package_name(runtime) / "hooks.py"), event]
 
 
-def cursor_db(home: Path) -> Path:
-    """The Cursor IDE state database under a home, for the current platform.
+def grok_build_db(home: Path) -> Path:
+    """The Grok Build desktop app state database under a home, for the current platform.
 
     Args:
         home: The temporary home.
 
     Returns:
-        The database path the Cursor adapter is configured to read.
+        The database path the Grok Build adapter is configured to read.
     """
-    configured = json.loads((ROOT / "adapters/cursor/config.json").read_text())["telemetry"]["platform_state_db"]
+    configured = json.loads((ROOT / "adapters/grok_build/config.json").read_text())["telemetry"]["platform_state_db"]
     return home / configured.get(sys.platform, configured["linux"]).removeprefix("~/")
 
 
-def write_cursor_chat(home: Path, conversation: str, tokens: int, limit: int = 200_000) -> None:
-    """Store a Cursor IDE composer record with the given context usage, updated now.
+def write_grok_build_chat(home: Path, conversation: str, tokens: int, limit: int = 200_000) -> None:
+    """Store a Grok Build desktop app composer record with the given context usage, updated now.
 
     Args:
         home: The temporary home.
@@ -470,13 +471,13 @@ def write_cursor_chat(home: Path, conversation: str, tokens: int, limit: int = 2
         limit: The context token limit.
     """
     record = dict(
-        read_fixture("cursor", "composer-data")["record"],
+        read_fixture("grok-build", "composer-data")["record"],
         contextTokensUsed=tokens,
         contextTokenLimit=limit,
         contextUsagePercent=100 * tokens / limit,
         lastUpdatedAt=dt.datetime.now(dt.UTC).timestamp() * 1000,
     )
-    database = cursor_db(home)
+    database = grok_build_db(home)
     database.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(database) as connection:
         connection.execute("create table if not exists cursorDiskKV (key text primary key, value blob)")
@@ -518,7 +519,7 @@ def proto_field(number: int, value: int | bytes) -> bytes:
 
 
 def cli_root(tokens: int | None = None, window: int | None = None) -> bytes:
-    """A Cursor CLI root blob around the recorded usage message.
+    """A `cursor-agent` root blob around the recorded usage message.
 
     Args:
         tokens: Context tokens appended to the usage message; the last value wins.
@@ -527,7 +528,7 @@ def cli_root(tokens: int | None = None, window: int | None = None) -> bytes:
     Returns:
         The encoded root blob.
     """
-    usage = bytes.fromhex(read_fixture("cursor", "cli-store")["record"]["usage_hex"])
+    usage = bytes.fromhex(read_fixture("grok-build", "cli-store")["record"]["usage_hex"])
     usage += (proto_field(1, tokens) if tokens is not None else b"") + (
         proto_field(2, window) if window is not None else b""
     )
@@ -543,7 +544,7 @@ def write_cli_chat(
     meta: str | None = None,
     root: bytes | None = None,
 ) -> Path:
-    """Write a Cursor CLI store.db under the default chats directory.
+    """Write a `cursor-agent` store.db under the default chats directory.
 
     Args:
         home: The temporary home.
@@ -556,7 +557,7 @@ def write_cli_chat(
     Returns:
         The database path.
     """
-    chats = json.loads((ROOT / "adapters/cursor/config.json").read_text())["telemetry"]["cli_chats"]
+    chats = json.loads((ROOT / "adapters/grok_build/config.json").read_text())["telemetry"]["cli_chats"]
     database = home / chats.removeprefix("~/") / "0123456789abcdef0123456789abcdef" / conversation / "store.db"
     database.parent.mkdir(parents=True, exist_ok=True)
     record = {

@@ -20,14 +20,14 @@ LISTINGS = {
     "claude": ".claude-plugin/marketplace.json",
     "codex": ".agents/plugins/marketplace.json",
     "copilot": ".github/plugin/marketplace.json",
-    "cursor": ".cursor-plugin/marketplace.json",
+    "grok-build": ".cursor-plugin/marketplace.json",
     "genie": ".agents/plugins/marketplace.json",
 }
 MANIFESTS = {
     "claude": ".claude-plugin/plugin.json",
     "codex": ".codex-plugin/plugin.json",
     "copilot": ".github/plugin/plugin.json",
-    "cursor": ".cursor-plugin/plugin.json",
+    "grok-build": ".cursor-plugin/plugin.json",
     "genie": ".codex-plugin/plugin.json",
 }
 PROVENANCES = ("git", "declared")

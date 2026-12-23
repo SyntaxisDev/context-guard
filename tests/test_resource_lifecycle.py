@@ -17,15 +17,15 @@ class ResourceCase(CliCase):
     def setUp(self) -> None:
         super().setUp()
         self.guard = self.home / ".context-guard"
-        self.default = self.home / ".cursor-home"
+        self.default = self.home / ".grok-build-home"
 
     def in_alt_profile(self) -> AbstractContextManager:
-        """Select an alternative cursor profile through the fake mapping's environment variable.
+        """Select an alternative grok-build profile through the fake mapping's environment variable.
 
         Returns:
             A context manager that sets the variable while it is active.
         """
-        return mock.patch.dict(os.environ, {"FAKE_CURSOR_HOME": str(self.home.parent / "alt")})
+        return mock.patch.dict(os.environ, {"FAKE_GROK_BUILD_HOME": str(self.home.parent / "alt")})
 
     def seed_state(self, runtime: str) -> None:
         """Create session state for a runtime.
@@ -60,14 +60,14 @@ class SessionStateTests(ResourceCase):
 
     def test_final_removal_leaves_only_user_config_and_handoffs_after_other_runtimes_kept_theirs(self) -> None:
         self.run_cli("config", "set", "events.max_lines", "10")
-        self.run_cli("install", "--runtime", "cursor")
+        self.run_cli("install", "--runtime", "grok-build")
         self.run_cli("install", "--runtime", "claude")
         (self.guard / "handoffs").mkdir()
         (self.guard / "handoffs" / "task.md").write_text("notes")
-        self.seed_state("cursor")
+        self.seed_state("grok-build")
         self.seed_state("claude")
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
-        self.assertFalse((self.guard / "state" / "cursor").exists())
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok-build")[0], cli.EXIT_OK)
+        self.assertFalse((self.guard / "state" / "grok-build").exists())
         self.assertTrue(self.has_state("claude"))
         self.assertEqual(self.run_cli("uninstall", "--runtime", "claude")[0], cli.EXIT_OK)
         self.assertEqual(
@@ -77,39 +77,39 @@ class SessionStateTests(ResourceCase):
         self.assertEqual(json.loads((self.guard / "config.json").read_text()), {"events": {"max_lines": 10}})
 
     def test_offer_markers_are_never_removed(self) -> None:
-        self.run_cli("install", "--runtime", "cursor")
-        self.seed_state("cursor")
-        marker = self.guard / "state" / "offers" / "cursor-hooks"
+        self.run_cli("install", "--runtime", "grok-build")
+        self.seed_state("grok-build")
+        marker = self.guard / "state" / "offers" / "grok-build-hooks"
         marker.parent.mkdir()
         marker.touch()
-        self.run_cli("uninstall", "--runtime", "cursor")
-        self.assertFalse((self.guard / "state" / "cursor").exists())
+        self.run_cli("uninstall", "--runtime", "grok-build")
+        self.assertFalse((self.guard / "state" / "grok-build").exists())
         self.assertTrue(marker.exists())
 
     def test_state_stays_until_the_last_profile_of_the_runtime_is_uninstalled(self) -> None:
-        self.run_cli("install", "--runtime", "cursor")
+        self.run_cli("install", "--runtime", "grok-build")
         with self.in_alt_profile():
-            self.run_cli("install", "--runtime", "cursor")
-        self.seed_state("cursor")
-        self.run_cli("uninstall", "--runtime", "cursor")
-        self.assertTrue(self.has_state("cursor"))
+            self.run_cli("install", "--runtime", "grok-build")
+        self.seed_state("grok-build")
+        self.run_cli("uninstall", "--runtime", "grok-build")
+        self.assertTrue(self.has_state("grok-build"))
         with self.in_alt_profile():
-            self.run_cli("uninstall", "--runtime", "cursor")
-        self.assertFalse((self.guard / "state" / "cursor").exists())
+            self.run_cli("uninstall", "--runtime", "grok-build")
+        self.assertFalse((self.guard / "state" / "grok-build").exists())
 
     def test_recorded_helper_of_the_runtime_keeps_its_state(self) -> None:
-        self.run_cli("install", "--runtime", "cursor")
-        helper = {"name": "cursor-hooks", "runtime": "cursor", "profile": str(self.default), "workspace": None}
+        self.run_cli("install", "--runtime", "grok-build")
+        helper = {"name": "grok-build-hooks", "runtime": "grok-build", "profile": str(self.default), "workspace": None}
         helper |= {"files": {}, "merges": {}, "edits": {}, "dirs": []}
         record = self.record()
         installation.put(record, installation.entry_key(installation.HELPERS, helper), helper)
         installation.save(self.home, record)
-        self.seed_state("cursor")
-        self.run_cli("uninstall", "--runtime", "cursor")
-        self.assertTrue(self.has_state("cursor"))
+        self.seed_state("grok-build")
+        self.run_cli("uninstall", "--runtime", "grok-build")
+        self.assertTrue(self.has_state("grok-build"))
 
     def test_runtime_never_installed_keeps_its_state(self) -> None:
-        self.run_cli("install", "--runtime", "cursor")
+        self.run_cli("install", "--runtime", "grok-build")
         self.seed_state("claude")
         self.run_cli("uninstall", "--runtime", "claude")
         self.assertTrue(self.has_state("claude"))
@@ -117,47 +117,47 @@ class SessionStateTests(ResourceCase):
     def test_state_outside_the_context_guard_directory_is_kept(self) -> None:
         outside = self.home.parent / "elsewhere"
         self.run_cli("config", "set", "paths.state_dir", str(outside))
-        self.run_cli("install", "--runtime", "cursor")
-        (outside / "cursor").mkdir(parents=True)
-        (outside / "cursor" / "events.jsonl").write_text("{}\n")
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
-        self.assertTrue((outside / "cursor" / "events.jsonl").exists())
+        self.run_cli("install", "--runtime", "grok-build")
+        (outside / "grok-build").mkdir(parents=True)
+        (outside / "grok-build" / "events.jsonl").write_text("{}\n")
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok-build")[0], cli.EXIT_OK)
+        self.assertTrue((outside / "grok-build" / "events.jsonl").exists())
 
     def test_symlinked_state_directory_is_kept_with_its_target(self) -> None:
-        self.run_cli("install", "--runtime", "cursor")
+        self.run_cli("install", "--runtime", "grok-build")
         target = self.home.parent / "target"
         target.mkdir()
         (target / "file").write_text("mine")
         (self.guard / "state").mkdir()
-        (self.guard / "state" / "cursor").symlink_to(target)
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
-        self.assertTrue((self.guard / "state" / "cursor").is_symlink())
+        (self.guard / "state" / "grok-build").symlink_to(target)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok-build")[0], cli.EXIT_OK)
+        self.assertTrue((self.guard / "state" / "grok-build").is_symlink())
         self.assertEqual((target / "file").read_text(), "mine")
 
     def test_handoff_store_inside_the_state_keeps_the_state(self) -> None:
-        handoffs = self.guard / "state" / "cursor" / "handoffs"
+        handoffs = self.guard / "state" / "grok-build" / "handoffs"
         self.run_cli("config", "set", "paths.handoff_dir", str(handoffs))
-        self.run_cli("install", "--runtime", "cursor")
+        self.run_cli("install", "--runtime", "grok-build")
         handoffs.mkdir(parents=True)
         (handoffs / "task.md").write_text("notes")
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok-build")[0], cli.EXIT_OK)
         self.assertEqual((handoffs / "task.md").read_text(), "notes")
 
     def test_conflicting_uninstall_keeps_state_and_record(self) -> None:
-        self.run_cli("install", "--runtime", "cursor")
-        self.seed_state("cursor")
+        self.run_cli("install", "--runtime", "grok-build")
+        self.seed_state("grok-build")
         (self.default / "agents" / "scout.md").write_text("mine\n")
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_ISSUES)
-        self.assertTrue(self.has_state("cursor"))
-        self.assertTrue(installation.targets(self.record(), "cursor"))
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok-build")[0], cli.EXIT_ISSUES)
+        self.assertTrue(self.has_state("grok-build"))
+        self.assertTrue(installation.targets(self.record(), "grok-build"))
 
 
 class RemovalRunTests(ResourceCase):
     """Dry runs write nothing, a repeated uninstall changes nothing, and kit residue goes with the kit."""
 
     def test_dry_run_reports_retirement_and_writes_nothing(self) -> None:
-        self.run_cli("install", "--runtime", "cursor")
-        self.seed_state("cursor")
+        self.run_cli("install", "--runtime", "grok-build")
+        self.seed_state("grok-build")
         self.seed_residue()
         before = snapshot(self.home)
         code, out, _ = self.run_cli("uninstall", "--runtime", "all", "--dry-run")
@@ -167,24 +167,24 @@ class RemovalRunTests(ResourceCase):
         self.assertEqual(snapshot(self.home), before)
 
     def test_second_uninstall_is_a_no_op(self) -> None:
-        self.run_cli("install", "--runtime", "cursor")
-        self.seed_state("cursor")
-        self.run_cli("uninstall", "--runtime", "cursor")
+        self.run_cli("install", "--runtime", "grok-build")
+        self.seed_state("grok-build")
+        self.run_cli("uninstall", "--runtime", "grok-build")
         before = snapshot(self.home)
-        code, out, _ = self.run_cli("uninstall", "--runtime", "cursor")
+        code, out, _ = self.run_cli("uninstall", "--runtime", "grok-build")
         self.assertEqual(code, cli.EXIT_OK)
         self.assertIn("not installed", out)
         self.assertEqual(snapshot(self.home), before)
 
     def test_kit_residue_stays_with_the_kit_and_goes_with_it(self) -> None:
-        self.run_cli("install", "--runtime", "cursor")
+        self.run_cli("install", "--runtime", "grok-build")
         with self.in_alt_profile():
-            self.run_cli("install", "--runtime", "cursor")
+            self.run_cli("install", "--runtime", "grok-build")
         self.seed_residue()
-        self.run_cli("uninstall", "--runtime", "cursor")
+        self.run_cli("uninstall", "--runtime", "grok-build")
         self.assertTrue(kit.kit_dir(self.home).exists())
         self.assertTrue((self.guard / "kit-update.log").exists())
         self.assertTrue((self.guard / "release-sources" / "v1-abcd").exists())
         with self.in_alt_profile():
-            self.assertEqual(self.run_cli("uninstall", "--runtime", "cursor")[0], cli.EXIT_OK)
+            self.assertEqual(self.run_cli("uninstall", "--runtime", "grok-build")[0], cli.EXIT_OK)
         self.assertEqual(list(self.guard.iterdir()), [])

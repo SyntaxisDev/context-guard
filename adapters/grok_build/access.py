@@ -1,4 +1,4 @@
-"""Explicitly grant or retire handoff directory access for one Cursor CLI workspace.
+"""Explicitly grant or retire handoff directory access for one `cursor-agent` workspace.
 
 Only workspace/.cursor/cli.json permissions.allow is changed. The grant is recorded as this
 workspace's helper entry of the installation record, so uninstall removes the rule only when this
@@ -18,12 +18,12 @@ KIT = Path(__file__).resolve().parents[2]
 if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
-from adapters.cursor import hooks, mapping  # noqa: E402
+from adapters.grok_build import hooks, mapping  # noqa: E402
 from core import config as config_mod, install, installation  # noqa: E402
 from core.install_spec import Grant, InstallSpec  # noqa: E402
 
 PERMISSIONS_FILE = ".cursor/cli.json"
-HELPER = "cursor-workspace-access"
+HELPER = "grok-build-workspace-access"
 ALLOW_KEYS = ("permissions", "allow")
 
 
@@ -54,7 +54,7 @@ def plan(command: str, home: Path, workspace: Path, record: dict, config: dict) 
         home: Explicit user home holding configuration and the installation record.
         workspace: The canonical workspace directory.
         record: The installation record as loaded.
-        config: Loaded Cursor adapter configuration.
+        config: Loaded Grok Build adapter configuration.
 
     Returns:
         The plan. Uninstall, and install with `handoff_access.enabled` false, add nothing and retire
@@ -151,7 +151,7 @@ def access_notes(path: Path, grant: str) -> list[install.Conflict]:
         install.Conflict(
             path,
             "Native readonly, protected paths and ignore rules still override Write grants; "
-            "IDE External-File Protection is unchanged.",
+            "desktop app External-File Protection is unchanged.",
         )
     ]
     try:

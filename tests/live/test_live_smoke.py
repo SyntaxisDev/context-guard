@@ -2,7 +2,7 @@
 
 The dry run always runs: stub runtimes on PATH, a temporary HOME and TMPDIR, no install and no
 model call. The real run is skipped unless CONTEXT_GUARD_LIVE=1; it uses your real Claude Code,
-Codex and Cursor logins with hooks installed into a temporary sandbox, and spends a few cheap
+Codex and Grok Build logins with hooks installed into a temporary sandbox, and spends a few cheap
 model calls (see the script header).
 """
 
@@ -60,7 +60,7 @@ class DryRunTests(unittest.TestCase):
             "CODEX_HOME=",
             "genie exec resume --last",
             "GENIE_HOME=",
-            "cursor_interactive.exp",
+            "grok_build_interactive.exp",
             "-- cursor-agent --trust --workspace",
             "config set thresholds.note_cap 1000",
             "claude -p 'Use your file-reading tool once to read",
@@ -68,7 +68,7 @@ class DryRunTests(unittest.TestCase):
             "dry run: nothing was changed and no model was called",
         ):
             self.assertIn(expected, result.stdout)
-        for tool in ("Setup", "Claude", "Claude plugin", "Codex", "Genie", "Cursor"):
+        for tool in ("Setup", "Claude", "Claude plugin", "Codex", "Genie", "Grok Build"):
             self.assertRegex(result.stdout, rf"\[dry\] +{tool} ")
         self.assertNotIn("\x1b", result.stdout)
         self.assertNotIn(str(root), result.stdout)

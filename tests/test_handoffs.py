@@ -63,13 +63,13 @@ class NamingTests(StoreFixture):
 
     def test_provisional_path_is_neutral_stable_per_identity_and_disambiguates_full_identity(self) -> None:
         paths = {}
-        for identity in ("cursor\0parent", "cursor\0child"):
+        for identity in ("grok-build\0parent", "grok-build\0child"):
             state = {}
             paths[identity] = handoffs.session_handoff_path(state, identity, self.store)
             self.assertEqual(handoffs.session_handoff_path({}, identity, self.store), paths[identity])
             self.assertEqual(state["handoff_path"], paths[identity])
             self.assertTrue(handoffs.awaiting_first_save(paths[identity], identity, self.store))
-        self.assertNotEqual(paths["cursor\0parent"], paths["cursor\0child"])
+        self.assertNotEqual(paths["grok-build\0parent"], paths["grok-build\0child"])
         for path in paths.values():
             self.assertEqual(Path(path).parent, self.store)
             self.assertRegex(Path(path).name, r"^task-[0-9a-f]{16}\.md$")

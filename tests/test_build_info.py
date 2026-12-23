@@ -14,6 +14,7 @@ from unittest import mock
 
 import cli
 from core import build_info, kit, package
+from core.features import package_name
 from tests.test_kit_staleness import git
 
 VERSION = tomllib.loads((cli.ROOT / "pyproject.toml").read_text())["project"]["version"]
@@ -226,7 +227,7 @@ class PackageIdentityTests(unittest.TestCase):
 
     def test_every_runtime_records_the_same_identity_of_the_project_version(self) -> None:
         found = identities(self.out)
-        packaged = {rt for rt in cli.RUNTIMES if (cli.ROOT / "adapters" / rt / "plugin.py").is_file()}
+        packaged = {rt for rt in cli.RUNTIMES if (cli.ROOT / "adapters" / package_name(rt) / "plugin.py").is_file()}
         self.assertEqual(set(found), packaged)
         self.assertEqual(len(set(found.values())), 1)
         identity = json.loads(next(iter(found.values())))
@@ -268,7 +269,7 @@ class PackageIdentityTests(unittest.TestCase):
     def test_development_caches_in_the_source_are_not_packaged(self) -> None:
         clean, cached = copy_source(self.base / "clean"), copy_source(self.base / "cached")
         for relative in (
-            "adapters/cursor/.pytest_cache/v/cache/lastfailed",
+            "adapters/grok_build/.pytest_cache/v/cache/lastfailed",
             "core/.ruff_cache/0.1/index",
             "content/.DS_Store",
             "adapters/claude/.venv/bin/python",

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from core.features import Adapter
+from core.features import Adapter, package_name
 
 NOTE_TOKENS = 160_000
 BLOCK_TOKENS = 300_000
@@ -23,7 +23,7 @@ class ScenarioCase(unittest.TestCase):
         self.home = Path(temporary.name).resolve()
         self.project = self.home / "project"
         (self.project / ".git").mkdir(parents=True)
-        module = importlib.import_module(f"adapters.{self.adapter.name}.tests.driver")
+        module = importlib.import_module(f"adapters.{package_name(self.adapter.name)}.tests.driver")
         self.driver = module.Driver(self.home, self.project, "conformance-session")
 
     def names(self) -> list[str]:

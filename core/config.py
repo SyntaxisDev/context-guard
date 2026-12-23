@@ -691,7 +691,7 @@ def remove_user_value(path: Path, keys: tuple[str, ...]) -> bool:
 
     Args:
         path: User configuration file, read as in `edit_user_file`.
-        keys: Path of the key from the top of the file; `("runtimes", "cursor", "events", "max_lines")`.
+        keys: Path of the key from the top of the file; `("runtimes", "grok-build", "events", "max_lines")`.
 
     Returns:
         True when the key was present and removed.

@@ -97,7 +97,7 @@ Accepted direction, not yet implemented:
 - Installation preserves user-owned files, valuable user state and security boundaries, and
   remains reversible.
 
-Today, Claude Code and Cursor script installs and the Cursor plugin already deliver their policy
+Today, Claude Code and Grok Build script installs and the Grok Build plugin already deliver their policy
 as a static rules file; every other installation injects it from a session-start hook, and no installation delivers
 engineering guidance. Plugin-only installations on Claude Code, Codex and Genie cannot ship
 instruction files, so their static delivery path is open.
@@ -150,7 +150,7 @@ states; validate at the boundary that owns each guarantee.
   check for and apply published releases with the kit's `update` command
   ([distribution.md](distribution.md#updating-script-installs-from-a-published-release)). Plugins
   use their host's marketplace update first, then the runtime-specific steps on the runtime pages,
-  such as a restart, a role-agent reinstall or a hook review; the Cursor flow is unverified
+  such as a restart, a role-agent reinstall or a hook review; the Grok Build flow is unverified
   ([distribution.md](distribution.md#marketplace-branch)).
 - A release delivers something users can install and use. Shipped content that no installation
   delivers yet waits for the increment that does.

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from adapters.cursor import hooks, mapping
+from adapters.grok_build import hooks, mapping
 from core import deadline, install, installation, render
 
 NATIVE_EVENTS = ("preCompact", "sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "stop")
@@ -28,7 +28,7 @@ def frontmatter(text: str) -> tuple[dict[str, str], str]:
 
 
 class MappingCase(unittest.TestCase):
-    """A temporary home with the Cursor adapter config and its install spec."""
+    """A temporary home with the Grok Build adapter config and its install spec."""
 
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -41,11 +41,11 @@ class MappingCase(unittest.TestCase):
         self.spec = mapping.install_spec(self.home, self.kit, self.python, self.config, self.profile)
         self.key = installation.entry_key(
             installation.TARGETS,
-            {"runtime": "cursor", "profile": str(self.profile), "component": installation.ORCHESTRATION},
+            {"runtime": "grok-build", "profile": str(self.profile), "component": installation.ORCHESTRATION},
         )
 
     def plan(self) -> install.Plan:
-        """Plan an install of the spec as the Cursor target against the current record.
+        """Plan an install of the spec as the Grok Build target against the current record.
 
         Returns:
             The install plan.
@@ -54,9 +54,9 @@ class MappingCase(unittest.TestCase):
 
 
 class RenderedFileTests(MappingCase):
-    """Rendered agents, policy rule and skills for the Cursor home."""
+    """Rendered agents, policy rule and skills for the Grok Build home."""
 
-    def test_agents_carry_only_cursor_frontmatter_with_tier_model_and_readonly(self) -> None:
+    def test_agents_carry_only_grok_build_frontmatter_with_tier_model_and_readonly(self) -> None:
         for name, role in render.load_roles().items():
             with self.subTest(role=name):
                 fields, body = frontmatter(self.spec.files[self.home / ".cursor" / "agents" / f"{name}.md"])
@@ -67,7 +67,7 @@ class RenderedFileTests(MappingCase):
                 self.assertEqual(fields["readonly"], "false" if role.capabilities["shell"] else "true")
                 self.assertTrue(body.strip())
 
-    def test_models_are_plain_cursor_slugs_for_every_tier_and_variant(self) -> None:
+    def test_models_are_plain_grok_build_slugs_for_every_tier_and_variant(self) -> None:
         slug = re.compile(r"^[a-z0-9][a-z0-9.\-]*$")
         role = render.load_roles()["implementer"]
         for tier, profile in self.config["tiers"].items():
@@ -91,11 +91,11 @@ class RenderedFileTests(MappingCase):
         for profile in self.config["tiers"].values():
             self.assertIn(f"`{profile['call']}`", body)
 
-    def test_skills_are_rendered_and_every_file_stays_in_the_cursor_home(self) -> None:
+    def test_skills_are_rendered_and_every_file_stays_in_the_grok_build_home(self) -> None:
         for skill in ("handoff", "install-context-guard"):
             text = self.spec.files[self.home / ".cursor" / "skills" / skill / "SKILL.md"]
             self.assertNotRegex(text, r"\{\{")
-            self.assertIn("Cursor", text)
+            self.assertIn("Grok Build", text)
         for path in self.spec.files:
             self.assertTrue(path.is_relative_to(self.home / ".cursor"), path)
 
@@ -128,7 +128,7 @@ class HooksMergeTests(MappingCase):
         merged = self.merge.merge(self.doc)
         self.assertEqual(self.doc, original)
         self.assertEqual(self.merge.path, self.home / ".cursor" / "hooks.json")
-        script = str(self.kit / "adapters" / "cursor" / "hooks.py")
+        script = str(self.kit / "adapters" / "grok_build" / "hooks.py")
         for native in NATIVE_EVENTS:
             ours = [entry for entry in merged["hooks"][native] if script in entry["command"]]
             self.assertEqual(len(ours), 1, native)
@@ -192,7 +192,7 @@ class UnrecordedFileTests(MappingCase):
         self.assertEqual(self.paths["runner"].read_text(), OLD_RUNNER)
         self.assertIn(str(scout), installation.find(installation.load(self.home), self.key)["files"])
 
-    def test_profile_dir_is_the_resolved_cursor_directory(self) -> None:
+    def test_profile_dir_is_the_resolved_grok_build_directory(self) -> None:
         self.assertEqual(mapping.profile_dir(self.home, {"CURSOR_CONFIG_DIR": "/elsewhere"}), self.profile)
 
 

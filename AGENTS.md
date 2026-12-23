@@ -1,7 +1,7 @@
 # Developing context-guard
 
 Context-guard provides context warnings, task handoffs and delegation support for
-Cursor, Codex, Genie, Claude Code and GitHub Copilot CLI. Layout and contracts are in `docs/architecture.md`;
+Grok Build, Codex, Genie, Claude Code and GitHub Copilot CLI. Layout and contracts are in `docs/architecture.md`;
 product purpose and direction are in `docs/direction.md`.
 Python is 3.14+ and standard library only; run everything through `uv`.
 
@@ -138,7 +138,7 @@ payloads; add a hand-written payload only for a case no runtime has produced.
 
 ```sh
 uv run --python 3.14 python scripts/record_payloads.py --runtime all
-scripts/sandbox_smoke.sh [--only claude|codex|genie|cursor] [--dry-run]
+scripts/sandbox_smoke.sh [--only claude|codex|genie|grok-build] [--dry-run]
 scripts/plugin_live.sh install|check [--run]|checklist|uninstall [--only <rt>] [--dry-run]  # real-home plugin install and smoke; run only when asked
 ```
 

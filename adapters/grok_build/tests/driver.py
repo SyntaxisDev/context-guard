@@ -1,19 +1,19 @@
-"""Cursor native fixture translation and deferred response decoding."""
+"""Grok Build native fixture translation and deferred response decoding."""
 
 from pathlib import Path
 from typing import ClassVar
 
-from adapters.cursor.tests.access_driver import AccessOperations
-from adapters.cursor.tests.native_lifecycle import observed_wake
+from adapters.grok_build.tests.access_driver import AccessOperations
+from adapters.grok_build.tests.native_lifecycle import observed_wake
 from tests import harness
 from tests.driver_support import Operations, Outcome, markdown_references
 
 
 class Driver(AccessOperations, Operations):
-    """Translate shared actions to Cursor events and recorded composer telemetry."""
+    """Translate shared actions to Grok Build events and recorded composer telemetry."""
 
-    runtime = "cursor"
-    response_runtime = "cursor"
+    runtime = "grok-build"
+    response_runtime = "grok-build"
     grouped_hooks = False
     deferred_prompt = True
     runtime_cwd = True
@@ -87,7 +87,7 @@ class Driver(AccessOperations, Operations):
             count: Context tokens to record.
             leaf: Whether to write child telemetry.
         """
-        harness.write_cursor_chat(self.home, self.agent if leaf else self.session, count, self.window)
+        harness.write_grok_build_chat(self.home, self.agent if leaf else self.session, count, self.window)
 
     def decode(self, raw: dict) -> Outcome:
         """Distinguish native prompt vetoes, deferred context and stop followups.
@@ -105,7 +105,7 @@ class Driver(AccessOperations, Operations):
         return Outcome(raw, "", raw.get("continue") is False, "user_message" if user_text else "none", user_text)
 
     def fire(self, action: str, **overrides: object) -> Outcome:
-        """Apply Cursor's native role association recipe before leaf activity.
+        """Apply Grok Build's native role association recipe before leaf activity.
 
         Args:
             action: Semantic action to translate.
@@ -148,10 +148,10 @@ class Driver(AccessOperations, Operations):
         Returns:
             Independently derived offline wake evidence.
         """
-        return observed_wake(harness.read_fixture("cursor", "lifecycle/idle-parent-wake"))
+        return observed_wake(harness.read_fixture("grok-build", "lifecycle/idle-parent-wake"))
 
     def policy_text(self) -> str:
-        """Read Cursor's installed always-applied native policy rule.
+        """Read Grok Build's installed always-applied native policy rule.
 
         Returns:
             The observed native result.
@@ -166,12 +166,12 @@ class Driver(AccessOperations, Operations):
 
     def corrupt_telemetry(self) -> None:
         """Corrupt the native composer database without creating policy state."""
-        path = harness.cursor_db(self.home)
+        path = harness.grok_build_db(self.home)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"invalid sqlite database")
 
     def instruction_references(self) -> set[Path]:
-        """Read the user rules Cursor applies to every request (frontmatter `alwaysApply: true`).
+        """Read the user rules Grok Build applies to every request (frontmatter `alwaysApply: true`).
 
         Returns:
             Absolute Markdown paths those instructions reference.
@@ -190,4 +190,4 @@ class Driver(AccessOperations, Operations):
             data: Materialized recorded native payload.
             subagent: Whether the recorded payload belongs to a child.
         """
-        harness.write_cursor_chat(self.home, data["conversation_id"], 160_000 if subagent else 195_000, self.window)
+        harness.write_grok_build_chat(self.home, data["conversation_id"], 160_000 if subagent else 195_000, self.window)

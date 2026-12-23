@@ -1,6 +1,6 @@
 # context-guard
 
-Context warnings, task handoffs and delegation support for AI coding runtimes: Cursor,
+Context warnings, task handoffs and delegation support for AI coding runtimes: Grok Build,
 Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content source; thin per-runtime adapters.
 
 - Warns once per tier as chat context grows and blocks just before compaction (identical resend continues).
@@ -12,7 +12,7 @@ Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content sourc
 
 Purpose, current capabilities and intended direction are in [docs/direction.md](docs/direction.md).
 See [docs/architecture.md](docs/architecture.md) and the runtime pages
-[Cursor](docs/cursor.md), [Codex](docs/codex.md), [Genie](docs/genie.md),
+[Grok Build](docs/grok-build.md), [Codex](docs/codex.md), [Genie](docs/genie.md),
 [Claude Code](docs/claude.md), [Copilot CLI](docs/copilot.md).
 The [conformance guide](docs/conformance.md) explains registry discovery, adapter-owned drivers,
 structural validation and behavioral checks. The [feature registry](docs/feature-registry.md)
@@ -30,13 +30,13 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.14+. From the repository 
 
 ```sh
 uv run --python 3.14 python cli.py install --runtime all --dry-run   # preview, writes nothing
-uv run --python 3.14 python cli.py install --runtime cursor          # or codex, genie, claude, copilot, all
+uv run --python 3.14 python cli.py install --runtime grok-build          # or codex, genie, claude, copilot, all
 uv run --python 3.14 python cli.py status --runtime all
 uv run --python 3.14 python cli.py doctor --runtime all
 uv run --python 3.14 python cli.py uninstall --runtime all
 ```
 
-Options: `--runtime` (repeatable; `cursor`, `codex`, `genie`, `claude`, `copilot` or `all`), `--home DIR` (install into
+Options: `--runtime` (repeatable; `grok-build`, `codex`, `genie`, `claude`, `copilot` or `all`), `--home DIR` (install into
 another home, for testing), `--component orchestration|engineering` (install and uninstall; repeatable, every
 component by default; see below), `--dry-run`. Settings are changed with `config set` ([Configuration](#configuration)), not at install time.
 Exit codes: 0 ok, 1 conflicts, doctor problems or (doctor) nothing installed, 2 the command could not run.
@@ -62,22 +62,22 @@ CLAUDE_CONFIG_DIR="$HOME/.claude_personal" uv run --python 3.14 python cli.py in
 
 `--home` changes context-guard's user home; it does not override these native directory
 variables. For sandbox checks, unset them or point them inside the temporary home.
-Cursor's CLI config-directory override is not applied to hooks or agents; see
-[Cursor directory overrides](docs/cursor.md#directory-overrides).
+`cursor-agent`'s config-directory override is not applied to hooks or agents; see
+[Grok Build directory overrides](docs/grok-build.md#directory-overrides).
 
 Installation copies one kit to `~/.context-guard/kit` with a pinned Python 3.14 venv; hooks
-call that interpreter. Start a new session afterwards (reload the window in Cursor) and, in
+call that interpreter. Start a new session afterwards (reload the window in Grok Build) and, in
 Codex and Genie, trust the new hooks in `/hooks`: context-guard never writes hook trust. `doctor` checks
 the install; after a prompt, `~/.context-guard/state/<runtime>/events.jsonl` ends with a `prompt`
 record. Unrelated hooks and settings are preserved; see
-[docs/architecture.md](docs/architecture.md#install-engine). For Codex, Genie, Claude Code and Cursor the install
+[docs/architecture.md](docs/architecture.md#install-engine). For Codex, Genie, Claude Code and Grok Build the install
 also lets the agent write handoffs without an approval prompt: the handoff directory (only that
-directory) goes into Codex and Genie's sandbox `writable_roots`, a Claude Code `Edit` allow rule and Cursor's
+directory) goes into Codex and Genie's sandbox `writable_roots`, a Claude Code `Edit` allow rule and Grok Build's
 `sandbox.json` `additionalReadwritePaths` (for the sandboxed shell). Opt out
 with `config set handoff_access.enabled false`, then reinstall; details in
 [docs/codex.md](docs/codex.md#handoff-write-access), [docs/genie.md](docs/genie.md#handoff-write-access),
 [docs/claude.md](docs/claude.md#handoff-write-access) and
-[docs/cursor.md](docs/cursor.md#handoff-writes-outside-the-workspace).
+[docs/grok-build.md](docs/grok-build.md#handoff-writes-outside-the-workspace).
 
 Copilot local packaging and namespaced role-preference setup are described in
 [Copilot packaging](docs/copilot.md#plugin-package). Durable handoff-directory access is configured
@@ -106,14 +106,14 @@ zip `context-guard-<runtime>-<version>.zip` (plugin at the zip root), one combin
   combined marketplace zip, then
   `claude plugin marketplace add <dir>` and `claude plugin install context-guard@context-guard`.
   Verification, updates and removal: [docs/claude.md](docs/claude.md#plugin).
-- Cursor (the plugin ships no hooks; they are registered once in `~/.cursor/hooks.json`):
-  1. Unzip the Cursor plugin zip into `~/.cursor/plugins/local/context-guard`, or install it from a marketplace.
-  2. Ask the Cursor agent to enable the context-guard hooks, or run
-     `sh "<plugin root>/hooks/context-guard-hook" adapters/cursor/hooks_install.py install`.
+- Grok Build (the plugin ships no hooks; they are registered once in `~/.cursor/hooks.json`):
+  1. Unzip the Grok Build plugin zip into `~/.cursor/plugins/local/context-guard`, or install it from a marketplace.
+  2. Ask the Grok Build agent to enable the context-guard hooks, or run
+     `sh "<plugin root>/hooks/context-guard-hook" adapters/grok_build/hooks_install.py install`.
   3. Reload the window, and turn Settings → Agents → Third-Party Imports off: it is not needed and imports duplicate configs.
   4. Rerun step 2 after every plugin update; until then the hooks run the previous version.
 
-  The agent offers step 2 once, ever. Plugin root, verification and removal: [docs/cursor.md](docs/cursor.md#registering-the-hooks).
+  The agent offers step 2 once, ever. Plugin root, verification and removal: [docs/grok-build.md](docs/grok-build.md#registering-the-hooks).
 - Codex: unzip the combined marketplace zip, then `codex plugin marketplace add <dir>` and
   `codex plugin add context-guard@context-guard`; trust the hooks with `/hooks`. For the named
   subagents, run the agents command, and for handoff writes without sandbox approval the access
@@ -154,11 +154,11 @@ CONTEXT_GUARD_HANDOFF_LIST_LIMIT=10
 `tiers.standard.call`):
 
 ```sh
-uv run --python 3.14 python cli.py config list --runtime cursor
-uv run --python 3.14 python cli.py config get events.max_lines --runtime cursor --show-origin
+uv run --python 3.14 python cli.py config list --runtime grok-build
+uv run --python 3.14 python cli.py config get events.max_lines --runtime grok-build --show-origin
 uv run --python 3.14 python cli.py config set events.max_lines 1000
-uv run --python 3.14 python cli.py config set tiers.standard.call <model> --runtime cursor
-uv run --python 3.14 python cli.py config unset tiers.standard.call --runtime cursor
+uv run --python 3.14 python cli.py config set tiers.standard.call <model> --runtime grok-build
+uv run --python 3.14 python cli.py config unset tiers.standard.call --runtime grok-build
 ```
 
 `list` and `get` need one `--runtime`. `list` prints each effective value with the layer that supplied it, and
@@ -192,7 +192,7 @@ Declared support (capability declarations, not test results).
 
 Gap links explain the reason and kind; universal guarantees cannot be opted out.
 
-| Capability | claude | codex | copilot | cursor | genie |
+| Capability | claude | codex | copilot | genie | grok-build |
 | --- | --- | --- | --- | --- | --- |
 | `session_context` | supported | supported | supported | supported | supported |
 | `prompt_warning` | supported | supported | supported | supported | supported |
@@ -202,10 +202,10 @@ Gap links explain the reason and kind; universal guarantees cannot be opted out.
 | `compaction_recovery` | supported | supported | supported | supported | supported |
 | `subagent_budget` | supported | supported | supported | supported | supported |
 | `silent_subagent_note` | supported | supported | supported | supported | supported |
-| `background_result_wake` | supported | supported | supported | supported | [runtime_limit](docs/genie.md#unsupported) |
+| `background_result_wake` | supported | supported | supported | [runtime_limit](docs/genie.md#unsupported) | supported |
 | `handoff_access` | supported | supported | supported | supported | supported |
 | `roles` | supported | supported | supported | supported | supported |
-| `runner` | supported | supported | supported | supported | [runtime_limit](docs/genie.md#unsupported) |
+| `runner` | supported | supported | supported | [runtime_limit](docs/genie.md#unsupported) | supported |
 <!-- END generated: declared-support -->
 
 Copilot's `handoff_access` needs its explicit per-workspace helper: installation adds no grant,

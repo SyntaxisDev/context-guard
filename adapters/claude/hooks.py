@@ -92,8 +92,8 @@ def load_config(home: Path, environ: Mapping[str, str] | None = None) -> dict:
 def valid_payload(payload: object) -> bool:
     """Tell whether a Claude Code hook payload has fields the hook can interpret.
 
-    Cursor imports Claude Code plugins and runs their hooks with its own payloads; those
-    belong to the Cursor adapter, so a payload naming another host is not interpreted.
+    Grok Build imports Claude Code plugins and runs their hooks with its own payloads; those
+    belong to the Grok Build adapter, so a payload naming another host is not interpreted.
 
     Args:
         payload: Decoded stdin JSON of the hook call.

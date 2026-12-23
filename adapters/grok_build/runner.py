@@ -1,4 +1,4 @@
-"""Cursor provider for the optional runner.
+"""Grok Build provider for the optional runner.
 
 One headless `cursor-agent` call in read-only ask mode inside an empty scratch workspace.
 """
@@ -9,7 +9,7 @@ from pathlib import Path
 from core.runner import service
 from core.runner.provider import Invocation, Provider, json_answer
 
-RUNTIME = "cursor"
+RUNTIME = "grok-build"
 EXECUTABLE = "cursor-agent"
 ADAPTER_DIR = Path(__file__).resolve().parent
 SCHEMA_INSTRUCTION = "\n\nReply with only a JSON object matching this schema: "
@@ -51,12 +51,12 @@ PROVIDER = Provider(EXECUTABLE, command, json_answer)
 
 
 def services(home: Path) -> service.Services:
-    """Build Cursor's prompt services.
+    """Build Grok Build's prompt services.
 
     Args:
         home: The home directory that config, state and handoff paths resolve against.
 
     Returns:
-        The services bound to the Cursor provider and the cheap tier's `call` model.
+        The services bound to the Grok Build provider and the cheap tier's `call` model.
     """
     return service.build(RUNTIME, home, ADAPTER_DIR, lambda _config: PROVIDER, "call")

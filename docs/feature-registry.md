@@ -31,7 +31,7 @@ A runtime directory containing `hooks.py` must also contain an adapter declarati
 Resend, unwritten handoffs, file and shell write credit, and leaf and role budgets are scenarios
 within their respective contracts, not separate opt-outs. Conformance should still exercise each
 scenario. Prompt warning and blocking remain separate because a runtime may warn without blocking.
-Compaction recovery includes both warning rearming and context redelivery, so Cursor's below-threshold
+Compaction recovery includes both warning rearming and context redelivery, so Grok Build's below-threshold
 rearming alone does not satisfy it.
 
 ## Guarantees
@@ -52,12 +52,12 @@ event logging, not the separate activity tracking needed for silence notes.
 
 Every gap has a kind (`runtime_limit`, `not_applicable`, or `not_implemented`), reason and link
 to its runtime's documentation. A missing implementation is not evidence that the runtime cannot
-support it. Cursor, Codex, Claude and Copilot implement every catalogue capability through their
-native adapter mechanisms or explicit setup helpers. Cursor's install adds the handoff
-directory to `~/.cursor/sandbox.json` for the sandboxed shell, the path Cursor SDK runs honour
-(see [Cursor](cursor.md#handoff-writes-outside-the-workspace)); the
-optional project helper adds the CLI Write grant, and IDE external-file approval remains unverified and
-outside both. Cursor
+support it. Grok Build, Codex, Claude and Copilot implement every catalogue capability through their
+native adapter mechanisms or explicit setup helpers. Grok Build's install adds the handoff
+directory to `~/.cursor/sandbox.json` for the sandboxed shell, the path Grok Build SDK runs honour
+(see [Grok Build](grok-build.md#handoff-writes-outside-the-workspace)); the
+optional project helper adds the CLI Write grant, and desktop app external-file approval remains unverified and
+outside both. Grok Build
 compaction recovery uses confirmed native generations, and its wake scenario independently
 replays a measured CLI lifecycle. Genie implements silence notes but retains runtime limits
 for starting an idle parent turn and isolated model-pinned runner calls.
@@ -66,9 +66,9 @@ Copilot meets `HANDOFF_ACCESS` only through its explicit per-workspace helper: i
 no grant, no session offers the helper and `doctor` does not check it
 ([copilot.md](copilot.md#handoff-access)).
 
-Cursor's foreground unreturned and orphaned-result notes are runtime-specific: other runtimes do
+Grok Build's foreground unreturned and orphaned-result notes are runtime-specific: other runtimes do
 not have the same observed condition or implementation. Their existing adapter tests remain useful
 without making those notes a universal opt-out capability. Claude tracks silent background agents,
-while Cursor tracks foreground and background spawns. A silence note is independent of an idle
-parent wake: Cursor and Claude wake natively, Codex uses a waker, and Genie cannot wake an idle
+while Grok Build tracks foreground and background spawns. A silence note is independent of an idle
+parent wake: Grok Build and Claude wake natively, Codex uses a waker, and Genie cannot wake an idle
 parent. See each runtime's documentation for details and limits.

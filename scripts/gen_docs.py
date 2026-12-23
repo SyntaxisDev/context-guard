@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from adapters.registry import discover, validate_adapter_documentation  # noqa: E402
-from core.features import Feature  # noqa: E402
+from core.features import Feature, package_name  # noqa: E402
 
 RUNTIMES = tuple(discover())
 BEGIN = "<!-- BEGIN generated: tiers -->"
@@ -71,7 +71,7 @@ def tier_table(runtime: str) -> str:
     Returns:
         The marked Markdown table with one row per tier and one column per profile key.
     """
-    tiers = json.loads((ROOT / "adapters" / runtime / "config.json").read_text())["tiers"]
+    tiers = json.loads((ROOT / "adapters" / package_name(runtime) / "config.json").read_text())["tiers"]
     keys = list(next(iter(tiers.values())))
     rows = ["| tier | " + " | ".join(keys) + " |", "| --- |" + " --- |" * len(keys)]
     for tier, profile in tiers.items():
