@@ -109,12 +109,14 @@ at its next prompt, so there is no silent-agent note: ask the parent to check on
 
 ## Claude Code imports
 
-Grok Build loads Claude Code's configuration by default: `CLAUDE.md`, rules, skills, agents, hooks and
-permission rules. With context-guard installed for both runtimes:
+Grok Build loads Claude Code's configuration by default: `CLAUDE.md`, rules, skills, agents, hooks, MCP
+servers, enabled plugins and permission rules. With context-guard installed for both runtimes:
 
 - The policy and the engineering rule appear twice; Claude Code's copy of the policy describes Claude
   Code's tools and models.
-- Skills and agents with the same name are listed once, and the Grok Build copy wins.
+- Skills and agents with the same name are listed once, and the Grok Build copy wins. Roles from the
+  Claude Code plugin have other names (`context-guard:reviewer`), so they are listed beside the Grok
+  Build roles.
 - context-guard's Claude Code hooks start but do nothing: they recognise Grok Build and exit.
   Versions up to 0.3 do not, and can record Grok Build sessions in Claude Code's state. Installing for Grok
   Build does not update a Claude Code plugin, so update the plugin too, or turn hook imports off.
@@ -128,10 +130,17 @@ rules = false    # GROK_CLAUDE_RULES_ENABLED
 skills = false   # GROK_CLAUDE_SKILLS_ENABLED
 agents = false   # GROK_CLAUDE_AGENTS_ENABLED; also stops loading CLAUDE.md
 hooks = false    # GROK_CLAUDE_HOOKS_ENABLED
+mcps = false     # GROK_CLAUDE_MCPS_ENABLED
+
+[plugins]
+disabled = ["context-guard"]
 ```
 
-`rules = false` alone removes the duplicated context-guard text. Each switch covers everything of its
-kind, not only context-guard's files, and none of them stops the import of Claude Code's permission rules.
+`rules = false` alone removes the duplicated context-guard text. Each `[compat.claude]` switch covers
+everything of its kind, not only context-guard's files. None of them turns off a Claude Code plugin,
+whose agents, hooks and MCP servers still load: name each plugin in `[plugins] disabled`, which does not
+affect Claude Code. Nothing found so far stops the import of Claude Code's permission rules.
+`grok inspect` shows what remains.
 
 Grok Build also loads rules and skills from `~/.cursor`. If context-guard was installed there by a version
 that supported Cursor, uninstall it with that version first: this version refuses to install over it,
@@ -147,9 +156,11 @@ expect the skills there but not the policy or the engineering rule.
 ## Evidence and limits
 
 Rule, skill, agent, permission, compaction, wake and import behaviour was observed with Grok Build 2.0.25
-on macOS, offline, against a mock model that recorded each request. These points are not established:
+on macOS, offline, against a mock model that recorded each request. The plugin import and its switch were
+observed only in `grok inspect`. These points are not established:
 
-- Whether a real model follows the rules, uses the skills or delegates as asked.
+- Whether a real model follows the rules, uses the skills, delegates or writes handoffs as asked. The one
+  attempt with a real login was refused by the service, which does not offer Grok Build to every account.
 - The tool set with other tool names that the vendor documents for some models.
 - Sandbox profiles, which come from the vendor documentation.
 - The desktop app, which was read and not run, and Windows and Linux.
