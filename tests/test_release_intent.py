@@ -42,7 +42,7 @@ class ProblemsTests(unittest.TestCase):
             ("test: cover the hook", [TESTS, "tests/test_cli.py"]),
             ("ci: pin actions", [".github/workflows/ci.yml"]),
             ("chore(main): release 0.2.0", ["pyproject.toml", "CHANGELOG.md", ".release-please-manifest.json"]),
-            ("chore: drop a cache", ["core/__pycache__/kit.cpython-314.pyc", "adapters/cursor/.pytest_cache/x"]),
+            ("chore: drop a cache", ["core/__pycache__/kit.cpython-314.pyc", "adapters/grok/.pytest_cache/x"]),
         ):
             with self.subTest(message=message):
                 self.assertEqual(intent.problems(message, paths), [])

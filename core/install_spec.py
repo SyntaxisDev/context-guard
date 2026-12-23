@@ -13,8 +13,6 @@ class JsonMerge:
         path: The JSON file to change.
         merge: Return the object with the kit's entries in place; must be idempotent.
         unmerge: Return the object with only the kit's entries removed.
-        defaults: Top-level scalar defaults `merge` adds only when absent; the installer records
-            which ones it added, and uninstall removes those still holding the default value.
         owned: Optional callback recording per-entry values from the objects before and
             after the merge; None when the merge does not track individual entries.
         notes: Optional callback describing edited owned entries in the current object; they
@@ -26,7 +24,6 @@ class JsonMerge:
     path: Path
     merge: Callable[[dict], dict]
     unmerge: Callable[[dict], dict]
-    defaults: dict = field(default_factory=dict)
     owned: Callable[[dict, dict], dict] | None = None
     notes: Callable[[dict], list[str]] | None = None
     binder: Callable[[dict], JsonMerge] | None = None
@@ -92,8 +89,6 @@ class InstallSpec:
         files: Fully owned files mapped to their rendered text.
         json_merges: Changes to shared JSON files.
         text_edits: Changes to shared text files.
-        directories: Directories an install creates when missing; they hold user data, so uninstall
-            leaves them in place.
         grants: Elements added to shared JSON lists.
     """
 
@@ -101,5 +96,4 @@ class InstallSpec:
     files: dict[Path, str] = field(default_factory=dict)
     json_merges: list[JsonMerge] = field(default_factory=list)
     text_edits: list[TextEdit] = field(default_factory=list)
-    directories: list[Path] = field(default_factory=list)
     grants: list[Grant] = field(default_factory=list)

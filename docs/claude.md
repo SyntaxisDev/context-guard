@@ -64,7 +64,7 @@ identities, sentinel framing and runtime version, with byte counts and SHA-256 h
 all five source files. It contains no precomputed success flags; the independent validator
 checks the idle boundary and subsequent delivery chronologically.
 
-context-guard adds the silent-subagent note above, the closest equivalent of Cursor's notes: a hung or killed subagent never notifies, and the note reaches the parent on its next tool result, prompt or session start. Cursor's unreturned and orphaned notes have no Claude Code counterpart: a foreground `Agent` call holds the parent's tool call until the result is its tool result, and no recorded transcript shows a parent moving on while a foreground subagent still runs.
+context-guard adds the silent-subagent note above, because a hung or killed subagent never notifies, and the note reaches the parent on its next tool result, prompt or session start. There is no note for a foreground subagent: its `Agent` call holds the parent's tool call until the result is its tool result, and no recorded transcript shows a parent moving on while a foreground subagent still runs.
 
 ## Handoff write access
 

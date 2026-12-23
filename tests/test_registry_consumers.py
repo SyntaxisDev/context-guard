@@ -46,8 +46,8 @@ class RegistryConsumerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(cli, "dispatch", return_value=0) as dispatch:
             self.assertEqual(cli.main(["status", "--runtime", "all", "--home", directory]), 0)
             self.assertEqual(dispatch.call_args.args[1], tuple(discover()))
-            self.assertEqual(cli.main(["status", "--runtime", "cursor", "--runtime", "cursor", "--home", directory]), 0)
-            self.assertEqual(dispatch.call_args.args[1], ("cursor",))
+            self.assertEqual(cli.main(["status", "--runtime", "grok", "--runtime", "grok", "--home", directory]), 0)
+            self.assertEqual(dispatch.call_args.args[1], ("grok",))
 
     def test_generated_matrix_labels_declarations_and_links_gap_kinds(self) -> None:
         template = f"{gen_docs.SUPPORT_BEGIN}\nold\n{gen_docs.SUPPORT_END}"

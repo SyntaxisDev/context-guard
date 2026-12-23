@@ -23,6 +23,11 @@ import zipfile
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from adapters.registry import discover  # noqa: E402
+
 CHECKSUMS = "SHA256SUMS"
 BUILD_INFO = "build-info.json"
 PLUGIN = "context-guard"
@@ -35,9 +40,9 @@ def runtimes(root: Path) -> list[str]:
         root: The source checkout.
 
     Returns:
-        Adapter names with a `plugin.py`, sorted.
+        Registered runtime ids whose adapter package has a `plugin.py`, sorted.
     """
-    return sorted(path.parent.name for path in (root / "adapters").glob("*/plugin.py"))
+    return sorted(runtime for runtime in discover() if (root / "adapters" / runtime / "plugin.py").is_file())
 
 
 def expected_assets(names: list[str], version: str) -> set[str]:

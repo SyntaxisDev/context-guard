@@ -58,6 +58,18 @@ def import_mapping(runtime: str) -> ModuleType:
     return importlib.import_module(discover()[runtime].mapping)
 
 
+def registers_hooks(runtime: str) -> bool:
+    """Tell whether a runtime's adapter registers hooks, which have trust and an event log.
+
+    Args:
+        runtime: The runtime name.
+
+    Returns:
+        False for an adapter that installs only native instructions, skills and roles.
+    """
+    return discover()[runtime].hooks is not None
+
+
 def import_plugin(runtime: str) -> ModuleType:
     """Import a runtime's plugin package spec.
 
@@ -365,7 +377,18 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
 
     Returns:
         EXIT_ISSUES when conflicts were skipped, otherwise EXIT_OK.
+
+    Raises:
+        CliError: A recorded target's runtime is unknown to this installer, so replacing the shared
+            kit would remove the hook code that target still runs.
     """
+    unknown = sorted({target.runtime for target in recorded_targets(record)} - set(RUNTIMES))
+    if unknown:
+        msg = (
+            f"this version does not support the installed {', '.join(unknown)} target(s); "
+            "uninstall them first with the version that installed them"
+        )
+        raise CliError(msg)
     plans = install_plans(ctx, record, targets)
     conflicts = report(ctx, plans, dry_run=dry_run)
     if require_clean and conflicts:
@@ -379,7 +402,7 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
     python = kit.create_kit_venv(ctx.kit, base, ctx.toolchain) if base else kit.venv_python(ctx.kit)
     conflicts = apply_in_turn(ctx, [target_install(ctx, target) for target in targets], plans) or conflicts
     names = ", ".join(dict.fromkeys(target.runtime for target in targets))
-    if any(target.component == installation.ORCHESTRATION for target in targets):
+    if any(target.component == installation.ORCHESTRATION and registers_hooks(target.runtime) for target in targets):
         ctx.say(
             f"[kit] hooks run {python}",
             f"Installed {names}. Start a new session to load the hooks; hook trust is unchanged, "
@@ -427,14 +450,10 @@ def reinstall_recorded(ctx: Context, record: dict, targets: list[Target], *, req
         The install exit code.
 
     Raises:
-        CliError: Nothing is script-installed, or a target's runtime is unknown to this installer.
+        CliError: Nothing is script-installed in this home.
     """
     if not targets:
         msg = "nothing is script-installed in this home"
-        raise CliError(msg)
-    unknown = sorted({target.runtime for target in targets} - set(RUNTIMES))
-    if unknown:
-        msg = f"this installer cannot update the recorded {', '.join(unknown)} target(s)"
         raise CliError(msg)
     return install_targets(ctx, record, targets, dry_run=False, require_clean=require_clean)
 
@@ -705,12 +724,12 @@ def runtime_status(ctx: Context, record: dict, runtime: str) -> list[str]:
     entries = installation.targets(record, runtime)
     if not entries:
         return [f"[{runtime}] not installed"]
-    summary = event_summary(ctx, runtime)
+    summary = f"; {event_summary(ctx, runtime)}" if registers_hooks(runtime) else ""
     return [
         f"[{runtime}] {entry['profile']} ({entry['component']}) installed "
         f"{entry.get('installed_at', '?')}: "
         + ", ".join(f"{len(entry[section])} {section}" for section in installation.SECTIONS)
-        + f"; {summary}"
+        + summary
         for entry in entries
     ]
 

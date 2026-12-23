@@ -75,7 +75,8 @@ def tier_table(runtime: str) -> str:
     keys = list(next(iter(tiers.values())))
     rows = ["| tier | " + " | ".join(keys) + " |", "| --- |" + " --- |" * len(keys)]
     for tier, profile in tiers.items():
-        rows.append(f"| {tier} | " + " | ".join(f"`{profile[key]}`" for key in keys) + " |")
+        cells = [f"`{profile[key]}`" if profile[key] else "unset" for key in keys]
+        rows.append(f"| {tier} | " + " | ".join(cells) + " |")
     return "\n".join([BEGIN, *rows, END])
 
 

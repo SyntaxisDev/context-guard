@@ -205,7 +205,8 @@ def write_report(path: Path, result: ConformanceResult) -> None:
     """
     counts = Counter(record["status"] for record in result.records)
     summary = {status: counts[status] for status in STATUSES}
-    path.write_text(json.dumps({"structure": "PASS", "summary": summary, "results": result.records}, indent=2) + "\n")
+    report = {"structure": "PASS", "summary": summary, "results": result.records}
+    path.write_text(json.dumps(report, indent=2) + "\n")
 
 
 def reconciled(result: ConformanceResult, selected_cases: list[unittest.TestCase]) -> bool:

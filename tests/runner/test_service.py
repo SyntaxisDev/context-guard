@@ -181,11 +181,11 @@ class GatingTests(ServiceCase):
         with mock.patch.object(subprocess, "Popen"):
             routing = services.route("MECHANICAL", "commit and push", self.prompt("commit and push", 190_000))
         job = Path(routing.message.split("Report: ")[1].split(". ")[0])
-        service.confirm_staged({}, {})
+        service.confirm_staged({})
         self.assertEqual(read_json(job)["status"], "staged")
         self.assertEqual(mechanical.STAGED_JOBS, [])
         mechanical.STAGED_JOBS.append(job)
-        service.confirm_staged({"decision": "block"}, {})
+        service.confirm_staged({"decision": "block"})
         self.assertEqual(read_json(job)["status"], "scheduled")
 
     def test_routing_note_is_mandatory_and_pending_reports_are_a_group(self) -> None:

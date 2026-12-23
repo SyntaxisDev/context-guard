@@ -1,0 +1,7 @@
+{
+  "tiers": {
+    "cheap": {"model": ""},
+    "standard": {"model": ""},
+    "deep": {"model": ""}
+  }
+}

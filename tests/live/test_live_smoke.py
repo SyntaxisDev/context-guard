@@ -2,7 +2,7 @@
 
 The dry run always runs: stub runtimes on PATH, a temporary HOME and TMPDIR, no install and no
 model call. The real run is skipped unless CONTEXT_GUARD_LIVE=1; it uses your real Claude Code,
-Codex and Cursor logins with hooks installed into a temporary sandbox, and spends a few cheap
+Codex and Genie logins with hooks installed into a temporary sandbox, and spends a few cheap
 model calls (see the script header).
 """
 
@@ -29,7 +29,7 @@ class DryRunTests(unittest.TestCase):
         root = Path(temporary.name).resolve()
         for name in ("bin", "home", "tmp"):
             (root / name).mkdir()
-        for runtime in ("claude", "codex", "genie", "cursor-agent"):
+        for runtime in ("claude", "codex", "genie"):
             stub = root / "bin" / runtime
             stub.write_text("#!/bin/sh\nexit 1\n")
             stub.chmod(0o755)
@@ -60,15 +60,13 @@ class DryRunTests(unittest.TestCase):
             "CODEX_HOME=",
             "genie exec resume --last",
             "GENIE_HOME=",
-            "cursor_interactive.exp",
-            "-- cursor-agent --trust --workspace",
             "config set thresholds.note_cap 1000",
             "claude -p 'Use your file-reading tool once to read",
             "--home $TMPDIR/",
             "dry run: nothing was changed and no model was called",
         ):
             self.assertIn(expected, result.stdout)
-        for tool in ("Setup", "Claude", "Claude plugin", "Codex", "Genie", "Cursor"):
+        for tool in ("Setup", "Claude", "Claude plugin", "Codex", "Genie"):
             self.assertRegex(result.stdout, rf"\[dry\] +{tool} ")
         self.assertNotIn("\x1b", result.stdout)
         self.assertNotIn(str(root), result.stdout)
@@ -79,7 +77,6 @@ class DryRunTests(unittest.TestCase):
         result, _ = self.dry_run("--only", "codex")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("claude -p", result.stdout)
-        self.assertNotIn("cursor-agent", result.stdout)
         self.assertNotIn("genie exec", result.stdout)
         self.assertEqual(self.dry_run("--only", "vim")[0].returncode, 2)
 

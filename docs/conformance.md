@@ -36,7 +36,7 @@ constructs and persists, not what a runtime delivers to its model; see
 ```sh
 uv run --python 3.14 python scripts/conformance.py
 uv run --python 3.14 python scripts/conformance.py --runtime codex --contract prompt_warning
-uv run --python 3.14 python scripts/conformance.py --runtime cursor --scenario prompt_warning_once
+uv run --python 3.14 python scripts/conformance.py --runtime claude --scenario prompt_warning_once
 uv run --python 3.14 python scripts/conformance.py --json /tmp/conformance.json
 ```
 
@@ -51,23 +51,23 @@ when changing shared infrastructure.
 | --- | --- |
 | PASS | The scenario executed and its assertions passed. |
 | FAIL | The executable scenario observed a mismatch, or failed to establish required evidence. Read its assertion and classify the cause before changing anything. |
-| GAP | A validated `runtime_limit` or `not_applicable` declaration links to the runtime documentation. |
+| GAP | A validated `runtime_limit` or `not_applicable` declaration links to the runtime documentation. A hook guarantee of an adapter without hooks is also a GAP. |
 | NOT IMPLEMENTED | Declared adapter behavior is unfinished. This keeps conformance nonzero. Missing driver, fixture or scenario infrastructure instead fails structural validation. A supported silence or wake capability cannot inherit the base driver's unimplemented action. |
 
-Guarantees never accept gap declarations. An emulated capability runs the same shared contract.
+Guarantees never accept gap declarations. The hook guarantees (`HOOK_BOUNDARY`, `EVENT_LOGGING`) do not
+apply to an adapter that declares no hooks, and are reported as GAP rather than PASS. An emulated capability runs the same shared contract.
 Declared support in the generated README matrix is separate from executable results;
 run `scripts/conformance.py` for the current dispositions.
 
 Offline hooks cannot prove a native host starts an idle parent turn or actually delivers hook
-context to a model. Claude, Copilot and Cursor wake scenarios independently replay recorded
-native lifecycle captures. Cursor requires actual post-idle child output, matching Task notification and a new
-parent generation without intervening input. Documentation alone never produces PASS,
-and CLI evidence does not establish IDE behavior.
+context to a model. Claude and Copilot wake scenarios independently replay recorded
+native lifecycle captures. Documentation alone never produces PASS,
+and CLI evidence does not establish desktop app behavior.
 
 ## Extension points
 
 `adapters/registry.py` discovers explicit `adapters/<name>/adapter.py` markers in sorted order.
-Production declarations in `core/features.py` contain import paths and capability gaps only;
+Production declarations contain import paths and capability gaps only;
 they do not import hooks, mappings, fixtures or drivers. Source-document validation is separate,
 so the installed kit can discover adapters without shipping source docs or tests.
 
@@ -80,13 +80,10 @@ wrappers may exercise production code in a subprocess; they do not decode by cal
 
 Drivers validate process exit status, stderr, one JSON response and the native response schema
 before semantic decoding. Existing schema validation reuses recorded Codex/Genie binary schemas
-and the maintained Claude/Cursor native contracts. A new native response family supplies its
+and the maintained Claude native contract. A new native response family supplies its
 driver's response validator. Existing adapters can reuse `tests/driver_support.py`; it is test-only.
 
-Cursor's prompt recipe advances from a valid prompt response to a later tool response before
-checking delivery. The same scenario still requires returned text, `note_delivered`, and once-only
-behavior. Silence tests control native activity time without editing policy state. Native-specific
-unreturned/orphan tests remain in the Cursor suite.
+Silence tests control native activity time without editing policy state.
 
 The temporary synthetic-package test demonstrates discovery, complete scenario generation and
 one actual hook-process scenario without editing shared scenario definitions. The delivery mutation
@@ -102,12 +99,6 @@ of production hook and mapping renderers; mandatory guarantees cannot be opted o
 Copilot's handoff-access action explicitly configures a workspace grant through the packaged
 helper; other adapters may configure access during ordinary installation. The shared scenario
 independently reads native configuration and requires the exact handoff-directory grant in either case.
-Cursor has two mechanisms, so its driver's `access_grants` is the intersection of the project
-`cli.json` Write grant (from its helper) and the installed `~/.cursor/sandbox.json`
-`additionalReadwritePaths` entry; the scenario passes when the handoff directory is the only directory both mechanisms admit; adapter
-tests assert each mechanism's exact grant and additionally observe, through the driver's native readers, that a disabled
-`handoff_access.enabled` adds no sandbox entry and a later disabled install retires it, that uninstall
-reverses it, that `doctor` reports a missing grant, and that the helper honours the flag.
 
 ## Shared scenario organization and discovery
 

@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """Record scrubbed hook payload fixtures from real runtime artifacts; every source is read only.
 
-- Cursor: hook stdin dumps in Cursor's hook output logs, one chat record (composerData)
-  from its state.vscdb, and the context usage message of the newest Cursor CLI chat store
-  (~/.cursor/chats/*/*/store.db), all opened immutable.
 - Codex: hook stdin is not logged, so payloads are built from real rollout values (session,
   turn, model, spawn_agent arguments, subagent ids) and must validate against the hook
   input schemas embedded in the codex binary; those schemas (input and output) are stored too.
@@ -11,7 +8,6 @@
   the hook schemas embedded in the Genie binary.
 - Claude Code: hook stdin is not logged, so payloads are built from real transcript values
   (session, model, tool inputs and results, subagent ids) with the documented hook fields.
-  --cursor-lifecycle-root selects only explicit Cursor CLI capture artifacts; no home or DB reads.
   --claude-lifecycle-root selects only an explicit sandbox stream capture with original source
   hashes, ordered native events and redacted experiment framing; it never reads default homes.
 - Copilot: native `hook.start` inputs and `hook.end` outputs from an explicit sandbox home's
@@ -32,7 +28,6 @@ import json
 import os
 import re
 import shutil
-import sqlite3
 import string
 import sys
 from collections.abc import Iterator
@@ -42,22 +37,17 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from adapters.cursor.hooks import CLI_USAGE_FIELD, LENGTH_DELIMITED, cli_root_id, cli_usage, proto_fields
 from adapters.registry import discover
 from scripts.claude_lifecycle import record_claude_lifecycle
-from scripts.cursor_lifecycle import record_cursor_lifecycle
 
 FIXTURES = ROOT / "tests" / "fixtures"
-RECORDER_RUNTIMES = frozenset({"cursor", "codex", "genie", "claude", "copilot"})
+RECORDER_RUNTIMES = frozenset({"codex", "genie", "claude", "copilot"})
 HOME_TOKEN, PROJECT_TOKEN = "{HOME}", "{PROJECT}"
 SCRUBBED, PROMPT_TEXT, EMAIL = "<scrubbed>", "recorded prompt (scrubbed)", "user@example.com"
 KEEP_KEYS = frozenset(
     {
         "hook_event_name",
         "model",
-        "model_id",
-        "composer_mode",
-        "cursor_version",
         "tool_name",
         "status",
         "source",
@@ -72,27 +62,18 @@ KEEP_KEYS = frozenset(
         "output_mode",
         "resolvedModel",
         "effort",
-        "subagent_model",
         "subtype",
         "role",
-        "unifiedMode",
     }
 )
-MODEL_PARAM_IDS = frozenset({"context", "effort", "fast"})
 ID_KEYS = frozenset(
     {
-        "conversation_id",
         "session_id",
-        "generation_id",
         "tool_use_id",
-        "parent_tool_call_id",
         "turn_id",
         "agent_id",
-        "subagent_id",
         "call_id",
         "agentId",
-        "parent_conversation_id",
-        "tool_call_id",
     }
 )
 PATH_KEYS = frozenset(
@@ -102,9 +83,7 @@ PATH_KEYS = frozenset(
         "agent_transcript_path",
         "file_path",
         "path",
-        "target_file",
         "notebook_path",
-        "workspace_roots",
     }
 )
 SAFE_TOKEN = re.compile(r"[\w.:\-\[\]=,/ ]{1,60}")
@@ -115,8 +94,6 @@ STRUCTURAL = frozenset(
         ".claude",
         "projects",
         "subagents",
-        ".cursor",
-        "agent-transcripts",
         ".context-guard",
         "handoffs",
     }
@@ -130,37 +107,6 @@ SENSITIVE = (
     re.compile(r"AKIA[0-9A-Z]{16}"),
     re.compile(r"xox[abprs]-"),
     re.compile(r"/Users/|/home/(?!user\b)|/root/|[A-Za-z]:[\\/]+Users[\\/]"),
-)
-CURSOR_LOGS = "Library/Application Support/Cursor/logs/*/window*/output_*/cursor.hooks.*.log"
-CURSOR_DB = "Library/Application Support/Cursor/User/globalStorage/state.vscdb"
-CURSOR_CLI_STORES = ".cursor/chats/*/*/store.db"
-CURSOR_CASES = (
-    "sessionStart-root",
-    "beforeSubmitPrompt-root",
-    "preToolUse-task",
-    "preToolUse-shell",
-    "postToolUse-task",
-    "postToolUse-read",
-    "postToolUse-write",
-    "postToolUse-shell",
-    "postToolUse-grep",
-    "postToolUse-mcp",
-    "postToolUse-subagent-shell",
-    "postToolUse-subagent-read",
-    "stop-completed",
-    "stop-aborted",
-)
-COMPOSER_KEYS = (
-    "_v",
-    "status",
-    "lastUpdatedAt",
-    "createdAt",
-    "name",
-    "unifiedMode",
-    "contextUsagePercent",
-    "contextTokensUsed",
-    "contextTokenLimit",
-    "isAgentic",
 )
 DEFAULT_TOOL_NAMESPACES = ("", "functions")
 CODEX_SCHEMAS = ("session-start", "user-prompt-submit", "post-tool-use", "stop", "subagent-stop")
@@ -255,8 +201,6 @@ class Scrubber:
             return EMAIL
         if key == "prompt":
             return PROMPT_TEXT
-        if key == "id" and value in MODEL_PARAM_IDS:
-            return value
         if key in KEEP_KEYS and SAFE_TOKEN.fullmatch(value) and self.home not in value:
             return value
         return SCRUBBED
@@ -315,10 +259,10 @@ def projects_of(payload: dict) -> list[str]:
         payload: A hook payload.
 
     Returns:
-        Its string `workspace_roots` and `cwd`.
+        Its `cwd` when that is a string, else nothing.
     """
-    roots = payload.get("workspace_roots") if isinstance(payload.get("workspace_roots"), list) else []
-    return [root for root in [*roots, payload.get("cwd")] if isinstance(root, str)]
+    root = payload.get("cwd")
+    return [root] if isinstance(root, str) else []
 
 
 def entry(source: str, event: str, payload: dict) -> dict:
@@ -333,213 +277,6 @@ def entry(source: str, event: str, payload: dict) -> dict:
         The fixture object.
     """
     return {"source": source, "event": event, "payload": payload}
-
-
-def cursor_inputs(paths: list[Path]) -> Iterator[dict]:
-    """Yield the hook stdin payloads dumped in Cursor hook logs.
-
-    Args:
-        paths: Hook log files, oldest first; unreadable files are skipped.
-
-    Yields:
-        Each JSON object after an `INPUT:` line that names a hook event.
-    """
-    decoder = json.JSONDecoder()
-    for path in paths:
-        try:
-            text = path.read_text(errors="replace")
-        except OSError:
-            continue
-        for match in re.finditer(r"^INPUT:\n", text, re.MULTILINE):
-            try:
-                payload, _ = decoder.raw_decode(text, match.end())
-            except ValueError:
-                continue
-            if isinstance(payload, dict) and isinstance(payload.get("hook_event_name"), str):
-                yield payload
-
-
-def cursor_case(payload: dict) -> str:
-    """Name the fixture case of a Cursor payload.
-
-    Args:
-        payload: A Cursor hook payload.
-
-    Returns:
-        `<event>-<tool>` for tool events (with `subagent-` inside subagents), `stop-<status>` or `<event>-root`.
-    """
-    event = payload["hook_event_name"]
-    if event in ("preToolUse", "postToolUse"):
-        name = str(payload.get("tool_name", ""))
-        tool = "mcp" if name.startswith("MCP:") else name.lower()
-        return f"{event}-{'subagent-' if payload.get('parent_tool_call_id') else ''}{tool}"
-    if event == "stop":
-        return f"stop-{payload.get('status', 'unknown')}"
-    return f"{event}-root"
-
-
-def record_cursor_capture(path: Path, scrub: Scrubber) -> dict[str, dict]:
-    """Record the actual compaction recipe from an explicit hook capture only.
-
-    Args:
-        path: Captured native hook JSONL; no runtime home is discovered.
-        scrub: Stable identity and content scrubber.
-
-    Returns:
-        Independently hashed, scrubbed payloads for initiation, completion and next Read.
-
-    Raises:
-        ValueError: The capture lacks a matching completed compaction and subsequent Read.
-    """
-    rows = list(rollout_records(path))
-    for index, row in enumerate(rows):
-        if row.get("event") != "preCompact":
-            continue
-        pre = row["payload"]
-        for following, stop in enumerate(rows[index + 1 :], index + 1):
-            payload = stop.get("payload", {})
-            if stop.get("event") == "stop" and all(
-                payload.get(key) == pre.get(key) for key in ("conversation_id", "session_id", "generation_id")
-            ):
-                if payload.get("status") != "completed" or payload.get("loop_count", 0) != 0:
-                    break
-                tool = next(
-                    (
-                        item["payload"]
-                        for item in rows[following + 1 :]
-                        if item.get("event") == "postToolUse"
-                        and item.get("payload", {}).get("tool_name") == "Read"
-                        and item["payload"].get("session_id") == pre.get("session_id")
-                    ),
-                    None,
-                )
-                if tool:
-                    source = (
-                        "Captured Cursor CLI hook JSONL; original capture sha256 "
-                        + hashlib.sha256(path.read_bytes()).hexdigest()
-                    )
-                    return {
-                        name: entry(source, data["hook_event_name"], scrub.payload(data, projects_of(data)))
-                        for name, data in (
-                            ("preCompact-root", pre),
-                            ("stop-compaction-completed", payload),
-                            ("postToolUse-recovery-read", tool),
-                        )
-                    }
-    msg = "capture lacks a completed compaction/Read recipe"
-    raise ValueError(msg)
-
-
-def record_cursor(home: Path, scrub: Scrubber) -> dict[str, dict]:
-    """Record Cursor fixtures: the newest payload per case, one composer record and one CLI usage record.
-
-    Args:
-        home: The home directory to read from.
-        scrub: The recording's scrubber.
-
-    Returns:
-        Fixture names mapped to their content.
-    """
-    paths = sorted(home.glob(CURSOR_LOGS), key=lambda p: p.stat().st_mtime)
-    latest = {}
-    for payload in cursor_inputs(paths):
-        case = cursor_case(payload)
-        if case in CURSOR_CASES:
-            latest[case] = payload
-    source = "Cursor hook log stdin dump (cursor.hooks.*.log), scrubbed"
-    found = {
-        case: entry(source, payload["hook_event_name"], scrub.payload(payload, projects_of(payload)))
-        for case, payload in latest.items()
-    }
-    composer = cursor_composer(home / CURSOR_DB)
-    if composer:
-        found["composer-data"] = {
-            "source": "Cursor state.vscdb cursorDiskKV composerData:<id>, scrubbed",
-            "record": composer,
-        }
-    usage = cursor_cli_usage(home)
-    if usage:
-        found["cli-store"] = {
-            "source": "Cursor CLI store.db root blob field 5 (context usage), numbers and category labels only",
-            "record": usage,
-        }
-    return found
-
-
-def cli_store_root(database: Path) -> bytes | None:
-    """Read the root blob of a Cursor CLI chat store, opened immutable.
-
-    Args:
-        database: The chat's `store.db`.
-
-    Returns:
-        The root blob, or None when it is missing or the database cannot be read.
-    """
-    connection = sqlite3.connect(f"file:{database}?mode=ro&immutable=1", uri=True)
-    try:
-        meta = connection.execute("select value from meta where key = '0'").fetchone()
-        root = cli_root_id(meta[0] if meta else None)
-        row = connection.execute("select data from blobs where id = ?", (root,)).fetchone() if root else None
-    except sqlite3.Error:
-        return None
-    finally:
-        connection.close()
-    return row[0] if row and isinstance(row[0], bytes) else None
-
-
-def cursor_cli_usage(home: Path) -> dict | None:
-    """Return the newest CLI chat's usage message, kept as hex with its decoded tokens and window.
-
-    Args:
-        home: The home directory to read from.
-
-    Returns:
-        The usage record from the newest of up to 50 chat stores that has one, or None.
-    """
-    stores = sorted(home.glob(CURSOR_CLI_STORES), key=lambda p: p.stat().st_mtime, reverse=True)
-    for database in stores[:50]:
-        root = cli_store_root(database)
-        try:
-            usage = [
-                value
-                for number, wire, value in proto_fields(root or b"")
-                if number == CLI_USAGE_FIELD and wire == LENGTH_DELIMITED
-            ]
-            tokens, window = cli_usage(root) if usage else (None, None)
-        except ValueError:
-            continue
-        if tokens is not None and window is not None:
-            return {"usage_hex": usage[-1].hex(), "tokens": tokens, "window": window}
-    return None
-
-
-def cursor_composer(database: Path) -> dict | None:
-    """Return the newest composer record with token usage from Cursor's state database, opened immutable.
-
-    Args:
-        database: Cursor's `state.vscdb`.
-
-    Returns:
-        The record's `COMPOSER_KEYS` with the chat name scrubbed, or None when there is none.
-    """
-    if not database.is_file():
-        return None
-    connection = sqlite3.connect(f"file:{database}?mode=ro&immutable=1", uri=True)
-    try:
-        rows = connection.execute(
-            "select value from cursorDiskKV where key like 'composerData:%' order by rowid desc limit 500"
-        ).fetchall()
-    finally:
-        connection.close()
-    for (value,) in rows:
-        try:
-            record = json.loads(value)
-        except TypeError, ValueError:
-            continue
-        if isinstance(record, dict) and isinstance(record.get("contextTokensUsed"), int):
-            kept = {key: record[key] for key in COMPOSER_KEYS if key in record}
-            return {key: (SCRUBBED if isinstance(item, str) and key == "name" else item) for key, item in kept.items()}
-    return None
 
 
 def codex_schemas(binary: Path) -> dict[str, dict]:
@@ -1731,16 +1468,6 @@ def project_fixture(runtime: str, name: str, fixture: dict) -> tuple[str, dict]:
     if runtime == "claude":
         fixture["marker"] = fixture.pop("experiment")["token"] if "experiment" in fixture else fixture["marker"]
         allowed = {"wire", "request"}
-    elif runtime == "cursor":
-        fixture["marker"] = fixture.pop("token") if "token" in fixture else fixture["marker"]
-        allowed = {
-            "hooks.jsonl",
-            "native-allowlisted-events.json",
-            "terminal-chronology.jsonl",
-            "ordered-events.json",
-            "transcript-0",
-            "transcript-1",
-        }
     else:
         allowed = {"journal", "lifecycle", "wire"}
     fixture["provenance"] = {
@@ -1758,7 +1485,7 @@ def project_existing_lifecycle(out: Path, runtime: str, *, dry_run: bool) -> Non
         runtime: Runtime to project, or all supported lifecycle runtimes.
         dry_run: Report paths without modifying files.
     """
-    runtimes = ("claude", "cursor", "copilot") if runtime == "all" else (runtime,)
+    runtimes = ("claude", "copilot") if runtime == "all" else (runtime,)
     for selected in runtimes:
         paths = [FIXTURES / selected / "lifecycle/idle-parent-wake.json"]
         if selected == "copilot":
@@ -1820,17 +1547,6 @@ def record_copilot_inputs(args: argparse.Namespace, scrub: Scrubber) -> dict[str
     return found
 
 
-def validate_cursor_capture_route(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
-    """Keep the explicit lifecycle route isolated from runtime-home discovery.
-
-    Args:
-        args: Parsed recorder arguments.
-        parser: Parser reporting invalid combinations before any capture reads.
-    """
-    if args.cursor_lifecycle_root is not None and (args.runtime != "cursor" or args.cursor_capture is not None):
-        parser.error("--cursor-lifecycle-root requires --runtime cursor and excludes --cursor-capture")
-
-
 def main(argv: list[str] | None = None) -> int:
     """Record the selected runtimes' fixtures.
 
@@ -1841,7 +1557,7 @@ def main(argv: list[str] | None = None) -> int:
         0; recording problems exit through SystemExit.
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--runtime", choices=(*sorted({*discover(), "copilot"}), "all"), default="all")
+    parser.add_argument("--runtime", choices=(*sorted(RECORDER_RUNTIMES), "all"), default="all")
     parser.add_argument("--home", type=Path, default=Path.home(), help="home to read artifacts from (read only)")
     parser.add_argument(
         "--copilot-home",
@@ -1864,8 +1580,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--copilot-extra-home", type=Path, action="append", default=[], help="additional explicit native capture root"
     )
-    parser.add_argument("--cursor-lifecycle-root", type=Path, help="explicit Cursor lifecycle capture only (read only)")
-    parser.add_argument("--cursor-capture", type=Path, help="explicit captured native hook JSONL; capture only")
     parser.add_argument("--codex-binary", type=Path, default=None)
     parser.add_argument("--genie-binary", type=Path, default=None)
     parser.add_argument("--out", type=Path, default=FIXTURES)
@@ -1879,9 +1593,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.project_existing_lifecycle:
         project_existing_lifecycle(args.out, args.runtime, dry_run=args.dry_run)
         return 0
-    validate_cursor_capture_route(args, parser)
     runtimes = (
-        tuple(runtime for runtime in discover() if runtime != "copilot" or args.copilot_home is not None)
+        tuple(
+            runtime
+            for runtime, adapter in discover().items()
+            if adapter.hooks is not None and (runtime != "copilot" or args.copilot_home is not None)
+        )
         if args.runtime == "all"
         else (args.runtime,)
     )
@@ -1894,16 +1611,6 @@ def main(argv: list[str] | None = None) -> int:
         scrub = CopilotScrubber(args.copilot_home) if runtime == "copilot" else Scrubber(args.home)
         if runtime == "copilot":
             found = record_copilot_inputs(args, scrub)
-        elif runtime == "cursor":
-            found = (
-                record_cursor_lifecycle(args.cursor_lifecycle_root, scrub.fake_id)
-                if args.cursor_lifecycle_root is not None
-                else (
-                    record_cursor_capture(args.cursor_capture, scrub)
-                    if args.cursor_capture
-                    else record_cursor(args.home, scrub)
-                )
-            )
         elif runtime == "codex":
             found = record_codex(args.home, args.codex_binary or default_codex_binary(), scrub)
         elif runtime == "genie":

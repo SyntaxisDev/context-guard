@@ -249,18 +249,6 @@ smoke_hint() {
                 echo "run claude, then /login"
             fi ;;
         codex*) if grep -v 'MCP server' "$2" | grep -qiE '401 Unauthorized|"status": *401|not logged in|codex login'; then echo "run codex login"; fi ;;
-        cursor*) if grep -qiE 'not logged in|log ?in required|cursor-agent login' "$2"; then echo "run cursor-agent login"; fi ;;
-    esac
-}
-
-# smoke_cursor_reason <driver exit code> <log>: "ran", or why cursor_interactive.exp failed.
-smoke_cursor_reason() {
-    case $1 in
-        0) echo ran ;;
-        3) if grep -q 'waiting for startup' "$2" 2>/dev/null; then echo "fail:cursor-agent never became ready"
-           else echo "fail:a cursor-agent turn timed out"; fi ;;
-        4) echo "fail:cursor-agent exited early" ;;
-        *) echo "fail:the cursor driver exited $1" ;;
     esac
 }
 

@@ -310,27 +310,6 @@ class MergeAndEditTests(EngineCase):
         self.uninstall()
         self.assertEqual(settings.read_text(), "{}\n")
 
-    def test_an_added_default_is_removed_unless_the_user_had_or_changed_it(self) -> None:
-        def merge(data: dict) -> dict:
-            return {"version": 1, **data, "hooks": {HOOK_KEY: "on"}}
-
-        def unmerge(data: dict) -> dict:
-            return {key: value for key, value in data.items() if key != "hooks"}
-
-        hooks = self.base / "hooks.json"
-        spec = InstallSpec("fake", json_merges=[JsonMerge(hooks, merge, unmerge, defaults={"version": 1})])
-        for original, edit, expected in (
-            ({"theme": "dark"}, {}, {"theme": "dark"}),
-            ({"version": 1}, {}, {"version": 1}),
-            ({"theme": "dark"}, {"version": 3}, {"theme": "dark", "version": 3}),
-        ):
-            with self.subTest(original=original, edit=edit):
-                self.write("hooks.json", json.dumps(original))
-                self.install(spec)
-                hooks.write_text(json.dumps(json.loads(hooks.read_text()) | edit))
-                self.uninstall(spec)
-                self.assertEqual(json.loads(hooks.read_text()), expected)
-
     def test_text_edit_revert_keeps_user_text(self) -> None:
         config = self.write("config.toml", "model = 'x'\n")
         self.install()
@@ -569,7 +548,7 @@ class UninstallTests(EngineCase):
 
 
 class DoctorTests(EngineCase):
-    """Doctor reports file drift, missing merges, grants and directories, and hooks outside the kit."""
+    """Doctor reports file drift, missing merges and grants, and hooks outside the kit."""
 
     def problems(self, spec: InstallSpec | None = None) -> list[str]:
         return install.doctor(spec or self.spec(), installation.load(self.home), self.key, self.kit, self.python)
@@ -586,16 +565,12 @@ class DoctorTests(EngineCase):
         self.assertIn("policy.md differs", problems)
         self.assertIn("settings.json lacks", problems)
 
-    def test_detects_a_missing_grant_and_directory(self) -> None:
-        directory = self.home / "store"
-        spec = self.spec(directories=[directory], grants=[Grant(self.base / "settings.json", ALLOW, "x")])
+    def test_detects_a_missing_grant(self) -> None:
+        spec = self.spec(grants=[Grant(self.base / "settings.json", ALLOW, "x")])
         self.install(spec)
         self.assertEqual(self.problems(spec), [])
-        directory.rmdir()
         self.write("settings.json", "{}\n")
-        problems = "\n".join(self.problems(spec))
-        self.assertIn(f"missing directory {directory}", problems)
-        self.assertIn("lacks x in permissions.allow", problems)
+        self.assertIn("lacks x in permissions.allow", "\n".join(self.problems(spec)))
 
     def test_detects_hook_outside_kit(self) -> None:
         self.install()

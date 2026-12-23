@@ -7,12 +7,14 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from adapters.registry import discover, validate_declaration, validate_documentation
-from core.features import Adapter, Feature, GapKind, Guarantee
+from core.features import HOOK_GUARANTEES, Adapter, Feature, GapKind, Guarantee
 from tests import harness
 from tests.conformance.catalogue import DRIVER_METHODS, SCENARIOS
 from tests.conformance.test_cases import ConformanceCase
 from tests.driver_support import Operations
 from tests.test_driver_boundary import decoder_import_problems
+
+NO_HOOKS = "GAP: not_applicable: the adapter registers no hooks (docs/feature-registry.md#guarantees)"
 
 
 def validate_scenarios(scenarios: Mapping = SCENARIOS) -> None:
@@ -73,7 +75,7 @@ def validate_decoder(path: Path) -> None:
 
 
 def validate_adapter(adapter: Adapter) -> None:
-    """Require native drivers, fixtures, documentation and complete event coverage.
+    """Require native drivers, documentation and, for an adapter with hooks, recorded event coverage.
 
     Args:
         adapter: Validated production declaration.
@@ -88,10 +90,6 @@ def validate_adapter(adapter: Adapter) -> None:
         if not callable(getattr(module.Driver, method, None)):
             msg = f"Missing driver operation: {adapter.name}/{method}"
             raise ValueError(msg)  # noqa: TRY004
-    for method in ("payload", "tokens", "decode"):
-        if getattr(module.Driver, method) is getattr(Operations, method):
-            msg = f"Abstract driver operation: {adapter.name}/{method}"
-            raise ValueError(msg)
     for feature, method in ((Feature.SILENT_SUBAGENT_NOTE, "silence"), (Feature.BACKGROUND_RESULT_WAKE, "wake")):
         if feature not in adapter.gaps and getattr(module.Driver, method) is getattr(Operations, method):
             msg = f"Unimplemented driver operation for supported capability: {adapter.name}/{method}"
@@ -100,10 +98,28 @@ def validate_adapter(adapter: Adapter) -> None:
     if problems := decoder_import_problems(Path(module.__file__)):
         msg = f"Decoder dependency imports production hooks/mapping: {problems}"
         raise ValueError(msg)
-    validate_fixtures(adapter, module.Driver.fixtures)
+    if adapter.hooks:
+        validate_hook_driver(adapter, module.Driver)
     if not (harness.ROOT / "docs" / f"{adapter.name}.md").is_file():
         msg = f"Missing runtime documentation: {adapter.name}"
         raise ValueError(msg)
+
+
+def validate_hook_driver(adapter: Adapter, driver: type[Operations]) -> None:
+    """Require the native translations and recordings that exercise an adapter's hooks.
+
+    Args:
+        adapter: Declaration of an adapter that registers hooks.
+        driver: Its test driver class.
+
+    Raises:
+        ValueError: A translation is still abstract or a recording is missing.
+    """
+    for method in ("payload", "tokens", "decode", "arm_recorded"):
+        if getattr(driver, method, None) is getattr(Operations, method, None):
+            msg = f"Abstract driver operation: {adapter.name}/{method}"
+            raise ValueError(msg)
+    validate_fixtures(adapter, driver.fixtures)
 
 
 def validate_fixtures(adapter: Adapter, actions: Mapping[str, str]) -> None:
@@ -164,7 +180,7 @@ def suite(adapters: Mapping[str, Adapter] | None = None) -> unittest.TestSuite:
         adapters: Explicit validated declarations, or discovered adapters.
 
     Returns:
-        Executable cases with only documented capability gaps skipped.
+        Executable cases, with documented capability gaps and hook guarantees of an adapter without hooks skipped.
     """
     result = unittest.TestSuite()
     for runtime, adapter in sorted(validate(adapters).items()):
@@ -176,6 +192,8 @@ def suite(adapters: Mapping[str, Adapter] | None = None) -> unittest.TestSuite:
                 if gap:
                     status = "NOT IMPLEMENTED" if gap.kind is GapKind.NOT_IMPLEMENTED else "GAP"
                     case = GapCase(case.id(), f"{status}: {gap.kind.value}: {gap.reason} ({gap.documentation})")
+                elif adapter.hooks is None and contract in HOOK_GUARANTEES:
+                    case = GapCase(case.id(), NO_HOOKS)
                 result.addTest(case)
     return result
 

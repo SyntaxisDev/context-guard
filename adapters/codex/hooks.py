@@ -505,7 +505,7 @@ def main(argv: list[str] | None = None) -> None:
     Args:
         argv: Command-line arguments after the script; None reads `sys.argv`.
     """
-    hook.main(KIT, sys.argv[1:] if argv is None else argv, runner.services, run, lambda _event_name: {})
+    hook.main(KIT, sys.argv[1:] if argv is None else argv, runner.services, run)
 
 
 if __name__ == "__main__":

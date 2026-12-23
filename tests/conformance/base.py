@@ -41,8 +41,7 @@ class ScenarioCase(unittest.TestCase):
             The decoded model-visible advisory outcome.
         """
         self.driver.tokens(min(NOTE_TOKENS, int(self.driver.window * 0.6)))
-        self.driver.fire("prompt", prompt="Implement the requested feature")
-        outcome = self.driver.deliver_prompt()
+        outcome = self.driver.fire("prompt", prompt="Implement the requested feature")
         self.assertIn("Context check", outcome.text)
         self.assertFalse(outcome.blocked)
         self.assertIn("note_delivered", self.names())

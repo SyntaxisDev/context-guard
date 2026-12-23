@@ -81,10 +81,6 @@ class DriverProtocol(Protocol):
         """Execute a semantic action through a validated native subprocess."""
         ...
 
-    def deliver_prompt(self) -> Outcome:
-        """Return direct delivery or advance the native deferred-delivery recipe."""
-        ...
-
     def events(self) -> list[dict]:
         """Read observed native hook events."""
         ...
@@ -243,18 +239,32 @@ class Operations:
     response_runtime: str
     grouped_hooks = True
     command_key = "command"
-    deferred_prompt = False
-    runtime_cwd = False
     toml_config = False
 
     def __init__(self, home: Path, project: Path, session: str) -> None:
         self.home, self.project, self.session = home, project, session
         self.agent = "agent-conformance"
         self.call = "call-conformance"
-        self.transcript = home / f".{self.runtime}/sessions/rollout-2026-10-18T09-00-00-{session}.jsonl"
-        self.last_prompt: Outcome | None = None
+        self.transcript = home / f"{self.native_dir}/sessions/rollout-2026-10-18T09-00-00-{session}.jsonl"
         self.commands: dict[str, str] | None = None
         self.now: float | None = None
+
+    def hooks_path(self) -> str:
+        """Locate the adapter's hook entry point.
+
+        Returns:
+            The absolute path of `hooks.py` in the adapter package.
+        """
+        return str(harness.ROOT / "adapters" / self.runtime / "hooks.py")
+
+    @property
+    def native_dir(self) -> str:
+        """Name the runtime's native home directory, the first component of its hook file.
+
+        Returns:
+            The directory name relative to the home, such as `.codex`.
+        """
+        return Path(self.native_file).parts[0]
 
     def payload(self, action: str, **overrides: object) -> dict:
         """Materialize native data in each adapter.
@@ -325,7 +335,7 @@ class Operations:
         command = self.commands[event] if self.commands is not None else harness.source_hook(self.runtime, event)
         if self.now is not None:
             command = self.timed_command(event)
-        run = harness.run_hook(command, data, self.home, self.invocation_cwd())
+        run = harness.run_hook(command, data, self.home, self.project)
         if run.returncode != 0 or run.stderr:
             msg = f"{self.runtime}/{event}: exit={run.returncode}, stderr={run.stderr!r}"
             raise AssertionError(msg)
@@ -336,10 +346,7 @@ class Operations:
         problems = self.response_problems(event, raw)
         if problems:
             raise AssertionError(problems)
-        outcome = self.decode(raw)
-        if action == "prompt":
-            self.last_prompt = outcome
-        return outcome
+        return self.decode(raw)
 
     def timed_command(self, event: str) -> list[str]:
         """Run a real hook with only its native activity clock controlled.
@@ -356,37 +363,9 @@ class Operations:
             f"sys.argv=['hooks.py',{event!r}]; "
             f"p=patch('adapters.{self.runtime}.subagents.clock',return_value={self.now!r}); "
             "p.start(); "
-            f"runpy.run_path({str(harness.ROOT / 'adapters' / self.runtime / 'hooks.py')!r},run_name='__main__')"
+            f"runpy.run_path({self.hooks_path()!r},run_name='__main__')"
         )
         return [sys.executable, "-c", script]
-
-    def invocation_cwd(self) -> Path:
-        """Return the native invocation cwd, including Cursor's runtime directory.
-
-        Returns:
-            The observed native result.
-        """
-        if self.runtime_cwd:
-            directory = self.home / ".cursor"
-            directory.mkdir(exist_ok=True)
-            return directory
-        return self.project
-
-    def deliver_prompt(self) -> Outcome:
-        """Advance Cursor to its declared delivery opportunity; preserve direct output.
-
-        Returns:
-            The observed native result.
-
-        Raises:
-            AssertionError: When the native operation violates its contract.
-        """
-        if self.deferred_prompt:
-            return self.fire("tool")
-        if self.last_prompt is None:
-            msg = "deliver_prompt requires a preceding prompt action"
-            raise AssertionError(msg)
-        return self.last_prompt
 
     def events(self) -> list[dict]:
         """Read the adapter's observed event log without changing policy state.
@@ -403,14 +382,6 @@ class Operations:
             The observed native result.
         """
         return harness.seed_handoff(self.home, self.project)
-
-    def fixture_events(self) -> set[str]:
-        """Derive the native event inventory from recorded payloads.
-
-        Returns:
-            The observed native result.
-        """
-        return {item.event for item in harness.recorded(self.runtime)}
 
     def registered_commands(self) -> dict[str, str]:
         """Read exact installed commands independently of production mappings.
@@ -510,7 +481,7 @@ class Operations:
         Returns:
             The observed native result.
         """
-        return sorted((self.home / f".{self.runtime}/agents").glob("*"))
+        return sorted((self.home / f"{self.native_dir}/agents").glob("*"))
 
     def installed_skills(self) -> list[Path]:
         """Find installed shared skill bodies.
@@ -518,7 +489,7 @@ class Operations:
         Returns:
             The observed native result.
         """
-        return sorted((self.home / f".{self.runtime}/skills").glob("*/SKILL.md"))
+        return sorted((self.home / f"{self.native_dir}/skills").glob("*/SKILL.md"))
 
     def access_config(self) -> dict:
         """Parse native access settings without using the production mapping.
@@ -527,7 +498,7 @@ class Operations:
             The observed native result.
         """
         if self.toml_config:
-            return tomllib.loads((self.home / f".{self.runtime}/config.toml").read_text())
+            return tomllib.loads((self.home / f"{self.native_dir}/config.toml").read_text())
         return json.loads((self.home / self.native_file).read_text())
 
     def seed_user_files(self) -> dict[Path, bytes]:
@@ -545,7 +516,7 @@ class Operations:
         target.write_text(json.dumps(data, indent=3) + "\n")
         files = {target: target.read_bytes()}
         if self.toml_config:
-            name = f".{self.runtime}/config.toml"
+            name = f"{self.native_dir}/config.toml"
             path = self.home / name
             path.write_text('model = "user-model"\n')
             files[path] = path.read_bytes()
@@ -591,7 +562,7 @@ class Operations:
             "deadline.run_within=functools.partial(deadline.run_within,seconds=0.1); "
             "sys.stdin=Mock(buffer=Mock(read=lambda *_: time.sleep(5) or b'{}')); "
             f"sys.argv=['hooks.py',{event!r}]; "
-            f"runpy.run_path({str(harness.ROOT / 'adapters' / self.runtime / 'hooks.py')!r},run_name='__main__')"
+            f"runpy.run_path({self.hooks_path()!r},run_name='__main__')"
         )
         started = time.monotonic()
         try:
@@ -695,7 +666,7 @@ class Operations:
             raise AssertionError(msg)
         path = staged[-1]
         staged_status = json.loads(path.read_text())["status"]
-        service.confirm_staged(raw, hooks.passing(event) if self.runtime == "cursor" else {})
+        service.confirm_staged(raw)
         confirmed_status = json.loads(path.read_text())["status"]
         code = runner.services(self.home).work(["--worker", str(path)])
         return staged_status, confirmed_status, code, json.loads(path.read_text())
@@ -728,7 +699,7 @@ class Operations:
                 log = scratch / "copilot-home/session-state/fake/events.jsonl"
                 log.parent.mkdir(parents=True)
                 log.write_text('{"type":"session.start","data":{}}\n')
-            stdout = json.dumps({"result": text}) if self.runtime in {"claude", "cursor"} else text
+            stdout = json.dumps({"result": text}) if self.runtime == "claude" else text
             if self.runtime == "codex":
                 stdout = '{"item":{"type":"agent_message"}}'
             return subprocess.CompletedProcess(argv, 0, stdout=stdout, stderr="")

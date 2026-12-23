@@ -3,6 +3,7 @@
 import re
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,7 +18,7 @@ class FeatureRegistryTests(unittest.TestCase):
     """Check discovery and declared capability gaps."""
 
     def test_registered_adapters_match_runtime_packages(self) -> None:
-        runtime_dirs = {p.name for p in (ROOT / "adapters").iterdir() if (p / "hooks.py").is_file()}
+        runtime_dirs = {p.name for p in (ROOT / "adapters").iterdir() if (p / "adapter.py").is_file()}
         found = registry.discover()
         self.assertEqual(set(found), runtime_dirs)
         self.assertEqual(list(found), sorted(runtime_dirs))
@@ -46,13 +47,16 @@ class FeatureRegistryTests(unittest.TestCase):
                 registry.discover()
 
     def test_invalid_declaration_name_is_rejected(self) -> None:
-        adapter = registry.discover()["cursor"]
+        adapter = registry.discover()["codex"]
         invalid = Adapter("other", adapter.hooks, adapter.mapping, {})
-        with patch("adapters.cursor.adapter.ADAPTER", invalid), self.assertRaisesRegex(ValueError, "Invalid adapter"):
+        with (
+            patch("adapters.codex.adapter.ADAPTER", invalid),
+            self.assertRaisesRegex(ValueError, "Invalid adapter"),
+        ):
             registry.discover()
 
     def test_invalid_gaps_and_guarantee_opt_out_are_rejected(self) -> None:
-        adapter = registry.discover()["cursor"]
+        adapter = registry.discover()["codex"]
         bad_gaps = (
             {Guarantee.HOOK_BOUNDARY: Gap(GapKind.RUNTIME_LIMIT, "reason", "doc")},
             {Feature.HANDOFF_ACCESS: Gap("invalid", "reason", "doc")},
@@ -62,10 +66,28 @@ class FeatureRegistryTests(unittest.TestCase):
             with self.subTest(gaps=gaps):
                 invalid = Adapter(adapter.name, adapter.hooks, adapter.mapping, gaps)
                 with (
-                    patch("adapters.cursor.adapter.ADAPTER", invalid),
+                    patch("adapters.codex.adapter.ADAPTER", invalid),
                     self.assertRaisesRegex(ValueError, "feature gap"),
                 ):
                     registry.discover()
+
+    def test_adapter_without_hooks_must_declare_what_only_hooks_provide(self) -> None:
+        adapter = registry.discover()["grok"]
+        self.assertIsNone(adapter.hooks)
+        gaps = {feature: gap for feature, gap in adapter.gaps.items() if feature is not Feature.TOOL_WARNING}
+        with self.assertRaisesRegex(ValueError, "no gap for: tool_warning"):
+            registry.validate_declaration(replace(adapter, gaps=gaps), "grok")
+
+    def test_declared_hooks_and_the_hook_module_must_agree(self) -> None:
+        found = registry.discover()
+        for name, hooks in (("grok", "adapters.grok.hooks"), ("codex", None)):
+            gaps = {**found["grok"].gaps, **found[name].gaps}
+            with (
+                self.subTest(runtime=name),
+                patch(f"adapters.{name}.adapter.ADAPTER", replace(found[name], hooks=hooks, gaps=gaps)),
+                self.assertRaisesRegex(ValueError, "disagree"),
+            ):
+                registry.discover()
 
     def test_marked_directory_without_hooks_is_not_silently_ignored(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -79,13 +101,17 @@ class FeatureRegistryTests(unittest.TestCase):
                 registry.discover()
 
     def test_missing_adapter_value_is_rejected(self) -> None:
-        with patch("adapters.cursor.adapter.ADAPTER", None), self.assertRaisesRegex(ValueError, "Invalid adapter"):
+        with patch("adapters.codex.adapter.ADAPTER", None), self.assertRaisesRegex(ValueError, "Invalid adapter"):
             registry.discover()
 
     def test_missing_or_external_documentation_target_is_rejected(self) -> None:
-        for link in ("docs/cursor.md#missing-anchor", "docs/codex.md#subagent-silence-notes", "../outside.md#anchor"):
+        for link in (
+            "docs/grok.md#missing-anchor",
+            "docs/codex.md#subagent-silence-notes",
+            "../outside.md#anchor",
+        ):
             with self.subTest(link=link), self.assertRaises(ValueError):
-                registry.validate_documentation("cursor", link)
+                registry.validate_documentation("grok", link)
 
     def test_unmarked_directories_are_ignored(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -111,10 +137,10 @@ class FeatureRegistryTests(unittest.TestCase):
             registry.discover()
 
     def test_no_universal_guarantee_accepts_any_gap_kind(self) -> None:
-        adapter = registry.discover()["cursor"]
+        adapter = registry.discover()["codex"]
         for guarantee in Guarantee:
             for kind in GapKind:
-                gaps = {guarantee: Gap(kind, "reason", "docs/cursor.md#subagent-silence-notes")}
+                gaps = {guarantee: Gap(kind, "reason", "docs/codex.md#subagent-silence-notes")}
                 invalid = Adapter(adapter.name, adapter.hooks, adapter.mapping, gaps)
                 with self.subTest(guarantee=guarantee, kind=kind), self.assertRaisesRegex(ValueError, "feature gap"):
                     registry.validate_declaration(invalid, adapter.name)

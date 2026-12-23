@@ -12,6 +12,8 @@ from adapters.registry import discover
 from tests import harness
 from tests.driver_support import load_driver
 
+HOOKED = tuple(name for name, adapter in discover().items() if adapter.hooks)
+
 
 def import_targets(path: Path) -> list[str]:
     """Resolve static local imports, including imported names and relative helpers.
@@ -114,7 +116,7 @@ class DriverBoundaryTests(unittest.TestCase):
                 self.assertEqual(decoder_import_problems(path), [])
 
     def test_driver_runs_real_subprocess_and_decodes_native_block(self) -> None:
-        for runtime in discover():
+        for runtime in HOOKED:
             with self.subTest(runtime=runtime), tempfile.TemporaryDirectory() as temporary:
                 home = Path(temporary)
                 project = home / "project"
@@ -128,7 +130,7 @@ class DriverBoundaryTests(unittest.TestCase):
                 self.assertNotEqual(outcome.channel, "none")
 
     def test_missing_text_cannot_decode_as_delivery(self) -> None:
-        for runtime in discover():
+        for runtime in HOOKED:
             with self.subTest(runtime=runtime):
                 driver = load_driver(runtime, Path("/unused"), Path("/unused/project"), "decode")
                 outcome = driver.decode({})

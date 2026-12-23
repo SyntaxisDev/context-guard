@@ -268,7 +268,7 @@ class PackageIdentityTests(unittest.TestCase):
     def test_development_caches_in_the_source_are_not_packaged(self) -> None:
         clean, cached = copy_source(self.base / "clean"), copy_source(self.base / "cached")
         for relative in (
-            "adapters/cursor/.pytest_cache/v/cache/lastfailed",
+            "adapters/grok/.pytest_cache/v/cache/lastfailed",
             "core/.ruff_cache/0.1/index",
             "content/.DS_Store",
             "adapters/claude/.venv/bin/python",

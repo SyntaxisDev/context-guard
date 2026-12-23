@@ -103,14 +103,6 @@ class WakeCheckTests(unittest.TestCase):
         code, verdict = self.check("claude", self.lines_stub("claude", {"type": "result", "result": ANSWER}))
         self.assertEqual((code, verdict), (1, "fail the parent waited for the subagent in its first turn"))
 
-    def test_cursor_needs_a_background_task_before_the_quoting_result(self) -> None:
-        task = {"taskToolCall": {"result": {"success": {"isBackground": True, "agentId": "a1"}}}}
-        done = {"type": "tool_call", "subtype": "completed", "tool_call": task}
-        code, verdict = self.check("cursor", self.lines_stub("cursor", done, {"type": "result", "result": ANSWER}))
-        self.assertEqual(code, 0, verdict)
-        code, verdict = self.check("cursor", self.lines_stub("cursor2", {"type": "result", "result": ANSWER}))
-        self.assertEqual((code, verdict), (1, "fail no Task subagent ran in the background"))
-
     def test_codex_passes_on_a_queued_root_turn_with_a_waker_sent_line(self) -> None:
         rollout = self.root / "rollout.jsonl"
         started = {
