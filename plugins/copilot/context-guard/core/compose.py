@@ -1,6 +1,6 @@
 """Budgeted composition of one hook response's model context.
 
-Pure and runtime-neutral. Mandatory text (an adapter prefix, policy text, required notes) and
+Pure and runtime-neutral. Mandatory text (policy text, required notes) and
 each group's header, trailer and worst-case fallback are reserved; optional items and group
 entries then fill the remaining capacity by priority, always whole. UTF-8 bytes are the only
 budgeting unit: their count is at least the UTF-16 code units and Python characters every
@@ -140,7 +140,7 @@ def render(fixed: Sequence[str], units: Sequence[Group | Item], kept: dict[int, 
     """Join the fixed sections, every group frame and the chosen items.
 
     Args:
-        fixed: Prefix and mandatory texts, in order.
+        fixed: Mandatory texts, in order.
         units: Optional sections in output order.
         kept: Kept entry count per group position in `units`.
         chosen: Positions in `units` of the items to include.
@@ -160,22 +160,20 @@ def render(fixed: Sequence[str], units: Sequence[Group | Item], kept: dict[int, 
 def compose(
     capacity: int,
     *,
-    prefix: str = "",
     mandatory: Sequence[str] = (),
     groups: Sequence[Group] = (),
     items: Sequence[Item] = (),
 ) -> Composition:
     """Compose one response's context within a byte capacity.
 
-    Output order is the prefix, the mandatory texts in order, then groups and items by priority.
-    When the reserved text (prefix, mandatory texts and every group frame with its worst-case
+    Output order is the mandatory texts in order, then groups and items by priority.
+    When the reserved text (mandatory texts and every group frame with its worst-case
     fallback) exceeds the capacity it is emitted complete with no optional unit, and the result
     is marked as overflow. Otherwise each item is added only if it fits whole (a skipped item does
     not stop lower priorities) and each group keeps the longest prefix of entries that fits.
 
     Args:
         capacity: Most UTF-8 bytes the text may take unless the reserved text alone is larger.
-        prefix: Reserved text that always comes first.
         mandatory: Reserved texts that are never shortened or omitted.
         groups: Groups with reserved frames and optional entries.
         items: Optional complete items.
@@ -183,18 +181,17 @@ def compose(
     Returns:
         The composition.
     """
-    fixed = [prefix, *mandatory]
     units = ordered(groups, items)
     kept = {index: 0 for index, unit in enumerate(units) if isinstance(unit, Group)}
     chosen: set[int] = set()
     total = sum(len(unit.entries) if isinstance(unit, Group) else 1 for unit in units)
-    text = render(fixed, units, kept, chosen)
+    text = render(mandatory, units, kept, chosen)
     if size(text) > capacity:
         return Composition(text, frozenset(), total, overflow=True, size=size(text))
     for index, unit in enumerate(units):
         if isinstance(unit, Item):
             chosen.add(index)
-            candidate = render(fixed, units, kept, chosen)
+            candidate = render(mandatory, units, kept, chosen)
             if size(candidate) > capacity:
                 chosen.discard(index)
             else:
@@ -203,7 +200,7 @@ def compose(
         best = 0
         for count in range(1, len(unit.entries) + 1):
             kept[index] = count
-            candidate = render(fixed, units, kept, chosen)
+            candidate = render(mandatory, units, kept, chosen)
             if size(candidate) <= capacity:
                 best, text = count, candidate
         kept[index] = best

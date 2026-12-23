@@ -25,7 +25,7 @@ KIT_DIRNAME = ".context-guard"
 KIT_NAME = "kit"
 HOME_ENV = "CONTEXT_GUARD_HOME"
 RUNTIMES_KEY = "runtimes"
-FAIL_CLOSED_KEY = "fail_closed_on_unreadable_user_config"
+MISSING = object()
 TRUE_WORDS = {"1", "true", "yes", "on"}
 FALSE_WORDS = {"0", "false", "no", "off"}
 MINIMUMS = {
@@ -372,21 +372,37 @@ def parse_env_value(raw: str, default: object) -> object:
     return raw
 
 
-def apply_env(config: dict, schema: dict, environ: Mapping[str, str]) -> None:
-    """Apply CONTEXT_GUARD_<SECTION>_<KEY> overrides of scalar and list settings in place.
+def env_name(section: str, key: str) -> str:
+    """Return the environment variable that overrides one setting.
+
+    Args:
+        section: The setting's section.
+        key: The setting's key.
+
+    Returns:
+        `CONTEXT_GUARD_<SECTION>_<KEY>`, upper-cased.
+    """
+    return f"CONTEXT_GUARD_{section}_{key}".upper()
+
+
+def env_overrides(schema: dict, environ: Mapping[str, str]) -> dict[str, dict]:
+    """Collect the valid CONTEXT_GUARD_<SECTION>_<KEY> overrides of scalar and list settings.
 
     Unparsable or invalid values are ignored.
 
     Args:
-        config: Configuration to update.
         schema: Shipped configuration whose values set each key's type.
         environ: Environment to read.
+
+    Returns:
+        Sections mapped to the parsed values their environment variables set.
     """
-    for section, values in config.items():
-        if not isinstance(values, dict) or not isinstance(schema.get(section), dict):
+    found: dict[str, dict] = {}
+    for section, values in schema.items():
+        if not isinstance(values, dict):
             continue
-        for key, default in schema[section].items():
-            raw = environ.get(f"CONTEXT_GUARD_{section}_{key}".upper())
+        for key, default in values.items():
+            raw = environ.get(env_name(section, key))
             if raw is None or isinstance(default, dict):
                 continue
             try:
@@ -394,7 +410,21 @@ def apply_env(config: dict, schema: dict, environ: Mapping[str, str]) -> None:
             except ValueError:
                 continue
             if valid_override(value, default):
-                values[key] = value
+                found.setdefault(section, {})[key] = value
+    return found
+
+
+def apply_env(config: dict, schema: dict, environ: Mapping[str, str]) -> None:
+    """Apply CONTEXT_GUARD_<SECTION>_<KEY> overrides of scalar and list settings in place.
+
+    Args:
+        config: Configuration to update.
+        schema: Shipped configuration whose values set each key's type.
+        environ: Environment to read.
+    """
+    for section, values in env_overrides(schema, environ).items():
+        if isinstance(config.get(section), dict):
+            config[section].update(values)
 
 
 def read_user_file(path: Path) -> tuple[dict, bool]:
@@ -425,11 +455,7 @@ def read_user_file(path: Path) -> tuple[dict, bool]:
 def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None) -> dict:
     """Load one runtime's configuration in precedence order.
 
-    Missing or malformed files count as empty. The one exception is opt-in: an adapter config may
-    list top-level sections under FAIL_CLOSED_KEY, and when the user file exists but cannot be read
-    as a JSON object, those sections get `enabled: false` (an opt-out in the file may have been
-    lost, so a grant must not be re-applied). Only an environment override enables them then.
-    FAIL_CLOSED_KEY is removed from the returned configuration and cannot be set by the user.
+    Missing or malformed files count as empty.
 
     Args:
         sources: Files to merge.
@@ -441,21 +467,100 @@ def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None
     config = read_json(sources.defaults)
     if sources.adapter is not None:
         deep_merge(config, read_json(sources.adapter))
-    listed = config.pop(FAIL_CLOSED_KEY, [])
-    fail_closed = [name for name in listed if isinstance(config.get(name), dict)] if isinstance(listed, list) else []
     schema = copy.deepcopy(config)
-    user, unreadable = read_user_file(sources.user)
-    if unreadable:
-        for name in fail_closed:
-            config[name] = {**config[name], "enabled": False}
+    user, _ = read_user_file(sources.user)
     runtimes = user.pop(RUNTIMES_KEY, None)
     keeping_minimums(config, lambda: merge_user_overrides(config, user))
     section = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
     if isinstance(section, dict):
         keeping_minimums(config, lambda: merge_user_overrides(config, section))
     keeping_minimums(config, lambda: apply_env(config, schema, os.environ if environ is None else environ))
-    config.pop(FAIL_CLOSED_KEY, None)
     return config
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One effective setting and the layer that supplied its value.
+
+    Attributes:
+        value: The effective value.
+        origin: The layer: `default`, `adapter`, `user`, `user runtimes.<runtime>`
+            or `env <VARIABLE>`.
+    """
+
+    value: object
+    origin: str
+
+
+def flatten(config: Mapping, prefix: str = "") -> dict[str, object]:
+    """Flatten nested objects into dotted paths; lists and empty objects are leaves.
+
+    Args:
+        config: Configuration or one of its sections.
+        prefix: Dotted path of `config` itself.
+
+    Returns:
+        Dotted path to leaf value.
+    """
+    leaves: dict[str, object] = {}
+    for key, value in config.items():
+        path = f"{prefix}{key}"
+        if isinstance(value, Mapping) and value:
+            leaves.update(flatten(value, f"{path}."))
+        else:
+            leaves[path] = value
+    return leaves
+
+
+def same_value(first: object, second: object) -> bool:
+    """Compare two JSON values by type and content, so `True` never equals `1`.
+
+    Args:
+        first: One value, or MISSING.
+        second: The other.
+
+    Returns:
+        True when `first` is present and both serialize identically.
+    """
+    return first is not MISSING and json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
+
+
+def effective_settings(sources: ConfigSources, environ: Mapping[str, str] | None = None) -> dict[str, Setting]:
+    """Explain `load_config`: every effective setting with the layer that supplied it.
+
+    A setting's origin is the highest-precedence layer that holds the effective value; a layer whose
+    value was ignored as invalid never matches. The values are those of `load_config`.
+
+    Args:
+        sources: Files to merge.
+        environ: Environment to read; None reads the process environment.
+
+    Returns:
+        Dotted path to setting, in file order.
+    """
+    env = os.environ if environ is None else environ
+    effective = load_config(sources, env)
+    defaults = read_json(sources.defaults)
+    adapter = read_json(sources.adapter) if sources.adapter is not None else {}
+    schema = deep_merge(copy.deepcopy(defaults), adapter)
+    user, _ = read_user_file(sources.user)
+    runtimes = user.pop(RUNTIMES_KEY, None)
+    section = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
+    layers = (
+        ("env", env_overrides(schema, env)),
+        (f"user {RUNTIMES_KEY}.{sources.runtime}", section if isinstance(section, dict) else {}),
+        ("user", user),
+        ("adapter", adapter),
+        ("default", defaults),
+    )
+    found: dict[str, Setting] = {}
+    named = [(name, flatten(layer)) for name, layer in layers]
+    for path, value in flatten(effective).items():
+        origin = next(name for name, layer in named if same_value(layer.get(path, MISSING), value))
+        if origin == "env":
+            origin = f"env {env_name(*path.split('.', 1))}"
+        found[path] = Setting(value, origin)
+    return found
 
 
 class ConfigLoader:
@@ -506,24 +611,74 @@ class ConfigLoader:
         return path
 
 
-def update_user_file(path: Path, updates: dict) -> Path:
-    """Strictly read the user file, merge the updates and write it atomically under its lock.
+def edit_user_file(path: Path, edit: Callable[[dict], bool]) -> bool:
+    """Strictly read the user file, edit it and write it atomically under its lock.
 
     Args:
         path: User configuration file; a missing file starts empty and invalid JSON propagates its ValueError.
-        updates: Values to merge into it.
+        edit: Changes the loaded object in place and returns whether it changed anything.
 
     Returns:
-        `path`, written.
+        True when the file was written; False when `edit` changed nothing, in which case the file is untouched.
 
     Raises:
         TypeError: When the file holds JSON that is not an object.
     """
     with file_lock(path.with_name(path.name + ".lock")):
-        config = json.loads(path.read_text()) if path.exists() else {}
-        if not isinstance(config, dict):
+        data = json.loads(path.read_text()) if path.exists() else {}
+        if not isinstance(data, dict):
             msg = f"{path} must contain a JSON object"
             raise TypeError(msg)
-        deep_merge(config, updates)
-        write_json(path, config)
+        if not edit(data):
+            return False
+        write_json(path, data)
+    return True
+
+
+def update_user_file(path: Path, updates: dict) -> Path:
+    """Merge the updates into the user file.
+
+    Args:
+        path: User configuration file, read as in `edit_user_file`.
+        updates: Values to merge into it.
+
+    Returns:
+        `path`, written.
+    """
+
+    def merge(data: dict) -> bool:
+        deep_merge(data, updates)
+        return True
+
+    edit_user_file(path, merge)
     return path
+
+
+def remove_user_value(path: Path, keys: tuple[str, ...]) -> bool:
+    """Remove one key from the user file, then any object the removal leaves empty.
+
+    Args:
+        path: User configuration file, read as in `edit_user_file`.
+        keys: Path of the key from the top of the file; `("runtimes", "grok", "events", "max_lines")`.
+
+    Returns:
+        True when the key was present and removed.
+    """
+
+    def remove(data: dict) -> bool:
+        parents = [data]
+        for key in keys[:-1]:
+            child = parents[-1].get(key)
+            if not isinstance(child, dict):
+                return False
+            parents.append(child)
+        if keys[-1] not in parents[-1]:
+            return False
+        del parents[-1][keys[-1]]
+        for parent, key in zip(reversed(parents[:-1]), reversed(keys[:-1]), strict=True):
+            if parent[key]:
+                break
+            del parent[key]
+        return True
+
+    return edit_user_file(path, remove)

@@ -62,8 +62,8 @@ class PluginSpec:
     Attributes:
         manifest_file: Path of the native plugin manifest.
         manifest: The manifest object; its `name` names the plugin directory.
-        hooks_file: Path of the hook registration file, or None for a plugin that registers no hooks.
-        hooks: The hook registrations, or None with no hooks file.
+        hooks_file: Path of the hook registration file.
+        hooks: The hook registrations.
         root_token: How hook commands name the plugin root (e.g. an environment variable the
             runtime expands).
         files: Further rendered files (agents, skills, policy) mapped to their text.
@@ -71,8 +71,8 @@ class PluginSpec:
 
     manifest_file: str
     manifest: Mapping
-    hooks_file: str | None
-    hooks: Mapping | None
+    hooks_file: str
+    hooks: Mapping
     root_token: str
     files: Mapping[str, str] = field(default_factory=dict)
 
@@ -157,13 +157,11 @@ def rendered_files(spec: PluginSpec, identity: Mapping) -> dict[str, str]:
         identity: The build identity written to BUILD_INFO.
 
     Returns:
-        The manifest, hook registrations (when the spec has a hooks file), launcher, build identity
-        and spec files, by relative path.
+        The manifest, hook registrations, launcher, build identity and spec files, by relative path.
     """
-    hooks = {spec.hooks_file: dump_json(spec.hooks or {})} if spec.hooks_file else {}
     return {
         spec.manifest_file: dump_json(spec.manifest),
-        **hooks,
+        spec.hooks_file: dump_json(spec.hooks),
         LAUNCHER: LAUNCHER_TEXT,
         BUILD_INFO: dump_json(identity),
         **spec.files,

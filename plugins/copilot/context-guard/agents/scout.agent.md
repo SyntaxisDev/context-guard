@@ -2,6 +2,7 @@
 name: scout
 description: "Fast read-only codebase search. Use to find files, symbols, usages and patterns. Returns paths and short snippets only."
 model: "gpt-6-luna"
+include-custom-instructions: true
 tools: ["view", "glob", "grep"]
 ---
 

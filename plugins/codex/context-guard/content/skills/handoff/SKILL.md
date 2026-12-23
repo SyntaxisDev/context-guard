@@ -58,7 +58,7 @@ Project: <optional, when the task is about another project than the workspace: i
 
 ## Resuming from a handoff
 
-- A new chat gets a ranked list of open handoffs at session start, with the likely match marked. If no list was delivered, list `{{handoff_dir}}` newest first and search it by keyword.
+- Where session-start context is available, a new chat gets a ranked list of open handoffs with the likely match marked. If no list was delivered, list `{{handoff_dir}}` newest first and search it by keyword.
 - A handoff marked "(likely match)" is the default: read it unless the request is clearly unrelated. Otherwise, if the request matches one, confirm the match in one line and read it; if two could match, ask which.
 - Read the handoff first and trust "Done" and "Decisions" unless the code contradicts them; if it does, say so before acting.
 - Re-read only the files needed for the next step.

@@ -1,12 +1,12 @@
 """Explicitly grant or retire handoff directory access for one Copilot workspace.
 
-Only permissions-config.json locations[workspace].allowed_directories is changed.
-Tool approval and hook trust remain separate native controls.
+Only permissions-config.json locations[workspace].allowed_directories is changed. The grant is
+recorded as this workspace's helper entry of the installation record, so uninstall removes the
+directory only when this helper added it; a pre-existing identical entry stays. Tool approval and
+hook trust remain separate native controls.
 """
 
 import argparse
-import copy
-import json
 import os
 import sys
 from collections.abc import Mapping
@@ -18,11 +18,11 @@ if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
 from adapters.copilot import hooks, mapping  # noqa: E402
-from core import config as config_mod, install  # noqa: E402
-from core.install_spec import InstallSpec, JsonMerge  # noqa: E402
+from core import config as config_mod, install, installation  # noqa: E402
+from core.install_spec import Grant, InstallSpec  # noqa: E402
 
 PERMISSIONS_FILE = "permissions-config.json"
-MANIFEST_RUNTIME = "copilot-workspace-access"
+HELPER = "copilot-workspace-access"
 
 
 def directory(path: Path) -> Path:
@@ -44,174 +44,84 @@ def directory(path: Path) -> Path:
     return resolved
 
 
-def access_merge(path: Path, workspace: str, grant: str, manifest: dict) -> JsonMerge:
-    """Describe the reversible per-workspace directory list change.
+def access_spec(command: str, home: Path, root: Path, workspace: Path, config: dict) -> InstallSpec:
+    """Describe the workspace's handoff directory grant.
 
-    Args:
-        path: Native permissions file.
-        workspace: Canonical workspace key.
-        grant: Canonical handoff directory.
-        manifest: Persisted ownership of this workspace's merge.
-
-    Returns:
-        A merge preserving foreign entries and intervening edits.
-    """
-    recorded = manifest.get("merges", {}).get(str(path), {})
-    original = install.original_object(path, recorded.get("original"))
-    if original is None and recorded.get("created"):
-        original = {}
-
-    def merge(data: dict) -> dict:
-        """Add the directory after object_lists validates native containers.
-
-        Malformed shapes propagate ValueError from object_lists.
-
-        Args:
-            data: Current native permissions object.
-
-        Returns:
-            The permissions object with the grant.
-        """
-        nonlocal original
-        if original is None:
-            original = copy.deepcopy(data)
-        location = install.object_lists(data, ("locations", workspace), ("allowed_directories",))
-        locations = data.setdefault("locations", {})
-        locations.setdefault(workspace, location)
-        allowed = location.setdefault("allowed_directories", [])
-        if grant not in allowed:
-            allowed.append(grant)
-        return data
-
-    def unmerge(data: dict) -> dict:
-        """Retire the unchanged owned grant, preserving user edits.
-
-        Args:
-            data: Current native permissions.
-
-        Returns:
-            Permissions after retiring the owned directory.
-        """
-        return retire_grant(data, original if original is not None else data, workspace, grant)
-
-    return JsonMerge(path, merge, unmerge)
-
-
-def retire_grant(data: dict, baseline: dict, workspace: str, grant: str) -> dict:
-    """Retire an owned grant after native validation, preserving other values.
-
-    Malformed containers propagate ValueError from object_lists to retain ownership for retry.
-
-    Args:
-        data: Current native permissions.
-        baseline: Permissions before installation.
-        workspace: Canonical workspace key.
-        grant: Directory added by this manifest.
-
-    Returns:
-        Permissions after retiring the unchanged owned directory.
-    """
-    location = install.object_lists(data, ("locations", workspace), ("allowed_directories",))
-    locations = data.get("locations")
-    prior_locations = baseline.get("locations", {})
-    prior = prior_locations.get(workspace, {}) if isinstance(prior_locations, dict) else {}
-    if not isinstance(location, dict) or not isinstance(prior, dict):
-        return data
-    allowed = location.get("allowed_directories")
-    if isinstance(allowed, list) and grant in allowed and grant not in prior.get("allowed_directories", []):
-        allowed.remove(grant)
-        if not allowed and "allowed_directories" not in prior:
-            del location["allowed_directories"]
-        if not location and workspace not in prior_locations:
-            del locations[workspace]
-        if not locations and baseline.get("locations") != {}:
-            del data["locations"]
-    return data
-
-
-def plan(command: str, home: Path, workspace: Path, environ: Mapping[str, str], config: dict) -> install.Plan:
-    """Plan access changes using independent profile and workspace ownership.
-
-    Uninstall, and install while `handoff_access.enabled` is false, retire only the grant
-    this workspace's manifest owns and add nothing.
+    Uninstall, and install while `handoff_access.enabled` is false, want no grant, so planning
+    retires only the grant this workspace's record entry owns.
 
     Args:
         command: Install or uninstall.
-        home: Explicit user home holding configuration and manifests.
-        workspace: Existing workspace directory.
-        environ: Configuration and native profile overrides.
+        home: Explicit user home holding configuration.
+        root: The resolved Copilot home holding the permissions file.
+        workspace: The canonical workspace directory.
         config: Loaded Copilot adapter configuration.
 
     Returns:
-        A reversible installer plan without filesystem mutations.
-
-    Raises:
-        ValueError: A changed configured grant requires uninstalling the previous grant first.
+        The spec; an install of an enabled grant raises ValueError from `directory` when the
+        handoff directory does not exist.
     """
-    workspace = directory(workspace)
-    root = directory(mapping.copilot_home(home, environ))
-    identity = install.profile_name(mapping.install_identity(home, MANIFEST_RUNTIME, environ), workspace, home)
-    path = root / PERMISSIONS_FILE
-    manifest = install.read_manifest(install.manifest_path(home, identity))
-    recorded = manifest.get("merges", {}).get(str(path), {}).get("directory")
-    enabled = config["handoff_access"]["enabled"]
-    retire = command == "uninstall" or not enabled
-    if retire and isinstance(recorded, str):
-        grant = recorded
-    elif not enabled:
-        grant = str(config_mod.handoff_dir(config, home))
-    else:
-        grant = str(directory(config_mod.handoff_dir(config, home)))
-        if recorded is not None and recorded != grant:
-            msg = "Configured handoff directory changed; uninstall the previous workspace grant first"
-            raise ValueError(msg)
-    spec = InstallSpec(identity, json_merges=[access_merge(path, str(workspace), grant, manifest)])
-    if retire:
-        return install.plan_uninstall(spec, manifest)
-    result = install.plan(spec, manifest)
-    if result.manifest and str(path) in result.manifest["merges"]:
-        result.manifest["merges"][str(path)]["directory"] = grant
-    return result
+    if command == install.UNINSTALL or not config["handoff_access"]["enabled"]:
+        return InstallSpec(HELPER)
+    keys = ("locations", str(workspace), "allowed_directories")
+    grant = str(directory(config_mod.handoff_dir(config, home)))
+    return InstallSpec(HELPER, grants=[Grant(root / PERMISSIONS_FILE, keys, grant)])
 
 
-def grant_listed(home: Path, workspace: Path, environ: Mapping[str, str]) -> bool:
-    """Report whether the grant this workspace's manifest owns is still in the native file.
-
-    Call before applying a plan, which may remove the file. Unreadable or malformed native
-    data counts as not listed; planning reports that as a conflict.
+def plan(spec: InstallSpec, record: dict, key: tuple) -> install.Plan:
+    """Plan the access change against this workspace's record entry without writing anything.
 
     Args:
-        home: Explicit user home holding manifests.
-        workspace: Existing workspace directory.
-        environ: Native profile overrides.
+        spec: The spec from `access_spec`.
+        record: The installation record as loaded.
+        key: This workspace's helper key.
 
     Returns:
-        True when the recorded grant is in the workspace's allowed directories.
+        An install plan, or a retirement plan when the spec wants no grant.
     """
-    workspace = directory(workspace)
-    path = directory(mapping.copilot_home(home, environ)) / PERMISSIONS_FILE
-    identity = install.profile_name(mapping.install_identity(home, MANIFEST_RUNTIME, environ), workspace, home)
-    manifest = install.read_manifest(install.manifest_path(home, identity))
-    recorded = manifest.get("merges", {}).get(str(path), {}).get("directory")
-    try:
-        data = json.loads(path.read_text())
-        allowed = data["locations"][str(workspace)]["allowed_directories"]
-    except OSError, ValueError, KeyError, TypeError:
-        return False
-    return isinstance(recorded, str) and isinstance(allowed, list) and recorded in allowed
+    if spec.grants:
+        return install.plan(spec, record, key)
+    return install.plan_uninstall(spec, record, key)
 
 
-def disabled_notice(home: Path, result: install.Plan, *, dry_run: bool, listed: bool) -> str:
+def owned_grant_present(record: dict, key: tuple) -> bool:
+    """Tell whether a grant this workspace's record entry added is still in its native file.
+
+    Args:
+        record: The installation record as loaded.
+        key: This workspace's helper key.
+
+    Returns:
+        True when an added grant's element is present, or its file cannot be read or parsed (the
+        plan then reports the conflict); False when there is none or every one is absent.
+    """
+    entry = installation.find(record, key) or {}
+    for path, merge in entry.get("merges", {}).items():
+        for grant in merge.get("grants", []):
+            if not grant["added"]:
+                continue
+            try:
+                data = install.parse_object(Path(path), install.read_text(Path(path)))
+                items, _ = install.grant_list(data, tuple(grant["keys"]))
+            except ValueError:
+                return True
+            if items is not None and grant["value"] in items:
+                return True
+    return False
+
+
+def disabled_notice(home: Path, result: install.Plan, *, dry_run: bool, owned: bool, present: bool) -> str:
     """Explain that install added no grant because handoff access is disabled.
 
-    While disabled, a plan only ever retires the grant this workspace's manifest owns, so its
-    changes or conflicts are the evidence that such a record exists.
+    While disabled, a plan only retires the grant this workspace's record entry owns: a conflict
+    keeps it, a present grant is removed and an owned grant that is no longer present was already absent.
 
     Args:
         home: The user home whose configuration disabled the grant.
         result: The disabled install plan.
         dry_run: Whether the plan was only previewed.
-        listed: Whether the owned grant was in the native file before the plan applied.
+        owned: Whether this workspace's record entry existed before the plan.
+        present: Whether the owned grant was in its native file before the plan, from `owned_grant_present`.
 
     Returns:
         One line naming the setting, the state of any owned grant, the user configuration file and
@@ -220,13 +130,13 @@ def disabled_notice(home: Path, result: install.Plan, *, dry_run: bool, listed: 
     retirement = ""
     if result.conflicts:
         retirement = " and the grant this helper owned could not be retired; fix the reported conflict and rerun"
-    elif result.changes and listed:
+    elif present:
         retirement = (
             " and this plan would retire the grant this helper owned"
             if dry_run
             else " and the grant this helper owned was retired"
         )
-    elif result.changes:
+    elif owned:
         retirement = (
             " and the grant this helper owned was already absent; its record would be cleared"
             if dry_run
@@ -265,16 +175,24 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     try:
         home = directory(args.home)
         config = hooks.load_config(home, environment)
-        result = plan(args.command, home, args.workspace, environment, config)
-        listed = grant_listed(home, args.workspace, environment)
-        if not args.dry_run:
-            install.apply(result, install.manifest_path(home, result.runtime), install.backup_dir(home))
+        root = directory(mapping.profile_dir(home, environment))
+        workspace = directory(args.workspace)
+        spec = access_spec(args.command, home, root, workspace, config)
+        key = install.helper_key(HELPER, mapping.RUNTIME, root, workspace)
+        before: dict[str, bool] = {}
+
+        def build(record: dict) -> install.Plan:
+            before["present"] = owned_grant_present(record, key)
+            return plan(spec, record, key)
+
+        result, record = install.run_helper(home, build, dry_run=args.dry_run)
     except (ValueError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return 2
     lines = install.describe(result, dry_run=args.dry_run)
     if args.command == "install" and not config["handoff_access"]["enabled"]:
-        lines.append(disabled_notice(home, result, dry_run=args.dry_run, listed=listed))
+        owned = installation.find(record, key) is not None
+        lines.append(disabled_notice(home, result, dry_run=args.dry_run, owned=owned, present=before["present"]))
     print("\n".join(lines), file=out or sys.stdout)
     return int(bool(result.conflicts))
 

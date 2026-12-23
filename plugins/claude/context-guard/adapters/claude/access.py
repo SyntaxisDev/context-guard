@@ -2,8 +2,9 @@
 
 Handoffs live outside the project, so Claude Code asks before every handoff write. A plugin user
 runs this through the packaged launcher to add the `Edit(//<handoff dir>/**)` allow rule to
-the selected Claude profile settings.json, as the script installer does, recorded in its own install manifest so
-uninstall removes only what it added. Install also creates the
+the selected Claude profile settings.json, as the script installer does. The rule is recorded as this
+helper's entry of the installation record, so uninstall removes it only when the helper added it and no
+other recorded install still wants it. Install also creates the
 profile-specific handoff access offer marker, so the SessionStart hook never
 offers the step again.
 """
@@ -12,6 +13,7 @@ import argparse
 import os
 import sys
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 from typing import TextIO
 
@@ -23,51 +25,26 @@ from adapters.claude import hooks, mapping  # noqa: E402
 from core import config as config_mod, install  # noqa: E402
 from core.install_spec import InstallSpec  # noqa: E402
 
-MANIFEST_RUNTIME = mapping.PLUGIN_ACCESS
-COMMANDS = ("install", "uninstall")
+HELPER = mapping.PLUGIN_ACCESS
+COMMANDS = (install.INSTALL, install.UNINSTALL)
 EXIT_OK, EXIT_ISSUES, EXIT_ERROR = 0, 1, 2
 
 
-def access_spec(home: Path, config: dict, environ: Mapping[str, str] | None = None) -> InstallSpec:
+def access_spec(home: Path, config: dict, profile: Path) -> InstallSpec:
     """Plan the settings.json allow rule and nothing else.
 
     Args:
         home: The user home.
         config: Loaded Claude Code adapter configuration.
-        environ: Environment to read; None reads the process environment.
+        profile: The selected Claude Code profile directory.
 
     Returns:
-        The install spec owning the one settings.json merge.
+        The install spec granting the one allow rule, or nothing when access is disabled.
     """
-    merge = mapping.access_merge(
-        mapping.claude_home(home, environ) / "settings.json",
-        config_mod.handoff_dir(config, home),
-        enabled=config["handoff_access"]["enabled"],
+    grants = mapping.access_grants(
+        profile / "settings.json", config_mod.handoff_dir(config, home), enabled=config["handoff_access"]["enabled"]
     )
-    return InstallSpec(runtime=mapping.install_identity(home, MANIFEST_RUNTIME, environ), json_merges=[merge])
-
-
-def plan(command: str, home: Path, environ: Mapping[str, str], *, force: bool) -> install.Plan:
-    """Plan an install or uninstall of the handoff access without writing anything.
-
-    Manifest failures raise ValueError or OSError from `core.install`.
-
-    Args:
-        command: "install" or "uninstall".
-        home: The user home that holds the manifest.
-        environ: Environment for configuration overrides.
-        force: Passed to the installer.
-
-    Returns:
-        The plan.
-    """
-    spec = access_spec(home, hooks.load_config(home, environ), environ)
-    manifest = install.read_manifest(
-        install.manifest_path(home, mapping.install_identity(home, MANIFEST_RUNTIME, environ))
-    )
-    if command == "install":
-        return install.plan(spec, manifest, force=force)
-    return install.plan_uninstall(spec, manifest, force=force)
+    return InstallSpec(runtime=HELPER, grants=grants)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -80,7 +57,6 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("command", choices=COMMANDS)
     result.add_argument("--home", type=Path, help="home directory to act on (default: the user home)")
     result.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
-    result.add_argument("--force", action="store_true", help="passed to the installer, keeping backups")
     return result
 
 
@@ -99,12 +75,13 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     environment = os.environ if environ is None else environ
     home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(KIT, environment)
     try:
-        identity = mapping.install_identity(home, MANIFEST_RUNTIME, environment)
-        result = plan(args.command, home, environment, force=args.force)
-        if not args.dry_run:
-            install.apply(result, install.manifest_path(home, identity), install.backup_dir(home))
-            if args.command == "install":
-                install.record_offer(home, identity)
+        profile = mapping.profile_dir(home, environment)
+        spec = access_spec(home, hooks.load_config(home, environment), profile)
+        key = install.helper_key(HELPER, mapping.RUNTIME, profile)
+        build = partial(install.helper_plan, args.command, spec, key=key)
+        result, _ = install.run_helper(home, build, dry_run=args.dry_run)
+        if not args.dry_run and args.command == install.INSTALL:
+            install.record_offer(home, install.offer_key(HELPER, profile, home / mapping.CLAUDE_DIR))
     except (ValueError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR

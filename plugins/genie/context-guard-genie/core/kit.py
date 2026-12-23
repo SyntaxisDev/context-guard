@@ -2,7 +2,7 @@
 
 The kit lives at <home>/.context-guard/kit with core/, content/, adapters/ and cli.py,
 plus a .venv whose python every hook command uses. Kit files are owned through the
-same install manifest as runtime files (runtime name "kit"), so stale files are removed
+`kit` section of the installation record (`core.installation`), so stale files are removed
 and user edits are reported. Interpreter discovery and venv creation are injectable
 through Toolchain so tests can pin the current interpreter without uv.
 """
@@ -19,8 +19,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from core import installation
 from core.config import KIT_NAME, kit_root
-from core.install import MANIFEST_NAME, manifest_path, read_manifest
 from core.install_spec import InstallSpec
 from core.state import file_lock
 
@@ -50,7 +50,6 @@ GIT_REPOSITORY_VARIABLES = frozenset(
 )
 COMMIT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 VERSION_PROBE = "import sys; print('%d.%d' % sys.version_info[:2])"
-PROFILE_SUFFIX = re.compile(r"-[0-9a-f]{32}$")
 UPDATE_LOG = "kit-update.log"
 UPDATE_RETRY_SECONDS = 600
 
@@ -228,17 +227,17 @@ def source_commit(source: Path) -> str | None:
     return commit if COMMIT.fullmatch(commit) else None
 
 
-def behind(manifest: dict) -> tuple[Path, str, str] | None:
-    """Compare the kit manifest's recorded commit with its source checkout's HEAD.
+def behind(entry: dict) -> tuple[Path, str, str] | None:
+    """Compare the kit's recorded commit with its source checkout's HEAD.
 
     Args:
-        manifest: The kit manifest.
+        entry: The installation record's kit section, empty when the kit is not installed.
 
     Returns:
         (source, recorded commit, current commit) when the source checkout has a different HEAD;
         None when nothing is recorded, the source is gone or HEAD is unknown or unchanged.
     """
-    source, recorded = manifest.get("source"), manifest.get("commit")
+    source, recorded = entry.get("source"), entry.get("commit")
     if not source or not recorded or not Path(source).is_dir():
         return None
     current = source_commit(Path(source))
@@ -247,17 +246,17 @@ def behind(manifest: dict) -> tuple[Path, str, str] | None:
     return Path(source), recorded, current
 
 
-def staleness(home: Path, manifest: dict) -> str | None:
+def staleness(home: Path, entry: dict) -> str | None:
     """Build the notice for a kit whose source checkout has moved on.
 
     Args:
         home: The user home, used in the update command.
-        manifest: The kit manifest.
+        entry: The installation record's kit section.
 
     Returns:
         A one-line notice with the update command, or None when the kit is current.
     """
-    found = behind(manifest)
+    found = behind(entry)
     if found is None:
         return None
     source, recorded, current = found
@@ -279,62 +278,17 @@ def update_log(home: Path) -> Path:
     return kit_root(home) / UPDATE_LOG
 
 
-def source_runtimes(source: Path) -> frozenset[str]:
-    """List the runtimes a source checkout's installer can install.
-
-    Args:
-        source: The source checkout whose cli.py would run.
-
-    Returns:
-        The names of its adapter packages that declare a runtime.
-    """
-    return frozenset(marker.parent.name for marker in (source / "adapters").glob("*/adapter.py"))
-
-
-def installed_runtimes(home: Path, source: Path) -> list[str]:
-    """List the runtimes installed by the installer, as `install --runtime` names them.
-
-    Auxiliary manifests (plugin helpers, workspace access) are not runtime installs. A runtime
-    counts when its own manifest directory is named for it, optionally with a profile suffix, and
-    holds a non-empty manifest; a manifest's `runtime` field is not trusted.
-
-    Args:
-        home: The user home.
-        source: The source checkout whose installer runs the update.
-
-    Returns:
-        Runtime names, sorted, without the kit itself.
-    """
-    known = source_runtimes(source)
-    directories = manifest_path(home, KIT_RUNTIME).parent.parent
-    names = {
-        PROFILE_SUFFIX.sub("", path.parent.name)
-        for path in directories.glob(f"*/{MANIFEST_NAME}")
-        if read_manifest(path)
-    }
-    return sorted(names & known)
-
-
-def update_argv(home: Path, source: Path, runtimes: list[str]) -> list[str]:
-    """Build the install command that updates the kit from its source.
+def update_argv(home: Path, source: Path) -> list[str]:
+    """Build the command that reinstalls every recorded target from a source checkout.
 
     Args:
         home: The user home to install into.
         source: The source checkout whose cli.py runs.
-        runtimes: The runtimes to reinstall.
 
     Returns:
-        The argv, run by the kit python.
+        `<kit python> <source>/cli.py update --apply --home <home>`.
     """
-    selected = [arg for runtime in runtimes for arg in ("--runtime", runtime)]
-    return [
-        str(venv_python(kit_dir(home))),
-        str(source / "cli.py"),
-        "install",
-        *selected,
-        "--home",
-        str(home),
-    ]
+    return [str(venv_python(kit_dir(home))), str(source / "cli.py"), "update", "--apply", "--home", str(home)]
 
 
 def update_command(home: Path, source: Path) -> str:
@@ -345,9 +299,9 @@ def update_command(home: Path, source: Path) -> str:
         source: The source checkout.
 
     Returns:
-        The quoted command for the installed runtimes, or for all when none is installed.
+        The quoted update command.
     """
-    return shlex.join(update_argv(home, source, installed_runtimes(home, source) or ["all"]))
+    return shlex.join(update_argv(home, source))
 
 
 def spawn_update(argv: list[str], log: Path) -> bool:
@@ -409,26 +363,23 @@ def claim_update(log: Path) -> bool:
     return True
 
 
-def auto_update(home: Path, manifest: dict) -> str | None:
+def auto_update(home: Path, record: dict) -> str | None:
     """Reinstall from the source checkout in the background when it moved on.
 
     Args:
         home: The user home.
-        manifest: The kit manifest.
+        record: The installation record from a lenient read.
 
     Returns:
-        A one-line notice that the update started; None when the kit is current, no runtime is
-        installed, an attempt is recent, or the update could not start.
+        A one-line notice that the update started; None when the kit is current, no script target
+        is recorded, an attempt is recent, or the update could not start.
     """
-    found = behind(manifest)
+    found = behind(record.get(installation.KIT) or {})
     log = update_log(home)
-    if found is None:
+    if found is None or not installation.targets(record):
         return None
     source, recorded, current = found
-    runtimes = installed_runtimes(home, source)
-    if not runtimes or not claim_update(log):
-        return None
-    if not spawn_update(update_argv(home, source, runtimes), log):
+    if not claim_update(log) or not spawn_update(update_argv(home, source), log):
         return None
     return (
         f"context-guard kit is updating in the background from {source} ({recorded[:8]} to "

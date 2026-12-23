@@ -8,6 +8,7 @@ auto-compaction point when known, else the configured window for the model.
 
 import contextlib
 import json
+import os
 import sys
 import time
 from collections.abc import Mapping
@@ -18,7 +19,7 @@ if str(KIT_ROOT) not in sys.path:
     sys.path.insert(0, str(KIT_ROOT))
 
 from adapters.claude import mapping, runner, subagents, transcript
-from core import config as config_mod, handoffs, hook, install, policy, spawn, state as state_mod
+from core import config as config_mod, handoffs, hook, install, installation, policy, spawn, state as state_mod
 from core.compose import NOTICE, Item
 from core.observation import (
     BLOCK,
@@ -63,6 +64,7 @@ TEXT_FIELDS = (
     "agent_transcript_path",
 )
 FOREIGN_HOST_KEYS = ("cursor_version",)
+FOREIGN_HOST_ENV = "GROK_HOOK_EVENT"
 WINDOW_ENTRY_SIZE = 2
 LEARNED_FILE = Path("learned", "windows.json")
 PLUGIN_NAME = "context-guard"
@@ -92,8 +94,9 @@ def load_config(home: Path, environ: Mapping[str, str] | None = None) -> dict:
 def valid_payload(payload: object) -> bool:
     """Tell whether a Claude Code hook payload has fields the hook can interpret.
 
-    Cursor imports Claude Code plugins and runs their hooks with its own payloads; those
-    belong to the Cursor adapter, so a payload naming another host is not interpreted.
+    The Grok Build desktop app imports Claude Code plugins and runs their hooks with its own payloads,
+    marked by `cursor_version`. A payload naming another host is not interpreted, which keeps that
+    host's chats out of Claude Code's state.
 
     Args:
         payload: Decoded stdin JSON of the hook call.
@@ -107,6 +110,22 @@ def valid_payload(payload: object) -> bool:
     if any(payload.get(key) is not None and not config_mod.valid_text(payload[key]) for key in TEXT_FIELDS):
         return False
     return payload.get("stop_hook_active") is None or type(payload["stop_hook_active"]) is bool
+
+
+def foreign_host(environ: Mapping[str, str] | None = None) -> bool:
+    """Tell whether another runtime started this hook process.
+
+    The `grok` CLI runs the hooks in Claude Code's settings with payloads that look like Claude
+    Code's. Ignoring them keeps `grok` sessions out of Claude Code's state. `grok` sets this variable
+    for hook processes only, so Claude Code started from a `grok` shell command does not inherit it.
+
+    Args:
+        environ: Environment to read; None reads the process environment.
+
+    Returns:
+        True when the `grok` CLI runs the hook.
+    """
+    return FOREIGN_HOST_ENV in (os.environ if environ is None else environ)
 
 
 def text(value: object) -> str | None:
@@ -473,7 +492,7 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = N
         False when it holds the rule or cannot be read or parsed.
     """
     try:
-        data = json.loads((mapping.claude_home(home, environ) / "settings.json").read_text())
+        data = json.loads((mapping.profile_dir(home, environ) / "settings.json").read_text())
     except FileNotFoundError:
         return True
     except OSError, ValueError:
@@ -484,12 +503,12 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = N
 
 
 def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = None) -> Item | None:
-    """Offer the handoff write access once ever per profile; eligibility is read-only.
+    """Offer the handoff write access once ever per profile; eligibility is read-only and fails closed.
 
-    No offer is made when `handoff_access.enabled` is false, an install manifest shows the access
-    was installed (by access.py or the script install), the offer marker exists, or settings.json
-    already allows it or cannot be read. The marker is written by `settle_offer` once the offer
-    was delivered.
+    No offer is made when `handoff_access.enabled` is false, the profile cannot be resolved, the
+    installation record shows a script target with orchestration or the access helper for the
+    profile (or cannot be read), the offer marker exists, or settings.json already allows it or
+    cannot be read. The marker is written by `settle_offer` once the offer was delivered.
 
     Args:
         config: Loaded Claude Code adapter configuration.
@@ -501,17 +520,20 @@ def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = N
     """
     if not config["handoff_access"]["enabled"]:
         return None
-    installed = (
-        install.manifest_path(home, mapping.install_identity(home, name, environ)).is_file()
-        for name in (RUNTIME, mapping.PLUGIN_ACCESS)
-    )
-    identity = mapping.install_identity(home, mapping.PLUGIN_ACCESS, environ)
-    if any(installed) or install.offer_marker(home, identity).exists() or not lacks_access(config, home, environ):
+    try:
+        profile = mapping.profile_dir(home, environ)
+    except ValueError:
         return None
-    text = ACCESS_OFFER.format(
-        command=f'sh "{KIT_ROOT}/{LAUNCHER}" {ACCESS_SCRIPT}',
-        settings=mapping.claude_home(home, environ) / "settings.json",
-    )
+    identity = install.offer_key(mapping.PLUGIN_ACCESS, profile, home / mapping.CLAUDE_DIR)
+    record = installation.peek(home)
+    if (
+        installation.has_setup(record, RUNTIME, profile, mapping.PLUGIN_ACCESS, installation.ORCHESTRATION) is not False
+        or install.offer_marker(home, identity).exists()
+        or not lacks_access(config, home, environ)
+    ):
+        return None
+    command = f'sh "{KIT_ROOT}/{LAUNCHER}" {ACCESS_SCRIPT}'
+    text = ACCESS_OFFER.format(command=command, settings=profile / "settings.json")
     return Item(NOTICE, text, key=identity)
 
 
@@ -602,11 +624,11 @@ def handle(
         environ: Environment to read; None reads the process environment.
 
     Returns:
-        The native response; `{}` for unknown events, invalid payloads and bookkeeping events.
+        The native response; `{}` for unknown events, other hosts, invalid payloads and bookkeeping events.
     """
-    if event not in HOOK_EVENTS or not valid_payload(payload):
+    if event not in HOOK_EVENTS or foreign_host(environ) or not valid_payload(payload):
         return {}
-    mapping.claude_home(home, environ)
+    mapping.profile_dir(home, environ)
     directory = config_mod.state_dir(config, home, RUNTIME)
     data = payload.get("tool_input")
     subagents.track(event, payload, role_name(data.get("subagent_type")) if isinstance(data, dict) else None, directory)
@@ -647,7 +669,7 @@ def run(event: str, payload: object, home: Path, environ: Mapping[str, str] | No
 
 def main() -> None:
     """Run the hook process: argv names the event, stdin holds the payload, stdout gets one response."""
-    hook.main(KIT_ROOT, sys.argv[1:], runner.services, run, lambda _event: {})
+    hook.main(KIT_ROOT, sys.argv[1:], runner.services, run)
 
 
 if __name__ == "__main__":

@@ -247,7 +247,7 @@ def source_home(home: Path | None, environ: Mapping[str, str]) -> Path | None:
         The Copilot home, or None when COPILOT_HOME is relative.
     """
     try:
-        return mapping.copilot_home(Path.home() if home is None else home, environ)
+        return mapping.profile_dir(Path.home() if home is None else home, environ)
     except ValueError:
         return None
 

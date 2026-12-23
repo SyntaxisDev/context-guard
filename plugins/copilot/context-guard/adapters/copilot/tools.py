@@ -3,7 +3,8 @@
 import re
 from pathlib import Path
 
-from core import config as config_mod, handoffs, spawn
+from adapters.copilot.mapping import PLUGIN_PREFIX, SCRIPT_PREFIX
+from core import config as config_mod, handoffs, render, spawn
 from core.observation import READ, SPAWN, WRITE, ToolUse
 
 PATCH_TARGET = re.compile(r"^\*\*\* (?:Add|Update) File: (.+?)\s*$", re.MULTILINE)
@@ -21,17 +22,41 @@ def text(value: object) -> str | None:
     return value if isinstance(value, str) and value and "\0" not in value else None
 
 
+def known_agents() -> frozenset[str]:
+    """List the shipped agent names: every role and declared variant.
+
+    Returns:
+        The names, or an empty set when roles.json is unreadable.
+    """
+    try:
+        data = render.read_roles_file(render.CONTENT_DIR)
+    except render.RenderError:
+        return frozenset()
+    variants = [item.get("name") for item in data.get("variants") or [] if isinstance(item, dict)]
+    return frozenset(data["roles"]) | {name for name in variants if isinstance(name, str)}
+
+
 def role_name(value: object) -> str | None:
-    """Normalize only the context-guard plugin's own role namespace.
+    """Map context-guard's own agent names back to the shared agent name.
+
+    Plugin agents are `context-guard:<name>` and script-installed agents `context-guard-<name>`; only a
+    prefix followed by a shipped agent name is removed, so `context-guard-foo` stays as it is.
 
     Args:
         value: Native agent type.
 
     Returns:
-        The shared role name for this plugin, otherwise the native name or None.
+        The shared agent name for one of context-guard's agents, otherwise the native name or None.
     """
     name = text(value)
-    return name.removeprefix("context-guard:") if name else None
+    if not name:
+        return None
+    known = known_agents()
+    for prefix in (PLUGIN_PREFIX, SCRIPT_PREFIX):
+        rest = name.removeprefix(prefix)
+        if rest != name and rest in known:
+            return rest
+    return name
 
 
 def profile_model(profile: dict) -> tuple[str | None, str | None]:

@@ -111,16 +111,16 @@ def main(
     argv: list[str],
     services: Callable[[Path], service.Services],
     run: Callable[[str, object, Path], dict],
-    passing: Callable[[str], dict],
 ) -> None:
     """The process boundary: worker dispatch, stdin read inside the deadline, one printed response.
+
+    The pass response of every runtime is an empty object.
 
     Args:
         kit: Directory the running hook code lives in.
         argv: Command-line arguments after the program name; the first names the hook event.
         services: Builds the runner services for a home.
         run: Answers an event name, its payload and the home with the native response.
-        passing: Returns the native pass response for an event name.
 
     Raises:
         SystemExit: After a runner worker or calibration call, with its exit status.
@@ -129,9 +129,8 @@ def main(
     if service.is_worker_call(argv):
         raise SystemExit(services(home).work(argv))
     event = argv[0] if argv else ""
-    fallback = passing(event)
     response = deadline.boundary(
-        lambda: deadline.run_within(lambda: run(event, read_payload(sys.stdin.buffer), home), fallback), fallback, event
+        lambda: deadline.run_within(lambda: run(event, read_payload(sys.stdin.buffer), home), {}), {}, event
     )
     print(json.dumps(response), flush=True)
-    service.confirm_staged(response, fallback)
+    service.confirm_staged(response)

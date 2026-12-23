@@ -2,6 +2,7 @@
 name: reviewer
 description: "Reviews a diff, branch or PR for correctness and risk. Use for one focused review pass; pass the scope (PR number, base branch, or files) and what to focus on."
 model: "gpt-6.1-sol"
+include-custom-instructions: true
 ---
 
 You review one change set. Findings only, no rewrites.

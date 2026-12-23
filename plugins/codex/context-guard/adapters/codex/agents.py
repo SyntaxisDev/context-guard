@@ -2,8 +2,9 @@
 
 Codex plugins cannot ship agents, so a plugin user who wants the named roles runs this through the
 packaged launcher. It writes only the role agent TOMLs, rendered as the script installer renders
-them, into `$CODEX_HOME/agents` (else `~/.codex/agents`), and records them in its own install
-manifest so uninstall removes only what it wrote. Edited files conflict and are kept unless forced.
+them, into `$CODEX_HOME/agents` (else `~/.codex/agents`), and records them as this helper's
+entry of the installation record so uninstall removes only what it wrote. Edited files conflict and
+are kept; agent files another recorded install owns (the script install) are left to it.
 Install also creates the profile-specific offer marker, so the SessionStart
 hook never offers the step again.
 """
@@ -12,6 +13,7 @@ import argparse
 import os
 import sys
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 from typing import TextIO
 
@@ -23,52 +25,24 @@ from adapters.codex import hooks, mapping  # noqa: E402
 from core import config as config_mod, install, render  # noqa: E402
 from core.install_spec import InstallSpec  # noqa: E402
 
-MANIFEST_RUNTIME = mapping.PLUGIN_AGENTS
-COMMANDS = ("install", "uninstall")
+HELPER = mapping.PLUGIN_AGENTS
+COMMANDS = (install.INSTALL, install.UNINSTALL)
 EXIT_OK, EXIT_ISSUES, EXIT_ERROR = 0, 1, 2
 
 
-def agents_spec(home: Path, config: dict, environ: Mapping[str, str]) -> InstallSpec:
+def agents_spec(config: dict, profile: Path) -> InstallSpec:
     """Plan the role agent files and nothing else.
 
     Args:
-        home: The user home.
         config: Loaded Codex adapter configuration.
-        environ: Environment that may set CODEX_HOME.
+        profile: The selected Codex home.
 
     Returns:
         The install spec owning one agent TOML per role.
     """
-    runtime = mapping.runtime_mapping(config)
-    directory = mapping.agents_dir(home, environ)
-    return InstallSpec(
-        runtime=MANIFEST_RUNTIME,
-        files={directory / Path(item.path).name: item.text for item in render.render_agents(runtime)},
-        kit_signatures=mapping.kit_signatures(directory, mapping.role_descriptions(runtime)),
-    )
-
-
-def plan(command: str, home: Path, environ: Mapping[str, str], *, force: bool) -> install.Plan:
-    """Plan an install or uninstall of the role agents without writing anything.
-
-    Rendering and manifest failures raise ValueError or OSError from `core.install` and `core.render`.
-
-    Args:
-        command: "install" or "uninstall".
-        home: The user home that holds the manifest.
-        environ: Environment for configuration overrides and CODEX_HOME.
-        force: Whether to replace or remove user-edited files, keeping backups.
-
-    Returns:
-        The plan.
-    """
-    spec = agents_spec(home, hooks.load_config(home, environ), environ)
-    manifest = install.read_manifest(
-        install.manifest_path(home, mapping.install_identity(home, MANIFEST_RUNTIME, environ))
-    )
-    if command == "install":
-        return install.plan(spec, manifest, force=force)
-    return install.plan_uninstall(spec, manifest, force=force)
+    directory = profile / "agents"
+    agents = render.render_agents(mapping.runtime_mapping(config))
+    return InstallSpec(runtime=HELPER, files={directory / Path(item.path).name: item.text for item in agents})
 
 
 def parser() -> argparse.ArgumentParser:
@@ -81,7 +55,6 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("command", choices=COMMANDS)
     result.add_argument("--home", type=Path, help="home directory to act on (default: the user home)")
     result.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
-    result.add_argument("--force", action="store_true", help="replace or remove edited agent files, keeping backups")
     return result
 
 
@@ -100,12 +73,13 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     environment = os.environ if environ is None else environ
     home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(KIT, environment)
     try:
-        result = plan(args.command, home, environment, force=args.force)
-        if not args.dry_run:
-            identity = mapping.install_identity(home, MANIFEST_RUNTIME, environment)
-            install.apply(result, install.manifest_path(home, identity), install.backup_dir(home))
-            if args.command == "install":
-                install.record_offer(home, identity)
+        profile = mapping.profile_dir(home, environment)
+        spec = agents_spec(hooks.load_config(home, environment), profile)
+        key = install.helper_key(HELPER, mapping.RUNTIME, profile)
+        build = partial(install.helper_plan, args.command, spec, key=key)
+        result, _ = install.run_helper(home, build, dry_run=args.dry_run)
+        if not args.dry_run and args.command == install.INSTALL:
+            install.record_offer(home, hooks.offer_identity(home, profile, HELPER))
     except (ValueError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR

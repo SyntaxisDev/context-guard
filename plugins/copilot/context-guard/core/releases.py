@@ -90,11 +90,11 @@ def published_tag(repo: str) -> str | None:
     return tag if isinstance(tag, str) and tag.startswith("v") and VERSION.fullmatch(tag[1:]) else None
 
 
-def available(manifest: dict) -> Release | None:
+def available(entry: dict) -> Release | None:
     """Find a published release newer than the script-installed kit.
 
     Args:
-        manifest: The installed kit's manifest.
+        entry: The installation record's kit section, empty when the kit is not installed.
 
     Returns:
         The newer release, if one exists.
@@ -102,7 +102,7 @@ def available(manifest: dict) -> Release | None:
     Raises:
         ReleaseError: The installation lacks a supported source or version.
     """
-    source = manifest.get("source")
+    source = entry.get("source")
     origin = (
         kit.git_output(Path(source), "config", "--local", "--get", "remote.origin.url")
         if isinstance(source, str) and source and (Path(source) / ".git").exists()
@@ -112,7 +112,7 @@ def available(manifest: dict) -> Release | None:
     if not match:
         msg = "release updates require a script install from a Git checkout with a GitHub origin"
         raise ReleaseError(msg)
-    current = version_tuple(manifest.get("version") or "unknown")
+    current = version_tuple(entry.get("version") or "unknown")
     repo = match[1]
     tag = published_tag(repo)
     return Release(repo, tag) if tag and version_tuple(tag[1:]) > current else None

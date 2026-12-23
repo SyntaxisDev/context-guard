@@ -11,6 +11,9 @@ from core import compose
 
 CONTENT_DIR = Path(__file__).resolve().parent.parent / "content"
 TOKEN = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
+ENGINEERING_BEGIN = "<!-- BEGIN context-guard engineering (managed by context-guard install) -->"
+ENGINEERING_END = "<!-- END context-guard engineering -->"
+ENGINEERING_SLOT = "engineering_dir"
 RUNTIME_SLOTS = frozenset(
     {
         "runtime_name",
@@ -119,7 +122,6 @@ class RuntimeMapping:
         render_agent: Render one agent with its tier's native profile.
         skills_dir: Directory the skills are rendered into.
         policy_file: Policy file path; required by the "rule_file" channel.
-        wrap_policy: Wrap the rendered policy in the runtime's rule format.
         enforced_limits: The denied capabilities the runtime enforces for a role's capabilities.
     """
 
@@ -135,7 +137,6 @@ class RuntimeMapping:
     render_agent: Callable[[Agent, Mapping[str, str]], RenderedFile]
     skills_dir: str
     policy_file: str | None = None
-    wrap_policy: Callable[[str], str] = str
     enforced_limits: Callable[[Mapping[str, bool]], frozenset[str]] = no_enforced_limits
 
 
@@ -409,9 +410,36 @@ def render_policy(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> str:
         content: The content directory.
 
     Returns:
-        The policy text, before `wrap_policy`.
+        The policy text.
     """
     return render(read_text(content / "policy" / "orchestrator.md"), slot_values(mapping, content))
+
+
+def render_engineering(kit: Path, content: Path = CONTENT_DIR) -> str:
+    """Render the instruction entry that points agents at the kit's engineering foundations.
+
+    Args:
+        kit: The installed kit root; the entry names `<kit>/content/engineering/` files by absolute path.
+        content: The content directory the template is read from.
+
+    Returns:
+        The entry text, ending with one newline.
+    """
+    template = read_text(content / "policy" / "engineering.md")
+    return render(template, {ENGINEERING_SLOT: str(kit / "content" / "engineering")}).strip() + "\n"
+
+
+def engineering_block(kit: Path, content: Path = CONTENT_DIR) -> str:
+    """Wrap the engineering entry in the markers that delimit it inside a shared instruction file.
+
+    Args:
+        kit: The installed kit root.
+        content: The content directory the template is read from.
+
+    Returns:
+        The ENGINEERING_BEGIN line, the entry from `render_engineering`, then the ENGINEERING_END line.
+    """
+    return f"{ENGINEERING_BEGIN}\n{render_engineering(kit, content)}{ENGINEERING_END}\n"
 
 
 def injected_policy(text: str, session_bytes: int) -> str:
@@ -512,7 +540,7 @@ def rendered_files(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> list
         if not mapping.policy_file:
             msg = f"{mapping.runtime}: rule_file channel needs policy_file"
             raise RenderError(msg)
-        files.append(RenderedFile(mapping.policy_file, mapping.wrap_policy(render_policy(mapping, content))))
+        files.append(RenderedFile(mapping.policy_file, render_policy(mapping, content)))
     files += [
         RenderedFile(f"{mapping.skills_dir}/{name}/SKILL.md", text)
         for name, text in render_skills(mapping, content).items()
