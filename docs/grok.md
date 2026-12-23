@@ -120,7 +120,8 @@ servers, enabled plugins and permission rules. With context-guard installed for 
   Build roles.
 - context-guard's Claude Code hooks start but do nothing: they recognise Grok Build and exit.
   Versions up to 0.3 do not, and can record Grok Build sessions in Claude Code's state. Installing for Grok
-  Build does not update a Claude Code plugin, so update the plugin too, or turn hook imports off.
+  Build does not update a Claude Code plugin, so update the plugin too, or disable it for Grok Build as
+  shown below; `hooks = false` stops only hooks that do not come from a plugin.
 
 Imports are your setting, and context-guard does not change or deduplicate them. To turn them off, edit
 `$GROK_HOME/config.toml` or set the variable to `0`:
@@ -177,9 +178,7 @@ context-guard) showed:
 These points are not established:
 
 - A completed independent review, resuming a handoff in a new session, and handoff writes in the default
-  mode with a real model. The account's usage limit ended the review and the remaining runs.
-- Whether every account can use the CLI: the service refused one login with "Grok Build isn't available for
-  this account yet".
+  mode with a real model.
 - The tool set with other tool names that the vendor documents for some models.
 - Sandbox profiles, which come from the vendor documentation.
 - The desktop app, which was read and not run, and Windows and Linux.
