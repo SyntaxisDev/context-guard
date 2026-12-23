@@ -266,8 +266,11 @@ terminal access and does not establish approval for native file-tool writes.
 ## Engineering foundations
 
 `install --component engineering` writes the always-applied rule `~/.cursor/rules/context-guard-engineering.mdc`,
-which references the kit's `content/engineering/*.md` by absolute path. Delivery to the primary
-agent follows Cursor's rule loading; whether subagents receive the rule is unverified.
+which references the kit's `content/engineering/*.md` by absolute path. With a byte-identical copy
+of the rule in a project's `.cursor/rules`, Cursor CLI 2026.12.15 delivered it to the primary agent
+and to a `Task` subagent; each read the foundations outside the workspace without a grant and
+applied conventions found only in them. That the user-global `~/.cursor/rules` file itself reaches
+the primary agent and subagents was not tested.
 
 ## Tiers
 

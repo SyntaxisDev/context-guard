@@ -258,9 +258,9 @@ class InstallTests(unittest.TestCase):
         self.assertIn({"command": "say done"}, cursor["stop"])
         claude = json.loads((Kit.home / ".claude/settings.json").read_text())
         handoffs = Kit.home / ".context-guard" / "handoffs"
-        self.assertEqual(
-            (claude["model"], claude["permissions"]), ("sonnet", {"allow": ["Bash(ls:*)", f"Edit(/{handoffs}/**)"]})
-        )
+        foundations = Kit.home / ".context-guard" / "kit" / "content" / "engineering"
+        allow = ["Bash(ls:*)", f"Edit(/{handoffs}/**)", f"Read(/{foundations}/**)"]
+        self.assertEqual((claude["model"], claude["permissions"]), ("sonnet", {"allow": allow}))
         sandbox = json.loads((Kit.home / ".cursor/sandbox.json").read_text())
         self.assertEqual(
             sandbox, {"type": "workspace_readwrite", "additionalReadwritePaths": ["/opt/user-tools", str(handoffs)]}

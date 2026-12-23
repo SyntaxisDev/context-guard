@@ -306,11 +306,35 @@ def install_plans(ctx: Context, record: dict, targets: list[Target]) -> list[ins
     """
     extra = {"source": str(ctx.source), **build_info.identify(ctx.source)}
     plans = [install.plan(kit_spec(ctx), record, installation.KIT_KEY, extra=extra)]
-    plans += [
-        install.plan(runtime_spec(ctx, target.runtime, target.profile, target.component), record, target.key)
-        for target in targets
-    ]
-    return plans
+    return plans + [target_install(ctx, target)(record) for target in targets]
+
+
+def target_install(ctx: Context, target: Target) -> Callable[[dict], install.Plan]:
+    """Build the planner of one target's install.
+
+    Args:
+        ctx: The command context.
+        target: The target to install.
+
+    Returns:
+        A function planning the install against a given installation record.
+    """
+    spec = runtime_spec(ctx, target.runtime, target.profile, target.component)
+    return lambda record: install.plan(spec, record, target.key)
+
+
+def apply_in_turn(ctx: Context, planners: list[Callable[[dict], install.Plan]]) -> None:
+    """Plan each target against the record and files the previous targets left, then apply it.
+
+    Targets of one run can change the same file (both Claude Code components grant permissions in
+    `settings.json`), so a plan made before an earlier target was applied would overwrite its change.
+
+    Args:
+        ctx: The command context; the caller holds the home lock.
+        planners: One planner per target, in application order.
+    """
+    for build in planners:
+        install.apply(build(installation.load(ctx.home)), ctx.home)
 
 
 def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_run: bool, require_clean: bool) -> int:
@@ -337,8 +361,7 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
         return EXIT_ISSUES if conflicts else EXIT_OK
     install.apply(plans[0], ctx.home)
     python = kit.create_kit_venv(ctx.kit, base, ctx.toolchain) if base else kit.venv_python(ctx.kit)
-    for plan in plans[1:]:
-        install.apply(plan, ctx.home)
+    apply_in_turn(ctx, [target_install(ctx, target) for target in targets])
     names = ", ".join(dict.fromkeys(target.runtime for target in targets))
     if any(target.component == installation.ORCHESTRATION for target in targets):
         ctx.say(
@@ -466,9 +489,31 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
     plan.prune.append(str(state.parent))
 
 
+def target_uninstall(ctx: Context, target: Target) -> Callable[[dict], install.Plan]:
+    """Build the planner of one target's removal, with its runtime's session state when it is the last user.
+
+    Args:
+        ctx: The command context.
+        target: The installed target to remove.
+
+    Returns:
+        A function planning the removal against a given installation record.
+    """
+    spec = runtime_spec(ctx, target.runtime, target.profile, target.component)
+
+    def build(record: dict) -> install.Plan:
+        plan = install.plan_uninstall(spec, record, target.key)
+        entry = installation.find(record, target.key)
+        if entry is not None:
+            retire_state(ctx, record, entry, plan)
+        return plan
+
+    return build
+
+
 def uninstall_plans(
     ctx: Context, record: dict, runtimes: tuple[str, ...], components: tuple[str, ...]
-) -> list[install.Plan]:
+) -> tuple[list[install.Plan], list[Callable[[dict], install.Plan]]]:
     """Plan removing components from each runtime's selected profile, and the kit once no target is left.
 
     Each installed component's target is reversed on its own. Plugin helpers never keep the kit.
@@ -481,23 +526,24 @@ def uninstall_plans(
         components: The components to remove.
 
     Returns:
-        One plan per installed target, then the kit plan when the kit goes too.
+        One plan per installed target, then the kit plan when the kit goes too; and the planners
+        that rebuild those plans in the same order for `apply_in_turn`.
     """
-    plans = []
+    planners = []
     for runtime in runtimes:
         profile = selected_profile(ctx, runtime)
         targets = [Target(runtime, profile, name) for name in COMPONENTS if name in components]
-        found = [(target, entry) for target in targets if (entry := installation.find(record, target.key))]
+        found = [target for target in targets if installation.find(record, target.key)]
         if not found:
             ctx.say(f"[{runtime}] {', '.join(components)} not installed in {profile}")
-        for target, entry in found:
-            spec = runtime_spec(ctx, runtime, profile, target.component)
-            plans.append(install.plan_uninstall(spec, record, target.key))
-            retire_state(ctx, record, entry, plans[-1])
+        planners += [target_uninstall(ctx, target) for target in found]
+    plans = [build(record) for build in planners]
     removed = {plan.key for plan in plans if plan.entry is None}
     remaining = [target for target in recorded_targets(record) if target.key not in removed]
     kit_plan = None if remaining else kit_removal(ctx, record)
-    return plans + ([kit_plan] if kit_plan else [])
+    if kit_plan is None:
+        return plans, planners
+    return [*plans, kit_plan], [*planners, lambda _record: kit_plan]
 
 
 def cmd_uninstall(ctx: Context, runtimes: tuple[str, ...], components: tuple[str, ...], *, dry_run: bool) -> int:
@@ -512,13 +558,12 @@ def cmd_uninstall(ctx: Context, runtimes: tuple[str, ...], components: tuple[str
     Returns:
         EXIT_ISSUES when edited files were kept, otherwise EXIT_OK.
     """
-    plans = uninstall_plans(ctx, installation.load(ctx.home), runtimes, components)
+    plans, planners = uninstall_plans(ctx, installation.load(ctx.home), runtimes, components)
     conflicts = report(ctx, plans, dry_run=dry_run)
     if dry_run:
         ctx.say("Dry run: nothing was changed.")
         return EXIT_ISSUES if conflicts else EXIT_OK
-    for plan in plans:
-        install.apply(plan, ctx.home)
+    apply_in_turn(ctx, planners)
     if conflicts:
         ctx.say(f"Edited files were kept (see above). {RECOVERY_HINT}")
     return EXIT_ISSUES if conflicts else EXIT_OK

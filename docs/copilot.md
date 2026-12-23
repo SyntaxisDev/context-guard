@@ -170,7 +170,10 @@ actual native skill invocation delivered its content to the model.
 (`applyTo: "**"`), which references the kit's `content/engineering/*.md` by absolute path. Native
 delivery was verified for the primary session and for role-less child agents. Custom agents receive
 no custom instructions unless their frontmatter sets `include-custom-instructions: true`, which the
-rendered role agents do, so roles read the entry too; this was verified natively.
+rendered role agents do, so roles read the entry too; this was verified natively. Reading the
+foundations outside the working directory needs no grant in non-interactive runs (Copilot CLI
+1.0.129). Retrieval is model behaviour: the default model read and applied them in the primary
+session and in a `task` subagent, and a cheaper model skipped reading them on a trivial task.
 
 ## Plugin package
 

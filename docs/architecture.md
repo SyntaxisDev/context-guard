@@ -380,12 +380,13 @@ There are two components. `orchestration` is hooks, policy, roles, skills and ha
 `engineering` is the engineering foundations: the kit's `content/engineering/` files and one
 native instruction entry that references them by absolute path and tells agents to read the
 applicable ones in full (`content/policy/engineering.md`, rendered by `core/render.py`). It adds no
-hooks, roles, skills or state. Each runtime's adapter builds the entry in `engineering_spec(kit,
+hooks, roles, skills or state, and grants read access only where a runtime denies reading the kit
+without one. Each runtime's adapter builds the entry in `engineering_spec(kit,
 profile)`:
 
 | runtime | engineering entry |
 | --- | --- |
-| Claude Code | owned file `rules/context-guard-engineering.md` |
+| Claude Code | owned file `rules/context-guard-engineering.md`, plus the grant `Read(//<kit>/content/engineering/**)` in `settings.json` |
 | Cursor | owned file `rules/context-guard-engineering.mdc` (`alwaysApply: true`) |
 | Copilot CLI | owned file `instructions/context-guard-engineering.instructions.md` (`applyTo: "**"`) |
 | Codex, Genie | marked block in the global `AGENTS.md`, appended after a blank line and removed with it |
@@ -393,6 +394,9 @@ profile)`:
 `install --runtime <rt> [--component ...]` installs the requested components (all by default)
 into the profile the environment selects for each runtime; every (runtime, profile, component)
 gets its own target and plan, and resources a target records but no longer renders are retired.
+Targets of one command can change the same file (both Claude Code components write `settings.json`),
+so install and uninstall plan each target against the record and files the previous targets left,
+just before applying it; the plans printed first describe each target against the starting state.
 `uninstall --runtime <rt> [--component ...]` removes the targets of the given components (all by
 default) from the selected profile. A directory context-guard created is recorded by every target
 with a path in it, so the last of them to go prunes it once empty. Removing the last target removes
@@ -429,14 +433,16 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
    a conflict and does not change the exit code.
 3. **Grants** are single elements an install adds to a user-owned JSON list (Claude Code's
    handoff allow rule, Cursor's `sandbox.json` directory and workspace `cli.json` allow rule,
-   Copilot CLI's `allowed_directories`). Each recorded grant states whether this entry added the element; an
+   Copilot CLI's `allowed_directories`, Claude Code's engineering read rule). Each recorded grant states whether this entry added the element; an
    element that was already present is recorded as not added and is never removed. Uninstall
    removes only the elements an entry added, plus the containers it created once they are empty.
    Uninstall and reinstall retire the recorded value even after configuration changed. When
    another live entry wants the same element, ownership passes to it instead and the element
    stays, together with the fact that the passing entry created the file, so the last owner removes
    a file context-guard created once reversing empties it. Ownership passes only with an applied
-   change of a present element. Default keys a merge added are removed only while they still hold
+   change of a present element. When an entry's removal leaves a list or file because another entry
+   changed it too, the containers and the file that entry created pass to that other entry, so the
+   last entry to go removes them. Default keys a merge added are removed only while they still hold
    the default value.
 4. **Apply** first records ownership of new merges, grants, edits, not yet existing owned files
    and created parent directories in the record (claim before apply). It writes each file to a

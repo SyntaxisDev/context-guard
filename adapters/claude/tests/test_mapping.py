@@ -202,6 +202,29 @@ class HandoffAccessTests(MappingTestCase):
         self.assertEqual(json.loads(settings.read_text()), original)
 
 
+class EngineeringAccessTests(MappingTestCase):
+    """The engineering entry lets Read open the kit's engineering foundations and nothing else."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.key = installation.entry_key(
+            installation.TARGETS,
+            {"runtime": "claude", "profile": str(self.profile), "component": installation.ENGINEERING},
+        )
+
+    def test_install_grants_read_on_the_engineering_directory_and_uninstall_restores_the_settings(self) -> None:
+        settings = self.profile / "settings.json"
+        settings.parent.mkdir(parents=True)
+        original = {"permissions": {"allow": ["Bash(ls)"]}, "theme": "dark"}
+        settings.write_text(json.dumps(original))
+        spec = mapping.engineering_spec(self.kit, self.profile)
+        self.install(spec)
+        rule = f"Read(/{self.kit}/content/engineering/**)"
+        self.assertEqual(json.loads(settings.read_text())["permissions"]["allow"], ["Bash(ls)", rule])
+        self.uninstall(spec)
+        self.assertEqual(json.loads(settings.read_text()), original)
+
+
 OLD_RUNNER = """---
 name: runner
 description: "Mechanical execution."

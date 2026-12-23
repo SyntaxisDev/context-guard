@@ -108,8 +108,18 @@ delete the rule by hand.
 
 `install --component engineering` writes the owned rule `~/.claude/rules/context-guard-engineering.md`,
 which references the kit's `content/engineering/*.md` by absolute path and tells the agent to read
-them (plain path references, the same on every runtime). Claude Code loads the rule natively at
-launch; this delivery was verified.
+them (plain path references, the same on every runtime). The kit lies outside every project, where
+Claude Code asks before each read and denies it in non-interactive runs, so the install also adds
+the allow rule `Read(//<absolute kit>/content/engineering/**)` to `permissions.allow` in
+`settings.json`. It covers only that directory and is recorded as a grant like the handoff rule
+([Handoff write access](#handoff-write-access)): uninstall removes it only if the install added it.
+
+Verified natively with Claude Code 2.1.345 and 2.1.352 in non-interactive runs against a temporary
+installation: the rule reaches the primary agent and a `general-purpose` subagent (each stated the
+installed path without reading a file), and with the grant both read the foundations through `Read`
+without a permission denial and applied conventions found only in them. Without the grant those
+reads were denied. Compliance is model behaviour: an explicit instruction in the task or the
+parent's brief not to read files overrides the rule.
 
 ## Tiers
 
@@ -157,7 +167,6 @@ installed kit and the plugin, both sets of hooks fire.
 
 ## Unverified
 
-- `~/.claude/rules` loading and its application to subagents come from documentation only.
 - Transcript usage records are not a hook contract; a changed shape disables warnings (fail open).
 - `agent_id` as the subagent marker on tool and prompt events is documented, not observed in local payloads.
 - Whether the model follows the policy's `model` authorisation despite the tool description is untested.
