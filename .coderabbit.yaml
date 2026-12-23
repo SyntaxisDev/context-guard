@@ -12,6 +12,7 @@ reviews:
   path_filters:
     - "!tests/fixtures/**"
     - "!uv.lock"
+    - "!adapters/cursor/**"
   path_instructions:
     - path: "**"
       instructions: |
