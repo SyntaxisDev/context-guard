@@ -44,8 +44,8 @@ Exit codes: 0 ok, 1 conflicts, doctor problems or (doctor) nothing installed, 2 
 Components install and uninstall independently. `orchestration` is hooks, policy, roles, skills and
 handoff access. `engineering` is the engineering foundations (good code, good testing, good
 documentation, project foundations): the kit's `content/engineering/` files plus one native
-instruction entry per runtime that tells agents to read them in full. It adds no hooks, roles,
-skills or session state. For example, `install --runtime all --component engineering` installs only
+instruction entry per runtime that tells agents to read them in full (on Claude Code, also an allow
+rule to read them). It adds no hooks, roles, skills or session state. For example, `install --runtime all --component engineering` installs only
 the foundations.
 
 Claude Code uses `CLAUDE_CONFIG_DIR` (default `~/.claude`), Codex uses `CODEX_HOME`

@@ -151,6 +151,26 @@ class InstallCommandTests(CliCase):
         self.assertEqual(self.run_cli("install", "--runtime", "cursor")[0], cli.EXIT_OK)
         self.assertEqual(agent.read_text(), "scout\n")
 
+    def test_a_file_edited_after_the_report_is_kept_reported_and_keeps_the_kit(self) -> None:
+        self.run_cli("install", "--runtime", "cursor")
+        rule = self.home / ".cursor-home" / "rules" / "engineering.md"
+        installed, original = rule.read_text(), cli.report
+
+        def report_then_edit(ctx: cli.Context, plans: list[install.Plan], *, dry_run: bool) -> bool:
+            conflicts = original(ctx, plans, dry_run=dry_run)
+            rule.write_text("mine\n")
+            return conflicts
+
+        for command in ("install", "uninstall"):
+            with self.subTest(command=command), mock.patch.object(cli, "report", report_then_edit):
+                rule.write_text(installed)
+                code, out, _ = self.run_cli(command, "--runtime", "cursor")
+                self.assertEqual(code, cli.EXIT_ISSUES)
+                self.assertIn(f"conflict: {rule}", out)
+                self.assertEqual(rule.read_text(), "mine\n")
+                self.assertIsNotNone(self.record().get("kit"))
+                self.assertTrue((kit.kit_dir(self.home) / "cli.py").is_file())
+
     def test_missing_mapping_is_a_clear_error(self) -> None:
         def missing(runtime: str) -> Never:
             msg = f"No module named 'adapters.{runtime}.mapping'"

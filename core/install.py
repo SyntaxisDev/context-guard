@@ -206,6 +206,9 @@ class Transfer:
         created: How many trailing containers of `keys` the element's first adder created.
         file_created: Whether the passing entry created the JSON file; the receiver inherits it, so
             the last owner removes a file context-guard created once reversing empties it.
+
+    The element is the receiver's own; it differs from the passing entry's element when only the
+    containers pass, and `keys` is empty when only the file's creation passes.
     """
 
     key: tuple
@@ -659,11 +662,45 @@ class Planner:
         )
         if heir is None:
             remove_element(data, keys, grant["value"], grant["created"])
-            return None
+            return self.pass_containers(data, path, keys, grant["created"], file_created=file_created)
         items, _ = grant_list(data, keys)
         if items is None or grant["value"] not in items:
             return None
         return Transfer(heir, str(path), keys, grant["value"], grant["created"], file_created)
+
+    def pass_containers(
+        self, data: dict, path: Path, keys: tuple[str, ...], created: int, *, file_created: bool
+    ) -> Transfer | None:
+        """Pass the containers a removed element's adder created to another entry's element in the same list.
+
+        The list outlives the removal when another entry added an element to it, so that entry must
+        remove the containers (and the file) once it goes.
+
+        Args:
+            data: The parsed JSON object after the removal.
+            path: The JSON file.
+            keys: The object keys leading to the list.
+            created: How many trailing containers of `keys` the removed element's adder created.
+            file_created: Whether this entry created the file.
+
+        Returns:
+            The ownership to pass, or None when nothing was created or the list is gone.
+        """
+        items, _ = grant_list(data, keys)
+        if not created or items is None:
+            return None
+        neighbour = next(
+            (
+                (other, item)
+                for other, entry in self.others
+                for item in self.held_by(entry, path)
+                if item["keys"] == list(keys) and item["added"] and item["value"] in items
+            ),
+            None,
+        )
+        if neighbour is None:
+            return None
+        return Transfer(neighbour[0], str(path), keys, neighbour[1]["value"], created, file_created)
 
     @staticmethod
     def held_by(entry: dict, path: Path) -> list[dict]:
@@ -939,13 +976,32 @@ class UninstallPlanner(Planner):
                 continue
             if text is None:
                 continue
-            self.plan.transfers += transfers
+            self.plan.transfers += transfers + self.pass_creation(path, held, restored, transfers)
             if bound and bound.notes:
                 self.plan.notes.extend(Conflict(path, message) for message in bound.notes(current))
             if not restored and held["created"]:
                 self.change(REMOVE, path, reason="merges")
             elif restored != current:
                 self.change(WRITE, path, dump_object(restored), "merges")
+
+    def pass_creation(self, path: Path, held: dict, restored: dict, transfers: list[Transfer]) -> list[Transfer]:
+        """Pass the creation of a file that outlives this entry's reversal to another entry that changed it.
+
+        Args:
+            path: The JSON file.
+            held: The entry's record of the file.
+            restored: The object after the reversal.
+            transfers: The ownership the reversal already passes.
+
+        Returns:
+            One transfer of the file's creation alone (no list element), or none when this entry did
+            not create the file, the reversal empties it, a transfer already carries it or no other
+            entry changed the file.
+        """
+        if not held["created"] or not restored or any(transfer.file_created for transfer in transfers):
+            return []
+        heir = next((other for other, entry in self.others if str(path) in entry.get("merges", {})), None)
+        return [] if heir is None else [Transfer(heir, str(path), (), "", 0, file_created=True)]
 
     def unmerged(self, bound: JsonMerge | None, path: Path, held: dict, current: dict) -> tuple[dict, list[Transfer]]:
         """Reverse one file's merge, grants and added defaults.

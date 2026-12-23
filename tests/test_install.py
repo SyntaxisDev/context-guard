@@ -438,6 +438,19 @@ class GrantTests(EngineCase):
                         self.uninstall(entries[key], key=key)
                     self.assertFalse((self.base / "settings.json").exists())
 
+    def test_the_last_entry_changing_a_file_removes_what_context_guard_created_there(self) -> None:
+        hooks_only, elements = self.spec(), self.grant_spec("Read(/foundations/**)")
+        for first in (self.spec(grants=self.grant_spec().grants), hooks_only):
+            entries = {self.key: first, self.helper_key(): elements}
+            for installed in (list(entries), list(entries)[::-1]):
+                for removed in (installed, installed[::-1]):
+                    with self.subTest(grants=bool(first.grants), installed=installed, removed=removed):
+                        for key in installed:
+                            self.install(entries[key], key=key)
+                        for key in removed:
+                            self.uninstall(entries[key], key=key)
+                        self.assertFalse((self.base / "settings.json").exists())
+
 
 class InterruptedApplyTests(EngineCase):
     """Ownership is recorded before the change, so a rerun after an interrupted apply recovers."""

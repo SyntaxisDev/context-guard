@@ -94,7 +94,10 @@ class InstallationContracts:
         self.assertEqual(self.driver.uninstall(ENGINEERING).returncode, 0)
         self.assertEqual(self.driver.instruction_references(), set())
         for path, content in originals.items():
-            self.assertEqual(path.read_bytes(), content, path)
+            if path.suffix == ".json":
+                self.assertEqual(json.loads(path.read_bytes()), json.loads(content), path)
+            else:
+                self.assertEqual(path.read_bytes(), content, path)
 
     def test_engineering_independent(self) -> None:
         self.assertEqual(self.driver.install().returncode, 0)

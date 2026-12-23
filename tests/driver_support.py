@@ -421,7 +421,7 @@ class Operations:
         path = self.home / self.native_file
         if not path.is_file():
             return {}
-        hooks = json.loads(path.read_text())["hooks"]
+        hooks = json.loads(path.read_text()).get("hooks", {})
         kit = str(self.home / ".context-guard/kit")
         commands = {}
         for event, groups in hooks.items():

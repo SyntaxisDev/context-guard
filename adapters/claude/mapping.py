@@ -13,6 +13,7 @@ RUNTIME = "claude"
 CLAUDE_DIR = ".claude"
 POLICY_FILE = f"{CLAUDE_DIR}/rules/context-guard.md"
 ENGINEERING_RULE = "rules/context-guard-engineering.md"
+ENGINEERING_DIR = Path("content", "engineering")
 SKILLS_DIR = f"{CLAUDE_DIR}/skills"
 AGENTS_DIR = f"{CLAUDE_DIR}/agents"
 SETTINGS_FILE = f"{CLAUDE_DIR}/settings.json"
@@ -32,7 +33,11 @@ TRANSCRIPTS = (
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
-    """Plan the Claude Code engineering entry: one rule file that Claude Code loads in every session.
+    """Plan the Claude Code engineering entry and the read access it needs.
+
+    The rule file loads in every session. The foundations it names live in the kit, outside every
+    project, where Claude Code denies reads without approval (always in non-interactive runs), so
+    the entry also grants `Read` on that one directory.
 
     Args:
         kit: Installed kit root holding the engineering foundations.
@@ -41,7 +46,10 @@ def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
     Returns:
         The install spec for the shared installer.
     """
-    return InstallSpec(runtime=RUNTIME, files={profile / ENGINEERING_RULE: render.render_engineering(kit)})
+    read = Grant(profile / "settings.json", ALLOW_KEYS, read_rule(kit / ENGINEERING_DIR))
+    return InstallSpec(
+        runtime=RUNTIME, files={profile / ENGINEERING_RULE: render.render_engineering(kit)}, grants=[read]
+    )
 
 
 def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
@@ -227,6 +235,18 @@ def access_rule(root: Path) -> str:
         `Edit(//<root>/**)`; the leading `//` marks an absolute path.
     """
     return f"Edit(/{root.as_posix()}/**)"
+
+
+def read_rule(root: Path) -> str:
+    """Build the permission rule that lets Read open files in one directory.
+
+    Args:
+        root: The absolute directory.
+
+    Returns:
+        `Read(//<root>/**)`; the leading `//` marks an absolute path.
+    """
+    return f"Read(/{root.as_posix()}/**)"
 
 
 def access_grants(settings: Path, root: Path, *, enabled: bool) -> list[Grant]:
