@@ -161,7 +161,8 @@ uv run --python 3.14 python cli.py config set tiers.standard.call <model> --runt
 uv run --python 3.14 python cli.py config unset tiers.standard.call --runtime cursor
 ```
 
-`list` and `get` need one `--runtime` and print each effective value with the layer that supplied it:
+`list` and `get` need one `--runtime`. `list` prints each effective value with the layer that supplied it, and
+`get --show-origin` does the same for one value; the layer is one of:
 `default`, `adapter`, `user`, `user runtimes.<runtime>`, `env <VARIABLE>` or `fail-closed`. `set` and
 `unset` write the shared top level, or `runtimes.<runtime>` with `--runtime`. A value is JSON, otherwise
 a plain string; `set` rejects an unknown name, a wrong type or a value below its minimum and writes

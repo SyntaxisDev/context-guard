@@ -811,11 +811,12 @@ def config_get(ctx: Context, runtime: str, name: str, *, show_origin: bool) -> N
     ctx.say(f"{text}  # {found[name].origin}" if show_origin else text)
 
 
-def config_path(name: str) -> tuple[str, ...]:
+def config_path(name: str, *, min_parts: int = settings.MIN_PARTS) -> tuple[str, ...]:
     """Parse a dotted setting name.
 
     Args:
         name: The dotted setting name.
+        min_parts: The fewest parts accepted.
 
     Returns:
         Its parts.
@@ -824,7 +825,7 @@ def config_path(name: str) -> tuple[str, ...]:
         CliError: The name is malformed.
     """
     try:
-        return settings.split_path(name)
+        return settings.split_path(name, min_parts=min_parts)
     except settings.SettingError as exc:
         raise CliError(str(exc)) from exc
 
@@ -881,7 +882,7 @@ def config_unset(ctx: Context, runtime: str | None, name: str) -> None:
     Raises:
         CliError: The user file cannot be updated.
     """
-    keys = scoped_keys(runtime, config_path(name))
+    keys = scoped_keys(runtime, config_path(name, min_parts=1))
     target = config.user_config_file(ctx.home)
     try:
         removed = config.remove_user_value(target, keys)

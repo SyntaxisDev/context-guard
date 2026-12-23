@@ -19,20 +19,21 @@ class SettingError(ValueError):
     """A setting name or value that cannot be accepted."""
 
 
-def split_path(text: str) -> tuple[str, ...]:
+def split_path(text: str, *, min_parts: int = MIN_PARTS) -> tuple[str, ...]:
     """Split a setting name into its dotted parts.
 
     Args:
         text: A name such as `events.max_lines`.
+        min_parts: The fewest parts accepted; `set` needs a section and a key, `unset` may clean up a top-level key.
 
     Returns:
-        The non-empty parts, at least a section and a key.
+        The non-empty parts.
 
     Raises:
-        SettingError: The name has fewer than two parts or an empty part.
+        SettingError: The name has fewer than `min_parts` parts or an empty part.
     """
     parts = tuple(text.strip().split("."))
-    if len(parts) < MIN_PARTS or not all(parts):
+    if len(parts) < min_parts or not all(parts):
         msg = f"expected a setting name like section.key, got {text!r}"
         raise SettingError(msg)
     return parts
@@ -85,7 +86,13 @@ def check_setting(schema: dict, path: tuple[str, ...], value: object) -> None:
         name = ".".join(path[: depth + 1])
         if isinstance(node, dict) and key in node:
             node = node[key]
-        elif depth == len(path) - 1 and depth > 0 and isinstance(value, dict) and config.holds_objects(node):
+        elif (
+            depth == len(path) - 1
+            and depth > 0
+            and isinstance(value, dict)
+            and isinstance(node, dict)
+            and config.holds_objects(node)
+        ):
             return
         else:
             known = f"; known: {', '.join(sorted(node))}" if isinstance(node, dict) else ""

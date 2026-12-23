@@ -30,6 +30,10 @@ class CheckSettingTests(unittest.TestCase):
         with self.assertRaisesRegex(settings.SettingError, "unknown setting events.custom"):
             settings.check_setting(SCHEMA, ("events", "custom"), {"call": "x"})
 
+    def test_a_new_entry_under_a_scalar_setting_is_unknown(self) -> None:
+        with self.assertRaisesRegex(settings.SettingError, "unknown setting events.enabled.extra"):
+            settings.check_setting(SCHEMA, ("events", "enabled", "extra"), {})
+
     def test_a_whole_section_cannot_be_set(self) -> None:
         with self.assertRaisesRegex(settings.SettingError, "tiers.standard is a section"):
             settings.check_setting(SCHEMA, ("tiers", "standard"), {"call": "x"})

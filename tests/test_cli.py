@@ -279,6 +279,14 @@ class ConfigCommandTests(CliCase):
         self.assertIn("is not set", out)
         self.assertEqual(self.user_file.read_bytes(), before)
 
+    def test_unset_removes_a_stray_top_level_key_and_set_still_needs_a_section(self) -> None:
+        self.user_file.parent.mkdir(parents=True)
+        self.user_file.write_text('{"stray": 1, "events": {"enabled": false}}')
+        self.assertEqual(self.run_cli("config", "unset", "stray", source=cli.ROOT)[0], cli.EXIT_OK)
+        self.assertEqual(self.user_config(), {"events": {"enabled": False}})
+        self.assertEqual(self.run_cli("config", "unset", "stray", source=cli.ROOT)[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("config", "set", "stray", "1", source=cli.ROOT)[0], cli.EXIT_ERROR)
+
     def test_a_corrupt_user_file_is_refused_and_left_untouched(self) -> None:
         self.user_file.parent.mkdir(parents=True)
         for contents in (b"{not json", b"[]"):
