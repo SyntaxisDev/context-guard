@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from adapters.registry import discover
-from core.features import Feature, Gap, GapKind, Guarantee, package_name
+from core.features import Feature, Gap, GapKind, Guarantee
 from tests import harness
 from tests.conformance.catalogue import SCENARIOS
 from tests.conformance.discovery import validate, validate_decoder, validate_fixtures, validate_scenarios
@@ -50,7 +50,7 @@ class ConformanceStructureTests(unittest.TestCase):
     def test_missing_driver_operation_fails_completeness(self) -> None:
 
         adapter = next(iter(discover().values()))
-        module = importlib.import_module(f"adapters.{package_name(adapter.name)}.tests.driver")
+        module = importlib.import_module(f"adapters.{adapter.name}.tests.driver")
         with (
             mock.patch.object(module.Driver, "fire", None),
             self.assertRaisesRegex(ValueError, "Missing driver operation"),
@@ -70,7 +70,7 @@ class ConformanceStructureTests(unittest.TestCase):
 
     def test_inherited_abstract_driver_operation_fails_completeness(self) -> None:
         adapter = next(iter(discover().values()))
-        module = importlib.import_module(f"adapters.{package_name(adapter.name)}.tests.driver")
+        module = importlib.import_module(f"adapters.{adapter.name}.tests.driver")
         with (
             mock.patch.object(module.Driver, "decode", Operations.decode),
             self.assertRaisesRegex(ValueError, "Abstract driver operation"),
@@ -79,7 +79,7 @@ class ConformanceStructureTests(unittest.TestCase):
 
     def test_missing_semantic_action_fixture_fails_completeness(self) -> None:
         adapter = next(iter(discover().values()))
-        module = importlib.import_module(f"adapters.{package_name(adapter.name)}.tests.driver")
+        module = importlib.import_module(f"adapters.{adapter.name}.tests.driver")
         actions = {key: value for key, value in module.Driver.fixtures.items() if key != "write"}
         with self.assertRaisesRegex(ValueError, "Missing semantic fixture actions"):
             validate_fixtures(adapter, actions)
@@ -89,7 +89,7 @@ class ConformanceStructureTests(unittest.TestCase):
             for adapter in discover().values():
                 if feature in adapter.gaps:
                     continue
-                module = importlib.import_module(f"adapters.{package_name(adapter.name)}.tests.driver")
+                module = importlib.import_module(f"adapters.{adapter.name}.tests.driver")
                 with (
                     self.subTest(runtime=adapter.name, method=method),
                     mock.patch.object(module.Driver, method, getattr(Operations, method)),
@@ -99,7 +99,7 @@ class ConformanceStructureTests(unittest.TestCase):
 
     def test_missing_named_fixture_fails_even_when_registered_events_are_covered(self) -> None:
         adapter = next(iter(discover().values()))
-        module = importlib.import_module(f"adapters.{package_name(adapter.name)}.tests.driver")
+        module = importlib.import_module(f"adapters.{adapter.name}.tests.driver")
         actions = {**module.Driver.fixtures, "write": "missing-recording"}
         with self.assertRaisesRegex(ValueError, "Missing recorded action fixture/provenance"):
             validate_fixtures(adapter, actions)
@@ -150,7 +150,7 @@ class ConformanceStructureTests(unittest.TestCase):
             Raises:
                 ModuleNotFoundError: The selected adapter has no driver.
             """
-            if name == f"adapters.{package_name(adapter.name)}.tests.driver":
+            if name == f"adapters.{adapter.name}.tests.driver":
                 msg = f"No module named {name}"
                 raise ModuleNotFoundError(msg)
             return original(name)

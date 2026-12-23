@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from adapters.grok_build.tests.native_lifecycle import observed_wake
-from scripts.grok_build_lifecycle import framed_text, native_event, record_grok_build_lifecycle
+from adapters.grok.tests.native_lifecycle import observed_wake
+from scripts.grok_lifecycle import framed_text, native_event, record_grok_lifecycle
 from scripts.record_payloads import main
 from tests import harness
 
@@ -24,7 +24,7 @@ class NativeWakeTests(unittest.TestCase):
         Returns:
             A fresh fixture for each mutation.
         """
-        return harness.read_fixture("grok-build", "lifecycle/idle-parent-wake")
+        return harness.read_fixture("grok", "lifecycle/idle-parent-wake")
 
     def assert_rejected(self, fixture: dict) -> None:
         """Require both delivery claims to fail closed.
@@ -194,10 +194,10 @@ class NativeWakeTests(unittest.TestCase):
                 self.assert_rejected(fixture)
 
     def test_capture_only_route_rejects_other_runtime_or_compaction_source(self) -> None:
-        for arguments in (("--runtime", "all"), ("--runtime", "grok-build", "--grok-build-capture", "unused")):
+        for arguments in (("--runtime", "all"), ("--runtime", "grok", "--grok-capture", "unused")):
             with self.subTest(arguments=arguments), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as error:
-                    main([*arguments, "--grok-build-lifecycle-root", "unused"])
+                    main([*arguments, "--grok-lifecycle-root", "unused"])
                 self.assertEqual(error.exception.code, 2)
 
     def test_forged_flags_and_missing_source_hashes_do_not_prove_wake(self) -> None:
@@ -227,28 +227,28 @@ class NativeWakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             with (
-                patch("scripts.record_payloads.record_grok_build", side_effect=AssertionError("home access")),
+                patch("scripts.record_payloads.record_grok", side_effect=AssertionError("home access")),
                 patch(
-                    "scripts.record_payloads.record_grok_build_lifecycle",
+                    "scripts.record_payloads.record_grok_lifecycle",
                     return_value={"lifecycle/idle-parent-wake": self.fixture()},
                 ) as record,
                 contextlib.redirect_stdout(io.StringIO()),
             ):
                 argv = [
                     "--runtime",
-                    "grok-build",
+                    "grok",
                     "--home",
                     str(root / "absent"),
                     "--out",
                     str(root / "out"),
-                    "--grok-build-lifecycle-root",
+                    "--grok-lifecycle-root",
                     str(root / "capture"),
                 ]
                 self.assertEqual(main([*argv, "--dry-run"]), 0)
                 self.assertFalse((root / "out").exists())
                 self.assertEqual(main(argv), 0)
                 self.assertEqual(record.call_count, 2)
-            recorded = json.loads((root / "out/grok-build/lifecycle/idle-parent-wake.json").read_text())
+            recorded = json.loads((root / "out/grok/lifecycle/idle-parent-wake.json").read_text())
             self.assertTrue(observed_wake(recorded)["result_delivered"])
 
     def test_real_recorder_hashes_original_capture_bytes_and_preserves_sources(self) -> None:
@@ -262,22 +262,22 @@ class NativeWakeTests(unittest.TestCase):
                 (capture / name).write_text(content)
             argv = [
                 "--runtime",
-                "grok-build",
+                "grok",
                 "--home",
                 str(root / "absent"),
-                "--grok-build-lifecycle-root",
+                "--grok-lifecycle-root",
                 str(capture),
                 "--out",
                 str(root / "out"),
             ]
             with (
-                patch("scripts.record_payloads.record_grok_build", side_effect=AssertionError("home access")),
+                patch("scripts.record_payloads.record_grok", side_effect=AssertionError("home access")),
                 contextlib.redirect_stdout(io.StringIO()),
             ):
                 self.assertEqual(main([*argv, "--dry-run"]), 0)
                 self.assertFalse((root / "out").exists())
                 self.assertEqual(main(argv), 0)
-            recorded = json.loads((root / "out/grok-build/lifecycle/idle-parent-wake.json").read_text())
+            recorded = json.loads((root / "out/grok/lifecycle/idle-parent-wake.json").read_text())
             self.assertTrue(observed_wake(recorded)["result_delivered"])
             for name, content in sources.items():
                 self.assertEqual((capture / name).read_text(), content)
@@ -381,7 +381,7 @@ class NativeWakeTests(unittest.TestCase):
                 (root / name).write_text(text)
             path = "/tmp/client-Acme_capture/session/store.db"
             (root / "native-source-hashes.json").write_text(json.dumps({path: "a" * 64}))
-            fixture = record_grok_build_lifecycle(root, lambda value: value)["lifecycle/idle-parent-wake"]
+            fixture = record_grok_lifecycle(root, lambda value: value)["lifecycle/idle-parent-wake"]
             [source] = fixture["provenance"]["original_database_hashes"]
             self.assertEqual(
                 source["source_id"], hashlib.sha256(("context-guard-fixture:" + path).encode()).hexdigest()

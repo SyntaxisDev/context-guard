@@ -13,9 +13,8 @@ from pathlib import Path
 from adapters.claude import mapping as claude_mapping
 from adapters.codex import mapping as codex_mapping
 from adapters.genie import mapping as genie_mapping
-from adapters.grok_build import mapping as grok_build_mapping, subagents as grok_build_subagents
+from adapters.grok import mapping as grok_mapping, subagents as grok_subagents
 from core import config as config_mod, kit, render, subagent_notes
-from core.features import package_name
 from core.render import Agent, RenderedFile, RenderError, RuntimeMapping
 
 
@@ -164,17 +163,17 @@ class ParityTests(unittest.TestCase):
         tiers = {tier: {"model": tier, "effort": "low", "call": tier} for tier in ("cheap", "standard", "deep")}
         config = {"paths": {"handoff_dir": "/handoffs"}, "tiers": tiers, "context_budget": {"session_bytes": 9000}}
         declared = {
-            "grok-build": grok_build_mapping.runtime_mapping(config).parent_resume,
+            "grok": grok_mapping.runtime_mapping(config).parent_resume,
             "codex": codex_mapping.runtime_mapping(config).parent_resume,
             "claude": claude_mapping.runtime_mapping(config).parent_resume,
             "genie": genie_mapping.runtime_mapping(config).parent_resume,
         }
-        self.assertEqual(declared, {"grok-build": "native", "codex": "adapter", "claude": "native", "genie": "none"})
+        self.assertEqual(declared, {"grok": "native", "codex": "adapter", "claude": "native", "genie": "none"})
         self.assertTrue(set(declared.values()) <= render.PARENT_RESUMES)
         genie_policy = genie_mapping.policy_text(config)
         self.assertIn("keep the parent turn active", genie_policy)
         self.assertNotIn("end your turn", genie_policy)
-        for adapter in (grok_build_mapping, codex_mapping, claude_mapping):
+        for adapter in (grok_mapping, codex_mapping, claude_mapping):
             policy = render.render_policy(adapter.runtime_mapping(config))
             self.assertIn("end your turn", policy)
 
@@ -190,12 +189,12 @@ class ShippedContentTests(unittest.TestCase):
             One runtime mapping and package content per registered runtime.
         """
         variants = []
-        for name in ("claude", "codex", "genie", "grok-build", "copilot"):
+        for name in ("claude", "codex", "genie", "grok", "copilot"):
             config = json.loads((render.CONTENT_DIR / "defaults.json").read_text())
-            adapter_config = render.CONTENT_DIR.parent / "adapters" / package_name(name) / "config.json"
+            adapter_config = render.CONTENT_DIR.parent / "adapters" / name / "config.json"
             config_mod.deep_merge(config, json.loads(adapter_config.read_text()))
-            mapping = importlib.import_module(f"adapters.{package_name(name)}.mapping").runtime_mapping(config)
-            packaged = importlib.import_module(f"adapters.{package_name(name)}.plugin").native_files(config)
+            mapping = importlib.import_module(f"adapters.{name}.mapping").runtime_mapping(config)
+            packaged = importlib.import_module(f"adapters.{name}.plugin").native_files(config)
             variants.append((name, mapping, packaged))
         return variants
 
@@ -210,21 +209,21 @@ class ShippedContentTests(unittest.TestCase):
             for path, text in packaged.items():
                 if path.startswith("policy/") or path.endswith(".mdc"):
                     with self.subTest(runtime=name, variant=path):
-                        if name != "grok-build":  # Its static plugin rule includes the hooks bootstrap.
+                        if name != "grok":  # Its static plugin rule includes the hooks bootstrap.
                             self.assertLessEqual(len(text.encode()), 5_000)
                         self.assertIn("`delegation` skill", text)
             if name in ("codex", "genie"):
                 self.assertIn("omit `agent_type`", packaged["policy/context-guard-roleless.md"])
             if name == "claude":
                 self.assertIn("| `context-guard:scout` |", packaged["policy/context-guard.md"])
-            if name == "grok-build":
+            if name == "grok":
                 rule = packaged["rules/context-guard.mdc"]
                 self.assertIn("## Hooks", rule)
                 self.assertLessEqual(len(rule.encode()) - len(mapping.wrap_policy(native).encode()), 950)
 
     def test_shipped_skill_sizes_and_named_references_hold_in_every_channel(self) -> None:
         note_text = " ".join(
-            (subagent_notes.RECOVERY, grok_build_subagents.unreturned_note({}), grok_build_subagents.orphan_note({}))
+            (subagent_notes.RECOVERY, grok_subagents.unreturned_note({}), grok_subagents.orphan_note({}))
         )
         for name, mapping, packaged in self.variants():
             skills = render.render_skills(mapping)

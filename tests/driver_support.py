@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Protocol
 from unittest import mock
 
-from core.features import package_name
 from core.runner import mechanical, service
 from tests import harness
 
@@ -199,7 +198,7 @@ def load_driver(runtime: str, home: Path, project: Path, session: str) -> Driver
     Returns:
         The observed native result.
     """
-    module = importlib.import_module(f"adapters.{package_name(runtime)}.tests.driver")
+    module = importlib.import_module(f"adapters.{runtime}.tests.driver")
     return module.Driver(home, project, session)
 
 
@@ -263,7 +262,7 @@ class Operations:
         Returns:
             The absolute path of `hooks.py` in the adapter package.
         """
-        return str(harness.ROOT / "adapters" / package_name(self.runtime) / "hooks.py")
+        return str(harness.ROOT / "adapters" / self.runtime / "hooks.py")
 
     @property
     def native_dir(self) -> str:
@@ -372,7 +371,7 @@ class Operations:
             "import runpy,sys; from unittest.mock import patch; "
             f"sys.path.insert(0,{str(harness.ROOT)!r}); "
             f"sys.argv=['hooks.py',{event!r}]; "
-            f"p=patch('adapters.{package_name(self.runtime)}.subagents.clock',return_value={self.now!r}); "
+            f"p=patch('adapters.{self.runtime}.subagents.clock',return_value={self.now!r}); "
             "p.start(); "
             f"runpy.run_path({self.hooks_path()!r},run_name='__main__')"
         )
@@ -673,7 +672,7 @@ class Operations:
             "import runpy,sys; from unittest.mock import patch; "
             f"sys.path.insert(0,{str(harness.ROOT)!r}); "
             f"sys.argv=['hooks.py',{event!r}]; "
-            f"m=runpy.run_path({str(harness.ROOT / 'adapters' / package_name(self.runtime) / 'hooks.py')!r}); "
+            f"m=runpy.run_path({str(harness.ROOT / 'adapters' / self.runtime / 'hooks.py')!r}); "
             "f=m['main']; f.__globals__['handle']=lambda *_: (_ for _ in ()).throw(AttributeError('boom')); f()"
         )
         run = harness.run_hook([sys.executable, "-c", script], {}, self.home, self.project)
@@ -713,7 +712,7 @@ class Operations:
             raise AssertionError(msg)
         path = staged[-1]
         staged_status = json.loads(path.read_text())["status"]
-        service.confirm_staged(raw, hooks.passing(event) if self.runtime == "grok-build" else {})
+        service.confirm_staged(raw, hooks.passing(event) if self.runtime == "grok" else {})
         confirmed_status = json.loads(path.read_text())["status"]
         code = runner.services(self.home).work(["--worker", str(path)])
         return staged_status, confirmed_status, code, json.loads(path.read_text())
@@ -724,9 +723,9 @@ class Operations:
         Returns:
             Observed routing, model pinning, staging, execution and rejection.
         """
-        hooks = importlib.import_module(f"adapters.{package_name(self.runtime)}.hooks")
-        runner = importlib.import_module(f"adapters.{package_name(self.runtime)}.runner")
-        shipped = json.loads((harness.ROOT / "adapters" / package_name(self.runtime) / "config.json").read_text())
+        hooks = importlib.import_module(f"adapters.{self.runtime}.hooks")
+        runner = importlib.import_module(f"adapters.{self.runtime}.runner")
+        shipped = json.loads((harness.ROOT / "adapters" / self.runtime / "config.json").read_text())
         expected_model = shipped["tiers"]["cheap"].get("model") or shipped["tiers"]["cheap"]["call"]
         calls: list[list[str]] = []
         executions: list[list[str]] = []
@@ -746,7 +745,7 @@ class Operations:
                 log = scratch / "copilot-home/session-state/fake/events.jsonl"
                 log.parent.mkdir(parents=True)
                 log.write_text('{"type":"session.start","data":{}}\n')
-            stdout = json.dumps({"result": text}) if self.runtime in {"claude", "grok-build"} else text
+            stdout = json.dumps({"result": text}) if self.runtime in {"claude", "grok"} else text
             if self.runtime == "codex":
                 stdout = '{"item":{"type":"agent_message"}}'
             return subprocess.CompletedProcess(argv, 0, stdout=stdout, stderr="")

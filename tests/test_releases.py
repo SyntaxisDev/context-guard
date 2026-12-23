@@ -39,7 +39,7 @@ class ReleaseUpdateTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(path, target)
         self.publish("0.2.1")
-        self.assertEqual(self.run_cli("install", "--runtime", "grok-build")[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("install", "--runtime", "grok")[0], cli.EXIT_OK)
         self.helper_file = self.home / ".claude" / "helper.json"
         self.helper_file.parent.mkdir()
         self.helper_file.write_text("{}\n")
@@ -138,7 +138,7 @@ class ReleaseUpdateTests(unittest.TestCase):
         self.assertEqual(self.helper_file.read_text(), "{}\n")
         self.assertEqual(
             {(entry["runtime"], entry["component"]) for entry in after[installation.TARGETS]},
-            {("grok-build", component) for component in cli.COMPONENTS},
+            {("grok", component) for component in cli.COMPONENTS},
         )
         self.assertFalse((self.home / ".codex").exists())
         self.assertEqual(self.handoff.read_text(), "user handoff\n")
@@ -151,7 +151,7 @@ class ReleaseUpdateTests(unittest.TestCase):
         self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
         with patch.dict(os.environ, {"CODEX_HOME": str(alt)}):
             self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
-        profiles = [("codex", self.home / ".codex"), ("codex", alt), ("grok-build", self.home / ".cursor")]
+        profiles = [("codex", self.home / ".codex"), ("codex", alt), ("grok", self.home / ".cursor")]
         removed = []
         for runtime, profile in profiles:
             for component in cli.COMPONENTS:
@@ -179,7 +179,7 @@ class ReleaseUpdateTests(unittest.TestCase):
         with patch.object(cli.subprocess, "run", side_effect=interrupt):
             self.assertEqual(self.run_cli("update", "--apply")[0], 2)
         with patch.object(releases, "published_tag", side_effect=AssertionError("unexpected network lookup")):
-            self.assertIn("update pending for grok-build", self.run_cli("update")[1])
+            self.assertIn("update pending for grok", self.run_cli("update")[1])
             self.assertEqual(self.run_cli("update", "--apply")[0], 0)
         self.assertIn("No newer stable", self.run_cli("update")[1])
 
@@ -188,26 +188,24 @@ class ReleaseUpdateTests(unittest.TestCase):
         real_stage = releases.stage
 
         def stage_after_uninstall(release: releases.Release, destination: Path) -> None:
-            code, out = self.run_cli("uninstall", "--runtime", "grok-build")
+            code, out = self.run_cli("uninstall", "--runtime", "grok")
             self.assertEqual(code, cli.EXIT_OK, out)
-            self.assertFalse(installation.targets(self.record(), "grok-build"), out)
+            self.assertFalse(installation.targets(self.record(), "grok"), out)
             real_stage(release, destination)
 
         with patch.object(releases, "stage", side_effect=stage_after_uninstall):
             self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_OK)
-        self.assertFalse(installation.targets(self.record(), "grok-build"))
+        self.assertFalse(installation.targets(self.record(), "grok"))
         self.assertEqual(self.record()[installation.KIT]["version"], "0.3.0")
 
     def test_conflict_detected_at_apply_leaves_kit_entry_unchanged(self) -> None:
         before = self.record()[installation.KIT]
-        managed = Path(
-            next(iter(self.target("grok-build", self.home / ".cursor", installation.ORCHESTRATION)["files"]))
-        )
+        managed = Path(next(iter(self.target("grok", self.home / ".cursor", installation.ORCHESTRATION)["files"])))
         managed.write_text("custom file\n")
         self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_ISSUES)
         self.assertEqual(self.record()[installation.KIT], before)
         self.assertEqual(managed.read_text(), "custom file\n")
-        self.assertIn("update pending for grok-build", self.run_cli("update")[1])
+        self.assertIn("update pending for grok", self.run_cli("update")[1])
 
     def test_commit_mismatch_leaves_installed_version_in_place(self) -> None:
         before = self.record()

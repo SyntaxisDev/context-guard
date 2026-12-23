@@ -122,7 +122,7 @@ def artifact(path: Path, name: str) -> dict:
     return {"name": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
-def record_grok_build_lifecycle(root: Path, fake_id: Callable[[str], str]) -> dict[str, dict]:
+def record_grok_lifecycle(root: Path, fake_id: Callable[[str], str]) -> dict[str, dict]:
     """Record only explicit capture files, without consulting runtime homes or databases.
 
     Args:

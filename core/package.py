@@ -18,7 +18,6 @@ from pathlib import Path, PurePosixPath
 
 from core import build_info, kit, render
 from core.config import deep_merge
-from core.features import package_name
 from core.state import read_json, write_json
 
 PLUGINS_DIR = "plugins"
@@ -141,7 +140,7 @@ def vendored_files(source: Path, runtime: str) -> dict[str, str]:
         POSIX paths relative to `source` mapped to file text; tests, caches and venvs are skipped.
         A missing license file raises PackageError through `license_files`.
     """
-    roots = [source / entry for entry in VENDORED] + [source / "adapters" / package_name(runtime)]
+    roots = [source / entry for entry in VENDORED] + [source / "adapters" / runtime]
     files = license_files(source)
     for root in roots:
         for path in sorted(p for p in root.rglob("*") if p.is_file()):
@@ -196,7 +195,7 @@ def plan(
         PackageError: A rendered file would replace vendored code, or `validate` rejects the spec.
     """
     files = vendored_files(source, runtime)
-    adapter_config = f"adapters/{package_name(runtime)}/{ADAPTER_CONFIG}"
+    adapter_config = f"adapters/{runtime}/{ADAPTER_CONFIG}"
     if overrides:
         files[adapter_config] = dump_json(deep_merge(read_json(source / adapter_config), overrides))
     rendered = rendered_files(spec, build_info.identify(source) if identity is None else identity)

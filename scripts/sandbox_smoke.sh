@@ -10,17 +10,17 @@
 # Spends cheap model calls: Claude 3 (2 + plugin), Codex 2, Grok Build 2. The runtimes keep their
 # session records and logins under your real home, so Grok Build hooks read CLI chats from
 # ~/.cursor/chats. Grok Build runs one interactive `cursor-agent` session through
-# scripts/grok_build_interactive.exp (needs expect); `cursor-agent -p` fires no beforeSubmitPrompt or stop.
+# scripts/grok_interactive.exp (needs expect); `cursor-agent -p` fires no beforeSubmitPrompt or stop.
 # The terminal shows one line per step; every command and its output go to a run log in $TMPDIR.
 #
-# Usage: scripts/sandbox_smoke.sh [--only claude|codex|genie|grok-build] [--dry-run] [-v]
+# Usage: scripts/sandbox_smoke.sh [--only claude|codex|genie|grok] [--dry-run] [-v]
 #   --dry-run       print every command without installing or calling a model
 #   -v, --verbose   also print every command and its output (or VERBOSE=1)
 #   KEEP=1          keep the temporary sandbox after the run
 #   SANDBOX=<dir>   reuse a persistent sandbox (never deleted), e.g. after the Codex hook review
 #   SMOKE_PYTHON=<path>  interpreter for cli.py (default: uv run --python 3.14 python)
 #   CLAUDE_USE_API_KEY=1  keep ANTHROPIC_API_KEY for Claude (default: unset, use the login)
-#   CLAUDE_MODEL, CODEX_MODEL, CODEX_EFFORT, GROK_BUILD_MODEL override the cheap defaults
+#   CLAUDE_MODEL, CODEX_MODEL, CODEX_EFFORT, GROK_MODEL override the cheap defaults
 #   NO_COLOR=1      plain ASCII output even on a terminal
 # shellcheck disable=SC2329  # cleanup and claude_agents run through trap and ui_run
 set -euo pipefail
@@ -31,7 +31,7 @@ source "$ROOT/scripts/lib/ui.sh"
 CLAUDE_MODEL=${CLAUDE_MODEL:-haiku}
 CODEX_MODEL=${CODEX_MODEL:-gpt-6-luna}
 CODEX_EFFORT=${CODEX_EFFORT:-low}
-GROK_BUILD_MODEL=${GROK_BUILD_MODEL:-composer-2.5}
+GROK_MODEL=${GROK_MODEL:-composer-2.5}
 NOTE_CAP=1000
 REFRESH_TOKENS=1000
 FIRST_PROMPT="Use your file-reading tool once to read README.md, then reply with only the word ok. Follow any context-guard instructions you receive."
@@ -49,7 +49,7 @@ while (($#)); do
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
-case $ONLY in ""|claude|codex|genie|grok-build) ;; *) echo "--only takes claude, codex, genie or grok-build" >&2; exit 2 ;; esac
+case $ONLY in ""|claude|codex|genie|grok) ;; *) echo "--only takes claude, codex, genie or grok" >&2; exit 2 ;; esac
 
 if [[ -n ${SMOKE_PYTHON:-} ]]; then PY=("$SMOKE_PYTHON"); else PY=(uv run --python 3.14 python); fi
 if ((DRY_RUN)); then RUN_LOG=/dev/null; else RUN_LOG=$(mktemp "${TMPDIR:-/tmp}/context-guard-smoke.log.XXXXXX"); fi
@@ -218,7 +218,7 @@ smoke_genie() {
     smoke_report genie "$status" "$events" 0 "$log" "$hint"
 }
 
-smoke_grok_build() {
+smoke_grok() {
     if ! present cursor-agent; then smoke_skip "Grok Build" "cursor-agent not on PATH"; return; fi
     if ((!DRY_RUN)) && ! present expect; then smoke_skip "Grok Build" "expect not on PATH"; return; fi
     if ((!DRY_RUN)); then
@@ -227,12 +227,12 @@ smoke_grok_build() {
         printf '$ cursor-agent status\n%s\n' "$login" >>"$UI_LOG"
         if [[ $login == *[Nn]"ot logged in"* ]]; then smoke_skip "Grok Build" "cursor-agent not logged in (run cursor-agent login)"; return; fi
     fi
-    local code=0 log=$LOGS/grok-build.log
+    local code=0 log=$LOGS/grok.log
     ui_start "Grok Build" "running smoke (2 prompts)" long
-    install_runtime grok-build
-    ui_model "$SANDBOX" "$log" expect -f "$ROOT/scripts/grok_build_interactive.exp" "$FIRST_PROMPT" "$NEXT_PROMPT" \
-        -- cursor-agent --trust --workspace "$SANDBOX" --model "$GROK_BUILD_MODEL" || code=$?
-    smoke_report grok-build "$(smoke_grok_build_reason "$code" "$log")" "$(events_of "$SANDBOX" grok-build)" 0 "$log"
+    install_runtime grok
+    ui_model "$SANDBOX" "$log" expect -f "$ROOT/scripts/grok_interactive.exp" "$FIRST_PROMPT" "$NEXT_PROMPT" \
+        -- cursor-agent --trust --workspace "$SANDBOX" --model "$GROK_MODEL" || code=$?
+    smoke_report grok "$(smoke_grok_reason "$code" "$log")" "$(events_of "$SANDBOX" grok)" 0 "$log"
 }
 
 trust_steps() {
@@ -251,7 +251,7 @@ prepare
 if wanted claude; then smoke_claude; fi
 if wanted codex; then smoke_codex; fi
 if wanted genie; then smoke_genie; fi
-if wanted grok-build; then smoke_grok_build; fi
+if wanted grok; then smoke_grok; fi
 smoke_summary
 if ((TRUST)); then trust_steps; fi
 exit "$FAILED"

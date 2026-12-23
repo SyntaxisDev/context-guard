@@ -9,7 +9,7 @@ from pathlib import Path
 from core.runner import service
 from core.runner.provider import Invocation, Provider, json_answer
 
-RUNTIME = "grok-build"
+RUNTIME = "grok"
 EXECUTABLE = "cursor-agent"
 ADAPTER_DIR = Path(__file__).resolve().parent
 SCHEMA_INSTRUCTION = "\n\nReply with only a JSON object matching this schema: "

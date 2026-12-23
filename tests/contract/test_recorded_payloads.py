@@ -71,7 +71,7 @@ def expected(rec: harness.Recorded, state: str = "armed") -> str:
         bare_context = {
             ("codex", "SessionStart"),
             ("genie", "SessionStart"),
-            ("grok-build", "sessionStart"),
+            ("grok", "sessionStart"),
             ("copilot", "sessionStart"),
         }
         return "context" if state == "bare" and (rec.runtime, rec.event) in bare_context else "pass"

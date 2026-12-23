@@ -122,12 +122,38 @@ class ConformanceSelectionTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "report.json"
-            conformance.write_report(path, result)
+            conformance.write_report(path, result, {})
             report = json.loads(path.read_text())
         self.assertEqual(report["summary"], {"PASS": 0, "FAIL": 0, "GAP": 0, "NOT IMPLEMENTED": 1})
         self.assertEqual(report["results"][0]["scenario"], "prompt_warning_once")
         selectors.runtime = ["unselected"]
         self.assertFalse(any(conformance.selected(case, selectors) for case in cases))
+
+    def test_declared_scope_is_printed_and_reported_only_for_selected_runtimes(self) -> None:
+        for runtime, scoped in (("grok", True), ("codex", False)):
+            with self.subTest(runtime=runtime), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "report.json"
+                argv = [
+                    "conformance.py",
+                    "--runtime",
+                    runtime,
+                    "--scenario",
+                    "prompt_warning_once",
+                    "--json",
+                    str(path),
+                ]
+                with (
+                    mock.patch("sys.argv", argv),
+                    mock.patch("sys.stdout", new_callable=io.StringIO) as output,
+                    mock.patch("sys.stderr", new_callable=io.StringIO),
+                ):
+                    self.assertEqual(conformance.main(), 0)
+                scopes = json.loads(path.read_text())["scopes"]
+                self.assertEqual(set(scopes), {runtime} if scoped else set())
+                self.assertEqual("SCOPE " in output.getvalue(), scoped)
+                if scoped:
+                    self.assertIn("`cursor-agent`", scopes[runtime])
+                    self.assertIn(f"SCOPE {runtime}: {scopes[runtime]}\n", output.getvalue())
 
     def test_filter_does_not_hide_structure_failure(self) -> None:
         selectors = argparse.Namespace(runtime=["absent"], contract=None, scenario=None, structure=False, report=None)

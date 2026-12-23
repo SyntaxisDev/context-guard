@@ -16,7 +16,6 @@ from unittest import mock
 
 import cli
 from core import events, install, installation, kit, releases
-from core.features import package_name
 from core.install_spec import InstallSpec
 from tests.test_install import fake_spec, snapshot
 from tests.test_kit_staleness import git
@@ -39,7 +38,7 @@ TOOLCHAIN = kit.Toolchain(find_python=lambda: Path(sys.executable), create_venv=
 
 
 def fake_mapping(runtime: str) -> types.SimpleNamespace:
-    """A mapping whose profile is `<home>/.<runtime>-home`, or the directory `FAKE_<RUNTIME>_HOME` names (hyphens as _).
+    """A mapping whose profile is `<home>/.<runtime>-home`, or the directory `FAKE_<RUNTIME>_HOME` names.
 
     A profile directory must be named `.<runtime>-home`; the fake spec renders into it. The engineering
     spec owns one rule file beside the orchestration spec's rule, so the components share a directory.
@@ -49,7 +48,7 @@ def fake_mapping(runtime: str) -> types.SimpleNamespace:
     """
 
     def profile_dir(home: Path, environ: dict | None = None) -> Path:
-        chosen = (os.environ if environ is None else environ).get(f"FAKE_{runtime.upper().replace('-', '_')}_HOME")
+        chosen = (os.environ if environ is None else environ).get(f"FAKE_{runtime.upper()}_HOME")
         return Path(chosen) if chosen else home / f".{runtime}-home"
 
     def install_spec(_home: Path, kit_root: Path, python: Path, config: dict, profile: Path) -> object:
@@ -72,7 +71,7 @@ class CliCase(unittest.TestCase):
         for relative, text in (
             ("core/__init__.py", ""),
             ("content/policy.md", "policy"),
-            ("adapters/grok_build/hooks.py", "hooks"),
+            ("adapters/grok/hooks.py", "hooks"),
             ("cli.py", "cli"),
             ("pyproject.toml", '[project]\nversion = "9.9.9"\n'),
         ):
@@ -113,48 +112,48 @@ class InstallCommandTests(CliCase):
     """Install dry runs, idempotence, conflicts and clear setup errors."""
 
     def test_dry_run_prints_plan_and_writes_nothing(self) -> None:
-        (self.home / ".grok-build-home").mkdir()
-        (self.home / ".grok-build-home" / "settings.json").write_text('{"theme": "dark"}')
+        (self.home / ".grok-home").mkdir()
+        (self.home / ".grok-home" / "settings.json").write_text('{"theme": "dark"}')
         before = snapshot(self.home)
-        code, out, _ = self.run_cli("install", "--runtime", "grok-build", "--dry-run")
+        code, out, _ = self.run_cli("install", "--runtime", "grok", "--dry-run")
         self.assertEqual(code, cli.EXIT_OK)
-        self.assertIn("[grok-build] would write", out)
+        self.assertIn("[grok] would write", out)
         self.assertIn("[kit] would create", out)
         self.assertIn("Dry run", out)
         self.assertEqual(snapshot(self.home), before)
 
     def test_install_then_reinstall_is_up_to_date(self) -> None:
-        self.assertEqual(self.run_cli("install", "--runtime", "grok-build")[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("install", "--runtime", "grok")[0], cli.EXIT_OK)
         self.assertTrue(kit.venv_python(kit.kit_dir(self.home)).exists())
-        target = self.target("grok-build", self.home / ".grok-build-home")
-        self.assertIsNotNone(self.target("grok-build", self.home / ".grok-build-home", installation.ENGINEERING))
-        self.assertIn(str(self.home / ".grok-build-home" / "agents" / "scout.md"), target["files"])
+        target = self.target("grok", self.home / ".grok-home")
+        self.assertIsNotNone(self.target("grok", self.home / ".grok-home", installation.ENGINEERING))
+        self.assertIn(str(self.home / ".grok-home" / "agents" / "scout.md"), target["files"])
         self.assertIn(str(kit.kit_dir(self.home) / "cli.py"), self.record()["kit"]["files"])
         before = snapshot(self.home)
-        code, out, _ = self.run_cli("install", "--runtime", "grok-build")
+        code, out, _ = self.run_cli("install", "--runtime", "grok")
         self.assertEqual(code, cli.EXIT_OK)
         self.assertIn("[kit] up to date", out)
-        self.assertIn("[grok-build] up to date", out)
+        self.assertIn("[grok] up to date", out)
         self.assertEqual(snapshot(self.home), before)
 
     def test_a_user_edited_owned_file_is_refused_on_install_and_uninstall_until_resolved_by_hand(self) -> None:
-        self.run_cli("install", "--runtime", "grok-build")
-        agent = self.home / ".grok-build-home" / "agents" / "scout.md"
+        self.run_cli("install", "--runtime", "grok")
+        agent = self.home / ".grok-home" / "agents" / "scout.md"
         agent.write_bytes(b"mine\r\n")
         for command in ("install", "uninstall"):
             with self.subTest(command=command):
-                code, out, _ = self.run_cli(command, "--runtime", "grok-build")
+                code, out, _ = self.run_cli(command, "--runtime", "grok")
                 self.assertEqual(code, cli.EXIT_ISSUES)
                 self.assertIn(f"conflict: {agent}", out)
                 self.assertEqual(agent.read_bytes(), b"mine\r\n")
-        self.assertTrue(installation.targets(self.record(), "grok-build"))
+        self.assertTrue(installation.targets(self.record(), "grok"))
         agent.unlink()
-        self.assertEqual(self.run_cli("install", "--runtime", "grok-build")[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("install", "--runtime", "grok")[0], cli.EXIT_OK)
         self.assertEqual(agent.read_text(), "scout\n")
 
     def test_a_file_edited_after_the_report_is_kept_reported_and_keeps_the_kit(self) -> None:
-        self.run_cli("install", "--runtime", "grok-build")
-        rule = self.home / ".grok-build-home" / "rules" / "engineering.md"
+        self.run_cli("install", "--runtime", "grok")
+        rule = self.home / ".grok-home" / "rules" / "engineering.md"
         installed, original = rule.read_text(), cli.report
 
         def report_then_edit(ctx: cli.Context, plans: list[install.Plan], *, dry_run: bool) -> bool:
@@ -165,7 +164,7 @@ class InstallCommandTests(CliCase):
         for command in ("install", "uninstall"):
             with self.subTest(command=command), mock.patch.object(cli, "report", report_then_edit):
                 rule.write_text(installed)
-                code, out, _ = self.run_cli(command, "--runtime", "grok-build")
+                code, out, _ = self.run_cli(command, "--runtime", "grok")
                 self.assertEqual(code, cli.EXIT_ISSUES)
                 self.assertIn(f"conflict: {rule}", out)
                 self.assertEqual(rule.read_text(), "mine\n")
@@ -174,7 +173,7 @@ class InstallCommandTests(CliCase):
 
     def test_missing_mapping_is_a_clear_error(self) -> None:
         def missing(runtime: str) -> Never:
-            msg = f"No module named 'adapters.{package_name(runtime)}.mapping'"
+            msg = f"No module named 'adapters.{runtime}.mapping'"
             raise ModuleNotFoundError(msg)
 
         code, _, err = self.run_cli("install", "--runtime", "all", load_mapping=missing)
@@ -190,7 +189,7 @@ class InstallCommandTests(CliCase):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stderr(err):
             code = cli.main(
-                ["install", "--runtime", "grok-build", "--home", str(self.home)],
+                ["install", "--runtime", "grok", "--home", str(self.home)],
                 toolchain=kit.Toolchain(find_python=no_python),
                 load_mapping=fake_mapping,
                 source=self.source,
@@ -216,7 +215,7 @@ class ConfigCommandTests(CliCase):
     def user_config(self) -> dict:
         return json.loads(self.user_file.read_text())
 
-    def origin(self, name: str, runtime: str = "grok-build") -> str:
+    def origin(self, name: str, runtime: str = "grok") -> str:
         code, out, _ = self.run_cli("config", "get", name, "--runtime", runtime, "--show-origin", source=cli.ROOT)
         self.assertEqual(code, cli.EXIT_OK)
         return out.rpartition("  # ")[2].strip()
@@ -224,12 +223,12 @@ class ConfigCommandTests(CliCase):
     def test_set_writes_the_shared_scope_and_the_runtime_scope(self) -> None:
         self.assertEqual(self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)[0], cli.EXIT_OK)
         code, _, _ = self.run_cli(
-            "config", "set", "tiers.standard.call", "my-model", "--runtime", "grok-build", source=cli.ROOT
+            "config", "set", "tiers.standard.call", "my-model", "--runtime", "grok", source=cli.ROOT
         )
         self.assertEqual(code, cli.EXIT_OK)
         self.assertEqual(
             self.user_config(),
-            {"events": {"max_lines": 10}, "runtimes": {"grok-build": {"tiers": {"standard": {"call": "my-model"}}}}},
+            {"events": {"max_lines": 10}, "runtimes": {"grok": {"tiers": {"standard": {"call": "my-model"}}}}},
         )
 
     def test_invalid_settings_are_rejected_and_write_nothing(self) -> None:
@@ -239,7 +238,7 @@ class ConfigCommandTests(CliCase):
             (("custom.flag", "true"), "unknown setting"),
             (("context_budget.note_bytes", "999"), "must be at least"),
             (("tiers.standard", "{}"), "is a section"),
-            (("transcript.tail_bytes", "5", "--runtime", "grok-build"), "unknown setting"),
+            (("transcript.tail_bytes", "5", "--runtime", "grok"), "unknown setting"),
         )
         for argv, message in cases:
             with self.subTest(argv=argv):
@@ -255,35 +254,35 @@ class ConfigCommandTests(CliCase):
         self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)
         self.assertEqual(self.origin("events.max_lines"), "user")
         self.assertEqual(self.origin("events.max_lines", "claude"), "user")
-        self.run_cli("config", "set", "events.max_lines", "20", "--runtime", "grok-build", source=cli.ROOT)
-        self.assertEqual(self.origin("events.max_lines"), "user runtimes.grok-build")
+        self.run_cli("config", "set", "events.max_lines", "20", "--runtime", "grok", source=cli.ROOT)
+        self.assertEqual(self.origin("events.max_lines"), "user runtimes.grok")
         self.assertEqual(self.origin("events.max_lines", "claude"), "user")
         with mock.patch.dict(os.environ, {"CONTEXT_GUARD_EVENTS_MAX_LINES": "30"}):
             code, out, _ = self.run_cli(
-                "config", "get", "events.max_lines", "--runtime", "grok-build", "--show-origin", source=cli.ROOT
+                "config", "get", "events.max_lines", "--runtime", "grok", "--show-origin", source=cli.ROOT
             )
             self.assertEqual((code, out), (cli.EXIT_OK, "30  # env CONTEXT_GUARD_EVENTS_MAX_LINES\n"))
-            _, listed, _ = self.run_cli("config", "list", "--runtime", "grok-build", source=cli.ROOT)
+            _, listed, _ = self.run_cli("config", "list", "--runtime", "grok", source=cli.ROOT)
             self.assertIn("events.max_lines=30  # env CONTEXT_GUARD_EVENTS_MAX_LINES\n", listed)
 
     def test_get_prints_the_bare_value_and_list_prints_every_setting(self) -> None:
-        self.run_cli("config", "set", "tiers.standard.call", "my-model", "--runtime", "grok-build", source=cli.ROOT)
-        _, out, _ = self.run_cli("config", "get", "tiers.standard.call", "--runtime", "grok-build", source=cli.ROOT)
+        self.run_cli("config", "set", "tiers.standard.call", "my-model", "--runtime", "grok", source=cli.ROOT)
+        _, out, _ = self.run_cli("config", "get", "tiers.standard.call", "--runtime", "grok", source=cli.ROOT)
         self.assertEqual(out, "my-model\n")
-        _, listed, _ = self.run_cli("config", "list", "--runtime", "grok-build", source=cli.ROOT)
-        self.assertIn('tiers.standard.call="my-model"  # user runtimes.grok-build\n', listed)
+        _, listed, _ = self.run_cli("config", "list", "--runtime", "grok", source=cli.ROOT)
+        self.assertIn('tiers.standard.call="my-model"  # user runtimes.grok\n', listed)
         self.assertIn("events.enabled=true  # default\n", listed)
         for name in ("events", "events.nothing"):
             with self.subTest(name=name):
                 self.assertEqual(
-                    self.run_cli("config", "get", name, "--runtime", "grok-build", source=cli.ROOT)[0], cli.EXIT_ERROR
+                    self.run_cli("config", "get", name, "--runtime", "grok", source=cli.ROOT)[0], cli.EXIT_ERROR
                 )
 
     def test_unset_restores_the_lower_layer_and_prunes_emptied_objects(self) -> None:
         self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)
         self.run_cli("config", "set", "events.enabled", "false", source=cli.ROOT)
-        self.run_cli("config", "set", "events.max_lines", "20", "--runtime", "grok-build", source=cli.ROOT)
-        code, out, _ = self.run_cli("config", "unset", "events.max_lines", "--runtime", "grok-build", source=cli.ROOT)
+        self.run_cli("config", "set", "events.max_lines", "20", "--runtime", "grok", source=cli.ROOT)
+        code, out, _ = self.run_cli("config", "unset", "events.max_lines", "--runtime", "grok", source=cli.ROOT)
         self.assertEqual(code, cli.EXIT_OK)
         self.assertIn("unset", out)
         self.assertEqual(self.user_config(), {"events": {"max_lines": 10, "enabled": False}})
@@ -322,7 +321,7 @@ class ConfigCommandTests(CliCase):
     def test_set_flag_is_only_accepted_by_package(self) -> None:
         for command in ("install", "status", "uninstall"):
             with self.subTest(command=command):
-                code, _, err = self.run_cli(command, "--runtime", "grok-build", "--set", "events.max_lines=10")
+                code, _, err = self.run_cli(command, "--runtime", "grok", "--set", "events.max_lines=10")
                 self.assertEqual(code, cli.EXIT_ERROR)
                 self.assertIn("config set", err)
         out = self.home / "dist"
@@ -337,14 +336,14 @@ class ConfigCommandTests(CliCase):
         cases = (
             ("config",),
             ("config", "frobnicate"),
-            ("config", "list", "extra", "--runtime", "grok-build"),
-            ("config", "get", "--runtime", "grok-build"),
-            ("config", "set", "events.max_lines", "--runtime", "grok-build"),
+            ("config", "list", "extra", "--runtime", "grok"),
+            ("config", "get", "--runtime", "grok"),
+            ("config", "set", "events.max_lines", "--runtime", "grok"),
             ("config", "list"),
             ("config", "get", "events.max_lines"),
             ("config", "list", "--runtime", "all"),
             ("config", "set", "events.max_lines", "10", "--runtime", "all"),
-            ("config", "list", "--runtime", "grok-build", "--show-origin"),
+            ("config", "list", "--runtime", "grok", "--show-origin"),
         )
         for argv in cases:
             with self.subTest(argv=argv):
@@ -356,15 +355,15 @@ class LifecycleTests(CliCase):
     """Uninstall, doctor, status, package and runtime selection on an installed home."""
 
     def test_uninstall_leaves_home_as_before_except_user_files(self) -> None:
-        (self.home / ".grok-build-home").mkdir()
-        (self.home / ".grok-build-home" / "settings.json").write_text(json.dumps({"theme": "dark"}, indent=2) + "\n")
+        (self.home / ".grok-home").mkdir()
+        (self.home / ".grok-home" / "settings.json").write_text(json.dumps({"theme": "dark"}, indent=2) + "\n")
         before = snapshot(self.home)
         self.run_cli("config", "set", "events.max_lines", "10")
         self.run_cli("install", "--runtime", "all")
         handoffs = self.home / ".context-guard" / "handoffs"
         handoffs.mkdir()
         (handoffs / "task.md").write_text("notes")
-        self.run_cli("uninstall", "--runtime", "grok-build")
+        self.run_cli("uninstall", "--runtime", "grok")
         self.assertTrue(kit.kit_dir(self.home).exists())
         cache = kit.kit_dir(self.home) / "core" / "__pycache__"
         cache.mkdir(parents=True, exist_ok=True)
@@ -379,33 +378,33 @@ class LifecycleTests(CliCase):
         )
 
     def test_doctor_detects_drift_and_broken_interpreter(self) -> None:
-        self.run_cli("install", "--runtime", "grok-build")
-        self.assertEqual(self.run_cli("doctor", "--runtime", "grok-build")[0], cli.EXIT_OK)
-        (self.home / ".grok-build-home" / "rules" / "policy.md").write_text("changed\n")
+        self.run_cli("install", "--runtime", "grok")
+        self.assertEqual(self.run_cli("doctor", "--runtime", "grok")[0], cli.EXIT_OK)
+        (self.home / ".grok-home" / "rules" / "policy.md").write_text("changed\n")
         python = kit.venv_python(kit.kit_dir(self.home))
         python.unlink()
         python.write_text("#!/bin/sh\nexit 1\n")
         python.chmod(0o755)
-        code, out, _ = self.run_cli("doctor", "--runtime", "grok-build")
+        code, out, _ = self.run_cli("doctor", "--runtime", "grok")
         self.assertEqual(code, cli.EXIT_ISSUES)
         self.assertIn("policy.md differs", out)
         self.assertIn("does not run", out)
-        (self.home / ".grok-build-home" / "rules" / "policy.md").unlink()
-        self.run_cli("install", "--runtime", "grok-build")
-        self.assertEqual(self.run_cli("doctor", "--runtime", "grok-build")[0], cli.EXIT_OK)
+        (self.home / ".grok-home" / "rules" / "policy.md").unlink()
+        self.run_cli("install", "--runtime", "grok")
+        self.assertEqual(self.run_cli("doctor", "--runtime", "grok")[0], cli.EXIT_OK)
 
     def test_doctor_reports_kit_drift(self) -> None:
-        self.run_cli("install", "--runtime", "grok-build")
+        self.run_cli("install", "--runtime", "grok")
         (self.source / "content" / "policy.md").write_text("new policy")
-        code, out, _ = self.run_cli("doctor", "--runtime", "grok-build")
+        code, out, _ = self.run_cli("doctor", "--runtime", "grok")
         self.assertEqual(code, cli.EXIT_ISSUES)
         self.assertIn("[kit]", out)
         self.assertIn("policy.md differs", out)
 
     def test_status_reports_version_record_and_events(self) -> None:
-        self.assertIn("[kit] not installed", self.run_cli("status", "--runtime", "grok-build")[1])
-        self.run_cli("install", "--runtime", "grok-build")
-        state = self.home / ".context-guard" / "state" / "grok-build"
+        self.assertIn("[kit] not installed", self.run_cli("status", "--runtime", "grok")[1])
+        self.run_cli("install", "--runtime", "grok")
+        state = self.home / ".context-guard" / "state" / "grok"
         state.mkdir(parents=True)
         (state / events.EVENTS_FILE).write_text(json.dumps({"ts": 0, "event": "note"}) + "\n")
         code, out, _ = self.run_cli("status", "--runtime", "all")
@@ -415,33 +414,33 @@ class LifecycleTests(CliCase):
         self.assertIn("[codex] not installed", out)
 
     def test_kit_record_and_status_report_the_build_identity(self) -> None:
-        self.run_cli("install", "--runtime", "grok-build")
+        self.run_cli("install", "--runtime", "grok")
         manifest = self.record()["kit"]
         self.assertEqual(
             {key: manifest[key] for key in ("source", "version", "commit", "dirty", "provenance")},
             {"source": str(self.source), "version": "9.9.9", "commit": None, "dirty": None, "provenance": "none"},
         )
         self.assertIn(
-            f"[kit] source {self.source}, commit unknown, unknown", self.run_cli("status", "--runtime", "grok-build")[1]
+            f"[kit] source {self.source}, commit unknown, unknown", self.run_cli("status", "--runtime", "grok")[1]
         )
         git(self.source, "init", "-q")
         git(self.source, "add", ".")
         git(self.source, "commit", "-q", "-m", "one")
-        self.run_cli("install", "--runtime", "grok-build")
+        self.run_cli("install", "--runtime", "grok")
         manifest = self.record()["kit"]
         self.assertEqual((manifest["dirty"], manifest["provenance"]), (False, "git"))
-        out = self.run_cli("status", "--runtime", "grok-build")[1]
+        out = self.run_cli("status", "--runtime", "grok")[1]
         self.assertIn(f"commit {manifest['commit'][:8]}, clean", out)
         self.assertNotIn("behind", out)
 
     def test_status_reads_a_kit_record_without_dirty_or_provenance(self) -> None:
-        self.run_cli("install", "--runtime", "grok-build")
+        self.run_cli("install", "--runtime", "grok")
         record = self.record()
         for key in ("dirty", "provenance"):
             del record["kit"][key]
         record["kit"]["commit"] = "abcdef12" + "0" * 32
         installation.save(self.home, record)
-        code, out, _ = self.run_cli("status", "--runtime", "grok-build")
+        code, out, _ = self.run_cli("status", "--runtime", "grok")
         self.assertEqual(code, cli.EXIT_OK)
         self.assertIn("commit abcdef12, unknown", out)
 
@@ -451,7 +450,7 @@ class LifecycleTests(CliCase):
         self.assertEqual(code, cli.EXIT_OK)
         for runtime in cli.RUNTIMES:
             with self.subTest(runtime=runtime):
-                if (cli.ROOT / "adapters" / package_name(runtime) / "plugin.py").is_file():
+                if (cli.ROOT / "adapters" / runtime / "plugin.py").is_file():
                     self.assertIn(f"at {out / runtime / 'plugins'}", said)
                 else:
                     self.assertIn(f"[{runtime}] skipped: no plugin package", said)
@@ -459,9 +458,9 @@ class LifecycleTests(CliCase):
         self.assertFalse(out.exists())
 
     def test_package_runtime_without_plugin_fails_only_when_named(self) -> None:
-        code, _, err = self.run_cli("package", "--runtime", "grok-build", "--out", str(self.home / "dist"))
+        code, _, err = self.run_cli("package", "--runtime", "grok", "--out", str(self.home / "dist"))
         self.assertEqual(code, cli.EXIT_ERROR)
-        self.assertIn("grok-build has no plugin package", err)
+        self.assertIn("grok has no plugin package", err)
         code, said, err = self.run_cli("package", "--runtime", "all", "--out", str(self.home / "dist"))
         self.assertEqual(code, cli.EXIT_ERROR)
         self.assertEqual(said.count("skipped: no plugin package"), len(cli.RUNTIMES))
@@ -499,10 +498,10 @@ class LifecycleTests(CliCase):
         self.assertEqual(len(names), 2)
 
     def test_repeated_runtime_selects_each_once(self) -> None:
-        code, out, _ = self.run_cli("status", "--runtime", "codex", "--runtime", "grok-build", "--runtime", "codex")
+        code, out, _ = self.run_cli("status", "--runtime", "codex", "--runtime", "grok", "--runtime", "codex")
         self.assertEqual(code, cli.EXIT_OK)
         self.assertEqual(out.count("[codex] not installed"), 1)
-        self.assertIn("[grok-build] not installed", out)
+        self.assertIn("[grok] not installed", out)
         self.assertNotIn("[claude]", out)
 
 
@@ -511,34 +510,34 @@ class RecordLifecycleTests(CliCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.default = self.home / ".grok-build-home"
-        self.alt = self.home.parent / "alt" / ".grok-build-home"
+        self.default = self.home / ".grok-home"
+        self.alt = self.home.parent / "alt" / ".grok-home"
 
     def in_alt_profile(self) -> AbstractContextManager:
-        """Select the alternative grok-build profile through the fake mapping's environment variable.
+        """Select the alternative grok profile through the fake mapping's environment variable.
 
         Returns:
             A context manager that sets the variable while it is active.
         """
-        return mock.patch.dict(os.environ, {"FAKE_GROK_BUILD_HOME": str(self.alt)})
+        return mock.patch.dict(os.environ, {"FAKE_GROK_HOME": str(self.alt)})
 
     def install_both_profiles(self) -> None:
-        """Install grok-build into the default and the alternative profile."""
+        """Install grok into the default and the alternative profile."""
         self.assertEqual(self.run_cli("config", "set", "events.max_lines", "10")[0], cli.EXIT_OK)
-        self.assertEqual(self.run_cli("install", "--runtime", "grok-build")[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("install", "--runtime", "grok")[0], cli.EXIT_OK)
         with self.in_alt_profile():
-            self.assertEqual(self.run_cli("install", "--runtime", "grok-build")[0], cli.EXIT_OK)
+            self.assertEqual(self.run_cli("install", "--runtime", "grok")[0], cli.EXIT_OK)
 
     def test_unreadable_record_is_refused_and_nothing_is_written(self) -> None:
-        self.run_cli("install", "--runtime", "grok-build")
+        self.run_cli("install", "--runtime", "grok")
         path = installation.record_path(self.home)
         path.write_text("{not json")
         before = snapshot(self.home)
         commands = (
-            ("install", "--runtime", "grok-build"),
-            ("uninstall", "--runtime", "grok-build"),
-            ("doctor", "--runtime", "grok-build"),
-            ("status", "--runtime", "grok-build"),
+            ("install", "--runtime", "grok"),
+            ("uninstall", "--runtime", "grok"),
+            ("doctor", "--runtime", "grok"),
+            ("status", "--runtime", "grok"),
             ("update",),
             ("update", "--apply"),
         )
@@ -553,23 +552,23 @@ class RecordLifecycleTests(CliCase):
 
     def test_kit_stays_until_the_last_profile_is_uninstalled(self) -> None:
         self.install_both_profiles()
-        state = self.home / ".context-guard" / "state" / "grok-build"
+        state = self.home / ".context-guard" / "state" / "grok"
         state.mkdir(parents=True)
         (state / events.EVENTS_FILE).write_text("")
         (self.home / ".context-guard" / "handoffs").mkdir()
-        code, out, _ = self.run_cli("doctor", "--runtime", "grok-build")
+        code, out, _ = self.run_cli("doctor", "--runtime", "grok")
         self.assertEqual(code, cli.EXIT_OK)
         for component in cli.COMPONENTS:
-            self.assertIn(f"[grok-build {component} {self.default}] ok", out)
-            self.assertIn(f"[grok-build {component} {self.alt}] ok", out)
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok-build")[0], cli.EXIT_OK)
+            self.assertIn(f"[grok {component} {self.default}] ok", out)
+            self.assertIn(f"[grok {component} {self.alt}] ok", out)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
         for component in cli.COMPONENTS:
-            self.assertIsNone(self.target("grok-build", self.default, component))
-            self.assertIsNotNone(self.target("grok-build", self.alt, component))
+            self.assertIsNone(self.target("grok", self.default, component))
+            self.assertIsNotNone(self.target("grok", self.alt, component))
         self.assertIn("kit", self.record())
         self.assertTrue(kit.venv_python(kit.kit_dir(self.home)).exists())
         with self.in_alt_profile():
-            self.assertEqual(self.run_cli("uninstall", "--runtime", "grok-build")[0], cli.EXIT_OK)
+            self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
         self.assertFalse(kit.kit_dir(self.home).exists())
         self.assertFalse(installation.record_path(self.home).exists())
         self.assertFalse((self.alt / "agents").exists())
@@ -597,15 +596,15 @@ class RecordLifecycleTests(CliCase):
             return real_apply_change(change)
 
         with mock.patch.object(install, "apply_change", side_effect=interrupt_in_profile):
-            self.assertRaises(KeyboardInterrupt, self.run_cli, "install", "--runtime", "grok-build")
+            self.assertRaises(KeyboardInterrupt, self.run_cli, "install", "--runtime", "grok")
         self.assertEqual(len(applied), 2)
-        self.assertEqual(self.run_cli("install", "--runtime", "grok-build")[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("install", "--runtime", "grok")[0], cli.EXIT_OK)
         before = snapshot(self.home)
-        code, out, _ = self.run_cli("install", "--runtime", "grok-build")
+        code, out, _ = self.run_cli("install", "--runtime", "grok")
         self.assertEqual(code, cli.EXIT_OK)
-        self.assertIn("[grok-build] up to date", out)
+        self.assertIn("[grok] up to date", out)
         self.assertEqual(snapshot(self.home), before)
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok-build")[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
         self.assertEqual(json.loads((self.default / "settings.json").read_text()), {"theme": "dark"})
         for name in ("config.toml", "notes.md"):
             self.assertEqual((self.default / name).read_text(), user[name])
@@ -613,7 +612,7 @@ class RecordLifecycleTests(CliCase):
         self.assertFalse(installation.record_path(self.home).exists())
 
     def test_helper_entry_does_not_retain_the_kit_and_survives(self) -> None:
-        self.run_cli("install", "--runtime", "grok-build")
+        self.run_cli("install", "--runtime", "grok")
         helper_file = self.home / ".claude-home" / "helper.md"
         helper_file.parent.mkdir()
         helper_file.write_text("helper\n")
@@ -630,7 +629,7 @@ class RecordLifecycleTests(CliCase):
         record = self.record()
         installation.put(record, installation.entry_key(installation.HELPERS, helper), helper)
         installation.save(self.home, record)
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok-build")[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
         self.assertFalse(kit.kit_dir(self.home).exists())
         self.assertEqual(self.record(), {**installation.empty(), installation.HELPERS: [helper]})
         self.assertEqual(helper_file.read_text(), "helper\n")
@@ -642,9 +641,9 @@ class RecordLifecycleTests(CliCase):
         self.commit_source("two")
         for profile in (self.default, self.alt):
             (profile / "agents" / "scout.md").unlink()
-        elsewhere = self.home.parent / "elsewhere" / ".grok-build-home"
+        elsewhere = self.home.parent / "elsewhere" / ".grok-home"
         offline = mock.patch.object(releases, "published_tag", side_effect=AssertionError("network used"))
-        with offline, mock.patch.dict(os.environ, {"FAKE_GROK_BUILD_HOME": str(elsewhere)}):
+        with offline, mock.patch.dict(os.environ, {"FAKE_GROK_HOME": str(elsewhere)}):
             code, out, _ = self.run_cli("update")
             self.assertEqual(code, cli.EXIT_OK)
             self.assertIn(kit.update_command(self.home, self.source), out)
@@ -653,14 +652,14 @@ class RecordLifecycleTests(CliCase):
         for profile in (self.default, self.alt):
             self.assertEqual((profile / "agents" / "scout.md").read_text(), "scout\n")
             for component in cli.COMPONENTS:
-                self.assertIsNotNone(self.target("grok-build", profile, component))
+                self.assertIsNotNone(self.target("grok", profile, component))
         self.assertFalse(elsewhere.parent.exists())
         self.assertEqual((kit.kit_dir(self.home) / "content" / "policy.md").read_text(), "policy two")
         self.assertIsNone(kit.behind(self.record()["kit"]))
 
     def test_update_from_the_current_recorded_source_never_looks_up_releases(self) -> None:
         self.commit_source("one")
-        self.run_cli("install", "--runtime", "grok-build")
+        self.run_cli("install", "--runtime", "grok")
         before = snapshot(self.home)
         with mock.patch.object(releases, "published_tag", side_effect=AssertionError("network used")):
             code, out, _ = self.run_cli("update")
@@ -673,15 +672,15 @@ class RecordLifecycleTests(CliCase):
 
     def test_dry_runs_write_nothing(self) -> None:
         self.commit_source("one")
-        self.run_cli("install", "--runtime", "grok-build")
+        self.run_cli("install", "--runtime", "grok")
         (self.source / "content" / "policy.md").write_text("policy two")
         self.commit_source("two")
         before = snapshot(self.home)
         with self.in_alt_profile():
-            self.assertEqual(self.run_cli("install", "--runtime", "grok-build", "--dry-run")[0], cli.EXIT_OK)
+            self.assertEqual(self.run_cli("install", "--runtime", "grok", "--dry-run")[0], cli.EXIT_OK)
         for argv in (
-            ("install", "--runtime", "grok-build"),
-            ("uninstall", "--runtime", "grok-build"),
+            ("install", "--runtime", "grok"),
+            ("uninstall", "--runtime", "grok"),
             ("update", "--apply"),
         ):
             with self.subTest(argv=argv):
@@ -691,31 +690,29 @@ class RecordLifecycleTests(CliCase):
     def test_components_install_update_and_uninstall_independently(self) -> None:
         engineering = self.default / "rules" / "engineering.md"
         self.commit_source("one")
-        self.assertEqual(
-            self.run_cli("install", "--runtime", "grok-build", "--component", "engineering")[0], cli.EXIT_OK
-        )
-        self.assertIsNotNone(self.target("grok-build", self.default, installation.ENGINEERING))
-        self.assertIsNone(self.target("grok-build", self.default))
+        self.assertEqual(self.run_cli("install", "--runtime", "grok", "--component", "engineering")[0], cli.EXIT_OK)
+        self.assertIsNotNone(self.target("grok", self.default, installation.ENGINEERING))
+        self.assertIsNone(self.target("grok", self.default))
         self.assertFalse((self.default / "agents").exists())
-        self.run_cli("install", "--runtime", "grok-build", "--component", "orchestration")
+        self.run_cli("install", "--runtime", "grok", "--component", "orchestration")
         (self.source / "content" / "policy.md").write_text("policy two")
         self.commit_source("two")
         engineering.unlink()
         self.assertEqual(self.run_cli("update", "--apply")[0], cli.EXIT_OK)
         self.assertTrue(engineering.is_file())
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok-build", "--component", "engineering")[0], 0)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok", "--component", "engineering")[0], 0)
         self.assertFalse(engineering.exists())
-        self.assertIsNone(self.target("grok-build", self.default, installation.ENGINEERING))
+        self.assertIsNone(self.target("grok", self.default, installation.ENGINEERING))
         self.assertTrue((self.default / "rules" / "policy.md").is_file())
-        self.assertIsNotNone(self.target("grok-build", self.default))
-        code, out, _ = self.run_cli("uninstall", "--runtime", "grok-build", "--component", "engineering")
-        self.assertEqual((code, out), (cli.EXIT_OK, f"[grok-build] engineering not installed in {self.default}\n"))
-        self.run_cli("uninstall", "--runtime", "grok-build", "--component", "orchestration")
+        self.assertIsNotNone(self.target("grok", self.default))
+        code, out, _ = self.run_cli("uninstall", "--runtime", "grok", "--component", "engineering")
+        self.assertEqual((code, out), (cli.EXIT_OK, f"[grok] engineering not installed in {self.default}\n"))
+        self.run_cli("uninstall", "--runtime", "grok", "--component", "orchestration")
         self.assertFalse(installation.record_path(self.home).exists())
         self.assertFalse((self.default / "rules").exists())
 
     def test_component_flag_is_rejected_outside_install_and_uninstall(self) -> None:
-        code, _, err = self.run_cli("status", "--runtime", "grok-build", "--component", "orchestration")
+        code, _, err = self.run_cli("status", "--runtime", "grok", "--component", "orchestration")
         self.assertEqual(code, cli.EXIT_ERROR)
         self.assertIn("--component is only supported", err)
 

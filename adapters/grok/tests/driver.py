@@ -1,19 +1,19 @@
 """Grok Build native fixture translation and deferred response decoding."""
 
+import json
 from pathlib import Path
 from typing import ClassVar
 
-from adapters.grok_build.tests.access_driver import AccessOperations
-from adapters.grok_build.tests.native_lifecycle import observed_wake
+from adapters.grok.tests.native_lifecycle import observed_wake
 from tests import harness
 from tests.driver_support import Operations, Outcome, markdown_references
 
 
-class Driver(AccessOperations, Operations):
+class Driver(Operations):
     """Translate shared actions to Grok Build events and recorded composer telemetry."""
 
-    runtime = "grok-build"
-    response_runtime = "grok-build"
+    runtime = "grok"
+    response_runtime = "grok"
     grouped_hooks = False
     deferred_prompt = True
     runtime_cwd = True
@@ -87,7 +87,7 @@ class Driver(AccessOperations, Operations):
             count: Context tokens to record.
             leaf: Whether to write child telemetry.
         """
-        harness.write_grok_build_chat(self.home, self.agent if leaf else self.session, count, self.window)
+        harness.write_grok_chat(self.home, self.agent if leaf else self.session, count, self.window)
 
     def decode(self, raw: dict) -> Outcome:
         """Distinguish native prompt vetoes, deferred context and stop followups.
@@ -148,7 +148,7 @@ class Driver(AccessOperations, Operations):
         Returns:
             Independently derived offline wake evidence.
         """
-        return observed_wake(harness.read_fixture("grok-build", "lifecycle/idle-parent-wake"))
+        return observed_wake(harness.read_fixture("grok", "lifecycle/idle-parent-wake"))
 
     def policy_text(self) -> str:
         """Read Grok Build's installed always-applied native policy rule.
@@ -164,9 +164,19 @@ class Driver(AccessOperations, Operations):
             raise AssertionError(result.stderr)
         return (self.home / ".cursor/rules/context-guard.mdc").read_text()
 
+    def access_grants(self) -> set[str]:
+        """Read the sandboxed shell's extra read-write directories directly from the native file.
+
+        Returns:
+            Directory paths listed in `~/.cursor/sandbox.json` `additionalReadwritePaths`.
+        """
+        path = self.home / ".cursor/sandbox.json"
+        data = json.loads(path.read_text()) if path.is_file() else {}
+        return set(data.get("additionalReadwritePaths", []))
+
     def corrupt_telemetry(self) -> None:
         """Corrupt the native composer database without creating policy state."""
-        path = harness.grok_build_db(self.home)
+        path = harness.grok_db(self.home)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"invalid sqlite database")
 
@@ -190,4 +200,4 @@ class Driver(AccessOperations, Operations):
             data: Materialized recorded native payload.
             subagent: Whether the recorded payload belongs to a child.
         """
-        harness.write_grok_build_chat(self.home, data["conversation_id"], 160_000 if subagent else 195_000, self.window)
+        harness.write_grok_chat(self.home, data["conversation_id"], 160_000 if subagent else 195_000, self.window)

@@ -6,14 +6,14 @@ Grok Build does not namespace plugin agents, so their names stay the plain role 
 
 The plugin registers no hooks: the Grok Build app runs plugin hooks only with its Third-Party Imports
 setting on, which also imports Claude Code and Codex configuration. The user registers them once in
-`~/.cursor/hooks.json` with adapters/grok_build/hooks_install.py, run through the packaged launcher; the
+`~/.cursor/hooks.json` with adapters/grok/hooks_install.py, run through the packaged launcher; the
 policy rule ends with that command, so a hook can never fire twice when the setting is on.
 """
 
 from collections.abc import Mapping
 from pathlib import Path
 
-from adapters.grok_build import mapping
+from adapters.grok import mapping
 from core import install, kit, render
 from core.package import LAUNCHER, PLUGINS_DIR, PluginSpec
 
@@ -25,7 +25,7 @@ ROOT_TOKEN = "${CURSOR_PLUGIN_ROOT}"  # noqa: S105
 INSTALL_PREFIX = f"{mapping.CURSOR_DIR}/"
 POLICY_FILE = mapping.POLICY_FILE.removeprefix(INSTALL_PREFIX)
 UNSHIPPED_SKILLS = {"install-context-guard"}
-HOOKS_COMMAND = f'sh "<plugin root>/{LAUNCHER}" adapters/grok_build/hooks_install.py install'
+HOOKS_COMMAND = f'sh "<plugin root>/{LAUNCHER}" adapters/grok/hooks_install.py install'
 HOOKS_OFFER_MARKER = install.offer_marker(Path("~"), mapping.PLUGIN_HOOKS)
 HOOKS_NOTE = f"""
 ## Hooks

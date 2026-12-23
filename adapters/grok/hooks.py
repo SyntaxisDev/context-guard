@@ -19,7 +19,7 @@ KIT_ROOT = Path(__file__).resolve().parents[2]
 if str(KIT_ROOT) not in sys.path:
     sys.path.insert(0, str(KIT_ROOT))
 
-from adapters.grok_build import mapping, recovery, runner, subagents
+from adapters.grok import mapping, recovery, runner, subagents
 from core import compose, config as config_mod, events, handoffs, hook, policy, spawn, state as state_mod
 from core.config import valid_text
 from core.observation import (
@@ -40,7 +40,7 @@ from core.observation import (
     ToolUse,
 )
 
-RUNTIME = "grok-build"
+RUNTIME = "grok"
 PROMPT_HOOK = "beforeSubmitPrompt"
 ADAPTER_CONFIG = Path(__file__).resolve().parent / "config.json"
 COMPOSER_KEY = "composerData:"

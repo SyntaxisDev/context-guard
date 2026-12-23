@@ -2,6 +2,7 @@
 
 import os
 import unittest
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -184,7 +185,7 @@ class PromptAndToolTests(HookTestCase):
             self.assertEqual(hooks.run("UserPromptSubmit", payload, self.home), {})
         self.assertEqual(self.hook("UserPromptSubmit", prompt="go")["decision"], "block")
 
-    def test_grok_build_payloads_from_an_imported_plugin_are_ignored(self) -> None:
+    def test_grok_payloads_from_an_imported_plugin_are_ignored(self) -> None:
         self.usage(10_000_000)
         for event, name in (
             ("SessionStart", "sessionStart-root"),
@@ -192,12 +193,23 @@ class PromptAndToolTests(HookTestCase):
             ("PostToolUse", "postToolUse-read"),
             ("Stop", "stop-completed"),
         ):
-            payload = harness.payload("grok-build", name, self.home, self.project) | {
-                "transcript_path": str(self.transcript)
-            }
+            payload = harness.payload("grok", name, self.home, self.project) | {"transcript_path": str(self.transcript)}
             with self.subTest(event=event):
                 self.assertEqual(hooks.handle(event, payload, self.config, self.home, environ={}), {})
         self.assertEqual(list(self.home.rglob("events.jsonl")), [])
+
+    def test_hooks_run_by_the_grok_cli_are_ignored(self) -> None:
+        self.usage(10_000_000)
+        payload = {
+            **harness.payload("claude", RECORDED["UserPromptSubmit"], self.home, self.project),
+            "transcript_path": str(self.transcript),
+        }
+        started_from_grok_shell = {"GROK_SESSION_ID": "s1", "GROK_AGENT": "1"}
+        run_by_grok = {**started_from_grok_shell, "GROK_HOOK_EVENT": "UserPromptSubmit"}
+        handle = partial(hooks.handle, "UserPromptSubmit", payload, self.config, self.home)
+        self.assertEqual(handle(environ=run_by_grok), {})
+        self.assertEqual(list(self.home.rglob("events.jsonl")), [])
+        self.assertEqual(handle(environ=started_from_grok_shell)["decision"], "block")
 
 
 class CompactionTests(HookTestCase):

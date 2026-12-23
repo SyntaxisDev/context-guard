@@ -9,18 +9,18 @@ the install created is deleted again; one it changed gets its other entries back
 
 A marketplace install lives in a versioned cache directory that a plugin update replaces, so the
 registered commands cannot name the plugin root. Install copies the code the hook runs (the
-vendored core/, content/, adapters/grok_build/, LICENSE and NOTICE of the tree this script runs from)
-plus the launcher into `~/.context-guard/grok-build-hooks`, owned through the same record, and
-registers `sh "<that dir>/hooks/context-guard-hook" adapters/grok_build/hooks.py <event>`. The copy
+vendored core/, content/, adapters/grok/, LICENSE and NOTICE of the tree this script runs from)
+plus the launcher into `~/.context-guard/grok-hooks`, owned through the same record, and
+registers `sh "<that dir>/hooks/context-guard-hook" adapters/grok/hooks.py <event>`. The copy
 keeps working when the plugin moves or is removed, needs no lookup of Grok Build's undocumented cache
 layout, and fails open through the launcher like the plugin itself. Rerunning install after a
 plugin update refreshes the copy; an unchanged copy is left as is. Install also creates the
-`~/.context-guard/state/offers/grok-build-hooks` marker, so the plugin rule never offers the step again.
+`~/.context-guard/state/offers/grok-hooks` marker, so the plugin rule never offers the step again.
 
 Grok Build runs a plugin's agents on the parent's model (it strips their `model`), but keeps the `model`
 of agents under `~/.cursor/agents` and lets them win over a same-named plugin agent. Install
 therefore also writes the rendered role files there (each on its tier's model): uninstall removes
-exactly those, and an unchanged file is left as is. Role files that the `grok-build` script install
+exactly those, and an unchanged file is left as is. Role files that the `grok` script install
 already owns stay with it (and it leaves ours), so uninstalling one never deletes the other's. The
 `cursor-agent` reads no `~/.cursor/agents`, which the policy covers by passing the tier model on every
 Task.
@@ -42,12 +42,12 @@ KIT = Path(__file__).resolve().parents[2]
 if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
-from adapters.grok_build import hooks, mapping  # noqa: E402
+from adapters.grok import hooks, mapping  # noqa: E402
 from core import config as config_mod, install, installation, kit, package, render  # noqa: E402
 from core.install_spec import InstallSpec, JsonMerge  # noqa: E402
 
 HELPER = mapping.PLUGIN_HOOKS
-HOOKS_DIRNAME = "grok-build-hooks"
+HOOKS_DIRNAME = "grok-hooks"
 COMMANDS = ("install", "uninstall")
 EXIT_OK, EXIT_ISSUES, EXIT_ERROR = 0, 1, 2
 
@@ -59,7 +59,7 @@ def hooks_dir(home: Path) -> Path:
         home: The user home.
 
     Returns:
-        `<home>/.context-guard/grok-build-hooks`.
+        `<home>/.context-guard/grok-hooks`.
     """
     return config_mod.kit_root(home) / HOOKS_DIRNAME
 
@@ -80,7 +80,7 @@ def hook_command(launcher: Path, event: str) -> str:
 def hooks_spec(home: Path, source: Path, config: dict, profile: Path) -> InstallSpec:
     """Plan the stable hook copy, the role agent files, the hooks.json merge and the sandbox grant.
 
-    Agent files use the same paths as the `grok-build` script target, so the planner leaves any that
+    Agent files use the same paths as the `grok` script target, so the planner leaves any that
     the target owns to it. A missing LICENSE or NOTICE in `source` raises
     `core.package.PackageError` (a ValueError).
 
@@ -147,7 +147,7 @@ def plan(command: str, home: Path, config: dict, record: dict) -> install.Plan:
 
 
 def script_target(home: Path, record: dict) -> bool:
-    """Tell whether the `grok-build` orchestration script target is recorded for this home's Grok Build directory.
+    """Tell whether the `grok` orchestration script target is recorded for this home's Grok Build directory.
 
     Args:
         home: The user home.

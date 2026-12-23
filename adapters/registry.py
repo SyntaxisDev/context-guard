@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import adapters
-from core.features import Adapter, Feature, Gap, GapKind, package_name
+from core.features import Adapter, Feature, Gap, GapKind
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,7 +46,7 @@ def validate_declaration(adapter: object, package: str) -> Adapter:
 
     Args:
         adapter: The registration module's ADAPTER value.
-        package: The containing adapter package name, which the declared runtime id must map to.
+        package: The containing adapter package name, which the declared runtime name must match.
 
     Returns:
         The validated adapter declaration.
@@ -57,10 +57,11 @@ def validate_declaration(adapter: object, package: str) -> Adapter:
     module_name = f"adapters.{package}.adapter"
     if (
         not isinstance(adapter, Adapter)
-        or package_name(adapter.name) != package
+        or adapter.name != package
         or adapter.hooks != f"adapters.{package}.hooks"
         or adapter.mapping != f"adapters.{package}.mapping"
         or not isinstance(adapter.gaps, Mapping)
+        or not isinstance(adapter.scope, str)
     ):
         msg = f"Invalid adapter declaration: {module_name}"
         raise ValueError(msg)

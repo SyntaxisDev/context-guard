@@ -36,7 +36,7 @@ constructs and persists, not what a runtime delivers to its model; see
 ```sh
 uv run --python 3.14 python scripts/conformance.py
 uv run --python 3.14 python scripts/conformance.py --runtime codex --contract prompt_warning
-uv run --python 3.14 python scripts/conformance.py --runtime grok-build --scenario prompt_warning_once
+uv run --python 3.14 python scripts/conformance.py --runtime grok --scenario prompt_warning_once
 uv run --python 3.14 python scripts/conformance.py --json /tmp/conformance.json
 ```
 
@@ -54,6 +54,11 @@ when changing shared infrastructure.
 | GAP | A validated `runtime_limit` or `not_applicable` declaration links to the runtime documentation. |
 | NOT IMPLEMENTED | Declared adapter behavior is unfinished. This keeps conformance nonzero. Missing driver, fixture or scenario infrastructure instead fails structural validation. A supported silence or wake capability cannot inherit the base driver's unimplemented action. |
 
+An adapter whose declaration covers only some of its product's surfaces states them in `scope`. Every
+run prints it as `SCOPE <runtime>: <sentence>`, and the JSON report holds it under `scopes` for the
+selected runtimes. A result says nothing about a surface outside that scope: PASS for `grok` is evidence
+for the desktop app and legacy `cursor-agent` hook contract, not for the `grok` CLI.
+
 Guarantees never accept gap declarations. An emulated capability runs the same shared contract.
 Declared support in the generated README matrix is separate from executable results;
 run `scripts/conformance.py` for the current dispositions.
@@ -67,7 +72,7 @@ and CLI evidence does not establish desktop app behavior.
 ## Extension points
 
 `adapters/registry.py` discovers explicit `adapters/<name>/adapter.py` markers in sorted order.
-Production declarations in `core/features.py` contain import paths and capability gaps only;
+Production declarations contain import paths, capability gaps and a surface scope only;
 they do not import hooks, mappings, fixtures or drivers. Source-document validation is separate,
 so the installed kit can discover adapters without shipping source docs or tests.
 
@@ -102,12 +107,10 @@ of production hook and mapping renderers; mandatory guarantees cannot be opted o
 Copilot's handoff-access action explicitly configures a workspace grant through the packaged
 helper; other adapters may configure access during ordinary installation. The shared scenario
 independently reads native configuration and requires the exact handoff-directory grant in either case.
-Grok Build has two mechanisms, so its driver's `access_grants` is the intersection of the project
-`cli.json` Write grant (from its helper) and the installed `~/.cursor/sandbox.json`
-`additionalReadwritePaths` entry; the scenario passes when the handoff directory is the only directory both mechanisms admit; adapter
-tests assert each mechanism's exact grant and additionally observe, through the driver's native readers, that a disabled
-`handoff_access.enabled` adds no sandbox entry and a later disabled install retires it, that uninstall
-reverses it, that `doctor` reports a missing grant, and that the helper honours the flag.
+Grok Build's driver reads the installed `~/.cursor/sandbox.json` `additionalReadwritePaths`. Its adapter
+tests additionally observe, through the same native reader, that a disabled `handoff_access.enabled` adds
+no entry and a later disabled install retires it, that uninstall reverses it, and that `doctor` reports
+a missing grant.
 
 ## Shared scenario organization and discovery
 

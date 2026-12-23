@@ -30,14 +30,14 @@ class RosterCheckTests(unittest.TestCase):
         self.assertEqual(roster.claude_model(messages, "investigator"), "claude-sonnet-5-5-2026")
         self.assertIsNone(roster.claude_model(messages, "scout"))
 
-    def test_grok_build_takes_the_completed_task_call_of_the_role(self) -> None:
+    def test_grok_takes_the_completed_task_call_of_the_role(self) -> None:
         def call(subtype: str, name: str) -> dict:
             args = {"model": "claude-sonnet-5-5-medium", "subagentType": {"custom": {"name": name}}}
             return {"type": "tool_call", "subtype": subtype, "tool_call": {"taskToolCall": {"args": args}}}
 
         messages = [call("started", "investigator"), call("completed", "scout"), call("completed", "investigator")]
-        self.assertEqual(roster.grok_build_model(messages, "investigator"), "claude-sonnet-5-5-medium")
-        self.assertIsNone(roster.grok_build_model(messages[:2], "investigator"))
+        self.assertEqual(roster.grok_model(messages, "investigator"), "claude-sonnet-5-5-medium")
+        self.assertIsNone(roster.grok_model(messages[:2], "investigator"))
 
     def test_rollout_model_needs_the_role_and_workspace(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -49,13 +49,13 @@ class RosterCheckTests(unittest.TestCase):
             self.assertIsNone(roster.rollout_model(lines, "scout", cwd))
             self.assertIsNone(roster.rollout_model(lines, "runner", cwd / "elsewhere"))
 
-    def test_grok_build_started_call_shows_a_model_the_parent_passed(self) -> None:
+    def test_grok_started_call_shows_a_model_the_parent_passed(self) -> None:
         def call(subtype: str, **extra: str) -> dict:
             args = {**extra, "subagentType": {"custom": {"name": "scout"}}}
             return {"type": "tool_call", "subtype": subtype, "tool_call": {"taskToolCall": {"args": args}}}
 
-        self.assertEqual(roster.grok_build_started_model([call("started", model="m")], "scout"), "m")
-        self.assertIsNone(roster.grok_build_started_model([call("started"), call("completed", model="m")], "scout"))
+        self.assertEqual(roster.grok_started_model([call("started", model="m")], "scout"), "m")
+        self.assertIsNone(roster.grok_started_model([call("started"), call("completed", model="m")], "scout"))
 
     def test_forked_rollout_takes_the_last_turn_and_decides_the_role_on_the_first_meta(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -73,8 +73,8 @@ class RosterCheckTests(unittest.TestCase):
             self.assertEqual(roster.rollout_model([meta(None), turn("gpt-parent")], None, cwd), "gpt-parent")
 
     def test_expected_model_follows_the_adapter_config(self) -> None:
-        config = json.loads((harness.ROOT / "adapters" / "grok_build" / "config.json").read_text())
-        self.assertEqual(roster.expected_model("grok-build", "investigator"), config["tiers"]["standard"]["call"])
+        config = json.loads((harness.ROOT / "adapters" / "grok" / "config.json").read_text())
+        self.assertEqual(roster.expected_model("grok", "investigator"), config["tiers"]["standard"]["call"])
         config = json.loads((harness.ROOT / "adapters" / "genie" / "config.json").read_text())
         self.assertEqual(roster.expected_model("genie", "runner"), config["tiers"]["cheap"]["model"])
 

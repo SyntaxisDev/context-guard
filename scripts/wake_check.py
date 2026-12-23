@@ -10,7 +10,7 @@ prints goes to the log. The verdict is one stdout line, `ok <detail>` (exit 0) o
 
     wake_check.py codex --token T --cwd DIR --log FILE --waker-log FILE -- codex app-server ...
     wake_check.py claude --token T --cwd DIR --log FILE -- claude -p --input-format stream-json ...
-    wake_check.py grok-build --token T --cwd DIR --log FILE -- cursor-agent -p --output-format stream-json ...
+    wake_check.py grok --token T --cwd DIR --log FILE -- cursor-agent -p --output-format stream-json ...
     wake_check.py clean-handoffs --store DIR --workspace DIR
 """
 
@@ -45,7 +45,7 @@ CLAUDE_PROMPT = (
     "your turn now by replying with only the word spawned. When its result arrives, reply with one short "
     "line quoting it."
 )
-GROK_BUILD_PROMPT = (
+GROK_PROMPT = (
     "Use the Task tool to start one subagent in the background (do not wait for it) with the task: 'Run the "
     "shell command: sleep {sleep}. Then reply with exactly: {token}'. End your turn now by replying with "
     "only the word spawned. When its result arrives, reply with one short line quoting it."
@@ -433,7 +433,7 @@ def background_task(tool_call: object) -> bool:
     return False
 
 
-def grok_build_wake(messages: Iterable[dict], token: str) -> str:
+def grok_wake(messages: Iterable[dict], token: str) -> str:
     """Check a Grok Build print run: a background Task returned, then the final reply quotes the token.
 
     Print mode waits for background subagents and runs the parent's follow-up turn itself, then
@@ -466,7 +466,7 @@ def grok_build_wake(messages: Iterable[dict], token: str) -> str:
     raise CheckError(msg)
 
 
-def check_grok_build(args: argparse.Namespace, deadline: float) -> str:
+def check_grok(args: argparse.Namespace, deadline: float) -> str:
     """Run the Grok Build case as one `cursor-agent -p` run with the prompt appended.
 
     Args:
@@ -476,10 +476,10 @@ def check_grok_build(args: argparse.Namespace, deadline: float) -> str:
     Returns:
         The success detail.
     """
-    prompt = GROK_BUILD_PROMPT.format(sleep=SLEEP_SECONDS, token=args.token)
+    prompt = GROK_PROMPT.format(sleep=SLEEP_SECONDS, token=args.token)
     session = Session([*args.command, prompt], args.cwd, args.log)
     try:
-        return grok_build_wake(session.messages(deadline), args.token)
+        return grok_wake(session.messages(deadline), args.token)
     finally:
         session.close()
 
@@ -552,7 +552,7 @@ def parse(argv: list[str]) -> argparse.Namespace:
     """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="case", required=True)
-    for name in ("codex", "claude", "grok-build"):
+    for name in ("codex", "claude", "grok"):
         case = commands.add_parser(name)
         case.add_argument("--token", required=True)
         case.add_argument("--cwd", type=Path, required=True)
@@ -584,7 +584,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parse(sys.argv[1:] if argv is None else argv)
     if args.case == "clean-handoffs":
         return clean_handoffs(args)
-    checks = {"codex": check_codex, "claude": check_claude, "grok-build": check_grok_build}
+    checks = {"codex": check_codex, "claude": check_claude, "grok": check_grok}
     started = time.monotonic()
     try:
         detail = checks[args.case](args, started + args.timeout)

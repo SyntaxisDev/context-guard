@@ -310,7 +310,7 @@ model-facing context; minimums and below-minimum behaviour are in
 policy into session context, so their install checks it against the portability ceiling and the
 `session_bytes` reserve (`render.injected_policy`). Grok Build delivers the policy as an always-applied
 rule file, not session context, so that check does not apply to it; its post-tool context is instead
-capped at the fixed client limit `POST_TOOL_CONTEXT_LIMIT` (10,000), see [grok-build.md](grok-build.md).
+capped at the fixed client limit `POST_TOOL_CONTEXT_LIMIT` (10,000), see [grok.md](grok.md).
 
 `handoff_access.enabled` (default `true`) lets the agent write handoffs without a runtime
 approval: handoffs live in `paths.handoff_dir`, outside the workspace, where sandboxes and
@@ -320,7 +320,7 @@ allow rule in `settings.json`; the script install includes it, and plugin users 
 SessionStart offer of `adapters/<rt>/access.py install`. Only the handoff directory is granted,
 never `~/.context-guard` (which also holds the kit and hook code). Grok Build's script and plugin-hook
 installs add it to `~/.cursor/sandbox.json` `additionalReadwritePaths`, which only the sandboxed shell honours
-([grok-build.md](grok-build.md#handoff-writes-outside-the-workspace)). With `false`,
+([grok.md](grok.md#handoff-writes-outside-the-workspace)). With `false`,
 install adds nothing, no offer is made, and a reinstall or uninstall removes an unedited grant.
 
 Copilot grants directories per workspace, so its install adds no handoff grant and no session
@@ -434,7 +434,7 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
    through `TextEdit.notice`; the plan prints it as `[<rt>] note: <path>: <message>`, which is not
    a conflict and does not change the exit code.
 3. **Grants** are single elements an install adds to a user-owned JSON list (Claude Code's
-   handoff allow rule, Grok Build's `sandbox.json` directory and workspace `cli.json` allow rule,
+   handoff allow rule, Grok Build's `sandbox.json` directory,
    Copilot CLI's `allowed_directories`, Claude Code's engineering read rule). Each recorded grant states whether this entry added the element; an
    element that was already present is recorded as not added and is never removed. Uninstall
    removes only the elements an entry added, plus the containers it created once they are empty.

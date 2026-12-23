@@ -5,18 +5,6 @@ from dataclasses import dataclass
 from enum import Enum, unique
 
 
-def package_name(runtime: str) -> str:
-    """Map a runtime id to its importable adapter package name.
-
-    Args:
-        runtime: Runtime id as used in the CLI, configuration and state.
-
-    Returns:
-        The id with hyphens replaced by underscores, the directory under `adapters/`.
-    """
-    return runtime.replace("-", "_")
-
-
 @unique
 class Feature(Enum):
     """Independently supportable capabilities that can have documented gaps."""
@@ -76,13 +64,16 @@ class Adapter:
     """Lazy runtime declaration for registry consumers.
 
     Args:
-        name: Unique runtime id; `package_name(name)` is the adapter package.
+        name: Unique runtime name matching the adapter package.
         hooks: Import path of the runtime hook module.
         mapping: Import path of the runtime installation and rendering module.
         gaps: Unsupported capabilities with reasons and documentation.
+        scope: One sentence naming the native surfaces the declared capabilities cover, when that
+            is not all of the product's surfaces; empty when it is.
     """
 
     name: str
     hooks: str
     mapping: str
     gaps: Mapping[Feature, Gap]
+    scope: str = ""

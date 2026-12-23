@@ -9,7 +9,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from adapters.registry import discover
-from core.features import package_name
 from tests import harness
 from tests.driver_support import load_driver
 
@@ -111,7 +110,7 @@ class DriverBoundaryTests(unittest.TestCase):
     def test_decoder_imports_remain_independent_transitively(self) -> None:
         for runtime in discover():
             with self.subTest(runtime=runtime):
-                path = harness.ROOT / "adapters" / package_name(runtime) / "tests/driver.py"
+                path = harness.ROOT / "adapters" / runtime / "tests/driver.py"
                 self.assertEqual(decoder_import_problems(path), [])
 
     def test_driver_runs_real_subprocess_and_decodes_native_block(self) -> None:

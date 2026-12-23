@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from adapters.grok_build import hooks, mapping, subagents
+from adapters.grok import hooks, mapping, subagents
 from core import compose, deadline, policy, state
 from core.runner import service
 from tests import harness
@@ -23,7 +23,7 @@ RECORDED = {
 class GrokBuildHookCase(harness.RuntimeHookCase):
     """A Grok Build home with its chat state database and helpers that record usage and run recorded-payload hooks."""
 
-    runtime = "grok-build"
+    runtime = "grok"
 
     def setUp(self) -> None:
         super().setUp()
@@ -43,10 +43,10 @@ class GrokBuildHookCase(harness.RuntimeHookCase):
         database.close()
 
     def tokens(self, conversation: str, used: int, limit: int = 200000) -> None:
-        harness.write_grok_build_chat(self.home, conversation, used, limit)
+        harness.write_grok_chat(self.home, conversation, used, limit)
 
     def hook(self, native: str, **fields: object) -> dict:
-        recorded = harness.payload("grok-build", RECORDED.get(native, "postToolUse-shell"), self.home, self.project)
+        recorded = harness.payload("grok", RECORDED.get(native, "postToolUse-shell"), self.home, self.project)
         payload = {
             **recorded,
             "conversation_id": "c1",
@@ -362,7 +362,7 @@ class CliTelemetryTests(GrokBuildHookCase):
     """The `cursor-agent` chat store as a telemetry source behind the desktop app record."""
 
     def test_recorded_cli_store_gives_tokens_and_window(self) -> None:
-        recorded = harness.read_fixture("grok-build", "cli-store")["record"]
+        recorded = harness.read_fixture("grok", "cli-store")["record"]
         harness.write_cli_chat(self.home, "c1")
         self.assertEqual(self.prompted(), (recorded["tokens"], recorded["window"]))
 
@@ -458,12 +458,12 @@ class StopTests(GrokBuildHookCase):
 class SubagentTrackingTests(GrokBuildHookCase):
     """Spawned subagents whose result is lost, orphaned or silent leave one note per occurrence for the parent."""
 
-    parent = harness.read_fixture("grok-build", "preToolUse-task")["payload"]["conversation_id"]
-    call = harness.read_fixture("grok-build", "preToolUse-task")["payload"]["tool_use_id"]
-    agent = harness.read_fixture("grok-build", "postToolUse-subagent-read")["payload"]["conversation_id"]
+    parent = harness.read_fixture("grok", "preToolUse-task")["payload"]["conversation_id"]
+    call = harness.read_fixture("grok", "preToolUse-task")["payload"]["tool_use_id"]
+    agent = harness.read_fixture("grok", "postToolUse-subagent-read")["payload"]["conversation_id"]
 
     def recorded(self, name: str, **fields: object) -> dict:
-        payload = harness.payload("grok-build", name, self.home, self.project, **fields)
+        payload = harness.payload("grok", name, self.home, self.project, **fields)
         return hooks.run(payload["hook_event_name"], payload, self.home, {})
 
     def task_result(self, *, background: bool = False) -> dict:
@@ -561,7 +561,7 @@ class SubagentTrackingTests(GrokBuildHookCase):
 
     def test_queued_notes_left_out_by_the_budget_arrive_with_later_tool_results(self) -> None:
         notes = [f"Subagent note {index}: {'x' * 600}" for index in range(6)]
-        with state.session_state(self.state_dir, "grok-build", self.parent, commit=True) as parent:
+        with state.session_state(self.state_dir, "grok", self.parent, commit=True) as parent:
             parent.setdefault("adapter", {})[subagents.NOTES] = notes
         delivered: list[str] = []
         for _ in notes:

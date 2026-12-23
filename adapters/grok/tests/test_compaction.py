@@ -4,9 +4,9 @@ import time
 import unittest
 from unittest.mock import patch
 
-from adapters.grok_build import hooks, mapping, recovery
-from adapters.grok_build.tests.driver import Driver
-from adapters.grok_build.tests.test_hooks import GrokBuildHookCase
+from adapters.grok import hooks, mapping, recovery
+from adapters.grok.tests.driver import Driver
+from adapters.grok.tests.test_hooks import GrokBuildHookCase
 from core import compose, deadline, events, state
 from tests import harness
 
@@ -25,7 +25,7 @@ class CompactionTests(GrokBuildHookCase):
             Native hook response.
         """
         payload = harness.payload(
-            "grok-build", fixture, self.home, self.project, conversation_id="c1", session_id="c1", **fields
+            "grok", fixture, self.home, self.project, conversation_id="c1", session_id="c1", **fields
         )
         return hooks.run(payload["hook_event_name"], payload, self.home, {})
 
@@ -84,7 +84,7 @@ class CompactionTests(GrokBuildHookCase):
         self.fire("preCompact-root")
         self.fire("stop-compaction-completed", generation_id="different")
         payload = harness.payload(
-            "grok-build",
+            "grok",
             "stop-compaction-completed",
             self.home,
             self.project,
@@ -209,11 +209,11 @@ class CompactionTests(GrokBuildHookCase):
         self.complete()
         self.tokens("c1", 120000)
         payload = harness.payload(
-            "grok-build", "postToolUse-recovery-read", self.home, self.project, conversation_id="c1", session_id="c1"
+            "grok", "postToolUse-recovery-read", self.home, self.project, conversation_id="c1", session_id="c1"
         )
         with state.file_lock(self.state_dir / f"{events.EVENTS_FILE}.lock"):
             started = time.monotonic()
-            run = harness.run_hook(harness.source_hook("grok-build", "postToolUse"), payload, self.home, self.project)
+            run = harness.run_hook(harness.source_hook("grok", "postToolUse"), payload, self.home, self.project)
             self.assertLess(time.monotonic() - started, 2)
         self.assertEqual((run.returncode, run.stderr), (0, ""))
         self.assertIn("Recovery context", run.response()["additional_context"])

@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from adapters.grok_build import hooks, runner
-from adapters.grok_build.tests.test_hooks import GrokBuildHookCase
+from adapters.grok import hooks, runner
+from adapters.grok.tests.test_hooks import GrokBuildHookCase
 from core.runner import service
 
 ENABLED = {"CONTEXT_GUARD_RUNNER_ENABLED": "true"}
@@ -22,7 +22,7 @@ class ProviderTests(unittest.TestCase):
         self.home = Path(temporary.name)
         self.config = hooks.load(self.home, {})
 
-    def test_argv_runs_grok_build_agent_in_ask_mode(self) -> None:
+    def test_argv_runs_grok_agent_in_ask_mode(self) -> None:
         model = self.config["tiers"]["cheap"]["call"]
         call = runner.command("/bin/cursor-agent", model, "classify this", self.home, None)
         self.assertEqual(

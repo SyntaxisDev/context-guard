@@ -18,7 +18,7 @@ def body() -> dict:
 
 
 def write_record(home: Path, kit_entry: dict | None, *, targets: int = 0, helpers: int = 0) -> None:
-    """Save an installation record with an optional kit section, grok-build targets and claude helpers.
+    """Save an installation record with an optional kit section, grok targets and claude helpers.
 
     Each target or helper gets its own profile under `home`.
     """
@@ -26,7 +26,7 @@ def write_record(home: Path, kit_entry: dict | None, *, targets: int = 0, helper
     if kit_entry is not None:
         record[installation.KIT] = {**body(), **kit_entry}
     record[installation.TARGETS] = [
-        {**body(), "runtime": "grok-build", "profile": str(home / f".grok-build-{index}"), "component": "orchestration"}
+        {**body(), "runtime": "grok", "profile": str(home / f".grok-{index}"), "component": "orchestration"}
         for index in range(targets)
     ]
     record[installation.HELPERS] = [

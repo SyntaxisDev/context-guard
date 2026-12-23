@@ -27,7 +27,6 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from adapters.registry import discover  # noqa: E402
-from core.features import package_name  # noqa: E402
 
 CHECKSUMS = "SHA256SUMS"
 BUILD_INFO = "build-info.json"
@@ -43,9 +42,7 @@ def runtimes(root: Path) -> list[str]:
     Returns:
         Registered runtime ids whose adapter package has a `plugin.py`, sorted.
     """
-    return sorted(
-        runtime for runtime in discover() if (root / "adapters" / package_name(runtime) / "plugin.py").is_file()
-    )
+    return sorted(runtime for runtime in discover() if (root / "adapters" / runtime / "plugin.py").is_file())
 
 
 def expected_assets(names: list[str], version: str) -> set[str]:

@@ -2,7 +2,7 @@
 # Drives one interactive cursor-agent session: beforeSubmitPrompt and stop fire only from the
 # terminal UI, never with `cursor-agent -p`. The session output goes to stdout.
 #
-# Usage: grok_build_interactive.exp <prompt> [<prompt> ...] -- <cursor-agent command> [<arg> ...]
+# Usage: grok_interactive.exp <prompt> [<prompt> ...] -- <cursor-agent command> [<arg> ...]
 # Exit codes: 0 every prompt answered, 2 usage, 3 timeout, 4 cursor-agent exited early.
 #
 # The UI enables the kitty keyboard protocol, so "\r" only inserts a newline and "\033[13u" submits.
@@ -10,7 +10,7 @@
 # The placeholder's first letter is drawn in reverse video (the cursor), so the startup match skips it.
 set separator [lsearch -exact $argv --]
 if {$separator < 1 || $separator == [llength $argv] - 1} {
-    puts stderr "usage: grok_build_interactive.exp <prompt>... -- <command> \[<arg>...\]"
+    puts stderr "usage: grok_interactive.exp <prompt>... -- <command> \[<arg>...\]"
     exit 2
 }
 set prompts [lrange $argv 0 [expr {$separator - 1}]]

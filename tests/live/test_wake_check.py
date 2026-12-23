@@ -103,14 +103,12 @@ class WakeCheckTests(unittest.TestCase):
         code, verdict = self.check("claude", self.lines_stub("claude", {"type": "result", "result": ANSWER}))
         self.assertEqual((code, verdict), (1, "fail the parent waited for the subagent in its first turn"))
 
-    def test_grok_build_needs_a_background_task_before_the_quoting_result(self) -> None:
+    def test_grok_needs_a_background_task_before_the_quoting_result(self) -> None:
         task = {"taskToolCall": {"result": {"success": {"isBackground": True, "agentId": "a1"}}}}
         done = {"type": "tool_call", "subtype": "completed", "tool_call": task}
-        code, verdict = self.check(
-            "grok-build", self.lines_stub("grok-build", done, {"type": "result", "result": ANSWER})
-        )
+        code, verdict = self.check("grok", self.lines_stub("grok", done, {"type": "result", "result": ANSWER}))
         self.assertEqual(code, 0, verdict)
-        code, verdict = self.check("grok-build", self.lines_stub("grok-build-2", {"type": "result", "result": ANSWER}))
+        code, verdict = self.check("grok", self.lines_stub("grok-2", {"type": "result", "result": ANSWER}))
         self.assertEqual((code, verdict), (1, "fail no Task subagent ran in the background"))
 
     def test_codex_passes_on_a_queued_root_turn_with_a_waker_sent_line(self) -> None:

@@ -28,13 +28,13 @@ def lifecycle(native: str, payload: dict, config: dict, home: Path) -> bool:
     generation = payload.get("generation_id")
     if not session or not generation:
         return native == "preCompact"
-    directory = config_mod.state_dir(config, home, "grok-build")
+    directory = config_mod.state_dir(config, home, "grok")
     if native == "stop":
-        path = directory / f"{state_mod.session_key('grok-build', session)}.json"
+        path = directory / f"{state_mod.session_key('grok', session)}.json"
         existing = state_mod.read_json(path).get("adapter", {}).get(RECOVERY, {})
         if existing.get("pending") != generation:
             return False
-    with state_mod.session_state(directory, "grok-build", session, commit=True) as state:
+    with state_mod.session_state(directory, "grok", session, commit=True) as state:
         adapter = state.setdefault("adapter", {})
         recovery = adapter.setdefault(RECOVERY, {})
         seen = recovery.setdefault("seen", [])

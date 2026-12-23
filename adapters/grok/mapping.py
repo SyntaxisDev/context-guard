@@ -25,7 +25,7 @@ class HookEvent(NamedTuple):
     spawn_only: bool = False
 
 
-RUNTIME = "grok-build"
+RUNTIME = "grok"
 CURSOR_DIR = ".cursor"
 HOOKS_NAME = "hooks.json"
 HOOKS_FILE = f"{CURSOR_DIR}/{HOOKS_NAME}"
@@ -34,7 +34,7 @@ SANDBOX_NAME = "sandbox.json"
 SANDBOX_KEY = "additionalReadwritePaths"
 ENABLE_HINT = (
     'To enable it, set "handoff_access": {{"enabled": true}} in {config} (or run '
-    '`cli.py config set handoff_access.enabled true`), change or remove any "runtimes": {{"grok-build": '
+    '`cli.py config set handoff_access.enabled true`), change or remove any "runtimes": {{"grok": '
     '{{"handoff_access": ...}}}} override there and unset CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED '
     "if it is false, then rerun install."
 )
@@ -46,9 +46,9 @@ SKILLS_DIR = f"{CURSOR_DIR}/skills"
 POLICY_FILE = f"{CURSOR_DIR}/rules/context-guard.mdc"
 ENGINEERING_RULE = "rules/context-guard-engineering.mdc"
 ENGINEERING_HEADER = "---\ndescription: context-guard engineering foundations\nalwaysApply: true\n---\n\n"
-HOOK_SCRIPT = "adapters/grok_build/hooks.py"
+HOOK_SCRIPT = "adapters/grok/hooks.py"
 SESSION_MARKER = "context-guard hooks: active."
-PLUGIN_HOOKS = "grok-build-hooks"
+PLUGIN_HOOKS = "grok-hooks"
 # The client drops a post-tool `additional_context` above 10,000 UTF-16 code units whole; a UTF-8
 # byte count is never smaller, so capping the byte capacity at this value keeps responses deliverable.
 POST_TOOL_CONTEXT_LIMIT = 10_000

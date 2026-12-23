@@ -5,7 +5,7 @@
 # into $PLUGIN_DIST, removes the script install of the selected runtimes with `cli.py uninstall`
 # (handoffs, state and ~/.context-guard/config.json stay; the kit goes once no runtime uses it),
 # then installs each plugin: Claude, Codex and Genie from a local marketplace named context-guard, Grok Build
-# as a copy in ~/.cursor/plugins/local/context-guard whose hooks adapters/grok_build/hooks_install.py
+# as a copy in ~/.cursor/plugins/local/context-guard whose hooks adapters/grok/hooks_install.py
 # registers in ~/.cursor/hooks.json (the plugin ships none). Plugins are reinstalled, not updated: the
 # version stays the same and the runtimes cache per version. `check` reports what is installed,
 # leftover script-install files and the events each runtime logged; `check --run` spends cheap
@@ -21,7 +21,7 @@
 # the role's tier model in adapters/<runtime>/config.json (Grok Build: the tier's call slug, with the rendered
 # role files copied to the work dir's .cursor/agents because cursor-agent ignores ~/.cursor/agents).
 #
-# Usage: scripts/plugin_live.sh install|check|checklist|uninstall [--only claude|codex|genie|grok-build] [--run] [--dry-run] [-v]
+# Usage: scripts/plugin_live.sh install|check|checklist|uninstall [--only claude|codex|genie|grok] [--run] [--dry-run] [-v]
 #   --dry-run       print every command without changing anything or calling a model
 #   --run           check: one live smoke per runtime, wake cases where supported and a roster case
 #   -v, --verbose   also print each command and its output (VERBOSE=1); they always go to the run log
@@ -29,10 +29,10 @@
 #   KEEP=1          keep the temporary work dir of `check --run` (kept anyway on failure)
 #   SMOKE_PYTHON=<path>  interpreter for cli.py (default: uv run --python 3.14 python)
 #   CLAUDE_USE_API_KEY=1  keep ANTHROPIC_API_KEY for Claude (default: unset, use the login)
-#   CLAUDE_MODEL, CODEX_MODEL, CODEX_EFFORT, GROK_BUILD_MODEL override the cheap defaults
+#   CLAUDE_MODEL, CODEX_MODEL, CODEX_EFFORT, GROK_MODEL override the cheap defaults
 #   WAKE_TIMEOUT=<s>     seconds each wake case may take (default: 180)
 #   ROSTER_TIMEOUT=<s>   seconds each roster case may take (default: 240)
-#   GROK_BUILD_ROSTER_PARENT  Grok Build parent model of the roster case (default: claude-sonnet-5-5-low)
+#   GROK_ROSTER_PARENT  Grok Build parent model of the roster case (default: claude-sonnet-5-5-low)
 # shellcheck disable=SC2329  # cleanup runs through trap
 set -euo pipefail
 
@@ -42,7 +42,7 @@ source "$ROOT/scripts/lib/ui.sh"
 CLAUDE_MODEL=${CLAUDE_MODEL:-haiku}
 CODEX_MODEL=${CODEX_MODEL:-gpt-6-luna}
 CODEX_EFFORT=${CODEX_EFFORT:-low}
-GROK_BUILD_MODEL=${GROK_BUILD_MODEL:-composer-2.5}
+GROK_MODEL=${GROK_MODEL:-composer-2.5}
 NOTE_CAP=1000
 REFRESH_TOKENS=1000
 FIRST_PROMPT="Use your file-reading tool once to read README.md, then reply with only the word ok. Follow any context-guard instructions you receive."
@@ -53,7 +53,7 @@ GENIE_NAME=context-guard-genie
 GENIE_PLUGIN=$GENIE_NAME@$NAME
 WAKE_TIMEOUT=${WAKE_TIMEOUT:-180}
 ROSTER_TIMEOUT=${ROSTER_TIMEOUT:-240}
-GROK_BUILD_ROSTER_PARENT=${GROK_BUILD_ROSTER_PARENT:-claude-sonnet-5-5-low}
+GROK_ROSTER_PARENT=${GROK_ROSTER_PARENT:-claude-sonnet-5-5-low}
 
 COMMAND="" ONLY="" DRY_RUN=0 LIVE=0 VERBOSE=${VERBOSE:-0} KEEP=${KEEP:-0} FAILED=0 READY=0 CLEANED=0
 while (($#)); do
@@ -69,13 +69,13 @@ while (($#)); do
     esac
 done
 [[ -n $COMMAND ]] || { echo "usage: $0 install|check|checklist|uninstall [--only RUNTIME] [--run] [--dry-run] [-v]" >&2; exit 2; }
-case $ONLY in ""|claude|codex|genie|grok-build) ;; *) echo "--only takes claude, codex, genie or grok-build" >&2; exit 2 ;; esac
+case $ONLY in ""|claude|codex|genie|grok) ;; *) echo "--only takes claude, codex, genie or grok" >&2; exit 2 ;; esac
 
 unset VIRTUAL_ENV
 if [[ -n ${SMOKE_PYTHON:-} ]]; then PY=("$SMOKE_PYTHON"); else PY=(uv run --python 3.14 python); fi
 DIST=${PLUGIN_DIST:-$HOME/.context-guard/plugins}
 STORE=$HOME/.context-guard/handoffs
-GROK_BUILD_PLUGIN=$HOME/.cursor/plugins/local/$NAME
+GROK_PLUGIN=$HOME/.cursor/plugins/local/$NAME
 CODEX_AGENTS=${CODEX_HOME:-$HOME/.codex}/agents
 GENIE_AGENTS=${GENIE_HOME:-$HOME/.genie}/agents
 LAUNCHER=$DIST/codex/plugins/$NAME/hooks/context-guard-hook
@@ -117,16 +117,16 @@ genie_installed() { [[ $(genie_plugin_line) =~ ^${GENIE_PLUGIN}[[:space:]]+insta
 
 script_installed() {
     ui_query "${PY[@]}" "$ROOT/cli.py" status --runtime all --home "$HOME" \
-        | sed -nE 's/^\[(claude|codex|genie|grok-build)\] \/.* installed .*/\1/p' | sort -u || true
+        | sed -nE 's/^\[(claude|codex|genie|grok)\] \/.* installed .*/\1/p' | sort -u || true
 }
 
-grok_build_hooks_recorded() {
+grok_hooks_recorded() {
     "${PY[@]}" -c 'import json, sys
 try:
     record = json.load(open(sys.argv[1]))
 except (OSError, ValueError):
     sys.exit(1)
-sys.exit(not any(helper.get("name") == "grok-build-hooks" for helper in record.get("helpers", [])))' \
+sys.exit(not any(helper.get("name") == "grok-hooks" for helper in record.get("helpers", [])))' \
         "$HOME/.context-guard/installation.json" 2>/dev/null
 }
 
@@ -200,19 +200,19 @@ install_genie() {
     ui_done ok "plugin installed ($(dist_version genie))${UI_SEP}role agents installed in $GENIE_AGENTS"
 }
 
-install_grok_build() {
+install_grok() {
     ui_start "Grok Build" "copying the plugin, registering its hooks and role agents"
-    ui_run rm -rf "$GROK_BUILD_PLUGIN" || return 1
-    ui_run mkdir -p "${GROK_BUILD_PLUGIN%/*}" || return 1
-    ui_run cp -R "$DIST/grok-build/plugins/$NAME" "$GROK_BUILD_PLUGIN" || return 1
-    ui_run sh "$GROK_BUILD_PLUGIN/hooks/context-guard-hook" adapters/grok_build/hooks_install.py install || return 1
-    ui_done ok "plugin copied ($(dist_version grok-build)) to $GROK_BUILD_PLUGIN${UI_SEP}hooks registered in ~/.cursor/hooks.json, role agents in ~/.cursor/agents"
+    ui_run rm -rf "$GROK_PLUGIN" || return 1
+    ui_run mkdir -p "${GROK_PLUGIN%/*}" || return 1
+    ui_run cp -R "$DIST/grok/plugins/$NAME" "$GROK_PLUGIN" || return 1
+    ui_run sh "$GROK_PLUGIN/hooks/context-guard-hook" adapters/grok/hooks_install.py install || return 1
+    ui_done ok "plugin copied ($(dist_version grok)) to $GROK_PLUGIN${UI_SEP}hooks registered in ~/.cursor/hooks.json, role agents in ~/.cursor/agents"
 }
 
 next_steps() {
     local step=0
     ui_section "Next steps"
-    if wanted grok-build; then step=$((step + 1)); ui_say "$step. Grok Build: reload the window (Developer: Reload Window), then check Output > Hooks (Third-Party Imports can stay off)"; fi
+    if wanted grok; then step=$((step + 1)); ui_say "$step. Grok Build: reload the window (Developer: Reload Window), then check Output > Hooks (Third-Party Imports can stay off)"; fi
     if wanted codex; then step=$((step + 1)); ui_say "$step. Codex: open codex, run /hooks and trust the context-guard hooks (again after hook changes)"; fi
     if wanted genie; then step=$((step + 1)); ui_say "$step. Genie: open a new thread, run /hooks and trust the context-guard hooks"; fi
     if wanted claude; then step=$((step + 1)); ui_say "$step. Claude Code: start a new session"; fi
@@ -227,7 +227,7 @@ cmd_install() {
     if wanted claude; then install_claude || FAILED=1; fi
     if wanted codex; then install_codex || FAILED=1; fi
     if wanted genie; then install_genie || FAILED=1; fi
-    if wanted grok-build; then install_grok_build || FAILED=1; fi
+    if wanted grok; then install_grok || FAILED=1; fi
     next_steps
     ui_footer
 }
@@ -297,10 +297,10 @@ status_row() {
                 if [[ -f $GENIE_AGENTS/$role.toml ]]; then agents=$((agents + 1)); fi
             done
             extras="agents $agents/$roles" ;;
-        grok-build)
-            line=$GROK_BUILD_PLUGIN/.cursor-plugin/plugin.json
+        grok)
+            line=$GROK_PLUGIN/.cursor-plugin/plugin.json
             if [[ -f $line ]]; then plugin="$UI_OK $(manifest_version "$line"), ~/.cursor/plugins/local"; fi
-            if grok_build_hooks_recorded; then extras="hooks registered"
+            if grok_hooks_recorded; then extras="hooks registered"
             else extras="$UI_WARN hooks not registered"; fi ;;
     esac
     if [[ $leftovers == *" $runtime "* ]]; then extras+="${extras:+$UI_SEP}$UI_WARN script install left"; fi
@@ -314,10 +314,10 @@ show_status() {
     if wanted claude; then rows+=("$(status_row Claude claude "$leftovers")"); fi
     if wanted codex; then rows+=("$(status_row Codex codex "$leftovers")"); fi
     if wanted genie; then rows+=("$(status_row Genie genie "$leftovers")"); fi
-    if wanted grok-build; then rows+=("$(status_row "Grok Build" grok-build "$leftovers")"); fi
+    if wanted grok; then rows+=("$(status_row "Grok Build" grok "$leftovers")"); fi
     ui_table "${rows[@]}"
     for row in "${rows[@]}"; do [[ $row != *"$UI_FAIL not installed"* ]] || missing=1; done
-    for runtime in claude codex genie grok-build; do
+    for runtime in claude codex genie grok; do
         if wanted "$runtime" && [[ $leftovers == *" $runtime "* ]]; then left+="${left:+, }$runtime"; fi
     done
     if ((missing)); then ui_hint "install the plugins: $SELF install"; fi
@@ -394,7 +394,7 @@ smoke_genie() {
     smoke_report genie "$status" "$(events_of genie)" "$offset" "$log" "$hint"
 }
 
-smoke_grok_build() {
+smoke_grok() {
     READY=0
     if ! present cursor-agent; then smoke_skip "Grok Build" "cursor-agent not on PATH"; return; fi
     if ((!DRY_RUN)) && [[ $(cursor-agent status 2>&1 || true) == *[Nn]"ot logged in"* ]]; then
@@ -403,18 +403,18 @@ smoke_grok_build() {
     fi
     READY=1
     if ((!DRY_RUN)) && ! present expect; then smoke_skip "Grok Build" "expect not on PATH"; return; fi
-    local offset code=0 status log=$LOGS/grok-build.log
-    offset=$(line_count "$(events_of grok-build)")
+    local offset code=0 status log=$LOGS/grok.log
+    offset=$(line_count "$(events_of grok)")
     ui_start "Grok Build" "running the smoke (2 prompts in cursor-agent)" long
-    ui_model "$WORK" "$log" expect -f "$ROOT/scripts/grok_build_interactive.exp" "$FIRST_PROMPT" "$NEXT_PROMPT" \
-        -- cursor-agent --trust --workspace "$WORK" --model "$GROK_BUILD_MODEL" || code=$?
-    status=$(smoke_grok_build_reason "$code" "$log")
-    if [[ $status == ran ]] && ((!DRY_RUN)) && [[ $(smoke_count "$(events_of grok-build)" "$offset" prompt) == 0 ]]; then
-        smoke_report grok-build "warn:unverified${UI_SEP}cursor-agent logged no plugin hook events" "$(events_of grok-build)" "$offset" "$log" \
+    ui_model "$WORK" "$log" expect -f "$ROOT/scripts/grok_interactive.exp" "$FIRST_PROMPT" "$NEXT_PROMPT" \
+        -- cursor-agent --trust --workspace "$WORK" --model "$GROK_MODEL" || code=$?
+    status=$(smoke_grok_reason "$code" "$log")
+    if [[ $status == ran ]] && ((!DRY_RUN)) && [[ $(smoke_count "$(events_of grok)" "$offset" prompt) == 0 ]]; then
+        smoke_report grok "warn:unverified${UI_SEP}cursor-agent logged no plugin hook events" "$(events_of grok)" "$offset" "$log" \
             "plugin hooks in cursor-agent are unverified; check the desktop app instead (Output > Hooks)"
         return
     fi
-    smoke_report grok-build "$status" "$(events_of grok-build)" "$offset" "$log"
+    smoke_report grok "$status" "$(events_of grok)" "$offset" "$log"
 }
 
 # wake_run <tool> <runtime> [<hint>] -- <wake_check.py args>: run one wake case and report its verdict.
@@ -456,9 +456,9 @@ wake_codex() {
         -c "sandbox_workspace_write.writable_roots=[\"$STORE\"]" --enable multi_agent_v2
 }
 
-wake_grok_build() {
-    wake_run "Grok Build" grok-build "" -- --token "$(wake_token)" --cwd "$WORK" --timeout "$WAKE_TIMEOUT" -- \
-        cursor-agent -p --output-format stream-json --force --trust --workspace "$WORK" --model "$GROK_BUILD_MODEL"
+wake_grok() {
+    wake_run "Grok Build" grok "" -- --token "$(wake_token)" --cwd "$WORK" --timeout "$WAKE_TIMEOUT" -- \
+        cursor-agent -p --output-format stream-json --force --trust --workspace "$WORK" --model "$GROK_MODEL"
 }
 
 # roster_run <tool> <runtime> -- <roster_check.py args>: run one roster case and report its verdict.
@@ -502,9 +502,9 @@ roster_genie() {
         genie exec --json --skip-git-repo-check --sandbox workspace-write -C "$WORK"
 }
 
-roster_grok_build() {
-    roster_run "Grok Build" grok-build -- --cwd "$WORK" --timeout "$ROSTER_TIMEOUT" -- \
-        cursor-agent -p --output-format stream-json --trust --workspace "$WORK" --model "$GROK_BUILD_ROSTER_PARENT"
+roster_grok() {
+    roster_run "Grok Build" grok -- --cwd "$WORK" --timeout "$ROSTER_TIMEOUT" -- \
+        cursor-agent -p --output-format stream-json --trust --workspace "$WORK" --model "$GROK_ROSTER_PARENT"
 }
 
 # clean_handoffs: delete the handoffs this run's prompts wrote into the real store for its work dir.
@@ -547,11 +547,11 @@ live_smoke() {
     ui_show export "CONTEXT_GUARD_THRESHOLDS_NOTE_CAP=$NOTE_CAP" "CONTEXT_GUARD_HANDOFF_REFRESH_REFRESH_TOKENS=$REFRESH_TOKENS" \
         CONTEXT_GUARD_HANDOFF_REFRESH_MIN_SECONDS=0 "CONTEXT_GUARD_TELEMETRY_CLI_CHATS=$HOME/.cursor/chats"
     local tool runtime fn
-    for runtime in claude codex genie grok-build; do
+    for runtime in claude codex genie grok; do
         wanted "$runtime" || continue
         fn=${runtime//-/_}
         tool=$(tr '[:lower:]' '[:upper:]' <<<"${runtime:0:1}")${runtime:1}
-        [[ $runtime == grok-build ]] && tool="Grok Build"
+        [[ $runtime == grok ]] && tool="Grok Build"
         "smoke_$fn"
         if [[ $runtime == genie ]]; then
             smoke_skip "Genie wake" "unsupported: Genie has no public idle-thread queue command"
@@ -635,11 +635,11 @@ uninstall_genie() {
     ui_done ok "plugin, marketplace and role agents removed"
 }
 
-uninstall_grok_build() {
+uninstall_grok() {
     ui_start "Grok Build" "removing the plugin and its hooks"
-    ui_run "${PY[@]}" "$ROOT/adapters/grok_build/hooks_install.py" uninstall --home "$HOME" || return 1
-    ui_run rm -rf "$GROK_BUILD_PLUGIN" || return 1
-    ui_done ok "plugin removed from $GROK_BUILD_PLUGIN${UI_SEP}hooks removed from ~/.cursor/hooks.json, role agents from ~/.cursor/agents; reload the Grok Build window"
+    ui_run "${PY[@]}" "$ROOT/adapters/grok/hooks_install.py" uninstall --home "$HOME" || return 1
+    ui_run rm -rf "$GROK_PLUGIN" || return 1
+    ui_done ok "plugin removed from $GROK_PLUGIN${UI_SEP}hooks removed from ~/.cursor/hooks.json, role agents from ~/.cursor/agents; reload the Grok Build window"
 }
 
 cmd_uninstall() {
@@ -647,7 +647,7 @@ cmd_uninstall() {
     if wanted claude; then uninstall_claude || FAILED=1; fi
     if wanted codex; then uninstall_codex || FAILED=1; fi
     if wanted genie; then uninstall_genie || FAILED=1; fi
-    if wanted grok-build; then uninstall_grok_build || FAILED=1; fi
+    if wanted grok; then uninstall_grok || FAILED=1; fi
     ui_section "Next steps"
     ui_say "Packages stay in $DIST. Restore the script install with:"
     ui_say "uv run --python 3.14 python cli.py install --runtime all"

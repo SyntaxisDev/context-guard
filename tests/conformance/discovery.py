@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from adapters.registry import discover, validate_declaration, validate_documentation
-from core.features import Adapter, Feature, GapKind, Guarantee, package_name
+from core.features import Adapter, Feature, GapKind, Guarantee
 from tests import harness
 from tests.conformance.catalogue import DRIVER_METHODS, SCENARIOS
 from tests.conformance.test_cases import ConformanceCase
@@ -83,7 +83,7 @@ def validate_adapter(adapter: Adapter) -> None:
     """
     for gap in adapter.gaps.values():
         validate_documentation(adapter.name, gap.documentation)
-    module = importlib.import_module(f"adapters.{package_name(adapter.name)}.tests.driver")
+    module = importlib.import_module(f"adapters.{adapter.name}.tests.driver")
     for method in DRIVER_METHODS:
         if not callable(getattr(module.Driver, method, None)):
             msg = f"Missing driver operation: {adapter.name}/{method}"
@@ -152,7 +152,7 @@ def validate(adapters: Mapping[str, Adapter] | None = None) -> Mapping[str, Adap
     declarations = discover() if adapters is None else adapters
     validate_scenarios()
     for runtime, adapter in declarations.items():
-        validate_declaration(adapter, package_name(runtime))
+        validate_declaration(adapter, runtime)
         validate_adapter(adapter)
     return declarations
 

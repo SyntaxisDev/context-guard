@@ -2,7 +2,6 @@
 
 import json
 
-from core.features import package_name
 from tests import harness
 
 
@@ -42,9 +41,7 @@ class BoundaryContracts:
     def test_event_spawn(self) -> None:
         role = "reviewer"
         roles = json.loads((harness.ROOT / "content/roles/roles.json").read_text())["roles"]
-        tiers = json.loads((harness.ROOT / "adapters" / package_name(self.adapter.name) / "config.json").read_text())[
-            "tiers"
-        ]
+        tiers = json.loads((harness.ROOT / "adapters" / self.adapter.name / "config.json").read_text())["tiers"]
         native = self.driver.payload("spawn", role=role)
         request = native.get("tool_input", native.get("toolArgs", {}))
         requested_model = request.get("model") if isinstance(request, dict) else None

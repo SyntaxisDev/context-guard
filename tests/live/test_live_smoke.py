@@ -60,7 +60,7 @@ class DryRunTests(unittest.TestCase):
             "CODEX_HOME=",
             "genie exec resume --last",
             "GENIE_HOME=",
-            "grok_build_interactive.exp",
+            "grok_interactive.exp",
             "-- cursor-agent --trust --workspace",
             "config set thresholds.note_cap 1000",
             "claude -p 'Use your file-reading tool once to read",

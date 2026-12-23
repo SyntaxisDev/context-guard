@@ -11,7 +11,7 @@
   the hook schemas embedded in the Genie binary.
 - Claude Code: hook stdin is not logged, so payloads are built from real transcript values
   (session, model, tool inputs and results, subagent ids) with the documented hook fields.
-  --grok-build-lifecycle-root selects only explicit `cursor-agent` capture artifacts; no home or DB reads.
+  --grok-lifecycle-root selects only explicit `cursor-agent` capture artifacts; no home or DB reads.
   --claude-lifecycle-root selects only an explicit sandbox stream capture with original source
   hashes, ordered native events and redacted experiment framing; it never reads default homes.
 - Copilot: native `hook.start` inputs and `hook.end` outputs from an explicit sandbox home's
@@ -42,13 +42,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from adapters.grok_build.hooks import CLI_USAGE_FIELD, LENGTH_DELIMITED, cli_root_id, cli_usage, proto_fields
+from adapters.grok.hooks import CLI_USAGE_FIELD, LENGTH_DELIMITED, cli_root_id, cli_usage, proto_fields
 from adapters.registry import discover
 from scripts.claude_lifecycle import record_claude_lifecycle
-from scripts.grok_build_lifecycle import record_grok_build_lifecycle
+from scripts.grok_lifecycle import record_grok_lifecycle
 
 FIXTURES = ROOT / "tests" / "fixtures"
-RECORDER_RUNTIMES = frozenset({"grok-build", "codex", "genie", "claude", "copilot"})
+RECORDER_RUNTIMES = frozenset({"grok", "codex", "genie", "claude", "copilot"})
 HOME_TOKEN, PROJECT_TOKEN = "{HOME}", "{PROJECT}"
 SCRUBBED, PROMPT_TEXT, EMAIL = "<scrubbed>", "recorded prompt (scrubbed)", "user@example.com"
 KEEP_KEYS = frozenset(
@@ -134,7 +134,7 @@ SENSITIVE = (
 CURSOR_LOGS = "Library/Application Support/Cursor/logs/*/window*/output_*/cursor.hooks.*.log"
 CURSOR_DB = "Library/Application Support/Cursor/User/globalStorage/state.vscdb"
 CURSOR_CLI_STORES = ".cursor/chats/*/*/store.db"
-GROK_BUILD_CASES = (
+GROK_CASES = (
     "sessionStart-root",
     "beforeSubmitPrompt-root",
     "preToolUse-task",
@@ -335,7 +335,7 @@ def entry(source: str, event: str, payload: dict) -> dict:
     return {"source": source, "event": event, "payload": payload}
 
 
-def grok_build_inputs(paths: list[Path]) -> Iterator[dict]:
+def grok_inputs(paths: list[Path]) -> Iterator[dict]:
     """Yield the hook stdin payloads dumped in Grok Build hook logs.
 
     Args:
@@ -359,7 +359,7 @@ def grok_build_inputs(paths: list[Path]) -> Iterator[dict]:
                 yield payload
 
 
-def grok_build_case(payload: dict) -> str:
+def grok_case(payload: dict) -> str:
     """Name the fixture case of a Grok Build payload.
 
     Args:
@@ -378,7 +378,7 @@ def grok_build_case(payload: dict) -> str:
     return f"{event}-root"
 
 
-def record_grok_build_capture(path: Path, scrub: Scrubber) -> dict[str, dict]:
+def record_grok_capture(path: Path, scrub: Scrubber) -> dict[str, dict]:
     """Record the actual compaction recipe from an explicit hook capture only.
 
     Args:
@@ -430,7 +430,7 @@ def record_grok_build_capture(path: Path, scrub: Scrubber) -> dict[str, dict]:
     raise ValueError(msg)
 
 
-def record_grok_build(home: Path, scrub: Scrubber) -> dict[str, dict]:
+def record_grok(home: Path, scrub: Scrubber) -> dict[str, dict]:
     """Record Grok Build fixtures: the newest payload per case, one composer record and one CLI usage record.
 
     Args:
@@ -442,22 +442,22 @@ def record_grok_build(home: Path, scrub: Scrubber) -> dict[str, dict]:
     """
     paths = sorted(home.glob(CURSOR_LOGS), key=lambda p: p.stat().st_mtime)
     latest = {}
-    for payload in grok_build_inputs(paths):
-        case = grok_build_case(payload)
-        if case in GROK_BUILD_CASES:
+    for payload in grok_inputs(paths):
+        case = grok_case(payload)
+        if case in GROK_CASES:
             latest[case] = payload
     source = "Grok Build hook log stdin dump (cursor.hooks.*.log), scrubbed"
     found = {
         case: entry(source, payload["hook_event_name"], scrub.payload(payload, projects_of(payload)))
         for case, payload in latest.items()
     }
-    composer = grok_build_composer(home / CURSOR_DB)
+    composer = grok_composer(home / CURSOR_DB)
     if composer:
         found["composer-data"] = {
             "source": "Grok Build state.vscdb cursorDiskKV composerData:<id>, scrubbed",
             "record": composer,
         }
-    usage = grok_build_cli_usage(home)
+    usage = grok_cli_usage(home)
     if usage:
         found["cli-store"] = {
             "source": "`cursor-agent` store.db root blob field 5 (context usage), numbers and category labels only",
@@ -487,7 +487,7 @@ def cli_store_root(database: Path) -> bytes | None:
     return row[0] if row and isinstance(row[0], bytes) else None
 
 
-def grok_build_cli_usage(home: Path) -> dict | None:
+def grok_cli_usage(home: Path) -> dict | None:
     """Return the newest CLI chat's usage message, kept as hex with its decoded tokens and window.
 
     Args:
@@ -513,7 +513,7 @@ def grok_build_cli_usage(home: Path) -> dict | None:
     return None
 
 
-def grok_build_composer(database: Path) -> dict | None:
+def grok_composer(database: Path) -> dict | None:
     """Return the newest composer record with token usage from Grok Build's state database, opened immutable.
 
     Args:
@@ -1731,7 +1731,7 @@ def project_fixture(runtime: str, name: str, fixture: dict) -> tuple[str, dict]:
     if runtime == "claude":
         fixture["marker"] = fixture.pop("experiment")["token"] if "experiment" in fixture else fixture["marker"]
         allowed = {"wire", "request"}
-    elif runtime == "grok-build":
+    elif runtime == "grok":
         fixture["marker"] = fixture.pop("token") if "token" in fixture else fixture["marker"]
         allowed = {
             "hooks.jsonl",
@@ -1758,7 +1758,7 @@ def project_existing_lifecycle(out: Path, runtime: str, *, dry_run: bool) -> Non
         runtime: Runtime to project, or all supported lifecycle runtimes.
         dry_run: Report paths without modifying files.
     """
-    runtimes = ("claude", "grok-build", "copilot") if runtime == "all" else (runtime,)
+    runtimes = ("claude", "grok", "copilot") if runtime == "all" else (runtime,)
     for selected in runtimes:
         paths = [FIXTURES / selected / "lifecycle/idle-parent-wake.json"]
         if selected == "copilot":
@@ -1820,17 +1820,15 @@ def record_copilot_inputs(args: argparse.Namespace, scrub: Scrubber) -> dict[str
     return found
 
 
-def validate_grok_build_capture_route(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+def validate_grok_capture_route(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     """Keep the explicit lifecycle route isolated from runtime-home discovery.
 
     Args:
         args: Parsed recorder arguments.
         parser: Parser reporting invalid combinations before any capture reads.
     """
-    if args.grok_build_lifecycle_root is not None and (
-        args.runtime != "grok-build" or args.grok_build_capture is not None
-    ):
-        parser.error("--grok-build-lifecycle-root requires --runtime grok-build and excludes --grok-build-capture")
+    if args.grok_lifecycle_root is not None and (args.runtime != "grok" or args.grok_capture is not None):
+        parser.error("--grok-lifecycle-root requires --runtime grok and excludes --grok-capture")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1867,9 +1865,9 @@ def main(argv: list[str] | None = None) -> int:
         "--copilot-extra-home", type=Path, action="append", default=[], help="additional explicit native capture root"
     )
     parser.add_argument(
-        "--grok-build-lifecycle-root", type=Path, help="explicit Grok Build lifecycle capture only (read only)"
+        "--grok-lifecycle-root", type=Path, help="explicit Grok Build lifecycle capture only (read only)"
     )
-    parser.add_argument("--grok-build-capture", type=Path, help="explicit captured native hook JSONL; capture only")
+    parser.add_argument("--grok-capture", type=Path, help="explicit captured native hook JSONL; capture only")
     parser.add_argument("--codex-binary", type=Path, default=None)
     parser.add_argument("--genie-binary", type=Path, default=None)
     parser.add_argument("--out", type=Path, default=FIXTURES)
@@ -1883,7 +1881,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.project_existing_lifecycle:
         project_existing_lifecycle(args.out, args.runtime, dry_run=args.dry_run)
         return 0
-    validate_grok_build_capture_route(args, parser)
+    validate_grok_capture_route(args, parser)
     runtimes = (
         tuple(runtime for runtime in discover() if runtime != "copilot" or args.copilot_home is not None)
         if args.runtime == "all"
@@ -1898,14 +1896,14 @@ def main(argv: list[str] | None = None) -> int:
         scrub = CopilotScrubber(args.copilot_home) if runtime == "copilot" else Scrubber(args.home)
         if runtime == "copilot":
             found = record_copilot_inputs(args, scrub)
-        elif runtime == "grok-build":
+        elif runtime == "grok":
             found = (
-                record_grok_build_lifecycle(args.grok_build_lifecycle_root, scrub.fake_id)
-                if args.grok_build_lifecycle_root is not None
+                record_grok_lifecycle(args.grok_lifecycle_root, scrub.fake_id)
+                if args.grok_lifecycle_root is not None
                 else (
-                    record_grok_build_capture(args.grok_build_capture, scrub)
-                    if args.grok_build_capture
-                    else record_grok_build(args.home, scrub)
+                    record_grok_capture(args.grok_capture, scrub)
+                    if args.grok_capture
+                    else record_grok(args.home, scrub)
                 )
             )
         elif runtime == "codex":

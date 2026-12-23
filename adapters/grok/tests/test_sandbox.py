@@ -8,8 +8,8 @@ from functools import partial
 from pathlib import Path
 from unittest import mock
 
-from adapters.grok_build import hooks, hooks_install, mapping
-from adapters.grok_build.tests.driver import Driver
+from adapters.grok import hooks, hooks_install, mapping
+from adapters.grok.tests.driver import Driver
 from core import config as config_mod, install, installation
 from core.install_spec import Grant
 
@@ -29,7 +29,7 @@ class SandboxGrantCase(unittest.TestCase):
         self.profile = self.home / ".cursor"
         self.key = installation.entry_key(
             installation.TARGETS,
-            {"runtime": "grok-build", "profile": str(self.profile), "component": installation.ORCHESTRATION},
+            {"runtime": "grok", "profile": str(self.profile), "component": installation.ORCHESTRATION},
         )
 
     def spec(self) -> install.InstallSpec:
@@ -332,10 +332,10 @@ class ConformanceDriverTests(unittest.TestCase):
 
     def test_install_grants_exactly_the_handoff_directory_and_uninstall_reverses_it(self) -> None:
         self.assertEqual(self.driver.install().returncode, 0)
-        self.assertEqual(self.driver.sandbox_grants(), {self.root})
+        self.assertEqual(self.driver.access_grants(), {self.root})
         self.assertEqual(self.driver.doctor().returncode, 0)
         self.assertEqual(self.driver.uninstall().returncode, 0)
-        self.assertEqual(self.driver.sandbox_grants(), set())
+        self.assertEqual(self.driver.access_grants(), set())
         self.assertFalse((self.home / ".cursor/sandbox.json").exists())
 
     def test_disabled_install_grants_nothing_and_a_later_disabled_install_retires_the_grant(self) -> None:
@@ -343,14 +343,14 @@ class ConformanceDriverTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         result = self.driver.install()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.driver.sandbox_grants(), set())
+        self.assertEqual(self.driver.access_grants(), set())
         self.assertEqual(self.driver.doctor().returncode, 0)
         self.assertEqual(self.driver.cli("config", "set", "handoff_access.enabled", "true").returncode, 0)
         self.assertEqual(self.driver.install().returncode, 0)
-        self.assertEqual(self.driver.sandbox_grants(), {self.root})
+        self.assertEqual(self.driver.access_grants(), {self.root})
         self.assertEqual(self.driver.cli("config", "set", "handoff_access.enabled", "false").returncode, 0)
         self.assertEqual(self.driver.install().returncode, 0)
-        self.assertEqual(self.driver.sandbox_grants(), set())
+        self.assertEqual(self.driver.access_grants(), set())
 
     def test_doctor_reports_a_missing_grant(self) -> None:
         self.assertEqual(self.driver.install().returncode, 0)
@@ -366,7 +366,7 @@ class ConformanceDriverTests(unittest.TestCase):
         self.path.write_text(original)
         out = io.StringIO()
         self.assertEqual(hooks_install.main(["install", "--home", str(self.home)], {}, out), 0)
-        self.assertEqual(self.driver.sandbox_grants(), {"/opt/x", self.root})
+        self.assertEqual(self.driver.access_grants(), {"/opt/x", self.root})
         self.assertEqual(hooks_install.main(["uninstall", "--home", str(self.home)], {}, out), 0)
         self.assertEqual(json.loads(self.path.read_text()), json.loads(original))
 
@@ -385,10 +385,10 @@ class ConformanceDriverTests(unittest.TestCase):
         (self.home / ".context-guard/config.json").write_text('{"handoff_access": {"enabled": false}}')
         out = io.StringIO()
         self.assertEqual(hooks_install.main(["install", "--home", str(self.home)], {}, out), 0)
-        self.assertEqual(self.driver.sandbox_grants(), set())
+        self.assertEqual(self.driver.access_grants(), set())
         self.assertIn("handoff_access.enabled is false", out.getvalue())
         self.assertIn("config set handoff_access.enabled true", out.getvalue())
-        self.assertIn('"runtimes": {"grok-build"', out.getvalue())
+        self.assertIn('"runtimes": {"grok"', out.getvalue())
 
 
 if __name__ == "__main__":

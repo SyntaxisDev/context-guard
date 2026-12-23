@@ -8,7 +8,6 @@ from functools import partial
 from unittest import mock
 
 from core import config, deadline, state
-from core.features import package_name
 from tests import harness
 
 
@@ -20,9 +19,9 @@ class SilenceDeadlineTests(harness.RuntimeHookCase):
     def test_slow_scan_times_out_before_commit_and_retries(self) -> None:
         for runtime in ("codex", "genie"):
             with self.subTest(runtime=runtime):
-                hooks = importlib.import_module(f"adapters.{package_name(runtime)}.hooks")
-                subagents = importlib.import_module(f"adapters.{package_name(runtime)}.subagents")
-                driver_type = importlib.import_module(f"adapters.{package_name(runtime)}.tests.driver").Driver
+                hooks = importlib.import_module(f"adapters.{runtime}.hooks")
+                subagents = importlib.import_module(f"adapters.{runtime}.subagents")
+                driver_type = importlib.import_module(f"adapters.{runtime}.tests.driver").Driver
                 driver = driver_type(self.home, self.project, f"scan-{runtime}")
                 driver.tokens(1000)
                 driver.tokens(1000, leaf=True)
@@ -53,9 +52,9 @@ class SilenceDeadlineTests(harness.RuntimeHookCase):
     def test_contended_state_lock_times_out_and_keeps_notice_pending(self) -> None:
         for runtime in ("codex", "genie"):
             with self.subTest(runtime=runtime):
-                hooks = importlib.import_module(f"adapters.{package_name(runtime)}.hooks")
-                subagents = importlib.import_module(f"adapters.{package_name(runtime)}.subagents")
-                driver_type = importlib.import_module(f"adapters.{package_name(runtime)}.tests.driver").Driver
+                hooks = importlib.import_module(f"adapters.{runtime}.hooks")
+                subagents = importlib.import_module(f"adapters.{runtime}.subagents")
+                driver_type = importlib.import_module(f"adapters.{runtime}.tests.driver").Driver
                 driver = driver_type(self.home, self.project, f"lock-{runtime}")
                 driver.tokens(1000)
                 driver.tokens(1000, leaf=True)

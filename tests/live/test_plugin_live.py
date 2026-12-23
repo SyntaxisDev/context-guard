@@ -117,8 +117,8 @@ class PluginLiveTests(unittest.TestCase):
             "$ genie plugin remove context-guard-genie@context-guard",
             "$ genie plugin add context-guard-genie@context-guard",
             "hooks/context-guard-hook adapters/genie/agents.py install",
-            "$ cp -R ~/.context-guard/plugins/grok-build/plugins/context-guard ~/.cursor/plugins/local/context-guard",
-            "context-guard/hooks/context-guard-hook adapters/grok_build/hooks_install.py install",
+            "$ cp -R ~/.context-guard/plugins/grok/plugins/context-guard ~/.cursor/plugins/local/context-guard",
+            "context-guard/hooks/context-guard-hook adapters/grok/hooks_install.py install",
             "Next steps",
             "/hooks",
         )
@@ -150,7 +150,7 @@ class PluginLiveTests(unittest.TestCase):
             "claude -p --model haiku --add-dir ~/.context-guard/handoffs",
             "codex exec resume --last",
             "genie exec resume --last",
-            "grok_build_interactive.exp",
+            "grok_interactive.exp",
             "-- cursor-agent --trust --workspace $TMPDIR/",
             "'Use your file-reading tool once to read",
             "wake_check.py claude --log $TMPDIR/",
@@ -179,7 +179,7 @@ class PluginLiveTests(unittest.TestCase):
             "adapters/genie/agents.py uninstall --home ~",
             "$ genie plugin remove context-guard-genie@context-guard",
             "$ genie plugin marketplace remove context-guard",
-            "adapters/grok_build/hooks_install.py uninstall --home ~",
+            "adapters/grok/hooks_install.py uninstall --home ~",
             "$ rm -rf ~/.cursor/plugins/local/context-guard",
             "cli.py install --runtime all",
         )

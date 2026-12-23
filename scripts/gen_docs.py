@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from adapters.registry import discover, validate_adapter_documentation  # noqa: E402
-from core.features import Feature, package_name  # noqa: E402
+from core.features import Feature  # noqa: E402
 
 RUNTIMES = tuple(discover())
 BEGIN = "<!-- BEGIN generated: tiers -->"
@@ -59,6 +59,9 @@ def declared_support(text: str) -> str:
             gap = adapter.gaps.get(feature)
             cells.append(f"[{gap.kind.value}]({gap.documentation})" if gap else "supported")
         rows.append(f"| `{feature.value}` | " + " | ".join(cells) + " |")
+    scopes = [f"- `{adapter.name}`: {adapter.scope}" for adapter in adapters.values() if adapter.scope]
+    if scopes:
+        rows += ["", "Declarations that do not cover every native surface of the product:", "", *scopes]
     return SUPPORT_BLOCK.sub(lambda _: "\n".join([*rows, SUPPORT_END]), text)
 
 
@@ -71,7 +74,7 @@ def tier_table(runtime: str) -> str:
     Returns:
         The marked Markdown table with one row per tier and one column per profile key.
     """
-    tiers = json.loads((ROOT / "adapters" / package_name(runtime) / "config.json").read_text())["tiers"]
+    tiers = json.loads((ROOT / "adapters" / runtime / "config.json").read_text())["tiers"]
     keys = list(next(iter(tiers.values())))
     rows = ["| tier | " + " | ".join(keys) + " |", "| --- |" + " --- |" * len(keys)]
     for tier, profile in tiers.items():

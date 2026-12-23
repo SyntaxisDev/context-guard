@@ -22,7 +22,7 @@ CLI = harness.ROOT / "cli.py"
 CODEX_WINDOW = 258_400
 COMPONENTS = (installation.ORCHESTRATION, installation.ENGINEERING)
 ROOT_PROMPTS = {
-    "grok-build": "beforeSubmitPrompt-root",
+    "grok": "beforeSubmitPrompt-root",
     "codex": "UserPromptSubmit-root",
     "genie": "UserPromptSubmit-root",
     "claude": "UserPromptSubmit-root",
@@ -164,7 +164,7 @@ class HomeResolutionTests(unittest.TestCase):
     def prompt(self, runtime: str, session: str, env: dict) -> dict:
         ids = (
             {"conversation_id": session}
-            if runtime == "grok-build"
+            if runtime == "grok"
             else {"sessionId": session}
             if runtime == "copilot"
             else {}
@@ -201,7 +201,7 @@ class HomeResolutionTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         override = Path(temporary.name) / "override"
-        passing = {runtime: {"continue": True} if runtime == "grok-build" else {} for runtime in harness.RUNTIMES}
+        passing = {runtime: {"continue": True} if runtime == "grok" else {} for runtime in harness.RUNTIMES}
         for runtime in harness.RUNTIMES:
             with self.subTest(runtime=runtime):
                 session = str(uuid.uuid4())
@@ -226,7 +226,7 @@ class InstallTests(unittest.TestCase):
         ).stdout.strip()
         self.assertEqual(version, "True")
         expected = {
-            "grok-build": {"sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "stop", "preCompact"},
+            "grok": {"sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "stop", "preCompact"},
             "codex": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"},
             "genie": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"},
             "copilot": {
@@ -295,13 +295,13 @@ class InstallTests(unittest.TestCase):
 class GrokBuildInstalledTests(InstalledCase):
     """The installed Grok Build hooks walk note, refresh, block and resend."""
 
-    runtime = "grok-build"
+    runtime = "grok"
 
     def ids(self) -> dict:
         return {"conversation_id": self.session, "session_id": self.session}
 
     def chat(self, tokens: int) -> None:
-        harness.write_grok_build_chat(self.home, self.session, tokens, 200_000)
+        harness.write_grok_chat(self.home, self.session, tokens, 200_000)
 
     def fire(self, fixture: str, **overrides: object) -> dict:
         return super().fire(fixture, cwd=self.home / ".cursor", **overrides)
@@ -312,7 +312,7 @@ class GrokBuildInstalledTests(InstalledCase):
         self.assertEqual(self.fire("beforeSubmitPrompt-root", prompt="Ship the parser"), {"continue": True})
         self.assertTrue(self.fire("postToolUse-shell")["additional_context"].startswith("Context check"))
         self.assertEqual(self.fire("preToolUse-task"), {})
-        call = harness.read_fixture("grok-build", "preToolUse-task")["payload"]["tool_use_id"]
+        call = harness.read_fixture("grok", "preToolUse-task")["payload"]["tool_use_id"]
         self.assertEqual(self.fire("postToolUse-task", tool_use_id=call), {})
         self.assertTrue(self.fire("stop-completed", loop_count=0)["followup_message"].startswith("[context-guard]"))
         self.chat(190_000)
@@ -522,16 +522,16 @@ class UninstallTests(unittest.TestCase):
     def test_install_into_an_empty_home_leaves_nothing_after_uninstall(self) -> None:
         self.assert_restored(self.install_then_uninstall({}), {})
 
-    def test_grok_build_sandbox_grant_is_added_then_removed_from_a_home_without_the_file(self) -> None:
+    def test_grok_sandbox_grant_is_added_then_removed_from_a_home_without_the_file(self) -> None:
         files = {".cursor/hooks.json": USER_FILES[".cursor/hooks.json"]}
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         home = Path(temporary.name).resolve()
         seed(home, files)
-        self.assertEqual(cli(home, "install", "--runtime", "grok-build").returncode, 0)
+        self.assertEqual(cli(home, "install", "--runtime", "grok").returncode, 0)
         grant = json.loads((home / ".cursor/sandbox.json").read_text())
         self.assertEqual(grant, {"additionalReadwritePaths": [str(home / ".context-guard" / "handoffs")]})
-        self.assertEqual(cli(home, "uninstall", "--runtime", "grok-build").returncode, 0)
+        self.assertEqual(cli(home, "uninstall", "--runtime", "grok").returncode, 0)
         self.assertFalse((home / ".cursor/sandbox.json").exists())
 
 

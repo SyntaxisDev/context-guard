@@ -9,7 +9,6 @@ from unittest import mock
 
 from adapters.codex.tests.driver import Driver
 from adapters.registry import discover
-from core.features import package_name
 from core.kit import source_files
 from tests import harness
 from tests.conformance import test_cases
@@ -61,7 +60,7 @@ class ConformanceMutationTests(unittest.TestCase):
                 destination = root / source.relative_to(harness.ROOT)
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, destination)
-            hook = root / "adapters" / package_name(runtime) / "hooks.py"
+            hook = root / "adapters" / runtime / "hooks.py"
             original = hook.read_text()
             fragment = '"additionalContext": message'
             self.assertEqual(original.count(fragment), 1)

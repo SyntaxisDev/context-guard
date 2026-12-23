@@ -23,7 +23,7 @@ because the runtime cannot load them from a plugin: Codex and Genie role agents
 [genie.md](genie.md#plugin)), handoff write access for Codex, Genie and Claude Code
 (`adapters/<rt>/access.py`, see [codex.md](codex.md#handoff-write-access),
 [genie.md](genie.md#handoff-write-access) and [claude.md](claude.md#handoff-write-access)) and Grok Build hooks
-(`adapters/grok_build/hooks_install.py`, see [grok-build.md](grok-build.md#registering-the-hooks); the Grok Build
+(`adapters/grok/hooks_install.py`, see [grok.md](grok.md#registering-the-hooks); the Grok Build
 app runs plugin hooks only with Third-Party Imports on, so the Grok Build plugin ships none). Each
 keeps its own helper entry in the installation record and reverses cleanly; helpers never keep the
 script kit installed. Install, verification, update and removal
@@ -541,7 +541,7 @@ routes in [Per-runtime use](#per-runtime-use) and on each runtime's page apply f
 ```text
 .claude-plugin/marketplace.json     -> ./plugins/claude/context-guard
 .github/plugin/marketplace.json     -> ./plugins/copilot/context-guard
-.cursor-plugin/marketplace.json     -> ./plugins/grok-build/context-guard
+.cursor-plugin/marketplace.json     -> ./plugins/grok/context-guard
 .agents/plugins/marketplace.json    -> ./plugins/codex/context-guard, then ./plugins/genie/context-guard-genie
 plugins/<runtime>/<plugin>/         the runtime's package, as in its plugin zip
 ```
@@ -726,7 +726,7 @@ root_token, files)`: the native manifest and its path, the hooks file content an
 `cli.py package --runtime <rt>` then works without CLI changes; the engine vendors
 `adapters/<rt>/` only, and `--runtime all` and the release workflow pick the runtime up. Known targets:
 
-- Grok Build: `adapters/grok_build/plugin.py`; layout and install in [grok-build.md](grok-build.md).
+- Grok Build: `adapters/grok/plugin.py`; layout and install in [grok.md](grok.md).
 - Codex: `adapters/codex/plugin.py`; layout and install in [codex.md](codex.md).
 - Genie: `adapters/genie/plugin.py`; layout, install and unsupported wake behavior in
   [genie.md](genie.md). Its plugin id is `context-guard-genie` because it shares Codex's listing path

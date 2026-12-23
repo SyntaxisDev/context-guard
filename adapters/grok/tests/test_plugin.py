@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 import cli
-from adapters.grok_build import hooks, hooks_install, mapping, plugin
+from adapters.grok import hooks, hooks_install, mapping, plugin
 from core import install, installation, kit, package, render
 from core.install_spec import InstallSpec
 from tests import harness
@@ -51,7 +51,7 @@ class PluginTestCase(unittest.TestCase):
 
     def build(self, *extra: str) -> Path:
         out = io.StringIO()
-        code = cli.main(["package", "--runtime", "grok-build", "--out", str(self.out), *extra], out=out)
+        code = cli.main(["package", "--runtime", "grok", "--out", str(self.out), *extra], out=out)
         self.assertEqual(code, cli.EXIT_OK, out.getvalue())
         [manifest] = self.out.rglob(plugin.MANIFEST_FILE)
         return manifest.parent.parent
@@ -83,7 +83,7 @@ class LayoutTests(PluginTestCase):
         root = self.build()
         self.assertNotIn("hooks", json.loads((root / plugin.MANIFEST_FILE).read_text()))
         self.assertEqual(list(root.rglob("hooks.json")), [])
-        for relative in (package.LAUNCHER, mapping.HOOK_SCRIPT, "adapters/grok_build/hooks_install.py"):
+        for relative in (package.LAUNCHER, mapping.HOOK_SCRIPT, "adapters/grok/hooks_install.py"):
             with self.subTest(path=relative):
                 self.assertTrue((root / relative).is_file())
 
@@ -116,7 +116,7 @@ class LayoutTests(PluginTestCase):
 
 
 class HooksInstallTests(PluginTestCase):
-    """adapters/grok_build/hooks_install.py merges our entries into hooks.json and reverses exactly."""
+    """adapters/grok/hooks_install.py merges our entries into hooks.json and reverses exactly."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -168,7 +168,7 @@ class HooksInstallTests(PluginTestCase):
         self.run_install("install")
         after_install = snapshot(self.home)
         code, text = self.run_install("install")
-        self.assertEqual((code, text.splitlines()[0]), (hooks_install.EXIT_OK, "[grok-build-hooks] up to date"))
+        self.assertEqual((code, text.splitlines()[0]), (hooks_install.EXIT_OK, "[grok-hooks] up to date"))
         self.assertEqual(snapshot(self.home), after_install)
         (hooks_install.hooks_dir(self.home) / "core" / "__pycache__").mkdir()
         self.assertEqual(self.run_install("uninstall")[0], hooks_install.EXIT_OK)
@@ -321,12 +321,12 @@ class PackagedHookTests(PluginTestCase):
         handoffs.mkdir(parents=True, exist_ok=True)
         (handoffs / "task-0123456789abcdef.md").write_text(f"# Packaged task\nStatus: open\nWorkspace: {project}\n")
         [entry] = json.loads((self.home / mapping.HOOKS_FILE).read_text())["hooks"]["sessionStart"]
-        payload = json.dumps(harness.payload("grok-build", "sessionStart-root", self.home, project))
+        payload = json.dumps(harness.payload("grok", "sessionStart-root", self.home, project))
         result = self.run_shell(entry["command"], payload, project)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         [line] = result.stdout.splitlines()
         self.assertIn("Packaged task", json.loads(line)["additional_context"])
-        self.assertTrue((self.home / ".context-guard" / "state" / "grok-build").is_dir())
+        self.assertTrue((self.home / ".context-guard" / "state" / "grok").is_dir())
 
 
 if __name__ == "__main__":

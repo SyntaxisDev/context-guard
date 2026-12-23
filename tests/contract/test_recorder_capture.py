@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.record_payloads import Scrubber, project_fixture, record_grok_build_capture
+from scripts.record_payloads import Scrubber, project_fixture, record_grok_capture
 
 
 class GrokBuildCaptureTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class GrokBuildCaptureTests(unittest.TestCase):
                 path = root / "capture.jsonl"
                 path.write_text("\n".join(map(json.dumps, rows)) + "\n")
                 with self.assertRaises(ValueError):
-                    record_grok_build_capture(path, Scrubber(root))
+                    record_grok_capture(path, Scrubber(root))
 
     def test_missing_loop_count_accepts_first_matching_completed_stop(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -45,7 +45,7 @@ class GrokBuildCaptureTests(unittest.TestCase):
             ]
             path = root / "capture.jsonl"
             path.write_text("\n".join(map(json.dumps, rows)) + "\n")
-            self.assertIn("stop-compaction-completed", record_grok_build_capture(path, Scrubber(root)))
+            self.assertIn("stop-compaction-completed", record_grok_capture(path, Scrubber(root)))
 
     def test_projection_keeps_native_marker_and_excludes_investigation_files(self) -> None:
         fixture = {

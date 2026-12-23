@@ -15,7 +15,7 @@ import json
 import time
 from pathlib import Path
 
-from adapters.grok_build.mapping import RUNTIME
+from adapters.grok.mapping import RUNTIME
 from core import compose, events, policy, state as state_mod, subagent_notes
 from core.config import valid_text
 from core.observation import STOP, TOOL, Observation
