@@ -397,6 +397,8 @@ gets its own target and plan, and resources a target records but no longer rende
 Targets of one command can change the same file (both Claude Code components write `settings.json`),
 so install and uninstall plan each target against the record and files the previous targets left,
 just before applying it; the plans printed first describe each target against the starting state.
+A file edited in between becomes a conflict of the fresh plan, which is reported and sets the exit
+code, and the kit stays while any target remains recorded.
 `uninstall --runtime <rt> [--component ...]` removes the targets of the given components (all by
 default) from the selected profile. A directory context-guard created is recorded by every target
 with a path in it, so the last of them to go prunes it once empty. Removing the last target removes
