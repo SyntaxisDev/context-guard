@@ -59,7 +59,8 @@ of open handoffs is delivered at session start; the skill searches the handoff d
 
 Chat transcripts, for resuming a chat without a handoff, are JSONL files at
 `$GROK_HOME/agent-host/projects/<workspace>/agent-transcripts/<session>/<session>.jsonl`; subagent
-transcripts are in the `subagents/` directory beside each.
+transcripts are in the `subagents/` directory beside each. Headless runs with a real model left only the
+subagent transcripts there; `grok export <session>` prints the parent's messages and tool calls.
 
 ### Handoff writes
 
@@ -157,10 +158,28 @@ expect the skills there but not the policy or the engineering rule.
 
 Rule, skill, agent, permission, compaction, wake and import behaviour was observed with Grok Build 2.0.25
 on macOS, offline, against a mock model that recorded each request. The plugin import and its switch were
-observed only in `grok inspect`. These points are not established:
+observed only in `grok inspect`.
 
-- Whether a real model follows the rules, uses the skills, delegates or writes handoffs as asked. The one
-  attempt with a real login was refused by the service, which does not offer Grok Build to every account.
+Four headless sessions with a real model (Grok 4.7, auto mode, one run each, prompts that did not mention
+context-guard) showed:
+
+- Engineering foundations: the parent read the relevant files before editing in all three coding tasks, and
+  a reviewer subagent began reading them too.
+- Skills: the parent loaded `delegation` before spawning and `handoff` before saving, without being told to.
+- Delegation: the parent ended its turn after a background spawn and a new turn started when the agent
+  finished. In a design, implement and review task it implemented the change itself and delegated only the
+  review.
+- Roles: `scout`, asked to edit a file and run a command, declined and changed nothing. It did not attempt
+  either, so this run did not exercise the native refusal.
+- Handoffs: two were written to the handoff directory without a prompt, one on request and one on the
+  model's own initiative before the review.
+
+These points are not established:
+
+- A completed independent review, resuming a handoff in a new session, and handoff writes in the default
+  mode with a real model. The account's usage limit ended the review and the remaining runs.
+- Whether every account can use the CLI: the service refused one login with "Grok Build isn't available for
+  this account yet".
 - The tool set with other tool names that the vendor documents for some models.
 - Sandbox profiles, which come from the vendor documentation.
 - The desktop app, which was read and not run, and Windows and Linux.
