@@ -339,13 +339,17 @@ class ConformanceDriverTests(unittest.TestCase):
         self.assertFalse((self.home / ".cursor/sandbox.json").exists())
 
     def test_disabled_install_grants_nothing_and_a_later_disabled_install_retires_the_grant(self) -> None:
-        result = self.driver.cli("install", "--set", "handoff_access.enabled=false")
+        result = self.driver.cli("config", "set", "handoff_access.enabled", "false")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = self.driver.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.driver.sandbox_grants(), set())
         self.assertEqual(self.driver.doctor().returncode, 0)
-        self.assertEqual(self.driver.cli("install", "--set", "handoff_access.enabled=true").returncode, 0)
+        self.assertEqual(self.driver.cli("config", "set", "handoff_access.enabled", "true").returncode, 0)
+        self.assertEqual(self.driver.install().returncode, 0)
         self.assertEqual(self.driver.sandbox_grants(), {self.root})
-        self.assertEqual(self.driver.cli("install", "--set", "handoff_access.enabled=false").returncode, 0)
+        self.assertEqual(self.driver.cli("config", "set", "handoff_access.enabled", "false").returncode, 0)
+        self.assertEqual(self.driver.install().returncode, 0)
         self.assertEqual(self.driver.sandbox_grants(), set())
 
     def test_doctor_reports_a_missing_grant(self) -> None:
@@ -383,7 +387,7 @@ class ConformanceDriverTests(unittest.TestCase):
         self.assertEqual(hooks_install.main(["install", "--home", str(self.home)], {}, out), 0)
         self.assertEqual(self.driver.sandbox_grants(), set())
         self.assertIn("handoff_access.enabled is false", out.getvalue())
-        self.assertIn("--set handoff_access.enabled=true", out.getvalue())
+        self.assertIn("config set handoff_access.enabled true", out.getvalue())
         self.assertIn('"runtimes": {"cursor"', out.getvalue())
 
 

@@ -109,20 +109,13 @@ class CliCase(unittest.TestCase):
 
 
 class InstallCommandTests(CliCase):
-    """Install dry runs, idempotence, conflicts, --set validation and clear setup errors."""
+    """Install dry runs, idempotence, conflicts and clear setup errors."""
 
     def test_dry_run_prints_plan_and_writes_nothing(self) -> None:
         (self.home / ".cursor-home").mkdir()
         (self.home / ".cursor-home" / "settings.json").write_text('{"theme": "dark"}')
         before = snapshot(self.home)
-        code, out, _ = self.run_cli(
-            "install",
-            "--runtime",
-            "cursor",
-            "--dry-run",
-            "--set",
-            "events.max_lines=10",
-        )
+        code, out, _ = self.run_cli("install", "--runtime", "cursor", "--dry-run")
         self.assertEqual(code, cli.EXIT_OK)
         self.assertIn("[cursor] would write", out)
         self.assertIn("[kit] would create", out)
@@ -158,42 +151,6 @@ class InstallCommandTests(CliCase):
         self.assertEqual(self.run_cli("install", "--runtime", "cursor")[0], cli.EXIT_OK)
         self.assertEqual(agent.read_text(), "scout\n")
 
-    def test_set_writes_user_config_and_rejects_wrong_types(self) -> None:
-        adapter = self.source / "adapters" / "claude" / "config.json"
-        adapter.parent.mkdir(parents=True)
-        adapter.write_text('{"transcript": {"tail_bytes": 1}}')
-        code, _, _ = self.run_cli(
-            "status",
-            "--runtime",
-            "cursor",
-            "--set",
-            "events.max_lines=10",
-            "--set",
-            "transcript.tail_bytes=2",
-        )
-        self.assertEqual(code, cli.EXIT_OK)
-        written = json.loads((self.home / ".context-guard" / "config.json").read_text())
-        self.assertEqual(written, {"events": {"max_lines": 10}, "transcript": {"tail_bytes": 2}})
-        code, _, err = self.run_cli("status", "--runtime", "cursor", "--set", "events.max_lines=many")
-        self.assertEqual(code, cli.EXIT_ERROR)
-        self.assertIn("expects int", err)
-
-    def test_set_rejects_capacities_below_their_minimum_and_writes_nothing(self) -> None:
-        for setting in ("context_budget.session_bytes=6499", "context_budget.note_bytes=999"):
-            with self.subTest(setting=setting):
-                code, _, err = self.run_cli("status", "--runtime", "cursor", "--set", setting)
-                self.assertEqual(code, cli.EXIT_ERROR)
-                self.assertIn("must be at least", err)
-                self.assertFalse((self.home / ".context-guard" / "config.json").exists())
-
-    def test_set_rejects_unknown_settings_and_writes_nothing(self) -> None:
-        for setting in ("events.max_line=10", "custom.flag=true"):
-            with self.subTest(setting=setting):
-                code, _, err = self.run_cli("status", "--runtime", "cursor", "--set", setting)
-                self.assertEqual(code, cli.EXIT_ERROR)
-                self.assertIn("unknown setting", err)
-        self.assertFalse((self.home / ".context-guard" / "config.json").exists())
-
     def test_missing_mapping_is_a_clear_error(self) -> None:
         def missing(runtime: str) -> Never:
             msg = f"No module named 'adapters.{runtime}.mapping'"
@@ -223,6 +180,157 @@ class InstallCommandTests(CliCase):
         self.assertEqual(snapshot(self.home), {})
 
 
+class ConfigCommandTests(CliCase):
+    """`config list|get|set|unset`: scopes, validation, origins and the single remaining `--set`."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for name in [name for name in os.environ if name.startswith("CONTEXT_GUARD_")]:
+            del os.environ[name]
+        self.user_file = self.home / ".context-guard" / "config.json"
+
+    def user_config(self) -> dict:
+        return json.loads(self.user_file.read_text())
+
+    def origin(self, name: str, runtime: str = "cursor") -> str:
+        code, out, _ = self.run_cli("config", "get", name, "--runtime", runtime, "--show-origin", source=cli.ROOT)
+        self.assertEqual(code, cli.EXIT_OK)
+        return out.rpartition("  # ")[2].strip()
+
+    def test_set_writes_the_shared_scope_and_the_runtime_scope(self) -> None:
+        self.assertEqual(self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)[0], cli.EXIT_OK)
+        code, _, _ = self.run_cli(
+            "config", "set", "tiers.standard.call", "my-model", "--runtime", "cursor", source=cli.ROOT
+        )
+        self.assertEqual(code, cli.EXIT_OK)
+        self.assertEqual(
+            self.user_config(),
+            {"events": {"max_lines": 10}, "runtimes": {"cursor": {"tiers": {"standard": {"call": "my-model"}}}}},
+        )
+
+    def test_invalid_settings_are_rejected_and_write_nothing(self) -> None:
+        cases = (
+            (("events.max_lines", "many"), "expects int"),
+            (("events.max_line", "10"), "unknown setting"),
+            (("custom.flag", "true"), "unknown setting"),
+            (("context_budget.note_bytes", "999"), "must be at least"),
+            (("tiers.standard", "{}"), "is a section"),
+            (("transcript.tail_bytes", "5", "--runtime", "cursor"), "unknown setting"),
+        )
+        for argv, message in cases:
+            with self.subTest(argv=argv):
+                code, _, err = self.run_cli("config", "set", *argv, source=cli.ROOT)
+                self.assertEqual(code, cli.EXIT_ERROR)
+                self.assertIn(message, err)
+                self.assertFalse(self.user_file.exists())
+        self.assertEqual(self.run_cli("config", "set", "transcript.tail_bytes", "5", source=cli.ROOT)[0], cli.EXIT_OK)
+
+    def test_origins_follow_the_precedence_layers(self) -> None:
+        self.assertEqual(self.origin("events.max_lines"), "default")
+        self.assertEqual(self.origin("tiers.standard.call"), "adapter")
+        self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)
+        self.assertEqual(self.origin("events.max_lines"), "user")
+        self.assertEqual(self.origin("events.max_lines", "claude"), "user")
+        self.run_cli("config", "set", "events.max_lines", "20", "--runtime", "cursor", source=cli.ROOT)
+        self.assertEqual(self.origin("events.max_lines"), "user runtimes.cursor")
+        self.assertEqual(self.origin("events.max_lines", "claude"), "user")
+        with mock.patch.dict(os.environ, {"CONTEXT_GUARD_EVENTS_MAX_LINES": "30"}):
+            code, out, _ = self.run_cli(
+                "config", "get", "events.max_lines", "--runtime", "cursor", "--show-origin", source=cli.ROOT
+            )
+            self.assertEqual((code, out), (cli.EXIT_OK, "30  # env CONTEXT_GUARD_EVENTS_MAX_LINES\n"))
+            _, listed, _ = self.run_cli("config", "list", "--runtime", "cursor", source=cli.ROOT)
+            self.assertIn("events.max_lines=30  # env CONTEXT_GUARD_EVENTS_MAX_LINES\n", listed)
+
+    def test_get_prints_the_bare_value_and_list_prints_every_setting(self) -> None:
+        self.run_cli("config", "set", "tiers.standard.call", "my-model", "--runtime", "cursor", source=cli.ROOT)
+        _, out, _ = self.run_cli("config", "get", "tiers.standard.call", "--runtime", "cursor", source=cli.ROOT)
+        self.assertEqual(out, "my-model\n")
+        _, listed, _ = self.run_cli("config", "list", "--runtime", "cursor", source=cli.ROOT)
+        self.assertIn('tiers.standard.call="my-model"  # user runtimes.cursor\n', listed)
+        self.assertIn("events.enabled=true  # default\n", listed)
+        for name in ("events", "events.nothing"):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    self.run_cli("config", "get", name, "--runtime", "cursor", source=cli.ROOT)[0], cli.EXIT_ERROR
+                )
+
+    def test_unset_restores_the_lower_layer_and_prunes_emptied_objects(self) -> None:
+        self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)
+        self.run_cli("config", "set", "events.enabled", "false", source=cli.ROOT)
+        self.run_cli("config", "set", "events.max_lines", "20", "--runtime", "cursor", source=cli.ROOT)
+        code, out, _ = self.run_cli("config", "unset", "events.max_lines", "--runtime", "cursor", source=cli.ROOT)
+        self.assertEqual(code, cli.EXIT_OK)
+        self.assertIn("unset", out)
+        self.assertEqual(self.user_config(), {"events": {"max_lines": 10, "enabled": False}})
+        self.assertEqual(self.origin("events.max_lines"), "user")
+        self.run_cli("config", "unset", "events.max_lines", source=cli.ROOT)
+        self.assertEqual(self.user_config(), {"events": {"enabled": False}})
+        self.assertEqual(self.origin("events.max_lines"), "default")
+
+    def test_unset_of_an_absent_setting_succeeds_and_changes_nothing(self) -> None:
+        self.run_cli("config", "set", "events.enabled", "false", source=cli.ROOT)
+        before = self.user_file.read_bytes()
+        code, out, _ = self.run_cli("config", "unset", "events.max_lines", source=cli.ROOT)
+        self.assertEqual(code, cli.EXIT_OK)
+        self.assertIn("is not set", out)
+        self.assertEqual(self.user_file.read_bytes(), before)
+
+    def test_unset_removes_a_stray_top_level_key_and_set_still_needs_a_section(self) -> None:
+        self.user_file.parent.mkdir(parents=True)
+        self.user_file.write_text('{"stray": 1, "events": {"enabled": false}}')
+        self.assertEqual(self.run_cli("config", "unset", "stray", source=cli.ROOT)[0], cli.EXIT_OK)
+        self.assertEqual(self.user_config(), {"events": {"enabled": False}})
+        self.assertEqual(self.run_cli("config", "unset", "stray", source=cli.ROOT)[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("config", "set", "stray", "1", source=cli.ROOT)[0], cli.EXIT_ERROR)
+
+    def test_a_corrupt_user_file_is_refused_and_left_untouched(self) -> None:
+        self.user_file.parent.mkdir(parents=True)
+        for contents in (b"{not json", b"[]"):
+            self.user_file.write_bytes(contents)
+            for argv in (("set", "events.max_lines", "10"), ("unset", "events.max_lines")):
+                with self.subTest(contents=contents, argv=argv):
+                    code, _, err = self.run_cli("config", *argv, source=cli.ROOT)
+                    self.assertEqual(code, cli.EXIT_ERROR)
+                    self.assertIn("cannot update", err)
+                    self.assertEqual(self.user_file.read_bytes(), contents)
+
+    def test_set_flag_is_only_accepted_by_package(self) -> None:
+        for command in ("install", "status", "uninstall"):
+            with self.subTest(command=command):
+                code, _, err = self.run_cli(command, "--runtime", "cursor", "--set", "events.max_lines=10")
+                self.assertEqual(code, cli.EXIT_ERROR)
+                self.assertIn("config set", err)
+        out = self.home / "dist"
+        base = ("package", "--runtime", "claude", "--out", str(out), "--dry-run")
+        code, _, err = self.run_cli(*base, "--set", "events.max_lines=many", source=cli.ROOT)
+        self.assertEqual(code, cli.EXIT_ERROR)
+        self.assertIn("expects int", err)
+        self.assertEqual(self.run_cli(*base, "--set", "events.max_lines=10", source=cli.ROOT)[0], cli.EXIT_OK)
+        self.assertFalse(self.user_file.exists())
+
+    def test_malformed_invocations_are_rejected(self) -> None:
+        cases = (
+            ("config",),
+            ("config", "frobnicate"),
+            ("config", "list", "extra", "--runtime", "cursor"),
+            ("config", "get", "--runtime", "cursor"),
+            ("config", "set", "events.max_lines", "--runtime", "cursor"),
+            ("config", "list"),
+            ("config", "get", "events.max_lines"),
+            ("config", "list", "--runtime", "all"),
+            ("config", "set", "events.max_lines", "10", "--runtime", "all"),
+            ("config", "list", "--runtime", "cursor", "--show-origin"),
+        )
+        for argv in cases:
+            with self.subTest(argv=argv):
+                self.assertEqual(self.run_cli(*argv, source=cli.ROOT)[0], cli.EXIT_ERROR)
+        self.assertFalse(self.user_file.exists())
+
+
 class LifecycleTests(CliCase):
     """Uninstall, doctor, status, package and runtime selection on an installed home."""
 
@@ -230,7 +338,8 @@ class LifecycleTests(CliCase):
         (self.home / ".cursor-home").mkdir()
         (self.home / ".cursor-home" / "settings.json").write_text(json.dumps({"theme": "dark"}, indent=2) + "\n")
         before = snapshot(self.home)
-        self.run_cli("install", "--runtime", "all", "--set", "events.max_lines=10")
+        self.run_cli("config", "set", "events.max_lines", "10")
+        self.run_cli("install", "--runtime", "all")
         handoffs = self.home / ".context-guard" / "handoffs"
         handoffs.mkdir()
         (handoffs / "task.md").write_text("notes")
@@ -394,7 +503,8 @@ class RecordLifecycleTests(CliCase):
 
     def install_both_profiles(self) -> None:
         """Install cursor into the default and the alternative profile."""
-        self.assertEqual(self.run_cli("install", "--runtime", "cursor", "--set", "events.max_lines=10")[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("config", "set", "events.max_lines", "10")[0], cli.EXIT_OK)
+        self.assertEqual(self.run_cli("install", "--runtime", "cursor")[0], cli.EXIT_OK)
         with self.in_alt_profile():
             self.assertEqual(self.run_cli("install", "--runtime", "cursor")[0], cli.EXIT_OK)
 

@@ -229,7 +229,7 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.path.read_text(), original)
         self.assertIn("handoff_access.enabled is false", text)
-        self.assertIn("--set handoff_access.enabled=true", text)
+        self.assertIn("config set handoff_access.enabled true", text)
         self.assertIn('"runtimes": {"cursor"', text)
         self.assertIn("CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED", text)
         self.assertIn(str(self.home / ".context-guard/config.json"), text)
