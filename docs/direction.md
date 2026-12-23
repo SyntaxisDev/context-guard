@@ -83,7 +83,8 @@ policies and standing authorizations belong to the user. context-guard grants no
 
 ## Static guidance and dynamic runtime
 
-Accepted direction, not yet implemented:
+Accepted direction, implemented for the engineering foundations on every script installation and for the
+orchestration policy only on Claude Code and Grok Build:
 
 - Static engineering and orchestration guidance reaches agents through each runtime's native
   instruction mechanism: an owned drop-in file where the runtime supports one, otherwise a small,
@@ -98,8 +99,9 @@ Accepted direction, not yet implemented:
   remains reversible.
 
 Today, Claude Code and Grok Build script installs already deliver their policy
-as a static rules file; every other installation injects it from a session-start hook, and no installation delivers
-engineering guidance. Plugin-only installations on Claude Code, Codex and Genie cannot ship
+as a static rules file; every other installation injects it from a session-start hook. Script installs on
+every runtime deliver the engineering foundations as native instructions that reference the managed files,
+without hooks or delegation. Plugin-only installations on Claude Code, Codex and Genie cannot ship
 instruction files, so their static delivery path is open.
 
 Native delivery, model retrieval of a referenced file and behavioural application are separate
@@ -163,7 +165,8 @@ milestones and their work are tracked as GitHub milestones and issues.
 1. **Authoritative engineering foundations.** The engineering principles and project foundations
    live in `content/`, and context-guard's contributor guidance reads them directly.
 2. **Independently adoptable engineering foundations.** Users install them through managed
-   native integration, without hooks or delegation.
+   native integration, without hooks or delegation. Delivered for script installs on every runtime;
+   what is verified for each runtime is on its page.
 3. **Engineering capabilities.** Cohesive procedures derived from established engineering practice
    and observed engineering outcomes, starting with investigation and testing review.
 4. **Static orchestration guidance.** Orchestration policy moves to native static delivery; hooks
@@ -171,9 +174,12 @@ milestones and their work are tracked as GitHub milestones and issues.
 5. **Task-driven orchestration.** Delegation is driven by the task and the shared engineering
    knowledge rather than fixed agent identities.
 6. **A sustainable engineering stack.** Technical debt and deferred-work management, agent
-   guidance review and the continuity lifecycle.
+   guidance review and the continuity lifecycle, including native transcript exports as a source for
+   resuming work.
 7. **Public product readiness.** Reliable installation, documentation, examples and demonstrated
-   outcomes.
+   outcomes. Includes a focused modernization and acceptance review of each adapter: use of current
+   native interfaces, justified complexity, capability coverage and documentation, with capabilities the
+   runtime fulfils natively distinguished from missing functionality.
 
 Behavioural evaluation and resource accounting wait for a concrete question that justifies their
 cost.
