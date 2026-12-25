@@ -10,6 +10,7 @@ from adapters.genie import hooks, mapping
 from core import config as config_mod, install, installation, render
 from core.install_spec import InstallSpec
 
+ENGINEERING_SKILLS = ["design", "investigation", "review", "verification"]
 USER_CONFIG = """model = "gpt-6.1-sol"
 approval_policy = "on-request"
 
@@ -406,7 +407,7 @@ class UnrecordedAgentTests(SpecCase):
 
 
 class EngineeringTests(SpecCase):
-    """The engineering entry: one marked block in the Genie home's AGENTS.md and nothing else."""
+    """The engineering entry: one marked block in the Genie home's AGENTS.md and the engineering skills."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -424,7 +425,7 @@ class EngineeringTests(SpecCase):
         self.install(self.spec)
         text = self.agents_md.read_text()
         self.assertIn(f"`{self.kit / 'content' / 'engineering' / 'good-code.md'}`", text)
-        self.assertEqual(sorted(path.name for path in self.genie.iterdir()), ["AGENTS.md"])
+        self.assertEqual(sorted(path.name for path in self.genie.iterdir()), ["AGENTS.md", "skills"])
         self.install(self.spec)
         self.assertEqual(self.agents_md.read_text(), text)
         self.assertFalse(self.uninstall(self.spec).conflicts)
@@ -456,7 +457,7 @@ class EngineeringTests(SpecCase):
         plan = self.plan(self.spec)
         install.apply(plan, self.home)
         self.assertEqual([conflict.path for conflict in plan.conflicts], [self.agents_md])
-        self.assertIsNone(plan.entry)
+        self.assertEqual(sorted(path.parent.name for path in self.genie.glob("skills/*/SKILL.md")), ENGINEERING_SKILLS)
         self.assertEqual((shared.read_text(), self.agents_md.readlink()), ("# Shared notes\n", shared))
         self.agents_md.unlink()
         self.install(self.spec)

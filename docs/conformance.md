@@ -100,6 +100,12 @@ Copilot's handoff-access action explicitly configures a workspace grant through 
 helper; other adapters may configure access during ordinary installation. The shared scenario
 independently reads native configuration and requires the exact handoff-directory grant in either case.
 
+The engineering scenarios (`engineering_installed`, `engineering_independent`) require that an
+engineering install puts exactly the shipped engineering skills, byte-identical to their source, in
+the native skills directory with no hooks or roles, and that removing either component leaves the
+other's skills in place. They establish installation and native placement, not that a runtime
+discovers the skills or that agents use them.
+
 ## Shared scenario organization and discovery
 
 `catalogue.SCENARIOS` is the single ordered inventory. `test_cases.ConformanceCase`

@@ -81,6 +81,25 @@ class InstallationContracts:
         kit = self.home / ".context-guard/kit/content/engineering"
         return {kit / path.name for path in (harness.ROOT / "content/engineering").glob("*.md")}
 
+    def shipped_skills(self, source: str) -> dict[str, bytes]:
+        """Read the shipped skills of one source directory.
+
+        Args:
+            source: Directory under the repository root holding `<name>/SKILL.md` skills.
+
+        Returns:
+            Skill directory names mapped to the shipped bytes.
+        """
+        return {path.parent.name: path.read_bytes() for path in (harness.ROOT / source).glob("*/SKILL.md")}
+
+    def installed_skill_bytes(self) -> dict[str, bytes]:
+        """Read the skills the runtime discovers natively.
+
+        Returns:
+            Skill directory names mapped to the installed bytes.
+        """
+        return {path.parent.name: path.read_bytes() for path in self.driver.installed_skills()}
+
     def test_engineering_installed(self) -> None:
         originals = self.driver.seed_user_files()
         self.assertEqual(self.driver.install(ENGINEERING).returncode, 0)
@@ -90,9 +109,10 @@ class InstallationContracts:
         self.assertTrue(all(path.is_file() for path in expected))
         self.assertEqual(self.driver.registered_commands(), {})
         self.assertEqual(self.driver.installed_roles(), [])
-        self.assertEqual(self.driver.installed_skills(), [])
+        self.assertEqual(self.installed_skill_bytes(), self.shipped_skills("content/engineering/skills"))
         self.assertEqual(self.driver.uninstall(ENGINEERING).returncode, 0)
         self.assertEqual(self.driver.instruction_references(), set())
+        self.assertEqual(self.driver.installed_skills(), [])
         for path, content in originals.items():
             if path.suffix == ".json":
                 self.assertEqual(json.loads(path.read_bytes()), json.loads(content), path)
@@ -100,15 +120,22 @@ class InstallationContracts:
                 self.assertEqual(path.read_bytes(), content, path)
 
     def test_engineering_independent(self) -> None:
+        engineering = self.shipped_skills("content/engineering/skills")
+        orchestration = set(self.shipped_skills("content/skills"))
         self.assertEqual(self.driver.install().returncode, 0)
+        installed = self.installed_skill_bytes()
+        self.assertEqual(set(installed), orchestration | set(engineering))
+        self.assertEqual({name: installed[name] for name in engineering}, engineering)
         self.assertEqual(self.driver.instruction_references(), self.engineering_files())
         self.assertEqual(self.driver.uninstall(ENGINEERING).returncode, 0)
         self.assertEqual(bool(self.driver.registered_commands()), self.adapter.hooks is not None)
         self.assertEqual(self.driver.instruction_references(), set())
+        self.assertEqual(set(self.installed_skill_bytes()), orchestration)
         self.assertEqual(self.driver.install(ENGINEERING).returncode, 0)
         self.assertEqual(self.driver.uninstall(ORCHESTRATION).returncode, 0)
         self.assertEqual(self.driver.registered_commands(), {})
         self.assertEqual(self.driver.installed_roles(), [])
+        self.assertEqual(self.installed_skill_bytes(), engineering)
         self.assertEqual(self.driver.instruction_references(), self.engineering_files())
         self.assertTrue(all(path.is_file() for path in self.engineering_files()))
         self.assertEqual(self.driver.uninstall(ENGINEERING).returncode, 0)

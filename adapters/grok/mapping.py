@@ -126,7 +126,7 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
-    """Plan the Grok Build engineering entry: one user rule.
+    """Plan the Grok Build engineering entry: one user rule, plus the engineering skills.
 
     Args:
         kit: Installed kit root holding the engineering foundations.
@@ -135,7 +135,8 @@ def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
     Returns:
         The install spec for the shared installer.
     """
-    return InstallSpec(RUNTIME, files={profile / ENGINEERING_RULE: render.render_engineering(kit)})
+    files = {profile / ENGINEERING_RULE: render.render_engineering(kit), **render.engineering_skills(profile)}
+    return InstallSpec(RUNTIME, files=files)
 
 
 def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Path) -> InstallSpec:

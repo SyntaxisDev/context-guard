@@ -46,8 +46,13 @@ Components install and uninstall independently. `orchestration` is hooks, policy
 handoff access; on Grok Build it is policy, roles and skills. `engineering` is the engineering foundations (good code, good testing, good
 documentation, project foundations): the kit's `content/engineering/` files plus one native
 instruction entry per runtime that tells agents to read them in full (on Claude Code, also an allow
-rule to read them). It adds no hooks, roles, skills or session state. For example, `install --runtime all --component engineering` installs only
-the foundations.
+rule to read them). It also installs four on-demand skills, `investigation`, `design`, `verification`
+and `review`, in the runtime's native skills directory; the entry tells agents when they help. It adds no hooks,
+roles or session state. A skill of your own with one of these names is never overwritten: it is reported
+as a conflict until you rename or remove it, and blocks release updates meanwhile
+([how to resolve it](docs/architecture.md#owned-files-conflicts-and-recovery)). Some runtimes have their own `/review`
+([how to invoke the skills](docs/feature-registry.md#engineering-skill-discovery-and-invocation)). For example,
+`install --runtime all --component engineering` installs only the foundations and these skills.
 
 Claude Code uses `CLAUDE_CONFIG_DIR` (default `~/.claude`), Codex uses `CODEX_HOME`
 (default `~/.codex`), Genie uses `GENIE_HOME` (default `~/.genie`), Copilot uses

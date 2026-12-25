@@ -175,6 +175,16 @@ foundations outside the working directory needs no grant in non-interactive runs
 1.0.129). Retrieval is model behaviour: the default model read and applied them in the primary
 session and in a `task` subagent, and a cheaper model skipped reading them on a trivial task.
 
+The component also installs the `investigation`, `design`, `verification` and `review` skills as
+owned files in `~/.copilot/skills/<name>/SKILL.md`, the native user skills directory. A skill of your own with
+one of these names is never overwritten
+([conflicts and recovery](architecture.md#owned-files-conflicts-and-recovery)).
+
+A session lists the four skills with their descriptions, and the model loads one with the `skill` tool.
+`/review` is Copilot's own command and runs its `code-review` agent, not this skill: ask for the `review` skill
+in words. The other three load as `/<name>` in the interactive interface; `-p "/design"` is not expanded.
+[Invocation on every runtime and what was verified](feature-registry.md#engineering-skill-discovery-and-invocation).
+
 ## Plugin package
 
 ```sh

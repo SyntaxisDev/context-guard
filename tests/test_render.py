@@ -231,6 +231,23 @@ class ShippedContentTests(unittest.TestCase):
                     if packaged:
                         self.assertLessEqual(len(packaged[f"skills/{skill}/SKILL.md"].encode()), 8_000)
 
+    def test_engineering_skills_are_bounded_named_after_their_directory_and_cited_by_the_entry(self) -> None:
+        root = render.CONTENT_DIR.parent
+        profile = Path("profile")
+        laid_out = render.engineering_skills(profile)
+        names = sorted(path.parent.name for path in laid_out)
+        self.assertEqual(names, ["design", "investigation", "review", "verification"])
+        for path, text in laid_out.items():
+            with self.subTest(skill=path.parent.name):
+                self.assertEqual(path, profile / "skills" / path.parent.name / "SKILL.md")
+                self.assertLessEqual(len(text.encode()), 8_000)
+                frontmatter = dict(re.findall(r"^(\w+): *(.+)$", text.split("---")[1], re.MULTILINE))
+                self.assertEqual(frontmatter["name"], path.parent.name)
+                self.assertTrue(frontmatter["description"].strip())
+        entry = render.render_engineering(root)
+        self.assertEqual(set(re.findall(r"^- `(\w+)` ", entry, re.MULTILINE)), set(names))
+        self.assertEqual(set(render.render_skills(MAPPINGS[0])), {"delegation", "handoff", "install-context-guard"})
+
     def test_engineering_entry_references_every_foundation_the_kit_ships(self) -> None:
         root = render.CONTENT_DIR.parent
         cited = {Path(path) for path in re.findall(r"`([^`]+\.md)`", render.render_engineering(root))}

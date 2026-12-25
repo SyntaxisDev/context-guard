@@ -200,6 +200,84 @@ class PlanTests(EngineCase):
         self.uninstall(key=other)
         self.assertEqual((self.base / "agents" / "scout.md").read_text(), "scout\n")
 
+    def shared_specs(self) -> tuple[Path, dict[tuple, InstallSpec]]:
+        """Set up two profiles whose `skills/` directories are symlinks to one directory.
+
+        Returns:
+            The shared skill file, and the spec of each target by its record key.
+        """
+        shared = self.home / "shared"
+        shared.mkdir()
+        specs = {}
+        for name in ("first", "second"):
+            (self.home / name).mkdir()
+            (self.home / name / "skills").symlink_to(shared)
+            path = self.home / name / "skills" / "review" / "SKILL.md"
+            specs[self.target_key(name)] = InstallSpec(name, files={path: "v1\n"})
+        return shared / "review" / "SKILL.md", specs
+
+    def test_a_file_two_entries_reach_through_symlinked_directories_goes_with_the_last_one(self) -> None:
+        skill, specs = self.shared_specs()
+        for order in (list(specs), list(reversed(specs))):
+            with self.subTest(first_removed=order[0]):
+                for key, spec in specs.items():
+                    self.assertEqual(self.install(spec, key=key).conflicts, [])
+                self.assertEqual(self.uninstall(specs[order[0]], key=order[0]).conflicts, [])
+                self.assertEqual(skill.read_text(), "v1\n")
+                self.assertEqual(self.uninstall(specs[order[1]], key=order[1]).conflicts, [])
+                self.assertEqual(list(skill.parent.parent.iterdir()), [])
+
+    def test_a_shared_file_updated_through_one_entry_is_still_recognised_by_the_other(self) -> None:
+        skill, specs = self.shared_specs()
+        for key, spec in specs.items():
+            self.install(spec, key=key)
+        first, second = specs
+        updated = InstallSpec("first", files=dict.fromkeys(specs[first].files, "v2\n"))
+        self.assertEqual(self.install(updated, key=first).conflicts, [])
+        self.assertEqual(self.uninstall(updated, key=first).conflicts, [])
+        self.assertEqual(skill.read_text(), "v2\n")
+        self.assertEqual(self.uninstall(specs[second], key=second).conflicts, [])
+        self.assertFalse(skill.exists())
+
+    def test_a_missing_shared_file_rewritten_by_a_new_entry_is_still_recognised_by_the_other(self) -> None:
+        skill, specs = self.shared_specs()
+        first, second = specs
+        skill.parent.mkdir()
+        self.install(specs[second], key=second)
+        skill.unlink()
+        updated = InstallSpec("first", files=dict.fromkeys(specs[first].files, "v2\n"))
+        self.assertEqual(self.install(updated, key=first).conflicts, [])
+        self.assertEqual(self.uninstall(specs[second], key=second).conflicts, [])
+        self.assertEqual(skill.read_text(), "v2\n")
+
+    def test_an_edited_shared_file_no_longer_installed_conflicts_for_every_owner(self) -> None:
+        skill, specs = self.shared_specs()
+        for key, spec in specs.items():
+            self.install(spec, key=key)
+        skill.write_text("mine\n")
+        for key, spec in specs.items():
+            plan = install.plan(InstallSpec(spec.runtime), installation.load(self.home), key)
+            self.assertEqual([conflict.path for conflict in plan.conflicts], list(spec.files))
+
+    def test_a_symlink_to_another_entrys_file_does_not_keep_that_file(self) -> None:
+        real, link = self.home / "first" / "SKILL.md", self.home / "second" / "SKILL.md"
+        first, second = self.target_key("first"), self.target_key("second")
+        self.install(InstallSpec("first", files={real: "v1\n"}), key=first)
+        self.install(InstallSpec("second", files={link: "v1\n"}), key=second)
+        link.unlink()
+        link.symlink_to(real)
+        self.uninstall(InstallSpec("first"), key=first)
+        self.assertFalse(real.exists())
+        plan = self.uninstall(InstallSpec("second"), key=second)
+        self.assertEqual([conflict.path for conflict in plan.conflicts], [link])
+
+    def test_an_install_whose_every_part_conflicts_records_no_target(self) -> None:
+        agent = self.write("agents/scout.md", "hand written\n")
+        plan = self.install(InstallSpec("fake", files={agent: "scout\n"}))
+        self.assertEqual([conflict.path for conflict in plan.conflicts], [agent])
+        self.assertIsNone(plan.entry)
+        self.assertEqual(self.entry(), {})
+
     def test_rewrite_replaces_whole_files_and_keeps_links_and_modes(self) -> None:
         real = self.home / "dotfiles" / "settings.json"
         real.parent.mkdir()
@@ -241,6 +319,13 @@ class PlanTests(EngineCase):
         self.install(self.spec(files=files))
         self.assertFalse(rule.exists())
         self.assertNotIn(str(rule), self.entry()["files"])
+
+    def test_a_file_added_to_the_spec_of_an_installed_entry_is_installed_on_reinstall(self) -> None:
+        self.install()
+        skill = self.base / "skills" / "review" / "SKILL.md"
+        self.install(self.spec(files={**self.spec().files, skill: "review\n"}))
+        self.assertEqual(skill.read_text(), "review\n")
+        self.assertIn(str(skill), self.entry()["files"])
 
     def test_an_unreadable_record_is_refused_and_left_unchanged(self) -> None:
         self.install()
