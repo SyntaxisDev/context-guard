@@ -135,13 +135,14 @@ conflict and left alone, so the install never writes through the link into a sha
 rewrite the block to its current rendering; uninstall keeps an edited block as a conflict.
 
 The component also installs the `investigation`, `design`, `verification` and `review` skills as
-owned files in `~/.codex/skills/<name>/SKILL.md` (`CODEX_HOME`), the native user skills directory. A skill of your own with one of
-these names is kept and reported as a conflict.
+owned files in `~/.codex/skills/<name>/SKILL.md` (`CODEX_HOME`), the native user skills directory. A skill of your own with
+one of these names is never overwritten
+([conflicts and recovery](architecture.md#owned-files-conflicts-and-recovery)).
 
-With Codex 0.179.0 a session lists the four skills by name and path without their descriptions, so the
-activation section of the block is what tells the model when they help. `$review`, like the other three names,
-loads the installed skill. `/review` in the interactive interface is Codex's own review command, not this
-skill. The skills are available; whether a model chooses them well is unproven.
+A session lists the four skills by name and path without their descriptions, so the activation section of the
+block is what tells the model when they help. Invoke a skill as `$review`; `/review` is Codex's own review
+command, not this skill.
+[Invocation on every runtime and what was verified](feature-registry.md#engineering-skill-discovery-and-invocation).
 
 ## Tiers
 

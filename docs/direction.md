@@ -58,6 +58,10 @@ configurations remain only where a capability justifies them. They use the exist
 format, loaded on demand rather than growing the always-loaded policy, and stay within the
 8,000-byte shipped skill limit that the render tests enforce.
 
+A skill has no required section order. Its description says when to use it, and instructions with serious
+consequences, such as limits on authority or on shared and live systems, are stated plainly at the decision
+they govern, so that a reader cannot miss them.
+
 Implemented: `investigation`, `design`, `verification` and `review`, installed by the engineering
 component in each runtime's native skills directory, with a short activation section in the
 engineering instruction entry. Intended, following observed need: architecture and documentation

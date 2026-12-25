@@ -376,8 +376,9 @@ not `content/skills/`, which ships with orchestration and every plugin package. 
 `Capability guidance` section tells agents when they help. `render.engineering_skills` lays them out
 verbatim at `<profile>/skills/<name>/SKILL.md`, the native user skills directory of every runtime, and
 each adapter's `engineering_spec` adds them as owned files, so update, retirement, doctor and
-uninstall follow the same rules as other owned files. A skill of the user's own with the same name
-is kept and reported as a conflict while the rest install. Plugin packages vendor `content/` as
+uninstall follow the same rules as other owned files, including a skill of the user's own with the same
+name ([Owned files: conflicts and recovery](#owned-files-conflicts-and-recovery)). How each runtime lists and
+invokes them is in the [feature registry](feature-registry.md#engineering-skill-discovery-and-invocation). Plugin packages vendor `content/` as
 source and do not deliver the engineering component. Each runtime's adapter builds the entry in `engineering_spec(kit,
 profile)`:
 
@@ -424,7 +425,8 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
    files an install rewrites are shared JSON and text files, and the merges and marked sections it
    rewrites in them are installer-owned. A file another record entry owns is left to
    that entry. When two profiles reach one file through symlinked directories, both entries record it and
-   the last one removed deletes it, so removing one install never deletes a file another still needs. JSON merges leave
+   the last one removed deletes it, so removing one install never deletes a file another still needs. Writing it
+   through one entry updates the recorded hash in every entry that owns it. JSON merges leave
    a file that already holds exactly our entries untouched, so user hooks added after ours keep
    their place. **Notes.** A text edit may leave out a part it cannot apply safely and say so
    through `TextEdit.notice`; the plan prints it as `[<rt>] note: <path>: <message>`, which is not
@@ -465,6 +467,34 @@ reads as edited: `uninstall` then reports a conflict and names the recovery (rer
 values it wrote (Copilot CLI's agent preferences) claims the values it is about to write in the
 entry's `pending` list, so the recorded and the new values both count as owned until the final
 write: a rerun completes the update and `uninstall` removes either.
+
+### Owned files: conflicts and recovery
+
+An owned file, such as a skill, is managed while its content matches what context-guard last wrote. Every
+outcome below is per file; the rest of an `install` or `uninstall` proceeds and the command exits 1.
+
+| state of the path | `install` and update | `uninstall` | to resolve |
+| --- | --- | --- | --- |
+| managed, unedited | rewritten to the current text; restored if missing | removed | nothing |
+| managed, then edited by you | kept, conflict | kept, conflict | To discard the edit, delete the file. To keep it, move it to a skill directory with another name. Rerun the command. |
+| your own file, different content | kept, conflict, never recorded | not touched | To get the shipped file, rename yours, then rerun `install`. To keep yours under that name, see below. |
+| your own file, identical content | adopted: managed from then on | removed | Before uninstalling, keep a copy under another name if you want one. |
+| a symlink at the file itself | kept, conflict | kept if recorded, conflict | Replace or remove the link, then rerun. |
+
+To rename a skill, change both its directory and the `name` in its frontmatter so that they agree. For example, when the conflict names `~/.claude/skills/review/SKILL.md`:
+
+```sh
+mv ~/.claude/skills/review ~/.claude/skills/my-review   # then set `name: my-review` in its SKILL.md
+uv run --python 3.14 python cli.py install --runtime claude --component engineering
+uv run --python 3.14 python cli.py doctor --runtime claude
+```
+
+There is no option to overwrite a conflicting file or to leave out one skill. Keeping your own skill under
+a shipped name is safe, but `install` and `doctor` keep reporting it and exit 1, and `update --apply` to a
+release writes nothing for any target until it is resolved
+([distribution.md](distribution.md#updating-script-installs-from-a-published-release)). Only the paths context-guard installs are
+checked: a skill with the same name in a project or another skills directory is not reported.
+[#64](https://github.com/SyntaxisDev/context-guard/issues/64) tracks these limits.
 
 ### Resource retirement
 

@@ -239,7 +239,8 @@ until the kit is uninstalled, which removes the staging directory.
 A release update refuses to write anything while its plan has a conflict: it exits 1 before changing
 the kit or any runtime file, for every recorded target. The most likely conflict is a skill of your own
 named `investigation`, `design`, `verification` or `review` in a profile's `skills/` directory when
-that profile's engineering target predates the skills. Rename or remove your skill, then rerun
+that profile's engineering target predates the skills; an installed skill you edited is another. Resolve it as described in
+[Owned files: conflicts and recovery](architecture.md#owned-files-conflicts-and-recovery), then rerun
 `update --apply`. `install`, and `update --apply` from a source checkout when no release update is
 pending, instead install everything else and report the conflict, keeping your skill.
 
