@@ -1,4 +1,4 @@
-"""Claude Code rendering and install spec: agents, skills, the policy rule and hook registration."""
+"""Claude Code rendering and install spec: agents, skills, the instruction rule and hook registration."""
 
 import json
 import os
@@ -6,12 +6,13 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
 
-from core import config as config_mod, deadline, hookfile, render
+from core import config as config_mod, deadline, hookfile, instructions, render
 from core.install_spec import Grant, InstallSpec
 
 RUNTIME = "claude"
+RUNTIME_NAME = "Claude Code"
 CLAUDE_DIR = ".claude"
-POLICY_FILE = f"{CLAUDE_DIR}/rules/context-guard.md"
+INSTRUCTIONS_RULE = "rules/context-guard.md"
 ENGINEERING_RULE = "rules/context-guard-engineering.md"
 ENGINEERING_DIR = Path("content", "engineering")
 SKILLS_DIR = f"{CLAUDE_DIR}/skills"
@@ -30,6 +31,32 @@ TRANSCRIPTS = (
     "Claude Code keeps chat transcripts as JSONL files under `$CLAUDE_CONFIG_DIR/projects/` "
     "(default `~/.claude/projects/`). Use the hook payload's `transcript_path` for the active session."
 )
+
+
+def instruction_files(profile: Path) -> dict[Path, str]:
+    """Render the orchestration entry, a file Claude Code loads in every session.
+
+    Args:
+        profile: The profile, from `profile_dir`.
+
+    Returns:
+        The entry's text by path.
+    """
+    return {profile / INSTRUCTIONS_RULE: render.orchestration_entry()}
+
+
+def instructions_entry(home: Path, profile: Path) -> instructions.Entry:
+    """Describe a profile's orchestration entry for the plugin's helper and offer.
+
+    Args:
+        home: User home.
+        profile: The profile, from `profile_dir`.
+
+    Returns:
+        The entry.
+    """
+    spec = InstallSpec(runtime=RUNTIME, files=instruction_files(profile))
+    return instructions.Entry(RUNTIME, RUNTIME_NAME, profile, home / CLAUDE_DIR, spec)
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
@@ -96,7 +123,7 @@ def valid_tiers(tiers: object) -> dict[str, dict[str, str]]:
 
 
 def describe_tier(profile: Mapping[str, str]) -> str:
-    """Describe a tier for the policy's tier table.
+    """Describe a tier for the delegation skill's tier table.
 
     Args:
         profile: Tier profile with `model`, `effort` and the Agent `call` alias.
@@ -108,13 +135,13 @@ def describe_tier(profile: Mapping[str, str]) -> str:
 
 
 def override_syntax(tiers: Mapping[str, Mapping[str, str]]) -> str:
-    """Describe how a spawn overrides its tier, for the policy.
+    """Describe how a spawn overrides its tier, for the delegation skill.
 
     Args:
         tiers: Validated tier profiles.
 
     Returns:
-        The policy text naming the Agent `model` alias of every tier.
+        The text naming the Agent `model` alias of every tier.
     """
     aliases = ", ".join(f"`{profile['call']}` for {tier}" for tier, profile in tiers.items())
     return (
@@ -188,22 +215,20 @@ def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
         config: Loaded Claude Code adapter configuration.
 
     Returns:
-        The runtime mapping the renderer uses for agents, skills and the policy rule.
+        The runtime mapping the renderer uses for agents and skills.
     """
     tiers = valid_tiers(config["tiers"])
     return render.RuntimeMapping(
         runtime=RUNTIME,
-        runtime_name="Claude Code",
+        runtime_name=RUNTIME_NAME,
         handoff_dir=config["paths"]["handoff_dir"],
         tiers=tiers,
         override_syntax=override_syntax(tiers),
         transcripts=TRANSCRIPTS,
-        channel="rule_file",
         parent_resume="native",
         describe_tier=describe_tier,
         render_agent=render_agent,
         skills_dir=SKILLS_DIR,
-        policy_file=POLICY_FILE,
         enforced_limits=enforced_limits,
     )
 
@@ -277,6 +302,7 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
     """
     mapping = runtime_mapping(config)
     files = {profile / Path(item.path).relative_to(CLAUDE_DIR): item.text for item in render.rendered_files(mapping)}
+    files |= instruction_files(profile)
     script = kit / HOOK_SCRIPT
     settings = profile / "settings.json"
     hooks = hookfile.group_merge(settings, hook_groups(partial(hookfile.hook_command, python, script)), script)

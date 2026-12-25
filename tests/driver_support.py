@@ -17,6 +17,14 @@ from core.runner import mechanical, service
 from tests import harness
 
 DEADLINE_LIMIT_SECONDS = 2
+GUIDANCE_FILES = {
+    "claude": ".claude/rules/context-guard.md",
+    "codex": ".codex/AGENTS.md",
+    "copilot": ".copilot/instructions/context-guard.instructions.md",
+    "genie": ".genie/AGENTS.md",
+    "grok": ".grok/rules/context-guard.md",
+}
+"""The file under the home that each runtime loads into every session."""
 
 
 @dataclass(frozen=True)
@@ -141,8 +149,8 @@ class DriverProtocol(Protocol):
         """Parse each installed role's configured model."""
         ...
 
-    def policy_text(self) -> str:
-        """Read native model-facing startup or installed policy."""
+    def persistent_guidance(self) -> str:
+        """Read the installed file from which the runtime natively loads the persistent guidance."""
         ...
 
     def silence(self) -> Outcome:
@@ -604,13 +612,13 @@ class Operations:
                         found[path.stem] = line.partition(":")[2].strip().strip('"')
         return found
 
-    def policy_text(self) -> str:
-        """Return model-facing policy from startup or the installed native rule.
+    def persistent_guidance(self) -> str:
+        """Read the installed native instruction file that holds the persistent guidance.
 
         Returns:
-            The observed native result.
+            The file's text.
         """
-        return self.fire("start").text
+        return (self.home / GUIDANCE_FILES[self.runtime]).read_text()
 
     def exception_passes(self) -> bool:
         """Inject a handler error while preserving the real native process entry.

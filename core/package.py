@@ -4,7 +4,7 @@ A package vendors LICENSE, NOTICE, core/, content/ and adapters/<runtime>/ (no t
 launcher that finds Python >= 3.14 when a hook runs and otherwise exits 0 printing nothing, the
 build identity (`core.build_info`) as BUILD_INFO at the plugin root, and the files the adapter
 describes through `plugin_spec(config) -> PluginSpec`: the native manifest, the hook registrations
-when the plugin ships any, and rendered native files (agents, skills, policy).
+when the plugin ships any, and rendered native files (agents, skills).
 Planning, validation and writing are separate so a dry run renders and checks everything without
 touching the output.
 """
@@ -66,7 +66,7 @@ class PluginSpec:
         hooks: The hook registrations.
         root_token: How hook commands name the plugin root (e.g. an environment variable the
             runtime expands).
-        files: Further rendered files (agents, skills, policy) mapped to their text.
+        files: Further rendered files (agents, skills) mapped to their text.
     """
 
     manifest_file: str

@@ -6,7 +6,8 @@ handlers take an `env` map whose values expand `${PLUGIN_ROOT}` (the bundled bro
 the root that way), so commands reach the package through `$CONTEXT_GUARD_PLUGIN_ROOT`.
 Plugin agents are namespaced `context-guard:<role>`, and their per-agent model settings are keyed by
 that name in the user's settings.json, which a package cannot ship (`mapping.subagent_settings`).
-The explicit `adapters/copilot/agents.py` helper installs and removes those preferences reversibly.
+The explicit `adapters/copilot/agents.py` helper installs and removes those preferences reversibly,
+and `instructions.py` the persistent guidance, which a plugin cannot load by itself.
 """
 
 from collections.abc import Mapping
@@ -69,7 +70,7 @@ def native_files(config: Mapping) -> dict[str, str]:
     Returns:
         Text per path relative to the plugin root.
     """
-    runtime = mapping.runtime_mapping(config, agent_prefix="")
+    runtime = mapping.runtime_mapping(config, agent_prefix=mapping.PLUGIN_PREFIX)
     files = {
         f"{SKILLS_DIR}/{name}/SKILL.md": text
         for name, text in render.render_skills(runtime).items()

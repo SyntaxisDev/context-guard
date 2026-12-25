@@ -191,6 +191,7 @@ Gap links explain the reason and kind; universal guarantees cannot be opted out.
 
 | Capability | claude | codex | copilot | genie | grok |
 | --- | --- | --- | --- | --- | --- |
+| `persistent_guidance` | supported | supported | supported | supported | supported |
 | `session_context` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-session-or-prompt-context) |
 | `prompt_warning` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
 | `prompt_block` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |

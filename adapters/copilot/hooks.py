@@ -15,7 +15,7 @@ if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
 from adapters.copilot import events, mapping, runner, subagents, tools
-from core import config as config_mod, hook, policy, state as state_mod
+from core import config as config_mod, hook, instructions, policy, state as state_mod
 from core.observation import BLOCK, COMPACT, CONTEXT, PASS, PROMPT, SESSION, STOP, TOOL, Decision, Observation
 
 RUNTIME = mapping.RUNTIME
@@ -37,6 +37,7 @@ TEXT_FIELDS = (
     "parentAgentId",
     "toolName",
 )
+HELD_RECOVERY = "recovery_held"
 STOP_ACTIVE_KEYS = ("stop_hook_active", "stopHookActive")
 
 
@@ -162,24 +163,6 @@ def recovery(obs: Observation, path: Path | None, config: dict, home: Path) -> t
     return identity, replace(obs, event=COMPACT, compacted=True, tokens=None, tool=None)
 
 
-def session_policy(config: dict) -> str:
-    """Render the policy that sessionStart puts into the session context.
-
-    Args:
-        config: Loaded Copilot adapter configuration.
-
-    Returns:
-        The policy naming agents as plugin agents when CONTEXT_GUARD_PLUGIN_ROOT is set, else as
-        script-installed agents; an empty string when it cannot be rendered.
-    """
-    try:
-        plugin = bool(os.environ.get("CONTEXT_GUARD_PLUGIN_ROOT"))
-        policy = mapping.policy_text(config, mapping.PLUGIN_PREFIX if plugin else mapping.SCRIPT_PREFIX)
-    except ValueError, OSError:
-        return ""
-    return policy
-
-
 def respond(decision: Decision, event_name: str) -> dict[str, object]:
     """Render a decision as the Copilot hook response for a native event.
 
@@ -268,18 +251,16 @@ def handle(
     path = events.events_path(copilot_home, payload.get("sessionId"), payload.get("transcriptPath"))
     found = recovery(obs, path, config, home)
     identity, compact = found or (None, None)
-    return evaluate(obs, event_name, config, home, compact=compact, identity=identity)
+    return evaluate(obs, event_name, config, home, copilot_home, compact=compact, identity=identity)
 
 
 def recovery_contribution(
-    obs: Observation, state: dict, config: dict, home: Path, identity: str | None, text: str
+    obs: Observation, state: dict, config: dict, home: Path, identity: str | None
 ) -> policy.Contribution:
-    """Offer native compaction recovery: policy as mandatory text, handoff and pending reports as groups.
+    """Offer native compaction recovery: the handoff listing and pending reports, read afresh.
 
-    A new compaction recovers with `text`; otherwise a recovery held by an earlier refused prompt
-    recovers with the policy text it held. Either text may be empty; the listing and pending reports
-    are read afresh. Nothing is recorded or consumed until the response delivers context (or
-    `hold_refused_recovery` records the compaction).
+    A new compaction recovers, and so does one an earlier refused prompt held back. Nothing is recorded
+    or consumed until the response delivers context (or `hold_refused_recovery` records the compaction).
 
     Args:
         obs: Current root observation.
@@ -287,14 +268,12 @@ def recovery_contribution(
         config: Loaded configuration.
         home: User home for handoff paths.
         identity: Newly evaluated compaction identity, or None.
-        text: Policy text for a new compaction.
 
     Returns:
         The contribution; a mark alone on session start, whose own context supersedes a held
         recovery, and empty when nothing is held for a prompt or tool result.
     """
     adapter = state.setdefault("adapter", {})
-    held = adapter.get("recovery_context")
 
     def mark(_selected: frozenset[str], locked: dict) -> None:
         """Consume the recovery once it is delivered.
@@ -306,39 +285,37 @@ def recovery_contribution(
         locked_adapter = locked.setdefault("adapter", {})
         if identity:
             locked_adapter["compaction"] = identity
-        locked_adapter.pop("recovery_context", None)
+        locked_adapter.pop(HELD_RECOVERY, None)
 
     if obs.event == SESSION:
         return policy.Contribution(mark=mark)
-    policy_text = text if identity else held
-    if not isinstance(policy_text, str):
+    if not (identity or adapter.get(HELD_RECOVERY)):
         return policy.Contribution()
-    ctx = policy.Context(config, config_mod.handoff_dir(config, home), home, policy_text)
+    ctx = policy.Context(config, config_mod.handoff_dir(config, home), home)
     parts = policy.session_context(replace(obs, event=COMPACT, tokens=None, tool=None), ctx)
-    return policy.Contribution(
-        mandatory=(parts.message,) if parts.message else (), groups=parts.groups, recovery=True, mark=mark
-    )
+    return policy.Contribution(groups=parts.groups, recovery=True, mark=mark)
 
 
-def hold_refused_recovery(decision: Decision, state: dict, identity: str | None, text: str) -> None:
-    """Record a new compaction that delivered nothing; hold its recovery when the prompt is refused.
+def hold_refused_recovery(obs: Observation, decision: Decision, state: dict, identity: str | None) -> None:
+    """Record a compaction whose recovery was not delivered, and hold it when the prompt was refused.
 
-    Recording a compaction retires any recovery held for an earlier one, so only the latest
-    compaction's text is ever held.
+    A pass means there was nothing to recover, so nothing stays held.
 
     Args:
+        obs: Current observation; a stop never carries a recovery and changes nothing.
         decision: The composed decision.
         state: Locked session state.
         identity: Newly evaluated compaction identity, or None.
-        text: Policy text of the new compaction.
-
     """
-    if identity and decision.kind in (BLOCK, PASS):
-        adapter = state.setdefault("adapter", {})
+    if obs.event == STOP or decision.kind not in (BLOCK, PASS):
+        return
+    adapter = state.setdefault("adapter", {})
+    if identity:
         adapter["compaction"] = identity
-        adapter.pop("recovery_context", None)
-        if decision.kind == BLOCK:
-            adapter["recovery_context"] = text
+    if decision.kind == PASS:
+        adapter.pop(HELD_RECOVERY, None)
+    elif identity:
+        adapter[HELD_RECOVERY] = True
 
 
 def evaluate(
@@ -346,6 +323,7 @@ def evaluate(
     event_name: str,
     config: dict,
     home: Path,
+    profile: Path,
     *,
     compact: Observation | None = None,
     identity: str | None = None,
@@ -357,18 +335,20 @@ def evaluate(
         event_name: Native response event.
         config: Loaded configuration.
         home: User home for state.
+        profile: The resolved Copilot home.
         compact: Newly completed root compaction, when present.
         identity: Native compaction identity, when present.
 
     Returns:
         Native response for the decision.
     """
-    text = session_policy(config) if compact else ""
     directory = config_mod.state_dir(config, home, RUNTIME)
     target = compact if compact and obs.event == SESSION else replace(obs, compacted=bool(compact) or obs.compacted)
 
+    guidance = instructions.contribution(obs, home, KIT, lambda: mapping.instructions_entry(home, profile))
+
     def contribute(_observed: Observation, state: dict) -> policy.Contribution:
-        """Gather recovery and silence notices from the locked state.
+        """Gather recovery, silence notices and the guidance offer.
 
         Args:
             _observed: The observation being answered, unused.
@@ -380,9 +360,9 @@ def evaluate(
         recovered = (
             policy.Contribution()
             if obs.is_subagent or obs.event == STOP
-            else recovery_contribution(obs, state, config, home, identity, text)
+            else recovery_contribution(obs, state, config, home, identity)
         )
-        return policy.joined(recovered, subagents.contribution(obs, state, config, directory))
+        return policy.joined(recovered, subagents.contribution(obs, state, config, directory), guidance)
 
     return hook.evaluate(
         target,
@@ -391,9 +371,8 @@ def evaluate(
         lambda: runner.services(home),
         lambda decision: respond(decision, event_name),
         delivered,
-        (lambda: text) if compact else (lambda: session_policy(config)),
         contribute=contribute,
-        hold=lambda decision, state: hold_refused_recovery(decision, state, identity, text),
+        hold=lambda decision, state: hold_refused_recovery(obs, decision, state, identity),
     )
 
 

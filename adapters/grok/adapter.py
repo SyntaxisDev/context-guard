@@ -20,8 +20,7 @@ ADAPTER = Adapter(
     gaps={
         Feature.SESSION_CONTEXT: Gap(
             GapKind.RUNTIME_LIMIT,
-            "SessionStart hook output never reaches the model; the policy is a native rule instead, without ranked "
-            "handoffs",
+            "SessionStart hook output never reaches the model, so it gets no ranked handoffs",
             "docs/grok.md#no-session-or-prompt-context",
         ),
         Feature.PROMPT_WARNING: NO_USAGE,

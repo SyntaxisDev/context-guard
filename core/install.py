@@ -43,6 +43,10 @@ OWNERSHIP = (*SECTIONS, "dirs", "installed_at")
 PENDING = "pending"
 RESOLVE_HINT = "edit or remove it by hand, then rerun"
 SYMLINK = "is a symlink; kept"
+SHARED_LINK = (
+    "is a symlink; kept, because its target may also serve a runtime you did not select. Add the section below "
+    "to the target yourself, or replace the link with a file, then rerun"
+)
 
 
 def marked_section(begin: str, end: str) -> re.Pattern[str]:
@@ -159,7 +163,31 @@ def block_edit(path: Path, block: str, begin: str, end: str) -> TextEdit:
         The edit applying `apply_block` and reverting with `revert_block`.
     """
     markers = {"block": block, "begin": begin, "end": end}
-    return TextEdit(path, partial(apply_block, **markers), partial(revert_block, **markers), follow_symlink=False)
+    return TextEdit(
+        path,
+        partial(apply_block, **markers),
+        partial(revert_block, **markers),
+        follow_symlink=False,
+        block=block,
+        binder=partial(block_edit, path, begin=begin, end=end),
+    )
+
+
+def revert_edit(item: TextEdit, text: str, recorded: str | None) -> str:
+    """Remove an edit, accepting the block recorded at the last install as well as the current one.
+
+    Args:
+        item: The edit as currently rendered.
+        text: The current file text.
+        recorded: The recorded block, or None when the entry has none.
+
+    Returns:
+        The text without the edit. A block that is neither raises ValueError from `item.revert`.
+    """
+    if item.binder is not None and recorded is not None:
+        with contextlib.suppress(ValueError):
+            return item.binder(recorded).revert(text)
+    return item.revert(text)
 
 
 @dataclass(frozen=True)
@@ -196,15 +224,15 @@ class Conflict:
 
 @dataclass(frozen=True)
 class Transfer:
-    """Ownership of an added list element passed to another entry that still wants it.
+    """Ownership of an added list element, or of a file's creation, passed to another entry.
 
     Attributes:
         key: The installation record key of the entry receiving ownership.
-        path: The JSON file holding the list.
+        path: The changed file.
         keys: The object keys leading to the list.
         value: The element.
         created: How many trailing containers of `keys` the element's first adder created.
-        file_created: Whether the passing entry created the JSON file; the receiver inherits it, so
+        file_created: Whether the passing entry created the file; the receiver inherits it, so
             the last owner removes a file context-guard created once reversing empties it.
 
     The element is the receiver's own; it differs from the passing entry's element when only the
@@ -231,7 +259,8 @@ class Plan:
         entry: The entry to record, or None to drop it.
         prune: Directories to remove after applying when they are empty.
         notes: Parts of an edit left out for the user to finish; they are not conflicts.
-        transfers: Grant ownership passed to other entries when the element stays.
+        transfers: Ownership passed to other entries.
+        adopted: Key of the helper entry whose ownership this entry took over, dropped after applying.
     """
 
     key: tuple
@@ -242,6 +271,7 @@ class Plan:
     prune: list[str] = field(default_factory=list)
     notes: list[Conflict] = field(default_factory=list)
     transfers: list[Transfer] = field(default_factory=list)
+    adopted: tuple | None = None
 
 
 def digest(text: str) -> str:
@@ -878,13 +908,22 @@ class InstallPlanner(Planner):
         return placed, [transfer for transfer in retired if transfer]
 
     def edits(self) -> None:
-        """Plan every text edit; an unreadable file, or a symlink the edit must not follow, conflicts."""
+        """Plan every text edit; unreadable files, edited blocks and symlinks that must not be followed conflict.
+
+        A symlink whose target already holds the edit needs no change, and the edit there is the user's.
+        """
         for item in self.spec.text_edits:
-            if not item.follow_symlink and self.kept_link(item.path, f"{SYMLINK}; {RESOLVE_HINT}", "edits"):
-                continue
+            held = self.held("edits", item.path)
             try:
                 text = read_text(item.path)
                 new = item.apply(text or "")
+                if not item.follow_symlink and item.path.is_symlink():
+                    if new != text:
+                        self.conflict(item.path, f"{SHARED_LINK}\n{item.block}", "edits")
+                    continue
+                # A block recorded without its text (0.5.0) cannot be told from an edited one and is replaced.
+                if item.block and new != text and (not held or "block" in held):
+                    revert_edit(item, text or "", held.get("block"))
             except ValueError as exc:
                 self.conflict(item.path, str(exc), "edits")
                 continue
@@ -896,11 +935,38 @@ class InstallPlanner(Planner):
             if new != text:
                 self.change(WRITE, item.path, new, "edit")
             self.recorded["edits"][str(item.path)] = {
-                "created": self.held("edits", item.path).get("created", text is None)
+                "created": held.get("created", text is None),
+                **({"block": item.block} if item.block else {}),
             }
 
 
-def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = None) -> Plan:
+def adopted_record(record: dict, key: tuple, helper: tuple) -> dict:
+    """Move what a plugin helper recorded into the install entry that provides the same thing.
+
+    One entry then owns each file and block, so removing the install removes it exactly once.
+
+    Args:
+        record: The installation record as loaded.
+        key: The adopting entry's key.
+        helper: The helper's record key.
+
+    Returns:
+        `record` itself without such a helper, else a changed copy.
+    """
+    if installation.find(record, helper) is None:
+        return record
+    record = copy.deepcopy(record)
+    owned = installation.find(record, helper)
+    entry = installation.find(record, key) or {**installation.identity(key), "dirs": []}
+    for section in SECTIONS:
+        entry[section] = owned[section] | entry.get(section, {})
+    entry["dirs"] = sorted({*owned["dirs"], *entry["dirs"]})
+    installation.put(record, helper, None)
+    installation.put(record, key, entry)
+    return record
+
+
+def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = None, adopt: tuple | None = None) -> Plan:
     """Plan an install of one record entry without writing anything.
 
     Args:
@@ -908,11 +974,15 @@ def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = No
         record: The installation record as loaded.
         key: The entry's installation record key.
         extra: Further entry fields such as the kit version.
+        adopt: Key of a helper entry whose ownership passes to this one, or None.
 
     Returns:
         The plan, with its conflicts left out of the changes. Its entry is None when the entry would own
         nothing because every part conflicted, so a failed first install records no target.
     """
+    present = adopt is not None and installation.find(record, adopt) is not None
+    if adopt is not None:
+        record = adopted_record(record, key, adopt)
     planner = InstallPlanner(spec, record, key)
     planner.files()
     planner.stale_files()
@@ -921,6 +991,7 @@ def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = No
     result = planner.finish(extra)
     if result.conflicts and not any(result.entry[section] for section in (*SECTIONS, "dirs")):
         result.entry = None
+    result.adopted = adopt if present else None
     return result
 
 
@@ -974,14 +1045,17 @@ class UninstallPlanner(Planner):
             elif restored != current:
                 self.change(WRITE, path, dump_object(restored), "merges")
 
-    def pass_creation(self, path: Path, held: dict, restored: dict, transfers: list[Transfer]) -> list[Transfer]:
+    def pass_creation(
+        self, path: Path, held: dict, restored: dict | str, transfers: Iterable[Transfer] = (), section: str = "merges"
+    ) -> list[Transfer]:
         """Pass the creation of a file that outlives this entry's reversal to another entry that changed it.
 
         Args:
-            path: The JSON file.
+            path: The changed file.
             held: The entry's record of the file.
-            restored: The object after the reversal.
+            restored: The object or text after the reversal; empty when nothing outlives it.
             transfers: The ownership the reversal already passes.
+            section: The ownership section holding the file's record.
 
         Returns:
             One transfer of the file's creation alone (no list element), or none when this entry did
@@ -990,7 +1064,7 @@ class UninstallPlanner(Planner):
         """
         if not held["created"] or not restored or any(transfer.file_created for transfer in transfers):
             return []
-        heir = next((other for other, entry in self.others if str(path) in entry.get("merges", {})), None)
+        heir = next((other for other, entry in self.others if str(path) in entry.get(section, {})), None)
         return [] if heir is None else [Transfer(heir, str(path), (), "", 0, file_created=True)]
 
     def unmerged(self, bound: JsonMerge | None, path: Path, held: dict, current: dict) -> tuple[dict, list[Transfer]]:
@@ -1023,7 +1097,7 @@ class UninstallPlanner(Planner):
                 continue
             try:
                 text = read_text(path)
-                restored = None if text is None else items[path].revert(text)
+                restored = None if text is None else revert_edit(items[path], text, held.get("block"))
             except ValueError as exc:
                 self.conflict(path, str(exc), "edits")
                 continue
@@ -1031,7 +1105,9 @@ class UninstallPlanner(Planner):
                 continue
             if not restored.strip() and held["created"]:
                 self.change(REMOVE, path, reason="edits")
-            elif restored != text:
+                continue
+            self.plan.transfers += self.pass_creation(path, held, restored, section="edits")
+            if restored != text:
                 self.change(WRITE, path, restored, "edits")
 
 
@@ -1197,12 +1273,15 @@ def claim(plan: Plan, home: Path) -> None:
 
 
 def receive(entry: dict | None, transfer: Transfer) -> None:
-    """Make an entry the owner of a list element another entry added, and of the file's creation.
+    """Make an entry the owner of a list element another entry added, or of a file's creation.
 
     Args:
         entry: The receiving entry, changed in place; None when it is gone.
         transfer: The ownership passed.
     """
+    edit = (entry or {}).get("edits", {}).get(transfer.path)
+    if edit is not None:
+        edit["created"] = edit["created"] or transfer.file_created
     merge = (entry or {}).get("merges", {}).get(transfer.path)
     if merge is None:
         return
@@ -1259,7 +1338,7 @@ def share_digests(record: dict, key: tuple, files: dict[str, str]) -> bool:
 
 
 def record_entry(plan: Plan, home: Path, created: list[str]) -> None:
-    """Write the plan's entry with every created or shared directory, or drop it, and pass on grant ownership.
+    """Write the plan's entry with every created or shared directory, or drop it, and pass on ownership.
 
     Args:
         plan: The applied plan.
@@ -1272,10 +1351,12 @@ def record_entry(plan: Plan, home: Path, created: list[str]) -> None:
         dirs = set(plan.entry["dirs"]) | set(created) | shared_dirs(record, plan.key, plan.entry)
         entry = {**plan.entry, "dirs": sorted(dirs)}
         shared = share_digests(record, plan.key, entry["files"])
-    if installation.find(record, plan.key) == entry and not plan.transfers and not shared:
+    if installation.find(record, plan.key) == entry and not plan.transfers and not shared and plan.adopted is None:
         return
     for transfer in plan.transfers:
         receive(installation.find(record, transfer.key), transfer)
+    if plan.adopted is not None:
+        installation.put(record, plan.adopted, None)
     installation.put(record, plan.key, entry)
     installation.save(home, record)
 
@@ -1359,6 +1440,24 @@ def run_helper(home: Path, build: Callable[[dict], Plan], *, dry_run: bool) -> t
         if not dry_run:
             apply(result, home)
     return result, record
+
+
+def edit_notes(spec: InstallSpec) -> list[str]:
+    """Collect what the spec's marked blocks would tell the user about the files as they are.
+
+    Args:
+        spec: The spec as currently rendered.
+
+    Returns:
+        One line per note; files that cannot be read are reported by `change_problems` instead.
+    """
+    notes = []
+    for item in spec.text_edits:
+        if item.block and item.notice:
+            with contextlib.suppress(ValueError):
+                note = item.notice(read_text(item.path) or "")
+                notes += [f"{item.path}: {note}"] if note else []
+    return notes
 
 
 def describe(plan: Plan, *, dry_run: bool) -> list[str]:

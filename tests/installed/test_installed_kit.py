@@ -254,7 +254,9 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((Kit.home / ".claude/CLAUDE.md").read_text(), USER_FILES[".claude/CLAUDE.md"])
         for name in (".codex/AGENTS.md", ".genie/AGENTS.md"):
             text = (Kit.home / name).read_text()
-            self.assertTrue(text.startswith(USER_FILES[name] + "\n<!-- BEGIN context-guard engineering"), text)
+            self.assertTrue(text.startswith(USER_FILES[name] + "\n<!-- BEGIN context-guard "), text)
+            for block in COMPONENTS:
+                self.assertEqual(text.count(f"<!-- BEGIN context-guard {block} "), 1, text)
 
     def test_doctor_is_clean(self) -> None:
         targets = installation.load(Kit.home)[installation.TARGETS]
@@ -294,7 +296,7 @@ class CodexInstalledTests(InstalledCase):
         handoff = self.handoff_file()
         context = self.context(self.fire("SessionStart-startup"))
         self.assertIn(str(handoff), context)
-        self.assertIn("spawn_agent", context)
+        self.assertNotIn("# Orchestration", context)
         self.tokens(160_000)
         self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith("Context check"))
         self.assertEqual(self.fire("PostToolUse-bash", tool_input={"command": "echo done"}), {})
@@ -329,7 +331,7 @@ class GenieInstalledTests(InstalledCase):
         handoff = self.handoff_file()
         context = self.context(self.fire("SessionStart-startup"))
         self.assertIn(str(handoff), context)
-        self.assertIn("spawn_agent", context)
+        self.assertNotIn("# Orchestration", context)
         self.tokens(160_000)
         self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith("Context check"))
         self.assertEqual(self.fire("PostToolUse-exec", tool_input="text('done')"), {})

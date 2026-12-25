@@ -26,7 +26,7 @@ from types import ModuleType
 from typing import TextIO
 
 from adapters.registry import discover
-from core import build_info, config, events, install, installation, kit, package, releases, settings
+from core import build_info, config, events, install, installation, instructions, kit, package, releases, settings
 from core.install_spec import InstallSpec
 from core.state import directory_lock, file_lock, read_json, write_json
 
@@ -333,7 +333,10 @@ def target_install(ctx: Context, target: Target) -> Callable[[dict], install.Pla
         A function planning the install against a given installation record.
     """
     spec = runtime_spec(ctx, target.runtime, target.profile, target.component)
-    return lambda record: install.plan(spec, record, target.key)
+    adopt = None
+    if target.component == installation.ORCHESTRATION:
+        adopt = install.helper_key(instructions.helper_name(target.runtime), target.runtime, target.profile)
+    return lambda record: install.plan(spec, record, target.key, adopt=adopt)
 
 
 def apply_in_turn(
@@ -680,7 +683,9 @@ def cmd_doctor(ctx: Context, runtimes: tuple[str, ...]) -> int:
     for target in installed:
         spec = runtime_spec(ctx, target.runtime, target.profile, target.component)
         problems = install.doctor(spec, record, target.key, ctx.kit, kit.venv_python(ctx.kit))
-        found[f"{target.runtime} {target.component} {target.profile}"] = problems
+        label = f"{target.runtime} {target.component} {target.profile}"
+        found[label] = problems
+        ctx.say(*(f"[{label}] note: {note}" for note in install.edit_notes(spec)))
     for label, problems in found.items():
         ctx.say(*([f"[{label}] {problem}" for problem in problems] or [f"[{label}] ok"]))
     ctx.say(*helper_lines(record, runtimes))

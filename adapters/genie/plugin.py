@@ -1,11 +1,8 @@
 """Genie plugin: the package spec for core.package.
 
-Genie plugins ship skills and hooks but neither agents nor always-on instructions, so the policy
-reaches the model only through SessionStart context. The package renders two policies:
-`hooks.PLUGIN_POLICY_FILE` for a Genie home where adapters/genie/agents.py installed the role
-agents, and `hooks.PLUGIN_ROLELESS_POLICY_FILE`, which spawns Genie's default agent with the
-packaged role brief.
-adapters/genie/hooks.py picks one at SessionStart.
+Genie plugins ship skills and hooks but neither agents nor always-on instructions. `instructions.py` and
+`agents.py` install those with the user's consent. Until the role agents are installed, the packaged
+`delegation` skill spawns Genie's default agent with the role briefs it carries.
 """
 
 import dataclasses
@@ -24,19 +21,14 @@ MANIFEST_FILE = ".codex-plugin/plugin.json"
 MARKETPLACE_FILE = ".agents/plugins/marketplace.json"
 HOOKS_FILE = "hooks/hooks.json"
 SKILLS_DIR = "skills"
-ROLES_DIR = "roles"
+ROLES_DIR = f"{SKILLS_DIR}/delegation/roles"
 ROOT_TOKEN = hooks.PLUGIN_ROOT_TOKEN
-POLICY_FILE = hooks.PLUGIN_POLICY_FILE
-ROLELESS_POLICY_FILE = hooks.PLUGIN_ROLELESS_POLICY_FILE
 UNSHIPPED_SKILLS = {"install-context-guard"}
-# Plugin cache roots measure about 60-120 bytes; hooks.py expands ROOT_TOKEN to the real root.
-ROOT_ALLOWANCE_BYTES = 160
 ROLELESS_LIMITS = {"shell": "Do not run shell commands.", **mapping.ADVISORY_LIMITS}
-ROLELESS_OVERRIDE = (
-    "the `spawn_agent` `model` and `reasoning_effort` arguments. The named role agents are not "
-    "installed, so pass both on every spawn (the role's default tier unless you step up), omit "
-    '`agent_type` so Genie\'s default agent runs, pass `fork_turns: "none"`, and start the message '
-    f"with the role's brief from `{ROOT_TOKEN}/{ROLES_DIR}/<role>.md`, then your task brief"
+DELEGATION_SYNTAX = (
+    f"{mapping.OVERRIDE_SYNTAX}. If the named role agents are not installed, omit `agent_type` so Genie's default "
+    "agent runs, pass `model` and `reasoning_effort` on every spawn (the role's default tier unless you step up), "
+    "and start the message with the role's brief from this skill's `roles/<role>.md`, then your task brief"
 )
 
 
@@ -65,25 +57,11 @@ def hook_groups(config: Mapping) -> dict[str, list[dict]]:
     return {event: [group] for event, group in groups.items()}
 
 
-def roleless_policy(runtime: render.RuntimeMapping) -> str:
-    """Render the policy for a Genie home without the named role agents.
-
-    Without a role file nothing is enforced, so every denied capability is listed as advisory.
-
-    Args:
-        runtime: The Genie runtime mapping.
-
-    Returns:
-        The policy markdown; it names the plugin root as `ROOT_TOKEN`.
-    """
-    roleless = dataclasses.replace(
-        runtime, override_syntax=ROLELESS_OVERRIDE, enforced_limits=render.no_enforced_limits
-    )
-    return render.render_policy(roleless)
-
-
 def native_files(config: Mapping) -> dict[str, str]:
-    """Render the plugin's own files: both policies, the role briefs and the shipped skills.
+    """Render the plugin's own files: the shipped skills and the role briefs inside `delegation`.
+
+    The skill serves homes with and without the named agents. Without a role file nothing is enforced, so
+    it lists every denied capability as advisory.
 
     Args:
         config: Loaded Genie adapter configuration.
@@ -91,16 +69,12 @@ def native_files(config: Mapping) -> dict[str, str]:
     Returns:
         Text per path relative to the plugin root.
     """
-    runtime = mapping.runtime_mapping(config)
-    capacity = config["context_budget"]["session_bytes"]
-    roleless = roleless_policy(runtime)
-    # Hooks inject the policy with the real plugin root, so check it as expanded with a long one.
-    render.injected_policy(roleless.replace(ROOT_TOKEN, "r" * ROOT_ALLOWANCE_BYTES), capacity)
+    runtime = dataclasses.replace(
+        mapping.runtime_mapping(config),
+        override_syntax=DELEGATION_SYNTAX,
+        enforced_limits=render.no_enforced_limits,
+    )
     files = {
-        POLICY_FILE: render.injected_policy(render.render_policy(runtime), capacity),
-        ROLELESS_POLICY_FILE: roleless,
-    }
-    files |= {
         f"{ROLES_DIR}/{agent.name}.md": mapping.developer_instructions(agent, ROLELESS_LIMITS) + "\n"
         for agent in render.agents(runtime)
     }

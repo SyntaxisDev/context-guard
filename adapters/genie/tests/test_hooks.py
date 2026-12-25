@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from adapters.genie import hooks, mapping, rollout
+from adapters.genie import hooks, rollout
 from core import policy, state
 from core.runner.provider import INTERNAL_ENV
 from tests import harness
@@ -61,30 +61,34 @@ class HookCase(harness.RuntimeHookCase):
 
 
 class SessionStartTests(HookCase):
-    """SessionStart injects the policy and ranked open handoffs."""
+    """SessionStart lists ranked open handoffs and leaves persistent guidance to the native instructions."""
 
-    def test_startup_injects_policy_and_ranked_handoffs(self) -> None:
+    def test_startup_lists_ranked_handoffs_without_persistent_guidance(self) -> None:
         self.store.mkdir(parents=True)
         (self.store / "invoice-rounding-0123456789abcdef.md").write_text(
             f"# Invoice rounding\nStatus: open · Workspace: {self.project}\n"
         )
         (self.store / "finished-fedcba9876543210.md").write_text("# Finished\nStatus: done\n")
         text = self.context(self.event("SessionStart", source="startup"), "SessionStart")
-        self.assertIn(mapping.policy_text(hooks.load_config(self.home, {})).rstrip(), text)
-        self.assertIn('`fork_turns: "none"`', text)
+        self.assertTrue(text.startswith("Open handoffs in "), text)
+        self.assertNotIn("# Orchestration", text)
         self.assertIn("Invoice rounding", text)
         self.assertIn("(likely match)", text)
         self.assertNotIn("Finished", text)
         self.assertLessEqual(math.ceil(len(text.encode()) / 4), 6000)
 
-    def test_compact_source_reinjects_and_resets_fired_tiers(self) -> None:
+    def test_compact_source_lists_handoffs_again_and_resets_fired_tiers(self) -> None:
         self.write_rollout(self.rollout, 160000)
         self.assertIn(
             "Context check", self.context(self.event("UserPromptSubmit", prompt="fix it"), "UserPromptSubmit")
         )
         self.assertEqual(self.event("UserPromptSubmit", prompt="more"), {})
+        self.store.mkdir(parents=True)
+        (self.store / "invoice-rounding-0123456789abcdef.md").write_text(
+            f"# Invoice rounding\nStatus: open · Workspace: {self.project}\n"
+        )
         text = self.context(self.event("SessionStart", source="compact"), "SessionStart")
-        self.assertIn('`fork_turns: "none"`', text)
+        self.assertIn("Invoice rounding", text)
         self.assertIn("Context check", self.context(self.event("UserPromptSubmit", prompt="again"), "UserPromptSubmit"))
 
 
@@ -353,9 +357,11 @@ class EntryPointTests(harness.HookBoundaryChecks, HookCase):
     def test_configuration_errors_and_internal_runs_pass(self) -> None:
         with mock.patch.object(hooks.config_mod, "load_config", side_effect=ValueError("bad config")):
             self.assertEqual(hooks.run("UserPromptSubmit", {"session_id": "s"}, self.home), {})
+        self.store.mkdir(parents=True)
+        (self.store / "task-0123456789abcdef.md").write_text(f"# Task\nStatus: open\nWorkspace: {self.project}\n")
         payload = {"session_id": SESSION, "cwd": str(self.project), "source": "startup"}
         self.assertEqual(hooks.run("SessionStart", payload, self.home, {INTERNAL_ENV: "1"}), {})
-        self.assertIn("fork_turns", self.context(self.event("SessionStart", source="startup"), "SessionStart"))
+        self.assertIn("Task", self.context(self.event("SessionStart", source="startup"), "SessionStart"))
 
 
 if __name__ == "__main__":

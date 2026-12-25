@@ -5,11 +5,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 from adapters.copilot import agents, hooks, mapping, tools
 from adapters.copilot.tests import test_hooks
-from core import install, installation
+from core import install, installation, render
 
 SCOUT = f"{mapping.SCRIPT_PREFIX}scout"
 
@@ -181,16 +180,16 @@ class ProfileTests(unittest.TestCase):
         for native in ("context-guard-foo", "context-guard:foo", "other:reviewer", "context-guard-", "context-guard:"):
             self.assertEqual(tools.role_name(native), native)
 
-    def test_policy_names_roles_as_the_installation_route_installs_them(self) -> None:
-        with patch.dict("os.environ", {"CONTEXT_GUARD_PLUGIN_ROOT": "/package"}):
-            plugin = hooks.session_policy(self.config)
-        with patch.dict("os.environ", {}, clear=True):
-            script = hooks.session_policy(self.config)
+    def test_the_delegation_skill_names_roles_as_the_installation_route_installs_them(self) -> None:
+        plugin, script = (
+            render.render_skills(mapping.runtime_mapping(self.config, prefix))["delegation"]
+            for prefix in (mapping.PLUGIN_PREFIX, mapping.SCRIPT_PREFIX)
+        )
         for role in ("scout", "investigator", "reviewer", "implementer", "runner"):
             with self.subTest(role=role):
                 self.assertIn(f"| `context-guard:{role}` |", plugin)
                 self.assertIn(f"| `context-guard-{role}` |", script)
-                self.assertNotIn(f"`{role}`", plugin + script)
+                self.assertNotIn(f"| `{role}` |", plugin + script)
 
     def test_helper_profile_preserves_matching_entry_and_edits(self) -> None:
         profile = self.home / "profile"

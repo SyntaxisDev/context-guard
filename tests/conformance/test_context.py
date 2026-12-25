@@ -20,9 +20,6 @@ class ContextContracts:
         self.assertLess(len(outcome.text), 24_000)
         self.assertNotIn("Finished conformance", outcome.text)
 
-    def test_session_policy(self) -> None:
-        self.assertIn("delegat", self.driver.policy_text().lower())
-
     def test_session_resume(self) -> None:
         handoff = self.driver.handoff()
         self.assertIn(handoff.stem, self.driver.fire("resume").text)

@@ -19,7 +19,17 @@ if str(KIT_ROOT) not in sys.path:
     sys.path.insert(0, str(KIT_ROOT))
 
 from adapters.claude import mapping, runner, subagents, transcript
-from core import config as config_mod, handoffs, hook, install, installation, policy, spawn, state as state_mod
+from core import (
+    config as config_mod,
+    handoffs,
+    hook,
+    install,
+    installation,
+    instructions,
+    policy,
+    spawn,
+    state as state_mod,
+)
 from core.compose import NOTICE, Item
 from core.observation import (
     BLOCK,
@@ -68,7 +78,6 @@ FOREIGN_HOST_ENV = "GROK_HOOK_EVENT"
 WINDOW_ENTRY_SIZE = 2
 LEARNED_FILE = Path("learned", "windows.json")
 PLUGIN_NAME = "context-guard"
-PLUGIN_POLICY_FILE = "policy/context-guard.md"
 ACCESS_SCRIPT = "adapters/claude/access.py install"
 ACCESS_OFFER = (
     "context-guard: handoffs are written outside the project, so Claude Code asks before each handoff "
@@ -561,26 +570,12 @@ def offers(obs: Observation, config: dict, home: Path, environ: Mapping[str, str
     Returns:
         The offer and its settlement, or nothing outside a plugin's session or compaction context.
     """
-    if obs.is_subagent or obs.event not in (SESSION, COMPACT) or not (KIT_ROOT / PLUGIN_POLICY_FILE).is_file():
+    if obs.is_subagent or obs.event not in (SESSION, COMPACT) or not (KIT_ROOT / LAUNCHER).is_file():
         return policy.Contribution()
     offer = access_offer(config, home, environ)
     if offer is None:
         return policy.Contribution()
     return policy.Contribution(items=(offer,), settle=lambda selected: settle_offer(home, selected))
-
-
-def plugin_policy() -> str:
-    """Read the packaged policy that a plugin puts into the session context.
-
-    Only a packaged plugin ships the rendered policy; an installed kit uses the rules file.
-
-    Returns:
-        The policy text, or an empty string outside a plugin.
-    """
-    try:
-        return (KIT_ROOT / PLUGIN_POLICY_FILE).read_text()
-    except FileNotFoundError:
-        return ""
 
 
 def observed(event: str, payload: dict[str, object], config: dict, home: Path) -> Observation | None:
@@ -628,7 +623,7 @@ def handle(
     """
     if event not in HOOK_EVENTS or foreign_host(environ) or not valid_payload(payload):
         return {}
-    mapping.profile_dir(home, environ)
+    profile = mapping.profile_dir(home, environ)
     directory = config_mod.state_dir(config, home, RUNTIME)
     data = payload.get("tool_input")
     subagents.track(event, payload, role_name(data.get("subagent_type")) if isinstance(data, dict) else None, directory)
@@ -642,9 +637,10 @@ def handle(
         lambda: runner.services(home),
         lambda decision: respond(decision, event),
         lambda response: "hookSpecificOutput" in response,
-        plugin_policy,
         lambda _obs, state: policy.joined(
-            subagents.contribution(obs, state, config, directory), offers(obs, config, home, environ)
+            subagents.contribution(obs, state, config, directory),
+            instructions.contribution(obs, home, KIT_ROOT, lambda: mapping.instructions_entry(home, profile)),
+            offers(obs, config, home, environ),
         ),
     )
 

@@ -86,14 +86,18 @@ class HookTests(harness.RuntimeHookCase):
         self.assertEqual(self.fire("postToolUse", tool), {})
         self.assertIn("decision", self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root")))
 
-    def test_child_session_start_does_not_receive_root_policy(self) -> None:
+    def test_child_session_start_receives_no_root_context(self) -> None:
+        harness.seed_handoff(self.home, self.project)
         payload = self.payload("sessionStart-new", agentId="child", parentAgentId="root", agentType="scout")
         self.assertEqual(self.fire("sessionStart", payload), {})
 
-    def test_root_session_start_contains_complete_policy(self) -> None:
-        policy = mapping.policy_text(self.config)
-        response = self.fire("sessionStart", self.payload("sessionStart-new"))
-        self.assertIn(policy.rstrip(), response["additionalContext"])
+    def test_root_session_start_lists_handoffs_without_persistent_guidance(self) -> None:
+        payload = self.payload("sessionStart-new")
+        self.assertEqual(self.fire("sessionStart", payload), {})
+        harness.seed_handoff(self.home, self.project)
+        text = self.fire("sessionStart", payload)["additionalContext"]
+        self.assertTrue(text.startswith("Open handoffs in "), text)
+        self.assertNotIn("# Orchestration", text)
 
     def test_spawn_details_and_successful_shell_write_credit(self) -> None:
         self.usage(170000)
@@ -138,15 +142,15 @@ class HookTests(harness.RuntimeHookCase):
         self.fire("postToolUse", payload)
         self.assertNotIn("handoff_written", {entry["event"] for entry in self.logged()})
 
-    def test_completed_compaction_redelivers_policy_once_and_rearms_warning(self) -> None:
+    def test_completed_compaction_relists_handoffs_once_and_rearms_warning(self) -> None:
         prompt = self.payload("userPromptSubmitted-root")
         self.usage(170000)
         self.fire("userPromptSubmitted", prompt)
         complete = copy.deepcopy(harness.read_fixture("copilot", "events-compaction-complete")["record"])
         complete["id"] = "compaction-1"
         harness.append_transcript(self.transcript, complete)
-        text = self.fire("userPromptSubmitted", prompt)["additionalContext"]
-        self.assertIn("context-guard", text)
+        harness.seed_handoff(self.home, self.project)
+        self.assertIn("Recorded fixture task", self.fire("userPromptSubmitted", prompt)["additionalContext"])
         self.assertEqual(self.fire("userPromptSubmitted", prompt), {})
         self.usage(170000)
         self.assertIn("Context check", self.fire("userPromptSubmitted", prompt)["additionalContext"])
@@ -159,7 +163,8 @@ class HookTests(harness.RuntimeHookCase):
         self.usage(270000)
         prompt = self.payload("userPromptSubmitted-root")
         self.assertEqual(self.fire("userPromptSubmitted", prompt)["decision"], "block")
-        self.assertIn("context-guard", self.fire("userPromptSubmitted", prompt)["additionalContext"])
+        harness.seed_handoff(self.home, self.project)
+        self.assertIn("Recorded fixture task", self.fire("userPromptSubmitted", prompt)["additionalContext"])
         self.assertEqual(self.fire("userPromptSubmitted", prompt), {})
 
     def test_read_credit_and_role_budget_respect_native_agent_type(self) -> None:
@@ -198,6 +203,7 @@ class HookTests(harness.RuntimeHookCase):
         complete = copy.deepcopy(harness.read_fixture("copilot", "events-compaction-complete")["record"])
         complete["id"] = "compaction-1"
         harness.append_transcript(self.transcript, complete)
+        harness.seed_handoff(self.home, self.project)
         committed = False
         original_lock, original_commit = state_mod.session_state, deadline.commit
 
@@ -218,5 +224,6 @@ class HookTests(harness.RuntimeHookCase):
         ):
             response = self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root"))
         context = response["additionalContext"]
-        self.assertLess(context.index("context-guard"), context.index("silent"))
+        self.assertIn("Recorded fixture task", context)
+        self.assertIn("silent", context)
         self.assertTrue(committed)
