@@ -131,6 +131,10 @@ guidance. Ownership, conflicts, symlinked `AGENTS.md` and upgrades are in
 [Persistent guidance](architecture.md#persistent-guidance). `AGENTS.override.md` in the same directory
 replaces `AGENTS.md`; install and `doctor` note it for both blocks.
 
+Delivery was observed with Codex 0.179.0 after a script install into a temporary home: the primary agent, a
+default subagent and a `scout` subagent each received the entry once, beside the engineering block, and the
+primary agent still had it after a forced automatic compaction. This says nothing about whether the model follows it.
+
 ## Engineering foundations
 
 `install --component engineering` appends a marked block (`<!-- BEGIN context-guard engineering ... -->`
@@ -141,7 +145,7 @@ file for the primary session and for every subagent, role-less or custom-role, a
 compaction; this was verified natively. A more specific `AGENTS.override.md` in the same directory
 replaces `AGENTS.md`, so the block is not loaded then. A symlinked `AGENTS.md` is reported as a
 conflict and left alone ([why](architecture.md#persistent-guidance)). Install and update
-rewrite the block to its current rendering; uninstall keeps an edited block as a conflict.
+bring an unedited block to its current rendering; a block you edited is kept and reported.
 
 The component also installs the `investigation`, `design`, `verification` and `review` skills as
 owned files in `~/.codex/skills/<name>/SKILL.md` (`CODEX_HOME`), the native user skills directory. A skill of your own with
@@ -271,6 +275,8 @@ measured.
 
 ## Unverified
 
+- An entry installed by the plugin helper was not observed at a model; the helper writes the same block to the same file.
+- The hooks were untrusted in the persistent guidance run and did not run, so their output beside the native entry was checked only by tests.
 - A role file `model` is documented to win over an explicit spawn `model`; observed calls do not separate the two, so per-spawn override is unproven when the role file also sets a model.
 - Injection of `SessionStart` context at compaction time is not distinguishable in rollouts.
 - The exact `tool_name` of `spawn_agent` in a real `PostToolUse` payload was not observed (documented alias `Agent`).

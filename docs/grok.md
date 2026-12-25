@@ -188,6 +188,8 @@ context-guard) showed:
 
 These points are not established:
 
+- The orchestration entry reaching a model or a subagent, and its presence after compaction. `grok inspect`
+  lists the rule file; the account used for the check could not run a model.
 - A completed independent review, resuming a handoff in a new session, and handoff writes in the default
   mode with a real model.
 - The tool set with other tool names that the vendor documents for some models.

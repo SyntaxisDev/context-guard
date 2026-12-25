@@ -295,6 +295,7 @@ class OwnershipTests(InstructionsCase):
                 self.assertEqual((installation.load(self.home), self.copies()), (before, 1))
                 self.assertEqual(self.script("uninstall"), cli.EXIT_OK)
                 self.assertFalse(self.guidance.exists())
+                self.assertIsNotNone(self.offered())
 
 
 class CompositionTests(InstructionsCase):
@@ -312,7 +313,7 @@ class CompositionTests(InstructionsCase):
     def test_every_install_and_uninstall_order_restores_the_users_bytes(self) -> None:
         orders = (COMPONENTS, COMPONENTS[::-1])
         for runtime in BLOCK_RUNTIMES:
-            for user in (None, b"# Mine\n", b"# Mine\r\n\r\nShort answers."):
+            for user in (None, b"", b"\n", b"# Mine\n", b"# Mine\r\n\r\nShort answers."):
                 for added in orders:
                     for removed in orders:
                         with self.case(runtime, user=user, added=added, removed=removed):
@@ -387,21 +388,34 @@ class UpgradeTests(InstructionsCase):
                 self.assertEqual((self.copies(), retired.exists()), (1, False))
                 self.assertNotIn("Orchestrator mode", self.guidance.read_text())
 
-    def test_the_former_engineering_block_is_replaced_beside_the_new_entry(self) -> None:
+    def without_block_text(self) -> None:
+        """Drop the recorded block text, as 0.5.0 left it."""
+        record = installation.load(self.home)
+        [target] = record[installation.TARGETS]
+        del target["edits"][str(self.guidance)]["block"]
+        installation.save(self.home, record)
+
+    def test_an_untouched_engineering_block_stays_beside_the_new_entry(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            with self.case(runtime):
+                self.assertEqual(self.script("install", installation.ENGINEERING), cli.EXIT_OK)
+                self.without_block_text()
+                for component in COMPONENTS:
+                    self.assertEqual(self.script("install", component), cli.EXIT_OK)
+                self.assertEqual((self.copies(), self.guidance.read_text().count(render.ENGINEERING_BEGIN)), (1, 1))
+
+    def test_an_edited_engineering_block_is_kept_and_reported(self) -> None:
         for runtime in BLOCK_RUNTIMES:
             with self.case(runtime):
                 self.assertEqual(self.script("install", installation.ENGINEERING), cli.EXIT_OK)
                 current = self.guidance.read_text()
-                self.guidance.write_text(current.replace("# Engineering foundations", "# Former foundations"))
-                record = installation.load(self.home)
-                [target] = record[installation.TARGETS]
-                del target["edits"][str(self.guidance)]["block"]
-                installation.save(self.home, record)
-                for component in COMPONENTS:
-                    self.assertEqual(self.script("install", component), cli.EXIT_OK)
-                text = self.guidance.read_text()
-                self.assertEqual((self.copies(), text.count(render.ENGINEERING_BEGIN)), (1, 1))
-                self.assertNotIn("Former foundations", text)
+                edited = current.replace("# Engineering foundations", "# My foundations")
+                self.assertNotEqual(edited, current)
+                self.guidance.write_text(edited)
+                self.without_block_text()
+                for command in ("install", "uninstall"):
+                    self.assertEqual(self.script(command, installation.ENGINEERING), cli.EXIT_ISSUES)
+                    self.assertEqual(self.guidance.read_text(), edited)
 
 
 class AdapterTests(unittest.TestCase):

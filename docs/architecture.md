@@ -241,6 +241,9 @@ Offers are low-priority keyed items that come after handoffs and are recorded on
   loaded while it exists. A conflict never falls back to a hook.
 - **Upgrading a plugin from 0.5.0.** The session hook no longer delivers the policy, and the persistent
   guidance is absent until the user accepts the offer.
+- **Upgrading Codex or Genie from before 0.5.0.** Older records do not hold the text of the engineering block, so
+  one that differs from the current text cannot be told from an edited one. It is kept and reported: remove the
+  block by hand and rerun `install`. The 0.5.0 block has the current text and upgrades in place.
 - **Claude CoWork** reads no user rules, so it gets the skills and hooks only.
 - **Evidence.** Delivery to a runtime's primary and delegated agents and behavioural compliance are
   separate. Each runtime page lists what was observed.
@@ -417,8 +420,8 @@ default) from the selected profile. A directory context-guard created is recorde
 with a path in it, so the last of them to go prunes it once empty. Removing the last target removes
 the kit. A shared text file whose edit must not follow symlinks (the `AGENTS.md` block) is reported
 as a conflict and left alone when it is a symlink; a target that would own nothing because every part
-conflicted is not recorded. Install and update rewrite the managed block to its current rendering;
-uninstall keeps an edited block as a conflict.
+conflicted is not recorded. Install and update bring an unedited managed block to its current rendering;
+install, update and uninstall keep an edited one as a conflict.
 `doctor` and `status` report the kit and every recorded target of the selected runtimes in every
 profile, and list helpers as managed by their plugin. Updating reinstalls every recorded target
 with its recorded profile and component ([distribution.md](distribution.md#updating-script-installs-from-a-published-release)).
@@ -671,7 +674,9 @@ cross-runtime questions:
 
 - Skill activation: the orchestration entry names the `delegation` skill, but whether
   each runtime's model reads a named skill when instructed has not been measured.
-- Re-delivery of native instructions after compaction and their delivery to subagents are tracked in each runtime's Unverified list.
+- Native delivery of the persistent entry to a model is observed on Claude Code, Codex and Copilot CLI and
+  not yet on Genie and Grok Build; each runtime page has the evidence. Whether models follow the entry has
+  not been measured on any runtime.
 
 Diagnostic event appends are best effort and never wait for another event-log writer.
 Contention drops those diagnostic records so a committed hook response can still reach

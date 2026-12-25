@@ -56,6 +56,8 @@ guidance. Ownership, conflicts, symlinked `AGENTS.md` and upgrades are in
 [Persistent guidance](architecture.md#persistent-guidance). `AGENTS.override.md` in the same directory
 replaces `AGENTS.md`; install and `doctor` note it for both blocks.
 
+With Genie 0.6.0 the primary session's recorded input contained the entry once, beside the engineering block.
+
 ## Engineering foundations
 
 `install --component engineering` appends a marked block (`<!-- BEGIN context-guard engineering ... -->`
@@ -66,7 +68,7 @@ file for the primary session and for every subagent, role-less or custom-role, a
 compaction; this was verified natively. A more specific `AGENTS.override.md` in the same directory
 replaces `AGENTS.md`, so the block is not loaded then. A symlinked `AGENTS.md` is reported as a
 conflict and left alone ([why](architecture.md#persistent-guidance)). Install and update
-rewrite the block to its current rendering; uninstall keeps an edited block as a conflict.
+bring an unedited block to its current rendering; a block you edited is kept and reported.
 
 The component also installs the `investigation`, `design`, `verification` and `review` skills as
 owned files in `~/.genie/skills/<name>/SKILL.md` (`GENIE_HOME`), the native user skills directory. A skill of your own with
@@ -202,6 +204,7 @@ measured.
 
 ## Unverified
 
+- The orchestration entry reaching a model, its delivery to subagents and its presence after compaction: the check had no Databricks login, so Genie composed the input and no model received it.
 - Add, update, rollback and skill discovery are verified with Genie 0.3.0. The repository smoke script does not exercise a live plugin install, and the hook trusted-to-`modified` transition and handoff writes in a live session are unverified.
 - The exact `tool_name` of a real `spawn_agent` PostToolUse payload was not present in the recorded
   local rollouts; namespaced and bare forms are accepted and unit-tested.

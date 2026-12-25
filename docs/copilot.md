@@ -170,6 +170,10 @@ actual native skill invocation delivered its content to the model.
 entry. Ownership, conflicts and upgrades are in
 [Persistent guidance](architecture.md#persistent-guidance).
 
+Delivery was observed with Copilot CLI 1.0.129 after a script install into a temporary home: the primary agent, a
+default subagent and a `context-guard-scout` subagent each received the entry once, beside the engineering
+entry, and the primary agent still had it after a manual `/compact`. This says nothing about whether the model follows it.
+
 ## Engineering foundations
 
 `install --component engineering` writes `~/.copilot/instructions/context-guard-engineering.instructions.md`
@@ -244,6 +248,7 @@ Without it there is no persistent guidance. It supports `--dry-run` and `--home`
 
 ## Unverified
 
+- An entry installed by the plugin helper was not observed at a model; the helper writes the same file.
 - Whether Copilot CLI re-injects `sessionStart` context after compaction: observed once, not
   investigated (`github/copilot-cli#5225`). The adapter's redelivery does not depend on it.
 - Automatic compaction has not been forced in native testing.

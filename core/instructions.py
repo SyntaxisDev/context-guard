@@ -90,6 +90,19 @@ def present(spec: InstallSpec) -> bool:
         return False
 
 
+def provided(record: dict | None, entry: Entry) -> bool | None:
+    """Tell whether a script install provides the entry.
+
+    Args:
+        record: The installation record, or None when it cannot be read.
+        entry: The runtime's entry.
+
+    Returns:
+        Whether it does, or None when the record cannot tell.
+    """
+    return installation.has_setup(record, entry.runtime, entry.profile, None, installation.ORCHESTRATION)
+
+
 def offer(home: Path, kit: Path, entry: Entry) -> Item | None:
     """Offer to install the entry, once per text and profile; read-only and failing closed.
 
@@ -102,10 +115,11 @@ def offer(home: Path, kit: Path, entry: Entry) -> Item | None:
         The notice keyed by the entry's offer identity; None when a script install provides the entry, the
         record cannot be read, the entry is already present or this text was already offered.
     """
-    provided = installation.has_setup(
-        installation.peek(home), entry.runtime, entry.profile, None, installation.ORCHESTRATION
-    )
-    if provided is not False or install.offer_marker(home, entry.offer_key).exists() or present(entry.spec):
+    if (
+        provided(installation.peek(home), entry) is not False
+        or install.offer_marker(home, entry.offer_key).exists()
+        or present(entry.spec)
+    ):
         return None
     command = f'sh "{kit / LAUNCHER}" adapters/{entry.runtime}/instructions.py install'
     text = OFFER.format(command=command, where=" and ".join(f"`{path}`" for path in entry.paths))
@@ -155,8 +169,7 @@ def helper_plan(command: str, entry: Entry, record: dict) -> install.Plan:
         The plan, whose note says when the script install keeps the entry.
     """
     key = install.helper_key(helper_name(entry.runtime), entry.runtime, entry.profile)
-    provided = installation.has_setup(record, entry.runtime, entry.profile, None, installation.ORCHESTRATION)
-    if not provided:
+    if not provided(record, entry):
         return install.helper_plan(command, replace(entry.spec, runtime=key[1]), record, key)
     plan = install.Plan(key, helper_name(entry.runtime))
     message = "provided by the context-guard installer; update or remove it there"
@@ -205,8 +218,9 @@ def main(
     home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(kit, environment)
     try:
         entry = build(home, profile_dir(home, environment))
-        result, _ = install.run_helper(home, partial(helper_plan, args.command, entry), dry_run=args.dry_run)
-        if not args.dry_run and args.command == install.INSTALL and not result.conflicts:
+        result, record = install.run_helper(home, partial(helper_plan, args.command, entry), dry_run=args.dry_run)
+        settled = args.command == install.INSTALL and not result.conflicts and not provided(record, entry)
+        if settled and not args.dry_run:
             install.record_offer(home, entry.offer_key)
     except (ValueError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)

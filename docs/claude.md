@@ -104,6 +104,17 @@ To opt out, set `"handoff_access": {"enabled": false}` in `~/.context-guard/conf
 `access.py uninstall` (plugin) or rerun `cli.py install --runtime claude` (script install), or
 delete the rule by hand.
 
+## Persistent guidance
+
+`install`, or the plugin's `instructions.py` helper, writes the orchestration entry
+(`content/policy/orchestration.md`) as the owned rule `~/.claude/rules/context-guard.md`. Ownership,
+conflicts and upgrades are in [Persistent guidance](architecture.md#persistent-guidance).
+
+Delivery was observed with Claude Code 2.1.352, installed into a temporary home by the script and by the
+plugin helper: the primary agent, a default subagent and a `scout` subagent each received the entry once. In
+the script install it sat beside the engineering entry, and the primary agent still had it after a manual
+`/compact`. This says nothing about whether the model follows it.
+
 ## Engineering foundations
 
 `install --component engineering` writes the owned rule `~/.claude/rules/context-guard-engineering.md`,

@@ -41,6 +41,7 @@ WRITE, REMOVE, REMOVE_TREE = "write", "remove", "remove-tree"
 SECTIONS = installation.SECTIONS
 OWNERSHIP = (*SECTIONS, "dirs", "installed_at")
 PENDING = "pending"
+LONE_SEPARATORS = ("\n", "\r\n")
 RESOLVE_HINT = "edit or remove it by hand, then rerun"
 SYMLINK = "is a symlink; kept"
 SHARED_LINK = (
@@ -120,6 +121,8 @@ def apply_block(text: str, block: str, begin: str, end: str) -> str:
 def revert_block(text: str, block: str, begin: str, end: str) -> str:
     """Remove a marked block and the blank line `apply_block` put before it.
 
+    That line starts the file when the block it separated this one from was removed first.
+
     Args:
         text: The current file text.
         block: The block as generated, as given to `apply_block`.
@@ -145,6 +148,8 @@ def revert_block(text: str, block: str, begin: str, end: str) -> str:
     separator = "\r\n" if before.endswith("\r\n\r\n") else "\n"
     if before.endswith(separator * 2):
         before = before[: -len(separator)] if match[0].endswith("\n") else before[: -2 * len(separator)]
+    elif before in LONE_SEPARATORS:
+        before = ""
     return before + text[match.end() :]
 
 
@@ -921,8 +926,7 @@ class InstallPlanner(Planner):
                     if new != text:
                         self.conflict(item.path, f"{SHARED_LINK}\n{item.block}", "edits")
                     continue
-                # A block recorded without its text (0.5.0) cannot be told from an edited one and is replaced.
-                if item.block and new != text and (not held or "block" in held):
+                if item.block and new != text:
                     revert_edit(item, text or "", held.get("block"))
             except ValueError as exc:
                 self.conflict(item.path, str(exc), "edits")
