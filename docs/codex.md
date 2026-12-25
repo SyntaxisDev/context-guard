@@ -131,9 +131,9 @@ guidance. Ownership, conflicts, symlinked `AGENTS.md` and upgrades are in
 [Persistent guidance](architecture.md#persistent-guidance). `AGENTS.override.md` in the same directory
 replaces `AGENTS.md`; install and `doctor` note it for both blocks.
 
-Delivery was observed with Codex 0.179.0 after a script install into a temporary home: the primary agent, a
-default subagent and a `scout` subagent each received the entry once, beside the engineering block, and the
-primary agent still had it after a forced automatic compaction. This says nothing about whether the model follows it.
+Verified with Codex 0.179.0 for the script install: the primary agent, a default subagent and a `scout`
+subagent each load the entry once, beside the engineering block, and the primary agent keeps it after automatic
+compaction. Loading the entry does not show that a model follows it.
 
 ## Engineering foundations
 
@@ -144,8 +144,10 @@ empty. The block references the kit's `content/engineering/*.md` by absolute pat
 file for the primary session and for every subagent, role-less or custom-role, and it survives
 compaction; this was verified natively. A more specific `AGENTS.override.md` in the same directory
 replaces `AGENTS.md`, so the block is not loaded then. A symlinked `AGENTS.md` is reported as a
-conflict and left alone ([why](architecture.md#persistent-guidance)). Install and update
-bring an unedited block to its current rendering; a block you edited is kept and reported.
+conflict and left alone, unless its target already holds the current block: install then leaves the block
+unclaimed and uninstall does not remove it ([why](architecture.md#persistent-guidance)). Install and update
+bring an unedited block to its current rendering; a block you edited is kept and reported. So is a block
+from before 0.5.0 whose text differs from the current one: remove it by hand and rerun `install`.
 
 The component also installs the `investigation`, `design`, `verification` and `review` skills as
 owned files in `~/.codex/skills/<name>/SKILL.md` (`CODEX_HOME`), the native user skills directory. A skill of your own with
@@ -197,10 +199,11 @@ installed kit and the plugin, both sets of hooks fire.
 3. Optional, for the named subagents: run the agents command below, then start a new session.
    Without them the `delegation` skill spawns Codex's default agent per role, and the first
    session offers this command once.
-4. Persistent guidance: the first session offers
-   `adapters/codex/instructions.py install` once, with your consent; accept it to load the entry
+4. Persistent guidance: a main session offers
+   `sh "<plugin root>/hooks/context-guard-hook" adapters/codex/instructions.py install` once, with
+   your consent; accept it, or run it yourself, to load the entry
    ([Persistent guidance](architecture.md#persistent-guidance)). Without it there is no
-   persistent guidance.
+   persistent guidance. Run it with `uninstall` before removing the plugin.
 5. Optional, so handoff writes skip sandbox approval: run the `access.py` command from
    [Handoff write access](#handoff-write-access) (the first session offers it once).
 6. Verify: `/hooks` lists the five context-guard handlers as trusted, and after a prompt
@@ -217,7 +220,8 @@ alone: it refreshes the marketplace and the installed plugin from the git revisi
 same-version changes, and needs no remove and add. Codex reports the plugin's hooks `modified`
 after any content change, so review `/hooks` again after every update. Adding from another ref is
 refused until `codex plugin marketplace remove context-guard`; to roll back, remove, add with
-`--ref marketplace/v<old>` (or a commit SHA) and `codex plugin add`. An update or rollback leaves installed role agents unchanged: rerun
+`--ref marketplace/v<old>` (or a commit SHA) and `codex plugin add`. Before rolling back to 0.5.0 or earlier,
+[remove the persistent guidance](architecture.md#persistent-guidance). An update or rollback leaves installed role agents unchanged: rerun
 `adapters/codex/agents.py install` through the updated plugin's launcher, then start a new session.
 
 The combined marketplace also lists `context-guard-genie`, the Genie package. Codex installs it
@@ -275,8 +279,8 @@ measured.
 
 ## Unverified
 
-- An entry installed by the plugin helper was not observed at a model; the helper writes the same block to the same file.
-- The hooks were untrusted in the persistent guidance run and did not run, so their output beside the native entry was checked only by tests.
+- Codex loading an entry that the plugin helper installed; the helper writes the same block to the same file.
+- Hook output beside the native entry in a live session; tests cover it.
 - A role file `model` is documented to win over an explicit spawn `model`; observed calls do not separate the two, so per-spawn override is unproven when the role file also sets a model.
 - Injection of `SessionStart` context at compaction time is not distinguishable in rollouts.
 - The exact `tool_name` of `spawn_agent` in a real `PostToolUse` payload was not observed (documented alias `Agent`).

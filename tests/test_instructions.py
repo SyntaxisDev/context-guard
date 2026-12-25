@@ -9,7 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
 from unittest import mock
@@ -98,7 +98,7 @@ class InstructionsCase(unittest.TestCase):
         Returns:
             The offered install command, or None without an offer.
         """
-        found = re.findall(r"`(sh [^`]*instructions\.py install)`", self.start(root))
+        found = re.findall(r"`(sh [^`]*instructions\.py install[^`]*)`", self.start(root))
         self.assertLessEqual(len(found), 1)
         return found[0] if found else None
 
@@ -196,6 +196,22 @@ class OfferTests(InstructionsCase):
                 with self.case(runtime, state=name):
                     prepare()
                     self.assertIsNone(self.offered())
+
+    def test_the_offer_for_another_profile_works_without_the_variable_that_selected_it(self) -> None:
+        for runtime in harness.HOOK_RUNTIMES:
+            with self.case(runtime):
+                mapping = importlib.import_module(f"adapters.{runtime}.mapping")
+                profile = self.home / "other profile"
+                entry = mapping.instructions_entry(self.home, profile)
+                [item] = instructions.contribution(
+                    Observation(runtime, "session", SESSION), self.home, self.root, lambda entry=entry: entry
+                ).items
+                [command] = re.findall(r"`(sh [^`]*instructions\.py install[^`]*)`", item.text)
+                self.assertEqual(harness.run_hook(command, "", self.home, self.project, self.env).returncode, 0)
+                self.assertTrue(instructions.present(entry.spec))
+                self.assertFalse(self.guidance.exists())
+                self.assertEqual(self.helper(install.UNINSTALL, "--profile", str(profile))[0], 0)
+                self.assertFalse(profile.exists())
 
     def test_changed_guidance_is_offered_again(self) -> None:
         for runtime in harness.HOOK_RUNTIMES:
@@ -297,6 +313,45 @@ class OwnershipTests(InstructionsCase):
                 self.assertFalse(self.guidance.exists())
                 self.assertIsNotNone(self.offered())
 
+    def older_helper_entry(self) -> None:
+        """Leave the helper's entry as an earlier text installed it."""
+        self.helper(install.INSTALL)
+        current = self.guidance.read_text()
+        older = current.replace("You own the integrated result.", "You own the result.")
+        self.assertNotEqual(older, current)
+        self.guidance.write_text(older)
+        record = installation.load(self.home)
+        [helper] = record[installation.HELPERS]
+        for held in helper["edits"].values():
+            held["block"] = held["block"].replace("You own the integrated result.", "You own the result.")
+        for path in helper["files"]:
+            helper["files"][path] = install.digest(older)
+        installation.save(self.home, record)
+
+    def test_a_takeover_interrupted_before_or_after_the_write_is_finished_by_a_rerun(self) -> None:
+        for runtime in harness.HOOK_RUNTIMES:
+            for stage in ("apply_change", "record_entry"):
+                with self.case(runtime, stage=stage):
+                    self.older_helper_entry()
+                    step = getattr(install, stage)
+
+                    def stop(subject: object, *rest: object, step: Callable = step) -> object:
+                        if getattr(subject, "path", None) == self.guidance or getattr(subject, "adopted", None):
+                            raise KeyboardInterrupt
+                        return step(subject, *rest)
+
+                    with mock.patch.object(install, stage, stop), self.assertRaises(KeyboardInterrupt):
+                        self.script("install")
+                    held = installation.load(self.home)[installation.HELPERS]
+                    self.assertEqual(len(held), 1)
+                    for command in (install.INSTALL, install.UNINSTALL):
+                        self.assertEqual(self.helper(command)[0], 0)
+                        self.assertEqual(installation.load(self.home)[installation.HELPERS], held)
+                    self.assertEqual(self.script("install"), cli.EXIT_OK)
+                    self.assertEqual((self.copies(), installation.load(self.home)[installation.HELPERS]), (1, []))
+                    self.assertEqual(self.script("uninstall"), cli.EXIT_OK)
+                    self.assertFalse(self.guidance.exists())
+
 
 class CompositionTests(InstructionsCase):
     """The orchestration and engineering blocks share one AGENTS.md without disturbing it or each other."""
@@ -352,7 +407,13 @@ class CompositionTests(InstructionsCase):
                 self.assertEqual((shared.read_text(), self.guidance.readlink()), ("# Shared\n", shared))
                 shared.write_text(f"# Shared\n\n{render.orchestration_block()}")
                 placed = shared.read_bytes()
-                self.assertEqual(self.helper(install.INSTALL)[0], 0)
+                override = self.guidance.with_name("AGENTS.override.md")
+                override.write_text("# Override\n")
+                code, text = self.helper(install.INSTALL)
+                self.assertEqual(code, 0)
+                self.assertIn(str(override), text)
+                [helper] = installation.load(self.home)[installation.HELPERS]
+                self.assertEqual(helper["edits"], {})
                 self.assertEqual(self.script("install"), cli.EXIT_OK)
                 self.assertEqual(self.script("uninstall"), cli.EXIT_OK)
                 self.assertEqual((shared.read_bytes(), self.guidance.readlink()), (placed, shared))

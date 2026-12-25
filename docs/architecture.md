@@ -220,10 +220,12 @@ Offers are low-priority keyed items that come after handoffs and are recorded on
 - **Script install.** The entry is part of the `orchestration` component's target and follows the install
   engine's rules for owned files and marked blocks ([Install engine](#install-engine)).
 - **Plugin.** A plugin cannot carry instructions, so a main session offers once, with the user's
-  consent, `adapters/<runtime>/instructions.py install|uninstall [--home] [--dry-run]`, run through the
-  packaged launcher and recorded as the helper `<runtime>-instructions`. The offer is keyed to a digest
-  of the entry, so changed text is offered once again. No offer is made while a script install provides the entry, the
-  record is unreadable, or the current entry is already in place. Until the user accepts, there is no persistent
+  consent, `adapters/<runtime>/instructions.py install|uninstall [--home] [--profile] [--dry-run]`, run
+  through the packaged launcher (`sh "<plugin root>/hooks/context-guard-hook" ...`) and recorded as the helper
+  `<runtime>-instructions`. For a profile other than the default the offered command names it with `--profile`,
+  so it changes that profile even in a shell without the variable that selected it. The offer is keyed to a
+  digest of the entry, so changed text is offered once again. No offer is made while a script install provides
+  the entry, the record is unreadable, or the current entry is already in place. Until the user accepts, there is no persistent
   guidance: the hooks do not stand in for it.
 - **One owner.** While a script install records the orchestration component for a profile, the helper
   leaves the entry to it and says so. A script install adopts an entry the helper wrote, so
@@ -241,10 +243,12 @@ Offers are low-priority keyed items that come after handoffs and are recorded on
   loaded while it exists. A conflict never falls back to a hook.
 - **Upgrading a plugin from 0.5.0.** The session hook no longer delivers the policy, and the persistent
   guidance is absent until the user accepts the offer.
+- **Rolling a plugin back to 0.5.0 or earlier.** Run the helper with `uninstall` first. Those releases inject
+  their policy through the session hook and cannot remove the native entry, so both would load.
 - **Upgrading Codex or Genie from before 0.5.0.** Older records do not hold the text of the engineering block, so
   one that differs from the current text cannot be told from an edited one. It is kept and reported: remove the
   block by hand and rerun `install`. The 0.5.0 block has the current text and upgrades in place.
-- **Claude CoWork** reads no user rules, so it gets the skills and hooks only.
+- **Claude CoWork** reads no user rules, so it gets the skills, agents and hooks only.
 - **Evidence.** Delivery to a runtime's primary and delegated agents and behavioural compliance are
   separate. Each runtime page lists what was observed.
 

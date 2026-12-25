@@ -56,7 +56,8 @@ guidance. Ownership, conflicts, symlinked `AGENTS.md` and upgrades are in
 [Persistent guidance](architecture.md#persistent-guidance). `AGENTS.override.md` in the same directory
 replaces `AGENTS.md`; install and `doctor` note it for both blocks.
 
-With Genie 0.6.0 the primary session's recorded input contained the entry once, beside the engineering block.
+Verified with Genie 0.6.0: the primary session's input holds the entry once, beside the engineering block.
+Loading the entry does not show that a model follows it.
 
 ## Engineering foundations
 
@@ -67,8 +68,10 @@ empty. The block references the kit's `content/engineering/*.md` by absolute pat
 file for the primary session and for every subagent, role-less or custom-role, and it survives
 compaction; this was verified natively. A more specific `AGENTS.override.md` in the same directory
 replaces `AGENTS.md`, so the block is not loaded then. A symlinked `AGENTS.md` is reported as a
-conflict and left alone ([why](architecture.md#persistent-guidance)). Install and update
-bring an unedited block to its current rendering; a block you edited is kept and reported.
+conflict and left alone, unless its target already holds the current block: install then leaves the block
+unclaimed and uninstall does not remove it ([why](architecture.md#persistent-guidance)). Install and update
+bring an unedited block to its current rendering; a block you edited is kept and reported. So is a block
+from before 0.5.0 whose text differs from the current one: remove it by hand and rerun `install`.
 
 The component also installs the `investigation`, `design`, `verification` and `review` skills as
 owned files in `~/.genie/skills/<name>/SKILL.md` (`GENIE_HOME`), the native user skills directory. A skill of your own with
@@ -129,7 +132,8 @@ From the `marketplace` branch ([distribution.md](distribution.md#marketplace-bra
 commands as Codex with `genie`: `genie plugin marketplace add <git-url> --ref marketplace`
 (or `owner/repo@marketplace`), `genie plugin add context-guard-genie@context-guard`, and
 `genie plugin marketplace upgrade` alone to update. Rollback is `marketplace remove`, then add with
-`--ref marketplace/v<old>` or a commit SHA, then `plugin add`. Genie requires hook trust;
+`--ref marketplace/v<old>` or a commit SHA, then `plugin add`. Before rolling back to 0.5.0 or earlier,
+[remove the persistent guidance](architecture.md#persistent-guidance). Genie requires hook trust;
 whether a content change asks for it again is unverified, so check after every update. The named
 agents and handoff access commands stay as below. An update or rollback leaves installed role agents unchanged: rerun
 `adapters/genie/agents.py install` through the updated plugin's launcher, then start a new session.
@@ -144,8 +148,8 @@ there, so installing both ids doubles the hooks (10 handlers, two skill sets); i
 `context-guard-genie`. Codex installs the Genie entry without a warning, which is why the entry is
 selected only by its explicit id.
 
-Start Genie, review and trust the hooks, and start a new thread. The first main session offers, once and
-with your consent, `adapters/genie/instructions.py install` through the packaged launcher, which writes the
+Start Genie, review and trust the hooks, and start a new thread. A main session offers, once and
+with your consent, `sh "<plugin root>/hooks/context-guard-hook" adapters/genie/instructions.py install`, which writes the
 orchestration entry; without it there is no persistent guidance
 ([Persistent guidance](architecture.md#persistent-guidance)). Run it with `uninstall` before removing the plugin.
 The plugin cannot install named agents itself, so run this once if desired:
@@ -204,7 +208,7 @@ measured.
 
 ## Unverified
 
-- The orchestration entry reaching a model, its delivery to subagents and its presence after compaction: the check had no Databricks login, so Genie composed the input and no model received it.
+- The orchestration entry reaching a model, its delivery to subagents and its presence after compaction.
 - Add, update, rollback and skill discovery are verified with Genie 0.3.0. The repository smoke script does not exercise a live plugin install, and the hook trusted-to-`modified` transition and handoff writes in a live session are unverified.
 - The exact `tool_name` of a real `spawn_agent` PostToolUse payload was not present in the recorded
   local rollouts; namespaced and bare forms are accepted and unit-tested.

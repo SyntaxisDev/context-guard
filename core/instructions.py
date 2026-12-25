@@ -7,6 +7,7 @@ command, run by the user or with their consent, writes the entry through the sha
 import argparse
 import contextlib
 import os
+import shlex
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -51,6 +52,16 @@ class Entry:
     def paths(self) -> list[Path]:
         """The native instruction files that hold the entry."""
         return [*self.spec.files, *(item.path for item in self.spec.text_edits)]
+
+    @property
+    def selector(self) -> str:
+        """The option that names this profile to the helper, empty for the default one.
+
+        The offered command may run where the variable that selected the profile is not set.
+        """
+        if self.profile.resolve() == self.default.resolve():
+            return ""
+        return f" --profile {shlex.quote(str(self.profile))}"
 
     @property
     def offer_key(self) -> str:
@@ -121,7 +132,7 @@ def offer(home: Path, kit: Path, entry: Entry) -> Item | None:
         or present(entry.spec)
     ):
         return None
-    command = f'sh "{kit / LAUNCHER}" adapters/{entry.runtime}/instructions.py install'
+    command = f'sh "{kit / LAUNCHER}" adapters/{entry.runtime}/instructions.py install{entry.selector}'
     text = OFFER.format(command=command, where=" and ".join(f"`{path}`" for path in entry.paths))
     return Item(NOTICE, text, key=entry.offer_key)
 
@@ -160,6 +171,8 @@ def contribution(obs: Observation, home: Path, kit: Path, entry: Callable[[], En
 def helper_plan(command: str, entry: Entry, record: dict) -> install.Plan:
     """Plan the helper's change; an entry a script install provides is left to that install.
 
+    A helper record beside it, left by an interrupted adoption, stays for the script install to adopt.
+
     Args:
         command: install.INSTALL or install.UNINSTALL.
         entry: The runtime's entry.
@@ -171,7 +184,7 @@ def helper_plan(command: str, entry: Entry, record: dict) -> install.Plan:
     key = install.helper_key(helper_name(entry.runtime), entry.runtime, entry.profile)
     if not provided(record, entry):
         return install.helper_plan(command, replace(entry.spec, runtime=key[1]), record, key)
-    plan = install.Plan(key, helper_name(entry.runtime))
+    plan = install.Plan(key, helper_name(entry.runtime), entry=installation.find(record, key))
     message = "provided by the context-guard installer; update or remove it there"
     plan.notes += [install.Conflict(path, message) for path in entry.paths]
     return plan
@@ -188,6 +201,7 @@ def parser() -> argparse.ArgumentParser:
     )
     result.add_argument("command", choices=(install.INSTALL, install.UNINSTALL))
     result.add_argument("--home", type=Path, help="home directory to act on (default: the user home)")
+    result.add_argument("--profile", type=Path, help="runtime profile to act on (default: as the runtime selects)")
     result.add_argument("--dry-run", action="store_true", help="print the plan and write nothing")
     return result
 
@@ -204,7 +218,8 @@ def main(
 
     Args:
         kit: Root of the running package.
-        profile_dir: Resolve the profile for a home and environment; it may raise ValueError.
+        profile_dir: Resolve the profile for a home and environment, unless `--profile` names it; it may
+            raise ValueError.
         build: Build the runtime's entry for a home and profile.
         argv: The arguments without the program name, or None for `sys.argv`.
         environ: Environment to read; None reads the process environment.
@@ -217,7 +232,8 @@ def main(
     environment = os.environ if environ is None else environ
     home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(kit, environment)
     try:
-        entry = build(home, profile_dir(home, environment))
+        profile = args.profile.expanduser().resolve() if args.profile else profile_dir(home, environment)
+        entry = build(home, profile)
         result, record = install.run_helper(home, partial(helper_plan, args.command, entry), dry_run=args.dry_run)
         settled = args.command == install.INSTALL and not result.conflicts and not provided(record, entry)
         if settled and not args.dry_run:

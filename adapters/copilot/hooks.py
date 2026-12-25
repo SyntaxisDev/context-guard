@@ -345,7 +345,7 @@ def evaluate(
     directory = config_mod.state_dir(config, home, RUNTIME)
     target = compact if compact and obs.event == SESSION else replace(obs, compacted=bool(compact) or obs.compacted)
 
-    guidance = instructions.contribution(obs, home, KIT, lambda: mapping.instructions_entry(home, profile))
+    guidance = instructions.contribution(compact or obs, home, KIT, lambda: mapping.instructions_entry(home, profile))
 
     def contribute(_observed: Observation, state: dict) -> policy.Contribution:
         """Gather recovery, silence notices and the guidance offer.

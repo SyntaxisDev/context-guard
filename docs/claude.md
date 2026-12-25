@@ -110,10 +110,9 @@ delete the rule by hand.
 (`content/policy/orchestration.md`) as the owned rule `~/.claude/rules/context-guard.md`. Ownership,
 conflicts and upgrades are in [Persistent guidance](architecture.md#persistent-guidance).
 
-Delivery was observed with Claude Code 2.1.352, installed into a temporary home by the script and by the
-plugin helper: the primary agent, a default subagent and a `scout` subagent each received the entry once. In
-the script install it sat beside the engineering entry, and the primary agent still had it after a manual
-`/compact`. This says nothing about whether the model follows it.
+Verified with Claude Code 2.1.352, for the script install and the plugin helper: the primary agent, a default
+subagent and a `scout` subagent each load the entry once. With the script install it loads beside the
+engineering entry, and the primary agent keeps it after `/compact`. Loading the entry does not show that a model follows it.
 
 ## Engineering foundations
 
@@ -163,13 +162,13 @@ installed kit and the plugin, both sets of hooks fire.
   `claude plugin marketplace add <dir>` and `claude plugin install context-guard@context-guard`,
   and start a new session. Claude copies the plugin to
   `~/.claude/plugins/cache/<marketplace>/context-guard/<version>/` and loads its hooks, agents and
-  skills from there. The first session offers, once and with your consent,
-  `adapters/claude/instructions.py install` through the packaged launcher, which writes
+  skills from there. A main session offers, once and with your consent,
+  `sh "<plugin root>/hooks/context-guard-hook" adapters/claude/instructions.py install`, which writes
   `~/.claude/rules/context-guard.md`; without it there is no persistent guidance
   ([Persistent guidance](architecture.md#persistent-guidance)). The handoff allow rule from
   [Handoff write access](#handoff-write-access) is also offered once.
 - CoWork: upload `context-guard-claude-<version>.zip` (the plugin root is the zip root). CoWork
-  loads plugins only and reads no user rules, so it gets the skills and hooks but not the persistent guidance.
+  loads plugins only and reads no user rules, so it gets the skills, agents and hooks but not the persistent guidance.
 - Verify: `claude plugin list` shows `context-guard@context-guard` enabled, `/hooks` lists its
   `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `PreCompact`, `PostCompact` and
   `SubagentStop` hooks, and after a prompt `~/.context-guard/state/claude/events.jsonl` ends with a `prompt`
@@ -186,8 +185,9 @@ installed kit and the plugin, both sets of hooks fire.
   version only, so a new commit with the same version is not installed. Roll back with
   `claude plugin marketplace remove context-guard` (this uninstalls the plugin), add the
   marketplace again at `#marketplace/v<old>` or a commit SHA, and install. Old version
-  directories stay in the plugin cache.
-- Remove: run `adapters/claude/instructions.py uninstall` first, then `claude plugin uninstall context-guard@context-guard` (optionally
+  directories stay in the plugin cache. Before rolling back to 0.5.0 or earlier,
+  [remove the persistent guidance](architecture.md#persistent-guidance).
+- Remove: run `sh "<plugin root>/hooks/context-guard-hook" adapters/claude/instructions.py uninstall` first, then `claude plugin uninstall context-guard@context-guard` (optionally
   `claude plugin marketplace remove context-guard`); in CoWork, remove the uploaded plugin.
 
 ## Unverified

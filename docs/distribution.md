@@ -662,6 +662,9 @@ marketplace.
 | Codex   | `marketplace add <url> --ref marketplace`, `plugin add` | `plugin marketplace upgrade` alone                                        | git revision: same-version changes apply                    | `marketplace remove`, add at `--ref` tag or SHA, `plugin add`          |
 | Genie   | as Codex with `genie`, plugin `context-guard-genie`     | as Codex                                                                  | as Codex                                                   | as Codex                                                               |
 
+- Rolling back to 0.5.0 or earlier needs one step first: run the plugin's `instructions.py uninstall`
+  ([Persistent guidance](architecture.md#persistent-guidance)). Those releases inject their policy through the
+  session hook and have no command that removes the native entry, so both would load.
 - Auto-update is off by default: opt-in per marketplace for Claude Code, opt-in `autoUpdate` for
   Copilot CLI, none for Codex and Genie. Nothing updates without the user's consent.
 - Codex and Genie require hook trust: plugin hooks are untrusted after install, and Codex reported
@@ -702,7 +705,7 @@ no hook were installed. uv keeps its interpreter cache under `~/.cache/uv`.
 CoWork runs Claude Code on the host with a per-session configuration directory and passes
 plugins inline (`--plugin-dir`). It reads none of `~/.claude/settings.json` hooks,
 `~/.claude/rules`, `~/.claude/agents` or `~/.claude/skills`, so the script installer has no effect
-there and the persistent guidance cannot be delivered; CoWork gets the skills and hooks only. Plugins reach CoWork through the organisation's plugin sync or a marketplace added in
+there and the persistent guidance cannot be delivered; CoWork gets the skills, agents and hooks only. Plugins reach CoWork through the organisation's plugin sync or a marketplace added in
 CoWork; plugin hooks, agents and skills load there.
 
 Limits:

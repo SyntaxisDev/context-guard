@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from adapters.copilot import hooks
-from core import deadline, state
+from core import deadline, package, state
 from tests import harness
 
 
@@ -205,3 +205,14 @@ class CompactionTransactionTests(harness.RuntimeHookCase):
         self.complete("compaction-2")
         self.assertEqual(self.fire(), {})
         self.assertEqual(self.fire(), {})
+
+    def test_a_compaction_seen_on_a_prompt_repeats_a_guidance_offer_the_session_start_left_out(self) -> None:
+        launcher = self.home / "plugin" / package.LAUNCHER
+        launcher.parent.mkdir(parents=True)
+        launcher.touch()
+        with patch.object(hooks, "KIT", self.home / "plugin"):
+            self.assertNotIn("adapters/copilot/instructions.py", str(self.fire()))
+            self.complete("compaction-1")
+            self.assertIn("adapters/copilot/instructions.py install", self.fire()["additionalContext"])
+            self.complete("compaction-2")
+            self.assertNotIn("adapters/copilot/instructions.py", str(self.fire()))

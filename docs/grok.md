@@ -11,7 +11,7 @@ context warnings, blocks and automatic handoff refreshes are not ([Gaps](#gaps))
 
 | file | component | loaded by |
 | --- | --- | --- |
-| `rules/context-guard.md` (the orchestration entry, [persistent guidance](architecture.md#persistent-guidance)) | orchestration | every session, parent and subagents |
+| `rules/context-guard.md` (the orchestration entry, [persistent guidance](architecture.md#persistent-guidance)) | orchestration | every session, parent and subagents ([limits](#evidence-and-limits)) |
 | `skills/{delegation,handoff,install-context-guard}/SKILL.md` | orchestration | the parent session |
 | `agents/{scout,investigator,reviewer,implementer,runner}.md` | orchestration | the Task tool, by `subagent_type` |
 | `rules/context-guard-engineering.md` | engineering | every session, parent and subagents |
@@ -188,8 +188,8 @@ context-guard) showed:
 
 These points are not established:
 
-- The orchestration entry reaching a model or a subagent, and its presence after compaction. `grok inspect`
-  lists the rule file; the account used for the check could not run a model.
+- The orchestration entry reaching a real model or a subagent, and its presence after compaction. Rule files
+  in the same directory load in both, and `grok inspect` lists this one.
 - A completed independent review, resuming a handoff in a new session, and handoff writes in the default
   mode with a real model.
 - The tool set with other tool names that the vendor documents for some models.

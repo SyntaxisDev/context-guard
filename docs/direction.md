@@ -113,7 +113,7 @@ as native instructions, and the four engineering skills in the native skills dir
 static guidance on any path. Plugins cannot ship instruction files, so they offer once, with the user's
 consent, a command that installs the entry
 ([Persistent guidance](architecture.md#persistent-guidance)). Claude CoWork reads no user rules, so it gets
-skills and hooks only.
+skills, agents and hooks only.
 
 Native delivery, model retrieval of a referenced file and behavioural application are separate
 guarantees. Isolated verification against a mock model endpoint observed static instructions

@@ -170,9 +170,9 @@ actual native skill invocation delivered its content to the model.
 entry. Ownership, conflicts and upgrades are in
 [Persistent guidance](architecture.md#persistent-guidance).
 
-Delivery was observed with Copilot CLI 1.0.129 after a script install into a temporary home: the primary agent, a
-default subagent and a `context-guard-scout` subagent each received the entry once, beside the engineering
-entry, and the primary agent still had it after a manual `/compact`. This says nothing about whether the model follows it.
+Verified with Copilot CLI 1.0.129 for the script install: the primary agent, a default subagent and a
+`context-guard-scout` subagent each load the entry once, beside the engineering entry, and the primary agent
+keeps it after `/compact`. Loading the entry does not show that a model follows it.
 
 ## Engineering foundations
 
@@ -215,7 +215,8 @@ From the `marketplace` branch ([distribution.md](distribution.md#marketplace-bra
 `copilot plugin marketplace update` and `copilot plugin update context-guard@context-guard`, which
 installs in place, prints `v<old> -> v<new>` and re-copies the content even at the same version.
 Roll back with `copilot plugin uninstall context-guard`, `copilot plugin marketplace remove
-context-guard`, then add at `#marketplace/v<old>` (a commit SHA is refused) and install.
+context-guard`, then add at `#marketplace/v<old>` (a commit SHA is refused) and install. Before rolling back to 0.5.0 or earlier,
+[remove the persistent guidance](architecture.md#persistent-guidance).
 Rerun the preference helper below after an update if the roles changed. A private repository needs
 GitHub sign-in.
 
@@ -244,11 +245,11 @@ with no recorded value are treated as user-owned.
 Persistent guidance: a main session offers once, with your consent,
 `sh <plugin-root>/hooks/context-guard-hook adapters/copilot/instructions.py install` (or `uninstall`),
 which writes the orchestration entry for the profile ([Persistent guidance](architecture.md#persistent-guidance)).
-Without it there is no persistent guidance. It supports `--dry-run` and `--home`.
+Without it there is no persistent guidance. It supports `--dry-run`, `--home` and `--profile`.
 
 ## Unverified
 
-- An entry installed by the plugin helper was not observed at a model; the helper writes the same file.
+- Copilot CLI loading an entry that the plugin helper installed; the helper writes the same file.
 - Whether Copilot CLI re-injects `sessionStart` context after compaction: observed once, not
   investigated (`github/copilot-cli#5225`). The adapter's redelivery does not depend on it.
 - Automatic compaction has not been forced in native testing.

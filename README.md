@@ -109,28 +109,34 @@ zip `context-guard-<runtime>-<version>.zip` (plugin at the zip root), one combin
 `context-guard-marketplace-<version>.zip` (each packaged runtime's listing plus `plugins/<runtime>/`), and
 `SHA256SUMS`.
 
-A plugin cannot carry instructions, so each packaged runtime's first session offers, once and with
-your consent, `adapters/<runtime>/instructions.py install`; without it there is no persistent guidance
-([details](docs/architecture.md#persistent-guidance)).
+A plugin cannot carry instructions, so a main session offers, once and with your consent, the command that
+installs the persistent guidance; without it there is none
+([details](docs/architecture.md#persistent-guidance)). The offer waits for a later session when the context
+budget has no room for it. To install without waiting, run this from any directory, with `claude`, `codex`,
+`genie` or `copilot` as `<runtime>`; `uninstall` removes it:
+
+```sh
+sh "<plugin root>/hooks/context-guard-hook" adapters/<runtime>/instructions.py install
+```
 
 - Claude CoWork: upload the Claude plugin zip (CoWork loads plugins only and reads no user rules, so it
-  gets skills and hooks but no persistent guidance). Claude Code: unzip the
+  gets skills, agents and hooks but no persistent guidance). Claude Code: unzip the
   combined marketplace zip, then
   `claude plugin marketplace add <dir>` and `claude plugin install context-guard@context-guard`.
   Verification, updates and removal: [docs/claude.md](docs/claude.md#plugin).
 - Codex: unzip the combined marketplace zip, then `codex plugin marketplace add <dir>` and
   `codex plugin add context-guard@context-guard`; trust the hooks with `/hooks`. For the persistent
-  guidance, run the instructions command, for the named subagents the agents command, and for handoff
-  writes without sandbox approval the access command (the first session offers each once); plugin root, verification, updates and removal:
+  guidance, run the command above, for the named subagents the agents command, and for handoff
+  writes without sandbox approval the access command (a main session offers each once); plugin root, verification, updates and removal:
   [docs/codex.md](docs/codex.md#installing-the-plugin).
 - Genie: unzip the combined marketplace zip, then `genie plugin marketplace add <dir>` and
-  `genie plugin add context-guard-genie@context-guard`; trust the hooks. The first session offers the
-  persistent-guidance command and the optional named-agent and handoff-access commands. From a checkout,
+  `genie plugin add context-guard-genie@context-guard`; trust the hooks. A main session offers the
+  persistent-guidance command and the optional named-agent and handoff-access commands once each. From a checkout,
   `scripts/plugin_live.sh install --only genie` packages and installs the plugin and named agents
   automatically. Full behavior and the idle-parent wake gap:
   [docs/genie.md](docs/genie.md#plugin).
 - Copilot CLI: unzip the combined marketplace zip, then `copilot plugin marketplace add <dir>` and
-  `copilot plugin install context-guard@context-guard`; the first session offers the instructions command. Packaged role preferences and the plugin
+  `copilot plugin install context-guard@context-guard`; a main session offers the command above once. Packaged role preferences and the plugin
   layout: [docs/copilot.md](docs/copilot.md#plugin-package).
 
 To build the same packages from a checkout, with settings baked in through `--set section.key=value` (the only command that takes `--set`; the values go into

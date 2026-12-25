@@ -633,6 +633,16 @@ class Planner:
         """
         self.plan.changes.append(Change(kind, path, text, reason))
 
+    def note(self, path: Path, message: str) -> None:
+        """Report something about a path that does not fail the run.
+
+        Args:
+            path: The file.
+            message: The note, empty for none.
+        """
+        if message:
+            self.plan.notes.append(Conflict(path, message))
+
     def kept_link(self, path: Path, message: str, section: str = "files") -> bool:
         """Report a path that is a symlink as a conflict.
 
@@ -922,8 +932,11 @@ class InstallPlanner(Planner):
             try:
                 text = read_text(item.path)
                 new = item.apply(text or "")
+                note = item.notice(new) if item.notice else ""
                 if not item.follow_symlink and item.path.is_symlink():
-                    if new != text:
+                    if new == text:
+                        self.note(item.path, note)
+                    else:
                         self.conflict(item.path, f"{SHARED_LINK}\n{item.block}", "edits")
                     continue
                 if item.block and new != text:
@@ -931,9 +944,7 @@ class InstallPlanner(Planner):
             except ValueError as exc:
                 self.conflict(item.path, str(exc), "edits")
                 continue
-            note = item.notice(new) if item.notice else ""
-            if note:
-                self.plan.notes.append(Conflict(item.path, note))
+            self.note(item.path, note)
             if text is None and not new:
                 continue
             if new != text:
@@ -1247,7 +1258,8 @@ def claim(plan: Plan, home: Path) -> None:
     is written, a change nobody recorded can never be reversed, and a retry would take it for the
     user's own. Owned files that do not exist yet are claimed too; a replaced owned file keeps its
     old digest until the final write, so an interrupted update reads as edited until install reruns.
-    What the entry already records keeps its record; the final write replaces it. The record is
+    What the entry already records keeps its record; the final write replaces it. So does what an
+    adopted helper records, since that is what the files hold until the change. The record is
     read even when there is nothing to claim, so an unreadable one stops the apply before any change.
 
     Args:
@@ -1258,14 +1270,15 @@ def claim(plan: Plan, home: Path) -> None:
     if plan.entry is None:
         return
     held = installation.find(record, plan.key)
+    inherited = (installation.find(record, plan.adopted) if plan.adopted else None) or {}
     claimed = copy.deepcopy(held) if held else {**plan.entry, **{section: {} for section in SECTIONS}, "dirs": []}
     for section in ("merges", "edits"):
         for path, new in plan.entry[section].items():
-            old = claimed[section].get(path)
+            old = claimed[section].get(path) or copy.deepcopy(inherited.get(section, {}).get(path))
             if section == "merges":
                 claimed[section][path] = claimed_merge(old or {}, new)
-            elif old is None:
-                claimed[section][path] = new
+            else:
+                claimed[section][path] = old or new
     for path, sha in plan.entry["files"].items():
         if path not in claimed["files"] and not Path(path).exists():
             claimed["files"][path] = sha
