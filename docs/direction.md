@@ -68,7 +68,7 @@ engineering instruction entry. Intended, following observed need: architecture a
 review, planning, implementation and integration, deferred work and agent guidance review.
 
 What is established is availability and native discovery of the four skills. Their effect on
-agent behaviour is unproven. Behavioural evaluation is deferred to a future initiative,
+agent behaviour is unproven. Behavioural evaluation is a later [milestone](#milestones),
 [#61](https://github.com/SyntaxisDev/context-guard/issues/61); resource accounting waits for a
 concrete question and a measurement method that can answer it.
 
@@ -182,17 +182,20 @@ milestones and their work are tracked as GitHub milestones and issues.
    `design`, `verification` and `review`, installed with the engineering component. Their effect
    on agent behaviour is unproven; evaluation is deferred ([Engineering
    capabilities](#engineering-capabilities)).
-4. **Static orchestration guidance.** Orchestration policy moves to native static delivery; hooks
-   keep only dynamic information and lifecycle events.
+4. **Static orchestration guidance.** Persistent orchestration guidance moves to native instructions,
+   procedure lives in skills, and hooks keep only dynamic information and lifecycle events.
 5. **Task-driven orchestration.** Delegation is driven by the task and the shared engineering
-   knowledge rather than fixed agent identities.
-6. **A sustainable engineering stack.** Technical debt and deferred-work management, agent
-   guidance review and the continuity lifecycle, including native transcript exports as a source for
-   resuming work.
-7. **Public product readiness.** Reliable installation, documentation, examples and demonstrated
-   outcomes. Includes a focused modernization and acceptance review of each adapter: use of current
-   native interfaces, justified complexity, capability coverage and documentation, with capabilities the
-   runtime fulfils natively distinguished from missing functionality.
+   knowledge rather than fixed agent identities. Roles, tiers and execution configuration are reconsidered.
+6. **Continuity and lifecycle.** Handoffs, resuming work (including native transcript exports as a
+   source), advisory context management and the lifecycle of operational data.
+7. **Runtime modernization and operational acceptance.** Each adapter uses current native interfaces,
+   justifies its complexity, reaches the best practical parity and is accepted in real use, with
+   capabilities the runtime fulfils natively distinguished from missing functionality.
+8. **Behavioural evaluation.** Evidence on whether the shipped guidance improves agent behaviour, and a
+   regression capability that stays maintainable as models change
+   ([#61](https://github.com/SyntaxisDev/context-guard/issues/61)).
+9. **Product review and v1 readiness.** A final independent product review, simplification and
+   readiness for v1.
 
-Behavioural evaluation of the engineering skills is deferred to a future initiative
-([#61](https://github.com/SyntaxisDev/context-guard/issues/61)); resource accounting waits for a concrete question that justifies its cost.
+Technical debt and deferred-work management and agent guidance review remain intended capabilities
+without a milestone. Resource accounting waits for a concrete question that justifies its cost.
