@@ -179,13 +179,11 @@ The component also installs the `investigation`, `design`, `verification` and `r
 owned files in `~/.copilot/skills/<name>/SKILL.md`, the native user skills directory. A skill of your own with one of
 these names is kept and reported as a conflict.
 
-Discovery was checked with Copilot CLI 1.0.129 in a temporary installation, against a local stand-in for the model
-endpoint:
-`copilot skill list` shows the four as personal skills, a session lists them with their full
-descriptions, and the `skill` tool loads each one. `/review` in the interactive interface runs
-Copilot's own code-review agent, not this skill; ask for the `review` skill in words instead. `/design`
-loads the skill there, but `-p "/design"` does not expand it. This shows that the skills
-are available, not that a model chooses them well.
+With Copilot CLI 1.0.129 `copilot skill list` shows the four as personal skills, a session lists them with
+their full descriptions, and the `skill` tool loads each one. `/review` in the interactive interface runs
+Copilot's own code-review agent, not this skill; ask for the `review` skill in words instead. `/design` loads
+the skill there, but `-p "/design"` does not expand it. The skills are available; whether a model chooses them
+well is unproven.
 
 ## Plugin package
 

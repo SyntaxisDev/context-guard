@@ -138,13 +138,10 @@ The component also installs the `investigation`, `design`, `verification` and `r
 owned files in `~/.codex/skills/<name>/SKILL.md` (`CODEX_HOME`), the native user skills directory. A skill of your own with one of
 these names is kept and reported as a conflict.
 
-Discovery was checked with Codex 0.179.0 in a temporary installation, against a local stand-in for the model
-endpoint: a session
-lists the four skills by name and path without their descriptions, so the activation section of the
-block is what tells the model when they help. `$review`, like the other three names, loads the
-installed skill. `/review` in the interactive interface is Codex's own review command, not this skill.
-This shows that the skills
-are available, not that a model chooses them well.
+With Codex 0.179.0 a session lists the four skills by name and path without their descriptions, so the
+activation section of the block is what tells the model when they help. `$review`, like the other three names,
+loads the installed skill. `/review` in the interactive interface is Codex's own review command, not this
+skill. The skills are available; whether a model chooses them well is unproven.
 
 ## Tiers
 

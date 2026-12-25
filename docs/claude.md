@@ -125,14 +125,12 @@ The component also installs the `investigation`, `design`, `verification` and `r
 owned files in `~/.claude/skills/<name>/SKILL.md`, the native user skills directory. A skill of your own with one of
 these names is kept and reported as a conflict.
 
-Discovery was checked with Claude Code 2.1.352 in a temporary installation, against a local stand-in for the model
-endpoint: a session
-lists the four skills with their full descriptions, and `/review`, like the other three names, loads
-the installed skill in a `-p` run. Claude Code's own review skills are named `code-review` and
-`security-review`. With `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` the session listed user skills by name
-only, so the activation section of the rule is then the only text saying when they help. `/review`
-in the interactive interface was not checked. This shows that the skills
-are available, not that a model chooses them well.
+With Claude Code 2.1.352 a session lists the four skills with their full descriptions, and `/review`, like the
+other three names, loads the installed skill in a `-p` run; `/review` in the interactive interface was not
+checked. Claude Code's own review skills are named `code-review` and `security-review`. With
+`CLAUDE_CODE_DISABLE_1M_CONTEXT=1` the session lists user skills by name only, so the activation section of the
+rule is then the only text saying when they help. The skills are available; whether a model chooses them well
+is unproven.
 
 ## Tiers
 

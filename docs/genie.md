@@ -63,12 +63,9 @@ The component also installs the `investigation`, `design`, `verification` and `r
 owned files in `~/.genie/skills/<name>/SKILL.md` (`GENIE_HOME`), the native user skills directory. A skill of your own with one of
 these names is kept and reported as a conflict.
 
-Discovery was checked with Genie 0.6.0 in a temporary installation, against a local stand-in for the model
-endpoint: a session lists
-the four skills with their full descriptions, and `$review`, like the other three names, loads the
-installed skill. `/review` in the interactive interface is Genie's own review command, not this skill.
-This shows that the skills
-are available, not that a model chooses them well.
+With Genie 0.6.0 a session lists the four skills with their full descriptions, and `$review`, like the other
+three names, loads the installed skill. `/review` in the interactive interface is Genie's own review command,
+not this skill. The skills are available; whether a model chooses them well is unproven.
 
 ## Tiers
 

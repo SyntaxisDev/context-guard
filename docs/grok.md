@@ -21,12 +21,9 @@ The engineering component also installs the `investigation`, `design`, `verifica
 owned files in `$GROK_HOME/skills/<name>/SKILL.md`, the native user skills directory. A skill of your own with one of
 these names is kept and reported as a conflict.
 
-Discovery was checked with Grok Build 2.0.25 in a temporary installation, against a local stand-in for the model
-endpoint: a session
-lists the four skills with their full descriptions, and `/review`, like the other three names, loads
-the installed skill. When Claude Code's copies are also present, each skill is listed once and the
-Grok Build copy is used. This shows that the skills
-are available, not that a model chooses them well.
+With Grok Build 2.0.25 a session lists the four skills with their full descriptions, and `/review`, like the
+other three names, loads the installed skill. When Claude Code's copies are also present, each skill is listed
+once and the Grok Build copy is used. The skills are available; whether a model chooses them well is unproven.
 
 `config.toml`, `AGENTS.md`, `hooks/` and your own rules, skills and agents are left alone. Rules are
 plain Markdown: Grok Build ignores frontmatter in them, other extensions and subdirectories.
