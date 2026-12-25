@@ -30,7 +30,7 @@ The layers below describe responsibilities, not a directory or package structure
 | Layer | Responsibility | Status |
 | --- | --- | --- |
 | Context infrastructure | Context warnings and the pre-compaction block, handoffs, session context and recovery, subagent tracking and result delivery, runtime adapters and the optional runner. | Implemented for the runtimes whose hooks can carry it, with gaps declared in the [feature registry](feature-registry.md); Grok Build gets handoffs through the skill only. |
-| Orchestration | Delegation policy, roles with capabilities and model tiers, briefs, isolation, recovery, and the orchestrator's ownership of integration and the final result. | Implemented as the shipped policy, roles and the `delegation` and `handoff` skills. |
+| Orchestration | Delegation policy, roles with capabilities and model tiers, briefs, isolation, recovery, and the orchestrator's ownership of integration and the final result. | Implemented as the persistent entry, roles and the `delegation` and `handoff` skills. |
 | Engineering foundations | Principles for code, testing and documentation; project foundations; a technical debt decision framework. | Partly implemented. The code, testing and documentation principles and the project foundations are authoritative in `content/engineering/`, read by contributor guidance, and installable on their own with `install --component engineering` on every runtime (plugin-only installs do not deliver them). The technical debt framework is intended. |
 | Engineering capabilities | Reusable judgment and procedures for investigation, design, verification, review, architecture and documentation review, planning, implementation and integration, deferred work, and agent guidance review. | Partly implemented. The `investigation`, `design`, `verification` and `review` skills ship with the engineering component and are delivered by script installs on every runtime; plugin-only installs do not deliver them. The others are intended. The `delegation` skill's modes and the shipped roles cover how such work is dispatched. |
 
@@ -55,7 +55,7 @@ architecture documents are not backlogs.
 Capabilities are responsibilities, not one skill each and not mandatory stages for every task, and
 they work without delegation or specialized agent identities; native roles and execution
 configurations remain only where a capability justifies them. They use the existing skill
-format, loaded on demand rather than growing the always-loaded policy, and stay within the
+format, loaded on demand rather than growing the persistent guidance, and stay within the
 8,000-byte shipped skill limit that the render tests enforce.
 
 A skill has no required section order. Its description says when to use it, and instructions with serious
@@ -93,8 +93,8 @@ policies and standing authorizations belong to the user. context-guard grants no
 
 ## Static guidance and dynamic runtime
 
-Accepted direction, implemented for the engineering foundations and skills on every script installation and for the
-orchestration policy only on Claude Code and Grok Build:
+Accepted direction, implemented for the engineering foundations and skills and for the persistent
+orchestration and continuity entry:
 
 - Static engineering and orchestration guidance reaches agents through each runtime's native
   instruction mechanism: an owned drop-in file where the runtime supports one, otherwise a small,
@@ -108,11 +108,12 @@ orchestration policy only on Claude Code and Grok Build:
 - Installation preserves user-owned files, valuable user state and security boundaries, and
   remains reversible.
 
-Today, Claude Code and Grok Build script installs already deliver their policy
-as a static rules file; every other installation injects it from a session-start hook. Script installs on
-every runtime deliver the engineering foundations as native instructions that reference the managed files,
-and the four engineering skills in the native skills directory, without hooks or delegation. Plugin-only installations on Claude Code, Codex and Genie cannot ship
-instruction files, so their static delivery path is open.
+Today, script installs on every runtime deliver the orchestration entry and the engineering foundations
+as native instructions, and the four engineering skills in the native skills directory; hooks inject no
+static guidance on any path. Plugins cannot ship instruction files, so they offer once, with the user's
+consent, a command that installs the entry
+([Persistent guidance](architecture.md#persistent-guidance)). Claude CoWork reads no user rules, so it gets
+skills and hooks only.
 
 Native delivery, model retrieval of a referenced file and behavioural application are separate
 guarantees. Isolated verification against a mock model endpoint observed static instructions
@@ -182,12 +183,16 @@ milestones and their work are tracked as GitHub milestones and issues.
    `design`, `verification` and `review`, installed with the engineering component. Their effect
    on agent behaviour is unproven; evaluation is deferred ([Engineering
    capabilities](#engineering-capabilities)).
-4. **Static orchestration guidance.** Persistent orchestration guidance moves to native instructions,
-   procedure lives in skills, and hooks keep only dynamic information and lifecycle events.
+4. **Static orchestration guidance.** Delivered: persistent orchestration and continuity guidance is one
+   native instruction entry on every runtime, installed by script installs and, with consent, by a plugin
+   helper; procedure lives in the `delegation` and `handoff` skills, and hooks keep only dynamic
+   information and lifecycle events. Whether it changes agent behaviour is unproven; evaluation is
+   deferred ([Engineering capabilities](#engineering-capabilities)).
 5. **Task-driven orchestration.** Delegation is driven by the task and the shared engineering
    knowledge rather than fixed agent identities. Roles, tiers and execution configuration are reconsidered.
 6. **Continuity and lifecycle.** Handoffs, resuming work (including native transcript exports as a
-   source), advisory context management and the lifecycle of operational data.
+   source), advisory context management and the lifecycle of operational data, with technical debt and
+   deferred-work management and agent guidance review.
 7. **Runtime modernization and operational acceptance.** Each adapter uses current native interfaces,
    justifies its complexity, reaches the best practical parity and is accepted in real use, with
    capabilities the runtime fulfils natively distinguished from missing functionality.
@@ -197,5 +202,4 @@ milestones and their work are tracked as GitHub milestones and issues.
 9. **Product review and v1 readiness.** A final independent product review, simplification and
    readiness for v1.
 
-Technical debt and deferred-work management and agent guidance review remain intended capabilities
-without a milestone. Resource accounting waits for a concrete question that justifies its cost.
+Resource accounting waits for a concrete question that justifies its cost.

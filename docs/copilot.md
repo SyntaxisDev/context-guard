@@ -17,8 +17,8 @@ Fixtures are collected explicitly through `scripts/record_payloads.py --runtime 
 The kit registers flat command handlers in `$COPILOT_HOME/hooks/context-guard.json`, with
 `bash` commands and `timeoutSec`. With no override, the root is `<home>/.copilot`. The installer
 owns that one file and preserves other hook files; hook trust remains entirely with Copilot.
-`sessionStart` returns `additionalContext`, containing compact policy (with default-tier
-models and triggers for the shipped `delegation` and `handoff` skills) and ranked handoffs. Native
+`sessionStart` returns `additionalContext` with ranked handoffs, pending reports and notices; it
+carries no static guidance ([Persistent guidance](#persistent-guidance)). Native
 resume payloads are recorded. Payload event names come from the registered command argument.
 
 Command-hook `userPromptSubmitted` accepts
@@ -66,14 +66,13 @@ and `note_delivered` are checked; native probes separately established model-fac
 
 Manual `preCompact` and `session.compaction_start` / `session.compaction_complete` records
 are captured. A successful, applied completion is consumed once using its native event ID.
-The next prompt/tool hook rearms warnings and redelivers policy and handoffs; the recovery policy
-is mandatory text and the lists are optional groups composed within `session_bytes`. Setup
+The next prompt/tool hook rearms warnings and redelivers the handoff list and pending reports as
+optional groups composed within `session_bytes`. Setup
 notices and silent-subagent notes are recorded only when delivered.
 `sessionStart` context is lost on compaction (`github/copilot-cli#5225`) and re-injection by the
 runtime is not established, which is why the adapter redelivers. Recovery survives
-an interrupted hook or refused prompt; only the latest compaction's recovery is held, a later
-compaction replaces or retires it, and a delivered `sessionStart` context supersedes it. A recovery
-whose policy fails to render still lists open handoffs and pending reports.
+an interrupted hook or refused prompt: the adapter holds a flag, not text, for the latest compaction
+only; a later compaction replaces or retires it, and a delivered `sessionStart` context supersedes it.
 Local post-compaction token estimates are not provider usage; new request records supply
 provider counts. Automatic compaction has not been forced in native testing.
 
@@ -83,7 +82,7 @@ Recorded native hooks carry `agentId`, `agentType` and `parentAgentId`, includin
 `general-purpose` agent. Child usage is selected by exact agent identity and native interaction
 type from the root journal; parent usage never becomes child usage. `subagentStart` records
 the genuine root/child relationship. Leaf and role budgets deliver one advisory note without
-root policy or handoffs. Child prompt/tool activity rearms silence tracking; `subagentStop`
+handoffs. Child prompt/tool activity rearms silence tracking; `subagentStop`
 removes completed children. Parent prompt/tool responses deliver one silence notice per
 inactive period and log it only with returned text. Refused prompts retain pending notices.
 An idle parent receives the notice at its next prompt/tool opportunity; this mechanism does
@@ -146,7 +145,7 @@ It does not grant access for other workspaces. Routine handoff saves have standi
 authorization, while native tool approval remains a separate control. Verification uses only
 temporary homes.
 
-Shared policy and the handoff skill instruct agents to request native filesystem approval when
+The handoff skill instructs agents to request native filesystem approval when
 a required handoff read or write is blocked, then retry after approval. In an interactive
 Copilot session without a grant, the file operation can trigger the native directory-access
 prompt. A denied request or a session without an approval flow, such as an SDK or headless run,
@@ -158,11 +157,18 @@ a grant or guarantee model compliance.
 Script installs write user agents named `context-guard-<role>` (`agents/context-guard-<role>.agent.md`),
 because colons in user agent names are unproven in Copilot and invalid in Windows filenames; plugin
 agents keep the native `context-guard:<role>` namespace. Tier model, effort and context preferences
-are written under `settings.json` `subagents.agents.<effective-name>`, and the injected policy names
+are written under `settings.json` `subagents.agents.<effective-name>`, and the `delegation` skill names
 roles the way their installation route does. Native plugin-agent probes
 established namespaced model/effort resolution. Every permission limit is described as advisory;
 parsed tool allowlists alone do not prove enforcement. Skills install under `skills/`, and an
 actual native skill invocation delivered its content to the model.
+
+## Persistent guidance
+
+`install` writes the orchestration entry (`content/policy/orchestration.md`) as the owned file
+`~/.copilot/instructions/context-guard.instructions.md` (`applyTo: "**"`), alongside the engineering
+entry. Ownership, conflicts and upgrades are in
+[Persistent guidance](architecture.md#persistent-guidance).
 
 ## Engineering foundations
 
@@ -209,7 +215,7 @@ context-guard`, then add at `#marketplace/v<old>` (a commit SHA is refused) and 
 Rerun the preference helper below after an update if the roles changed. A private repository needs
 GitHub sign-in.
 
-Use one installation route per profile. Packaged policy names roles `context-guard:<role>`;
+Use one installation route per profile. The packaged `delegation` skill names roles `context-guard:<role>`;
 subagent tracking strips `context-guard:` or `context-guard-` only before a shipped role name. Model frontmatter travels with agents,
 but per-agent effort/context preferences live in the host profile's `settings.json`, which a
 package cannot install automatically. Apply or remove just those namespaced preferences:
@@ -230,6 +236,11 @@ installation record entries also record each owned preference's last installed v
 kit entry, and uninstall removes it even when the current tier differs. User-edited entries
 stay the user's: they are kept and reported as notes without failing the run, and entries
 with no recorded value are treated as user-owned.
+
+Persistent guidance: a main session offers once, with your consent,
+`sh <plugin-root>/hooks/context-guard-hook adapters/copilot/instructions.py install` (or `uninstall`),
+which writes the orchestration entry for the profile ([Persistent guidance](architecture.md#persistent-guidance)).
+Without it there is no persistent guidance. It supports `--dry-run` and `--home`.
 
 ## Unverified
 
