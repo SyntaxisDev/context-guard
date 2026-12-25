@@ -504,6 +504,18 @@ def owned_elsewhere(record: dict, key: tuple) -> set[str]:
     return {path for _, entry in installation.others(record, key) for path in entry.get("files", {})}
 
 
+def location(path: Path) -> Path:
+    """Find where an owned file really is, following symlinked directories but not a symlink at the path itself.
+
+    Args:
+        path: The owned file path.
+
+    Returns:
+        The file's path inside its resolved directory.
+    """
+    return path.parent.resolve() / path.name
+
+
 def bound_merge(item: JsonMerge, held: dict, current: dict) -> JsonMerge:
     """Bind a merge to the recorded values the file on disk holds, entry by entry.
 
@@ -549,6 +561,7 @@ class Planner:
         entry: A copy of the entry as recorded; empty when there is none.
         others: Copies of every other record entry, by key.
         taken: The files other entries own.
+        needed: Where those files really are, since two profiles can reach one directory through symlinks.
         plan: The plan being built.
         recorded: Per ownership section, what the new entry will hold.
     """
@@ -558,6 +571,7 @@ class Planner:
         self.entry = copy.deepcopy(installation.find(record, key) or {})
         self.others = [(other, copy.deepcopy(entry)) for other, entry in installation.others(record, key)]
         self.taken = owned_elsewhere(record, key)
+        self.needed = {location(Path(name)) for name in self.taken}
         self.plan = Plan(key, spec.runtime)
         self.recorded = {section: {} for section in SECTIONS}
 
@@ -768,7 +782,7 @@ class InstallPlanner(Planner):
         """Plan removal of recorded files no longer installed; edited ones conflict, shared ones are dropped."""
         for name, recorded in self.known.items():
             path = Path(name)
-            if path in self.spec.files or name in self.taken:
+            if path in self.spec.files:
                 continue
             if self.kept_link(path, f"no longer installed but {SYMLINK}; {RESOLVE_HINT}"):
                 continue
@@ -778,7 +792,8 @@ class InstallPlanner(Planner):
                 self.conflict(path, str(exc), "files")
                 continue
             if current is not None and digest(current) == recorded:
-                self.change(REMOVE, path, reason="stale")
+                if location(path) not in self.needed:
+                    self.change(REMOVE, path, reason="stale")
             elif current is not None:
                 self.conflict(path, f"no longer installed but edited; {RESOLVE_HINT}", "files")
 
@@ -919,7 +934,7 @@ class UninstallPlanner(Planner):
         """Plan removal of every recorded file another entry does not own; edited ones and symlinks conflict."""
         for name, recorded in self.entry.get("files", {}).items():
             path = Path(name)
-            if name in self.taken or self.kept_link(path, f"{SYMLINK}; {RESOLVE_HINT}"):
+            if self.kept_link(path, f"{SYMLINK}; {RESOLVE_HINT}"):
                 continue
             try:
                 current = read_text(path)
@@ -927,7 +942,8 @@ class UninstallPlanner(Planner):
                 self.conflict(path, str(exc), "files")
                 continue
             if current is not None and digest(current) == recorded:
-                self.change(REMOVE, path, reason="file")
+                if location(path) not in self.needed:
+                    self.change(REMOVE, path, reason="file")
             elif current is not None:
                 self.conflict(path, f"edited since install; kept; {RESOLVE_HINT}", "files")
 
@@ -1210,13 +1226,36 @@ def shared_dirs(record: dict, key: tuple, entry: dict) -> set[str]:
     Returns:
         The directory paths.
     """
-    owned = [Path(name) for section in SECTIONS for name in entry[section]]
+    owned = [location(Path(name)) for section in SECTIONS for name in entry[section]]
     return {
         name
         for _, other in installation.others(record, key)
         for name in other.get("dirs", [])
-        if any(Path(name) in path.parents for path in owned)
+        if any(Path(name).resolve() in path.parents for path in owned)
     }
+
+
+def share_digests(record: dict, key: tuple, files: dict[str, str]) -> bool:
+    """Give every other owner of a file the digest just recorded for it.
+
+    Otherwise an owner that was not reinstalled would take the new content for a user edit.
+
+    Args:
+        record: The installation record, changed in place.
+        key: The entry the digests come from.
+        files: That entry's recorded digests by path.
+
+    Returns:
+        Whether any other entry changed.
+    """
+    digests = {location(Path(name)): sha for name, sha in files.items()}
+    changed = False
+    for _, other in installation.others(record, key):
+        owned = other.get("files", {})
+        shared = {name: digests[location(Path(name))] for name in owned if location(Path(name)) in digests}
+        changed = changed or any(owned[name] != sha for name, sha in shared.items())
+        owned.update(shared)
+    return changed
 
 
 def record_entry(plan: Plan, home: Path, created: list[str]) -> None:
@@ -1228,11 +1267,12 @@ def record_entry(plan: Plan, home: Path, created: list[str]) -> None:
         created: Directories the applied changes created.
     """
     record = installation.load(home)
-    entry = None
+    entry, shared = None, False
     if plan.entry is not None:
         dirs = set(plan.entry["dirs"]) | set(created) | shared_dirs(record, plan.key, plan.entry)
         entry = {**plan.entry, "dirs": sorted(dirs)}
-    if installation.find(record, plan.key) == entry and not plan.transfers:
+        shared = share_digests(record, plan.key, entry["files"])
+    if installation.find(record, plan.key) == entry and not plan.transfers and not shared:
         return
     for transfer in plan.transfers:
         receive(installation.find(record, transfer.key), transfer)

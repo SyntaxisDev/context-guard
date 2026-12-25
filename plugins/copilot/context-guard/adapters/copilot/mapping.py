@@ -173,7 +173,7 @@ def policy_text(config: dict, prefix: str = SCRIPT_PREFIX) -> str:
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
-    """Plan the Copilot engineering entry: one custom instructions file applied to every path.
+    """Plan the Copilot engineering entry, one custom instructions file for every path, and the engineering skills.
 
     Args:
         kit: Installed kit root holding the engineering foundations.
@@ -183,7 +183,8 @@ def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
         The install spec for the shared installer.
     """
     text = ENGINEERING_HEADER + render.render_engineering(kit)
-    return InstallSpec(runtime=RUNTIME, files={profile / ENGINEERING_INSTRUCTIONS: text})
+    files = {profile / ENGINEERING_INSTRUCTIONS: text, **render.engineering_skills(profile)}
+    return InstallSpec(runtime=RUNTIME, files=files)
 
 
 def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:

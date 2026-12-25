@@ -416,7 +416,7 @@ def render_policy(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> str:
 
 
 def render_engineering(kit: Path, content: Path = CONTENT_DIR) -> str:
-    """Render the instruction entry that points agents at the kit's engineering foundations.
+    """Render the instruction entry: where the kit's engineering foundations are and when its skills help.
 
     Args:
         kit: The installed kit root; the entry names `<kit>/content/engineering/` files by absolute path.
@@ -440,6 +440,22 @@ def engineering_block(kit: Path, content: Path = CONTENT_DIR) -> str:
         The ENGINEERING_BEGIN line, the entry from `render_engineering`, then the ENGINEERING_END line.
     """
     return f"{ENGINEERING_BEGIN}\n{render_engineering(kit, content)}{ENGINEERING_END}\n"
+
+
+def engineering_skills(profile: Path, content: Path = CONTENT_DIR) -> dict[Path, str]:
+    """Lay out the engineering component's skills in a runtime profile, exactly as shipped.
+
+    Every supported runtime discovers user skills in `<profile>/skills/<name>/SKILL.md`.
+
+    Args:
+        profile: The runtime profile directory.
+        content: The content directory the skills are read from.
+
+    Returns:
+        Native skill file paths mapped to their text, sorted by name.
+    """
+    sources = sorted((content / "engineering" / "skills").glob("*/SKILL.md"))
+    return {profile / "skills" / path.parent.name / path.name: read_text(path) for path in sources}
 
 
 def injected_policy(text: str, session_bytes: int) -> str:

@@ -27,7 +27,8 @@ python3 <repo>/cli.py status    --runtime grok|codex|claude|all [--home <dir>]
    Never write or bypass runtime hook trust.
 
 Components: `orchestration` (policy, roles, skills and, except on Grok Build, hooks) and `engineering` (engineering
-foundations only, no hooks); both by default. Install or remove either alone with `--component`.
+foundations and the `investigation`, `design`, `verification` and `review` skills; no hooks, roles or session state);
+both by default. Install or remove either alone with `--component`.
 
 The installer copies one kit to `~/.context-guard/kit/` with its own virtual
 environment, and writes only kit-owned entries into the runtime home: hook
