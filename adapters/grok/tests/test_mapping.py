@@ -19,6 +19,7 @@ INSTALLED = {
     "skills/delegation/SKILL.md",
     "skills/handoff/SKILL.md",
     "skills/install-context-guard/SKILL.md",
+    *(f"skills/{skill}/SKILL.md" for skill in ("design", "investigation", "review", "verification")),
     *(f"agents/{role}.md" for role in ROLES),
 }
 

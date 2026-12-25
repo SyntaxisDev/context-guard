@@ -59,6 +59,10 @@ replaces `AGENTS.md`, so the block is not loaded then. A symlinked `AGENTS.md` i
 conflict and left alone, so the install never writes through the link into a shared target. Install and update
 rewrite the block to its current rendering; uninstall keeps an edited block as a conflict.
 
+The component also installs the `investigation`, `design`, `verification` and `review` skills as owned files in `~/.genie/skills` (`GENIE_HOME`/<name>/SKILL.md`, the runtime's native user skills directory. A skill of your own with one of these names is kept and reported as a conflict.
+
+<!-- DISCOVERY EVIDENCE PENDING -->
+
 ## Tiers
 
 <!-- BEGIN generated: tiers -->

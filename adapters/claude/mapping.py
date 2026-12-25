@@ -33,7 +33,7 @@ TRANSCRIPTS = (
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
-    """Plan the Claude Code engineering entry and the read access it needs.
+    """Plan the Claude Code engineering entry, the read access it needs and the engineering skills.
 
     The rule file loads in every session. The foundations it names live in the kit, outside every
     project, where Claude Code denies reads without approval (always in non-interactive runs), so
@@ -47,9 +47,8 @@ def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
         The install spec for the shared installer.
     """
     read = Grant(profile / "settings.json", ALLOW_KEYS, read_rule(kit / ENGINEERING_DIR))
-    return InstallSpec(
-        runtime=RUNTIME, files={profile / ENGINEERING_RULE: render.render_engineering(kit)}, grants=[read]
-    )
+    files = {profile / ENGINEERING_RULE: render.render_engineering(kit), **render.engineering_skills(profile)}
+    return InstallSpec(runtime=RUNTIME, files=files, grants=[read])
 
 
 def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:

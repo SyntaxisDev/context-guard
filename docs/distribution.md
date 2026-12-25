@@ -236,6 +236,13 @@ meantime. A target installed after the update started makes the resume refuse; u
 remove `pending.json` to start again. Older staged checkouts remain available for manual rollback
 until the kit is uninstalled, which removes the staging directory.
 
+A release update refuses to write anything while its plan has a conflict: it exits 1 before changing
+the kit or any runtime file, for every recorded target. The most likely conflict is a skill of your own
+named `investigation`, `design`, `verification` or `review` in a profile's `skills/` directory when
+that profile's engineering target predates the skills. Rename or remove your skill, then rerun
+`update --apply`. Installing or updating from a source checkout instead installs everything else and
+reports the conflict, keeping your skill.
+
 ## Releases
 
 Releases are automated by [Release Please](https://github.com/googleapis/release-please)
@@ -470,9 +477,11 @@ environment, require an approving review on pull requests to `main`, and conside
 `.github/`, `content/`, the release configuration and `pyproject.toml`, so one person cannot both
 change and release the workflow or the shipped instructions.
 
-Shipped agent instructions are product content: `content/` (policies, roles, skills and engineering
-principles) is included in every package and kit, and its policies, roles, skills and engineering
-principles are installed into users' agent runtimes by the script installer. A change to it is
+Shipped agent instructions are product content: `content/` (policies, roles, skills, engineering
+principles and engineering skills) is included in every package and kit, and its policies, roles,
+skills, engineering principles and engineering skills are installed into users' agent runtimes by the
+script installer. The engineering component, with its four skills, is delivered by script installs
+only; plugin packages vendor `content/` as source but do not install it. A change to it is
 classified as shipped by the release-intent check, reaches `main` only through a pull request with
 the required checks, gets a CodeRabbit path instruction that flags text broadening agent authority,
 weakening safeguards or authorization rules, or instructing exfiltration or credential use, and

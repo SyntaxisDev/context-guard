@@ -465,6 +465,26 @@ class UninstallTests(unittest.TestCase):
         self.assertEqual(cli(home, "uninstall", *engineering).returncode, 0)
         self.assert_restored(home, USER_FILES)
 
+    def test_a_users_own_skill_with_a_shipped_name_is_kept_reported_and_the_rest_installs(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        home = Path(temporary.name).resolve()
+        runtimes = (".claude", ".codex", ".copilot", ".genie", ".grok")
+        mine = {f"{runtime}/skills/review/SKILL.md": "---\nname: review\n---\nMy own review.\n" for runtime in runtimes}
+        seed(home, mine)
+        engineering = ("--runtime", "all", "--component", "engineering")
+        result = cli(home, "install", *engineering)
+        self.assertNotEqual(result.returncode, 0)
+        for name, text in mine.items():
+            self.assertIn(f"conflict: {home / name}", result.stdout)
+            self.assertEqual((home / name).read_text(), text)
+            siblings = {path.parent.name for path in (home / name).parent.parent.glob("*/SKILL.md")}
+            self.assertEqual(siblings, {"design", "investigation", "review", "verification"})
+        self.assertEqual(cli(home, "uninstall", *engineering).returncode, 0)
+        for name, text in mine.items():
+            self.assertEqual((home / name).read_text(), text)
+            self.assertEqual(len(list((home / name).parent.parent.glob("*/SKILL.md"))), 1)
+
     def test_install_into_an_empty_home_leaves_nothing_after_uninstall(self) -> None:
         self.assert_restored(self.install_then_uninstall({}), {})
 

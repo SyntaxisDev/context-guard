@@ -44,7 +44,7 @@ Compaction recovery includes both warning rearming and context redelivery.
 | `DOCTOR` | Report installation health and drift. |
 | `SKILLS` | Install shared skills. |
 | `EVENT_LOGGING` | Record shared events, including subagent spawns. |
-| `ENGINEERING` | Install the engineering foundations as natively loaded instructions that reference the kit's files, independently of orchestration. |
+| `ENGINEERING` | Install the engineering foundations as natively loaded instructions that reference the kit's files, and the four engineering skills in the native skills directory, independently of orchestration. |
 
 Guarantees are not `Feature` values and cannot be declared as gaps. `HOOK_BOUNDARY` and `EVENT_LOGGING`
 describe hook processes, so they do not apply to an adapter that declares no hooks. Spawn logging is diagnostic

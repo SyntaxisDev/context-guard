@@ -6,7 +6,7 @@ Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 
 ```text
 content/   policy, roles.json + role bodies, skills, defaults.json   (what users receive)
-           engineering/ principles and project foundations           (installed by the engineering component)
+           engineering/ principles, project foundations, skills/      (installed by the engineering component)
 core/      config, observation, policy, compose, handoffs, state, events,     (runtime-neutral logic)
            render, install, install_spec, kit, package, deadline, processes, runner/
 adapters/<runtime>/  hooks.py, mapping.py, config.json, runner.py, tests/
@@ -369,8 +369,16 @@ There are two components. `orchestration` is hooks, policy, roles, skills and ha
 `engineering` is the engineering foundations: the kit's `content/engineering/` files and one
 native instruction entry that references them by absolute path and tells agents to read the
 applicable ones in full (`content/policy/engineering.md`, rendered by `core/render.py`). It adds no
-hooks, roles, skills or state, and grants read access only where a runtime denies reading the kit
-without one. Each runtime's adapter builds the entry in `engineering_spec(kit,
+hooks, roles or state, and grants read access only where a runtime denies reading the kit
+without one. The component also installs four on-demand skills, `investigation`, `design`,
+`verification` and `review`. Their single source is `content/engineering/skills/<name>/SKILL.md`,
+not `content/skills/`, which ships with orchestration and every plugin package. The entry's
+`Capability guidance` section tells agents when they help. `render.engineering_skills` lays them out
+verbatim at `<profile>/skills/<name>/SKILL.md`, the native user skills directory of every runtime, and
+each adapter's `engineering_spec` adds them as owned files, so update, retirement, doctor and
+uninstall follow the same rules as other owned files. A skill of the user's own with the same name
+is kept and reported as a conflict while the rest install. Plugin packages vendor `content/` as
+source and do not deliver the engineering component. Each runtime's adapter builds the entry in `engineering_spec(kit,
 profile)`:
 
 | runtime | engineering entry |

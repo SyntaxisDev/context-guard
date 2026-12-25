@@ -121,6 +121,10 @@ without a permission denial and applied conventions found only in them. Without 
 reads were denied. Compliance is model behaviour: an explicit instruction in the task or the
 parent's brief not to read files overrides the rule.
 
+The component also installs the `investigation`, `design`, `verification` and `review` skills as owned files in `~/.claude/skills/<name>/SKILL.md`, the runtime's native user skills directory. A skill of your own with one of these names is kept and reported as a conflict.
+
+<!-- DISCOVERY EVIDENCE PENDING -->
+
 ## Tiers
 
 <!-- BEGIN generated: tiers -->

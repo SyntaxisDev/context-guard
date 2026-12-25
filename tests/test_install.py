@@ -242,6 +242,13 @@ class PlanTests(EngineCase):
         self.assertFalse(rule.exists())
         self.assertNotIn(str(rule), self.entry()["files"])
 
+    def test_a_file_added_to_the_spec_of_an_installed_entry_is_installed_on_reinstall(self) -> None:
+        self.install()
+        skill = self.base / "skills" / "review" / "SKILL.md"
+        self.install(self.spec(files={**self.spec().files, skill: "review\n"}))
+        self.assertEqual(skill.read_text(), "review\n")
+        self.assertIn(str(skill), self.entry()["files"])
+
     def test_an_unreadable_record_is_refused_and_left_unchanged(self) -> None:
         self.install()
         self.record_file.write_text("{broken")

@@ -32,7 +32,7 @@ The layers below describe responsibilities, not a directory or package structure
 | Context infrastructure | Context warnings and the pre-compaction block, handoffs, session context and recovery, subagent tracking and result delivery, runtime adapters and the optional runner. | Implemented for the runtimes whose hooks can carry it, with gaps declared in the [feature registry](feature-registry.md); Grok Build gets handoffs through the skill only. |
 | Orchestration | Delegation policy, roles with capabilities and model tiers, briefs, isolation, recovery, and the orchestrator's ownership of integration and the final result. | Implemented as the shipped policy, roles and the `delegation` and `handoff` skills. |
 | Engineering foundations | Principles for code, testing and documentation; project foundations; a technical debt decision framework. | Partly implemented. The code, testing and documentation principles and the project foundations are authoritative in `content/engineering/`, read by contributor guidance, and installable on their own with `install --component engineering` on every runtime (plugin-only installs do not deliver them). The technical debt framework is intended. |
-| Engineering capabilities | Reusable procedures for investigation, testing review, architecture and documentation review, planning, implementation, review and integration, deferred work, and agent guidance review. | Intended. The `delegation` skill's modes and the shipped roles cover how such work is dispatched; no standalone engineering procedure ships. |
+| Engineering capabilities | Reusable judgment for investigation, design, verification, review, architecture and documentation review, planning, deferred work, and agent guidance review. | Partly implemented. The `investigation`, `design`, `verification` and `review` skills ship with the engineering component and are delivered by script installs on every runtime; plugin-only installs do not deliver them. Architecture and documentation review, planning, deferred work and agent guidance review are intended. The `delegation` skill's modes and the shipped roles cover how such work is dispatched. |
 
 ### Engineering foundations
 
@@ -52,15 +52,21 @@ architecture documents are not backlogs.
 
 ### Engineering capabilities
 
-Capabilities are responsibilities, not one skill each and not mandatory stages for every
-task, and they work without delegation or specialized agent identities; native roles and
-execution configurations remain only where a capability justifies them. They use the existing
-skill format: triggers and hard rules first, loaded on demand
-rather than growing the always-loaded policy, and within the 8,000-byte shipped skill limit
-that the render tests enforce. Investigation and testing review procedures come first; the
-others follow observed need. Behavioural
-evaluation and resource accounting wait for a concrete question and a measurement method
-that can answer it.
+Capabilities are judgment, not fixed procedures or mandatory stages for every task, and they
+work without delegation or specialized agent identities; native roles and execution
+configurations remain only where a capability justifies them. They use the existing skill
+format, loaded on demand rather than growing the always-loaded policy, and stay within the
+8,000-byte shipped skill limit that the render tests enforce.
+
+Implemented: `investigation`, `design`, `verification` and `review`, installed by the engineering
+component in each runtime's native skills directory, with a short activation section in the
+engineering instruction entry. Intended, following observed need: architecture and documentation
+review, planning, deferred work and agent guidance review.
+
+What is established is availability and native discovery of the four skills. Their effect on
+agent behaviour is unproven. Behavioural evaluation is deferred to a future initiative tracked in
+GitHub issue (#EVAL); resource accounting waits for a concrete question and a measurement
+method that can answer it.
 
 ## Independent and modular adoption
 
@@ -83,7 +89,7 @@ policies and standing authorizations belong to the user. context-guard grants no
 
 ## Static guidance and dynamic runtime
 
-Accepted direction, implemented for the engineering foundations on every script installation and for the
+Accepted direction, implemented for the engineering foundations and skills on every script installation and for the
 orchestration policy only on Claude Code and Grok Build:
 
 - Static engineering and orchestration guidance reaches agents through each runtime's native
@@ -101,7 +107,7 @@ orchestration policy only on Claude Code and Grok Build:
 Today, Claude Code and Grok Build script installs already deliver their policy
 as a static rules file; every other installation injects it from a session-start hook. Script installs on
 every runtime deliver the engineering foundations as native instructions that reference the managed files,
-without hooks or delegation. Plugin-only installations on Claude Code, Codex and Genie cannot ship
+and the four engineering skills in the native skills directory, without hooks or delegation. Plugin-only installations on Claude Code, Codex and Genie cannot ship
 instruction files, so their static delivery path is open.
 
 Native delivery, model retrieval of a referenced file and behavioural application are separate
@@ -167,8 +173,11 @@ milestones and their work are tracked as GitHub milestones and issues.
 2. **Independently adoptable engineering foundations.** Users install them through managed
    native integration, without hooks or delegation. Delivered for script installs on every runtime;
    what is verified for each runtime is on its page.
-3. **Engineering capabilities.** Cohesive procedures derived from established engineering practice
-   and observed engineering outcomes, starting with investigation and testing review.
+3. **Engineering capabilities.** Judgment skills derived from established engineering practice
+   and observed engineering outcomes. Delivered for script installs on every runtime: `investigation`,
+   `design`, `verification` and `review`, installed with the engineering component. Their effect
+   on agent behaviour is unproven; evaluation is deferred ([Engineering
+   capabilities](#engineering-capabilities)).
 4. **Static orchestration guidance.** Orchestration policy moves to native static delivery; hooks
    keep only dynamic information and lifecycle events.
 5. **Task-driven orchestration.** Delegation is driven by the task and the shared engineering
@@ -181,5 +190,5 @@ milestones and their work are tracked as GitHub milestones and issues.
    native interfaces, justified complexity, capability coverage and documentation, with capabilities the
    runtime fulfils natively distinguished from missing functionality.
 
-Behavioural evaluation and resource accounting wait for a concrete question that justifies their
-cost.
+Behavioural evaluation of the engineering skills is deferred to a future initiative (#EVAL);
+resource accounting waits for a concrete question that justifies its cost.

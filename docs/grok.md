@@ -15,6 +15,11 @@ context warnings, blocks and automatic handoff refreshes are not ([Gaps](#gaps))
 | `skills/{delegation,handoff,install-context-guard}/SKILL.md` | orchestration | the parent session |
 | `agents/{scout,investigator,reviewer,implementer,runner}.md` | orchestration | the Task tool, by `subagent_type` |
 | `rules/context-guard-engineering.md` | engineering | every session, parent and subagents |
+| `skills/{investigation,design,verification,review}/SKILL.md` | engineering | the parent session, on demand |
+
+The engineering skills are installed in `$GROK_HOME/skills/<name>/SKILL.md`, the native user skills directory; a skill of your own with one of these names is kept and reported as a conflict.
+
+<!-- DISCOVERY EVIDENCE PENDING -->
 
 `config.toml`, `AGENTS.md`, `hooks/` and your own rules, skills and agents are left alone. Rules are
 plain Markdown: Grok Build ignores frontmatter in them, other extensions and subdirectories.

@@ -243,7 +243,8 @@ def runtime_spec(ctx: Context, runtime: str, profile: Path, component: str) -> I
     """Render one component's install spec for a runtime profile through the adapter mapping.
 
     Orchestration renders `install_spec` (hooks, policy, roles, skills); engineering renders
-    `engineering_spec` (the instruction entry that references the kit's engineering foundations).
+    `engineering_spec` (the instruction entry that references the kit's engineering foundations, and the
+    engineering skills).
 
     Args:
         ctx: The command context.
