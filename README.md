@@ -48,7 +48,8 @@ documentation, project foundations): the kit's `content/engineering/` files plus
 instruction entry per runtime that tells agents to read them in full (on Claude Code, also an allow
 rule to read them). It also installs four on-demand skills, `investigation`, `design`, `verification`
 and `review`, in the runtime's native skills directory; the entry tells agents when they help. It adds no hooks,
-roles or session state. A skill of your own with one of these names is kept and reported as a conflict. For example,
+roles or session state. A skill of your own with one of these names is kept and reported as a conflict,
+also by `doctor`, until you rename or remove it. For example,
 `install --runtime all --component engineering` installs only the foundations and these skills.
 
 Claude Code uses `CLAUDE_CONFIG_DIR` (default `~/.claude`), Codex uses `CODEX_HOME`

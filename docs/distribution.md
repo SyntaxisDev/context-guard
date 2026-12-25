@@ -240,8 +240,8 @@ A release update refuses to write anything while its plan has a conflict: it exi
 the kit or any runtime file, for every recorded target. The most likely conflict is a skill of your own
 named `investigation`, `design`, `verification` or `review` in a profile's `skills/` directory when
 that profile's engineering target predates the skills. Rename or remove your skill, then rerun
-`update --apply`. Installing or updating from a source checkout instead installs everything else and
-reports the conflict, keeping your skill.
+`update --apply`. `install`, and `update --apply` from a source checkout when no release update is
+pending, instead install everything else and report the conflict, keeping your skill.
 
 ## Releases
 

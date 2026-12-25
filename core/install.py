@@ -549,6 +549,7 @@ class Planner:
         entry: A copy of the entry as recorded; empty when there is none.
         others: Copies of every other record entry, by key.
         taken: The files other entries own.
+        needed: Where those files really are, since two profiles can reach one directory through symlinks.
         plan: The plan being built.
         recorded: Per ownership section, what the new entry will hold.
     """
@@ -558,6 +559,7 @@ class Planner:
         self.entry = copy.deepcopy(installation.find(record, key) or {})
         self.others = [(other, copy.deepcopy(entry)) for other, entry in installation.others(record, key)]
         self.taken = owned_elsewhere(record, key)
+        self.needed = {Path(name).resolve() for name in self.taken}
         self.plan = Plan(key, spec.runtime)
         self.recorded = {section: {} for section in SECTIONS}
 
@@ -768,7 +770,7 @@ class InstallPlanner(Planner):
         """Plan removal of recorded files no longer installed; edited ones conflict, shared ones are dropped."""
         for name, recorded in self.known.items():
             path = Path(name)
-            if path in self.spec.files or name in self.taken:
+            if path in self.spec.files or path.resolve() in self.needed:
                 continue
             if self.kept_link(path, f"no longer installed but {SYMLINK}; {RESOLVE_HINT}"):
                 continue
@@ -919,7 +921,7 @@ class UninstallPlanner(Planner):
         """Plan removal of every recorded file another entry does not own; edited ones and symlinks conflict."""
         for name, recorded in self.entry.get("files", {}).items():
             path = Path(name)
-            if name in self.taken or self.kept_link(path, f"{SYMLINK}; {RESOLVE_HINT}"):
+            if path.resolve() in self.needed or self.kept_link(path, f"{SYMLINK}; {RESOLVE_HINT}"):
                 continue
             try:
                 current = read_text(path)
@@ -1210,12 +1212,12 @@ def shared_dirs(record: dict, key: tuple, entry: dict) -> set[str]:
     Returns:
         The directory paths.
     """
-    owned = [Path(name) for section in SECTIONS for name in entry[section]]
+    owned = [Path(name).resolve() for section in SECTIONS for name in entry[section]]
     return {
         name
         for _, other in installation.others(record, key)
         for name in other.get("dirs", [])
-        if any(Path(name) in path.parents for path in owned)
+        if any(Path(name).resolve() in path.parents for path in owned)
     }
 
 

@@ -423,7 +423,8 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
    user edits or removes the path, then reruns. Nothing is backed up, because the only user
    files an install rewrites are shared JSON and text files, and the merges and marked sections it
    rewrites in them are installer-owned. A file another record entry owns is left to
-   that entry, so removing one install never deletes a file another still needs. JSON merges leave
+   that entry. When two profiles reach one file through symlinked directories, both entries record it and
+   the last one removed deletes it, so removing one install never deletes a file another still needs. JSON merges leave
    a file that already holds exactly our entries untouched, so user hooks added after ours keep
    their place. **Notes.** A text edit may leave out a part it cannot apply safely and say so
    through `TextEdit.notice`; the plan prints it as `[<rt>] note: <path>: <message>`, which is not

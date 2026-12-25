@@ -33,7 +33,8 @@ mapping placeholders.
 ## Code ownership
 
 - `content/` is the single source of shipped text: `policy/`, `roles/` (`roles.json` plus
-  role bodies), `skills/`, `engineering/` (principles and project foundations), `defaults.json`.
+  role bodies), `skills/`, `engineering/` (principles, project foundations and the engineering
+  component's `skills/`), `defaults.json`.
   Role bodies are runtime-neutral responsibilities; model assignments live in adapter
   `config.json`.
 - `core/` is runtime-neutral: config, observation, policy, handoffs, state, events, render,
