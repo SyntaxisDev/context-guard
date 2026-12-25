@@ -121,9 +121,18 @@ without a permission denial and applied conventions found only in them. Without 
 reads were denied. Compliance is model behaviour: an explicit instruction in the task or the
 parent's brief not to read files overrides the rule.
 
-The component also installs the `investigation`, `design`, `verification` and `review` skills as owned files in `~/.claude/skills/<name>/SKILL.md`, the runtime's native user skills directory. A skill of your own with one of these names is kept and reported as a conflict.
+The component also installs the `investigation`, `design`, `verification` and `review` skills as
+owned files in `~/.claude/skills/<name>/SKILL.md`, the native user skills directory. A skill of your own with one of
+these names is kept and reported as a conflict.
 
-<!-- DISCOVERY EVIDENCE PENDING -->
+Discovery was checked with Claude Code 2.1.352 in a temporary installation, against a local stand-in for the model
+endpoint: a session
+lists the four skills with their full descriptions, and `/review`, like the other three names, loads
+the installed skill in a `-p` run. Claude Code's own review skills are named `code-review` and
+`security-review`. With `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` the session listed user skills by name
+only, so the activation section of the rule is then the only text saying when they help. `/review`
+in the interactive interface was not checked. This shows that the skills
+are available, not that a model chooses them well.
 
 ## Tiers
 

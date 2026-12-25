@@ -32,7 +32,7 @@ The layers below describe responsibilities, not a directory or package structure
 | Context infrastructure | Context warnings and the pre-compaction block, handoffs, session context and recovery, subagent tracking and result delivery, runtime adapters and the optional runner. | Implemented for the runtimes whose hooks can carry it, with gaps declared in the [feature registry](feature-registry.md); Grok Build gets handoffs through the skill only. |
 | Orchestration | Delegation policy, roles with capabilities and model tiers, briefs, isolation, recovery, and the orchestrator's ownership of integration and the final result. | Implemented as the shipped policy, roles and the `delegation` and `handoff` skills. |
 | Engineering foundations | Principles for code, testing and documentation; project foundations; a technical debt decision framework. | Partly implemented. The code, testing and documentation principles and the project foundations are authoritative in `content/engineering/`, read by contributor guidance, and installable on their own with `install --component engineering` on every runtime (plugin-only installs do not deliver them). The technical debt framework is intended. |
-| Engineering capabilities | Reusable judgment for investigation, design, verification, review, architecture and documentation review, planning, deferred work, and agent guidance review. | Partly implemented. The `investigation`, `design`, `verification` and `review` skills ship with the engineering component and are delivered by script installs on every runtime; plugin-only installs do not deliver them. Architecture and documentation review, planning, deferred work and agent guidance review are intended. The `delegation` skill's modes and the shipped roles cover how such work is dispatched. |
+| Engineering capabilities | Reusable judgment and procedures for investigation, design, verification, review, architecture and documentation review, planning, implementation and integration, deferred work, and agent guidance review. | Partly implemented. The `investigation`, `design`, `verification` and `review` skills ship with the engineering component and are delivered by script installs on every runtime; plugin-only installs do not deliver them. The others are intended. The `delegation` skill's modes and the shipped roles cover how such work is dispatched. |
 
 ### Engineering foundations
 
@@ -52,8 +52,8 @@ architecture documents are not backlogs.
 
 ### Engineering capabilities
 
-Capabilities are judgment, not fixed procedures or mandatory stages for every task, and they
-work without delegation or specialized agent identities; native roles and execution
+Capabilities are responsibilities, not one skill each and not mandatory stages for every task, and
+they work without delegation or specialized agent identities; native roles and execution
 configurations remain only where a capability justifies them. They use the existing skill
 format, loaded on demand rather than growing the always-loaded policy, and stay within the
 8,000-byte shipped skill limit that the render tests enforce.
@@ -61,12 +61,12 @@ format, loaded on demand rather than growing the always-loaded policy, and stay 
 Implemented: `investigation`, `design`, `verification` and `review`, installed by the engineering
 component in each runtime's native skills directory, with a short activation section in the
 engineering instruction entry. Intended, following observed need: architecture and documentation
-review, planning, deferred work and agent guidance review.
+review, planning, implementation and integration, deferred work and agent guidance review.
 
 What is established is availability and native discovery of the four skills. Their effect on
-agent behaviour is unproven. Behavioural evaluation is deferred to a future initiative tracked in
-GitHub issue (#EVAL); resource accounting waits for a concrete question and a measurement
-method that can answer it.
+agent behaviour is unproven. Behavioural evaluation is deferred to a future initiative,
+[#61](https://github.com/SyntaxisDev/context-guard/issues/61); resource accounting waits for a
+concrete question and a measurement method that can answer it.
 
 ## Independent and modular adoption
 
@@ -190,5 +190,5 @@ milestones and their work are tracked as GitHub milestones and issues.
    native interfaces, justified complexity, capability coverage and documentation, with capabilities the
    runtime fulfils natively distinguished from missing functionality.
 
-Behavioural evaluation of the engineering skills is deferred to a future initiative (#EVAL);
-resource accounting waits for a concrete question that justifies its cost.
+Behavioural evaluation of the engineering skills is deferred to a future initiative
+([#61](https://github.com/SyntaxisDev/context-guard/issues/61)); resource accounting waits for a concrete question that justifies its cost.

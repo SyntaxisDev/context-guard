@@ -134,9 +134,17 @@ replaces `AGENTS.md`, so the block is not loaded then. A symlinked `AGENTS.md` i
 conflict and left alone, so the install never writes through the link into a shared target. Install and update
 rewrite the block to its current rendering; uninstall keeps an edited block as a conflict.
 
-The component also installs the `investigation`, `design`, `verification` and `review` skills as owned files in `~/.codex/skills` (`CODEX_HOME`/<name>/SKILL.md`, the runtime's native user skills directory. A skill of your own with one of these names is kept and reported as a conflict.
+The component also installs the `investigation`, `design`, `verification` and `review` skills as
+owned files in `~/.codex/skills/<name>/SKILL.md` (`CODEX_HOME`), the native user skills directory. A skill of your own with one of
+these names is kept and reported as a conflict.
 
-<!-- DISCOVERY EVIDENCE PENDING -->
+Discovery was checked with Codex 0.179.0 in a temporary installation, against a local stand-in for the model
+endpoint: a session
+lists the four skills by name and path without their descriptions, so the activation section of the
+block is what tells the model when they help. `$review`, like the other three names, loads the
+installed skill. `/review` in the interactive interface is Codex's own review command, not this skill.
+This shows that the skills
+are available, not that a model chooses them well.
 
 ## Tiers
 
