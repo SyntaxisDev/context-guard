@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/SyntaxisDev/context-guard/compare/v0.4.0...v0.5.0) (2026-12-25)
+
+
+### Features
+
+* **engineering:** add investigation, design, verification and review skills ([#62](https://github.com/SyntaxisDev/context-guard/issues/62)) ([e5dc9f8](https://github.com/SyntaxisDev/context-guard/commit/e5dc9f81f06ac78e1993426bd79f1c4e5a17b7ec))
+
 ## [0.4.0](https://github.com/SyntaxisDev/context-guard/compare/v0.3.0...v0.4.0) (2026-12-23)
 
 
