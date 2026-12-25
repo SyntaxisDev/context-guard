@@ -239,6 +239,17 @@ class PlanTests(EngineCase):
         self.assertEqual(self.uninstall(specs[second], key=second).conflicts, [])
         self.assertFalse(skill.exists())
 
+    def test_a_missing_shared_file_rewritten_by_a_new_entry_is_still_recognised_by_the_other(self) -> None:
+        skill, specs = self.shared_specs()
+        first, second = specs
+        skill.parent.mkdir()
+        self.install(specs[second], key=second)
+        skill.unlink()
+        updated = InstallSpec("first", files=dict.fromkeys(specs[first].files, "v2\n"))
+        self.assertEqual(self.install(updated, key=first).conflicts, [])
+        self.assertEqual(self.uninstall(specs[second], key=second).conflicts, [])
+        self.assertEqual(skill.read_text(), "v2\n")
+
     def test_an_edited_shared_file_no_longer_installed_conflicts_for_every_owner(self) -> None:
         skill, specs = self.shared_specs()
         for key, spec in specs.items():

@@ -471,7 +471,7 @@ write: a rerun completes the update and `uninstall` removes either.
 ### Owned files: conflicts and recovery
 
 An owned file, such as a skill, is managed while its content matches what context-guard last wrote. Every
-outcome below is per file; the rest of an `install` or `uninstall` proceeds and the command exits 1.
+outcome below is per file: a conflict makes `install` or `uninstall` exit 1, and the rest of the command proceeds.
 
 | state of the path | `install` and update | `uninstall` | to resolve |
 | --- | --- | --- | --- |

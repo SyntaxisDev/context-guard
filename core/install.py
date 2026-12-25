@@ -1235,7 +1235,7 @@ def shared_dirs(record: dict, key: tuple, entry: dict) -> set[str]:
     }
 
 
-def share_digests(record: dict, key: tuple, files: dict[str, str]) -> None:
+def share_digests(record: dict, key: tuple, files: dict[str, str]) -> bool:
     """Give every other owner of a file the digest just recorded for it.
 
     Otherwise an owner that was not reinstalled would take the new content for a user edit.
@@ -1244,11 +1244,18 @@ def share_digests(record: dict, key: tuple, files: dict[str, str]) -> None:
         record: The installation record, changed in place.
         key: The entry the digests come from.
         files: That entry's recorded digests by path.
+
+    Returns:
+        Whether any other entry changed.
     """
     digests = {location(Path(name)): sha for name, sha in files.items()}
+    changed = False
     for _, other in installation.others(record, key):
         owned = other.get("files", {})
-        owned.update({name: digests[location(Path(name))] for name in owned if location(Path(name)) in digests})
+        shared = {name: digests[location(Path(name))] for name in owned if location(Path(name)) in digests}
+        changed = changed or any(owned[name] != sha for name, sha in shared.items())
+        owned.update(shared)
+    return changed
 
 
 def record_entry(plan: Plan, home: Path, created: list[str]) -> None:
@@ -1260,12 +1267,12 @@ def record_entry(plan: Plan, home: Path, created: list[str]) -> None:
         created: Directories the applied changes created.
     """
     record = installation.load(home)
-    entry = None
+    entry, shared = None, False
     if plan.entry is not None:
         dirs = set(plan.entry["dirs"]) | set(created) | shared_dirs(record, plan.key, plan.entry)
         entry = {**plan.entry, "dirs": sorted(dirs)}
-        share_digests(record, plan.key, entry["files"])
-    if installation.find(record, plan.key) == entry and not plan.transfers:
+        shared = share_digests(record, plan.key, entry["files"])
+    if installation.find(record, plan.key) == entry and not plan.transfers and not shared:
         return
     for transfer in plan.transfers:
         receive(installation.find(record, transfer.key), transfer)
