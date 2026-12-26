@@ -2,12 +2,10 @@
 
 import copy
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
 from typing import ClassVar
-from unittest.mock import patch
 
 from adapters.copilot.tests import native_lifecycle, responses
 from tests import harness
@@ -205,15 +203,6 @@ class Driver(Operations):
             from captured native journal events and actual model-output chunks.
         """
         return native_lifecycle.observed_wake(harness.read_fixture(self.runtime, "lifecycle/idle-parent-wake"))
-
-    def runner_contract(self) -> dict[str, bool]:
-        """Exercise the runner with account-selection reads confined to a temporary home.
-
-        Returns:
-            Shared model pinning, classifier and calibration assertions.
-        """
-        with patch.dict(os.environ, {"COPILOT_HOME": str(self.home / ".copilot")}):
-            return super().runner_contract()
 
     def instruction_references(self) -> set[Path]:
         """Read the user custom instructions Copilot loads from its home.

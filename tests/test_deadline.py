@@ -84,82 +84,28 @@ class AlarmTests(unittest.TestCase):
                     env=dict(os.environ),
                     timeout=10,
                     capture_output=True,
-                    cleanup_timeout=0.1,
                 )
             self.assertLess(time.monotonic() - started, 0.5)
             time.sleep(0.45)
-            self.assertFalse(marker.exists())
-
-    def test_detached_pipe_holder_cannot_extend_cleanup_budget(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            pidfile = Path(tmp) / "pid"
-            child = (
-                "import os,time; from pathlib import Path; Path("
-                + repr(str(pidfile))
-                + ").write_text(str(os.getpid())); time.sleep(10)"
-            )
-            parent = (
-                'import subprocess,sys,time; subprocess.Popen([sys.executable,"-c",'
-                + repr(child)
-                + "],start_new_session=True); time.sleep(10)"
-            )
-            try:
-                started = time.monotonic()
-                with self.assertRaises(subprocess.TimeoutExpired):
-                    processes.run(
-                        [sys.executable, "-c", parent],
-                        cwd=tmp,
-                        env=dict(os.environ),
-                        timeout=0.2,
-                        capture_output=True,
-                        cleanup_timeout=0.1,
-                    )
-                self.assertLess(time.monotonic() - started, 0.5)
-            finally:
-                if pidfile.exists():
-                    with contextlib.suppress(ProcessLookupError):
-                        os.kill(int(pidfile.read_text()), signal.SIGKILL)
-
-    def test_alarm_during_spawn_is_delivered_after_child_is_owned(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            marker = Path(tmp) / "survived"
-            code = "import time; from pathlib import Path; time.sleep(.3); Path(" + repr(str(marker)) + ").touch()"
-            original = subprocess.Popen
-
-            def spawn(*args: object, **kwargs: object) -> subprocess.Popen:
-                process = original(*args, **kwargs)
-                time.sleep(0.1)  # The alarm fires before Popen returns its owned child.
-                return process
-
-            with (
-                patch.object(subprocess, "Popen", side_effect=spawn),
-                self.assertRaises(deadline.DeadlineExceeded),
-                deadline.HookDeadline(time.monotonic() + 0.05),
-            ):
-                processes.run(
-                    [sys.executable, "-c", code],
-                    cwd=tmp,
-                    env=dict(os.environ),
-                    timeout=10,
-                    capture_output=True,
-                    cleanup_timeout=0.1,
-                )
-            time.sleep(0.35)
             self.assertFalse(marker.exists())
 
     def test_cancellation_at_successful_cleanup_entry_still_kills_descendants(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             marker = Path(tmp) / "survived"
             child = "import time; from pathlib import Path; time.sleep(.3); Path(" + repr(str(marker)) + ").touch()"
-            parent = 'import subprocess,sys; subprocess.Popen([sys.executable,"-c",' + repr(child) + "])"
+            parent = (
+                'import subprocess,sys; subprocess.Popen([sys.executable,"-c",'
+                + repr(child)
+                + "],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)"
+            )
             original = processes.stop_group
             calls = []
 
-            def cleanup(process: subprocess.Popen, cleanup_timeout: float | None) -> None:
+            def cleanup(process: subprocess.Popen) -> None:
                 calls.append(process.pid)
                 if len(calls) == 1:
                     raise deadline.DeadlineExceeded
-                original(process, cleanup_timeout)
+                original(process)
 
             with (
                 patch.object(processes, "stop_group", side_effect=cleanup),
@@ -170,9 +116,6 @@ class AlarmTests(unittest.TestCase):
                     cwd=tmp,
                     env=dict(os.environ),
                     timeout=10,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    cleanup_timeout=0.1,
                 )
             self.assertEqual(len(calls), 2)
             time.sleep(0.35)

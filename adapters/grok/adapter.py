@@ -39,10 +39,5 @@ ADAPTER = Adapter(
             "any other, and the default mode asks",
             "docs/grok.md#handoff-writes",
         ),
-        Feature.RUNNER: Gap(
-            GapKind.RUNTIME_LIMIT,
-            "The runner starts at a context threshold and reports through prompt context; Grok Build offers neither",
-            "docs/grok.md#no-session-or-prompt-context",
-        ),
     },
 )

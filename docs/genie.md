@@ -153,15 +153,6 @@ four trusted handlers.
   therefore keeps the parent turn active with one long event wait while required results are
   outstanding. Fire-and-forget work may outlive the turn only with explicit notice that delivery
   waits for the user's next turn.
-- **Optional model runner:** `genie exec` exposes neither Codex's `-c` configuration overrides nor
-  a `--model` flag. context-guard therefore cannot make an isolated, model-pinned classifier,
-  planner or calibration call without mutating the user's Genie profile, and the Genie adapter
-  makes no model call at all: every classifier, planner and calibration request returns no answer.
-  With `runner.enabled` or `classifier.enabled` set, Genie does nothing for them: no prompt is
-  labelled, blocked, annotated or handed to the mechanical runner. With `calibration.enabled`, a
-  detached calibration worker may still start once enough decisions are logged, but it can only end
-  in "not enough data", so calibration never proposes or applies a change. The core warning,
-  handoff and delegation policies do not depend on this optional subsystem.
 
 Host report prompts beginning with `[Subagent hand-back]`, `<task-notification>`, or
 `<agent-message from="…">` immediately followed by `[Subagent hand-back]` receive at
@@ -177,6 +168,6 @@ transport framing recognition; the hook payload supplies no authenticated sender
   local rollouts; namespaced and bare forms are accepted and unit-tested.
 
 The [current Genie CLI limitations](https://docs.databricks.com/aws/en/genie-code/genie-code-cli#limitations)
-state that model selection is managed by Databricks. Accepting a model-shaped profile field
-does not establish a model-pinned invocation; the runner gap remains until native behavior
-supports that contract. Local Genie 0.3.0 help exposes no demonstrated idle-parent queue.
+state that model selection is managed by Databricks, so accepting a model-shaped profile field
+does not establish a model-pinned invocation. Local Genie 0.3.0 help exposes no demonstrated
+idle-parent queue.

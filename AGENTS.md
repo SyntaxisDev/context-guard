@@ -35,11 +35,11 @@ mapping placeholders.
 - `content/` is the single source of shipped text: `policy/`, `skills/`, `engineering/`
   (principles, project foundations and the engineering component's `skills/`), `defaults.json`.
 - `core/` is runtime-neutral: config, observation, policy, handoffs, state, events, render,
-  install, install_spec, installation, instructions, kit, package, deadline, processes, and the optional `runner/`. It never imports an adapter
+  install, install_spec, installation, instructions, kit, package, deadline and processes. It never imports an adapter
   and never names or discovers a runtime home, executable or database; paths come in as arguments.
 - `adapters/<runtime>/` owns `adapter.py` (declared gaps), `mapping.py` (values for shared text,
   `install_spec`) and `tests/`; `config.json`, `hooks.py` (payload to `Observation`,
-  `Decision` to native response) and `runner.py` where the runtime supports them; `instructions.py` (the plugin helper for the persistent entry, on runtimes with a package); plus runtime-specific extras: Codex `rollout.py` and `tools.py`,
+  `Decision` to native response) where the runtime supports them; `instructions.py` (the plugin helper for the persistent entry, on runtimes with a package); plus runtime-specific extras: Codex `rollout.py` and `tools.py`,
   Claude `transcript.py` and `plugin.py` (the package spec). No dispatcher superclass; an adapter never reads another runtime's home.
 - `cli.py` is the install/uninstall/doctor/status/package entry point; `scripts/gen_docs.py`
   regenerates the declared-support table in `README.md`.
@@ -75,7 +75,7 @@ findings rather than extending it, and keep any `noqa` targeted to one rule.
 
 ## Compatibility and behaviour
 
-- Telemetry that is missing or changed fails open. Runner command validation fails closed.
+- Telemetry that is missing or changed fails open.
   Every hook finishes within its deadline and passes on overrun.
 - Installers preserve unrelated hooks, settings and user edits. Use manifests for
   replacement and retirement, report conflicts and never replace user edits. Dry runs write nothing.

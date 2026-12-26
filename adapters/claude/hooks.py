@@ -17,7 +17,7 @@ KIT_ROOT = Path(__file__).resolve().parents[2]
 if str(KIT_ROOT) not in sys.path:
     sys.path.insert(0, str(KIT_ROOT))
 
-from adapters.claude import mapping, runner, transcript
+from adapters.claude import mapping, transcript
 from core import (
     config as config_mod,
     handoffs,
@@ -574,7 +574,6 @@ def handle(
         obs,
         config,
         home,
-        lambda: runner.services(home),
         lambda decision: respond(decision, event),
         lambda response: "hookSpecificOutput" in response,
         lambda _obs, _state: policy.joined(
@@ -594,7 +593,7 @@ def run(event: str, payload: object, home: Path, environ: Mapping[str, str] | No
         environ: Environment overrides; None reads the process environment.
 
     Returns:
-        The native response, or `{}` for internal runs, foreign homes and unreadable
+        The native response, or `{}` for foreign homes and unreadable
         configuration, state or telemetry.
     """
     return hook.guarded(
@@ -604,7 +603,7 @@ def run(event: str, payload: object, home: Path, environ: Mapping[str, str] | No
 
 def main() -> None:
     """Run the hook process: argv names the event, stdin holds the payload, stdout gets one response."""
-    hook.main(KIT_ROOT, sys.argv[1:], runner.services, run)
+    hook.main(KIT_ROOT, sys.argv[1:], run)
 
 
 if __name__ == "__main__":

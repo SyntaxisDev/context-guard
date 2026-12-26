@@ -19,7 +19,6 @@ SCENARIOS: dict[Feature | Guarantee, tuple[str, ...]] = {
     Feature.COMPACTION_RECOVERY: ("compaction_rearms", "compaction_context"),
     Feature.BACKGROUND_RESULT_WAKE: ("background_wake",),
     Feature.HANDOFF_ACCESS: ("handoff_access",),
-    Feature.RUNNER: ("runner_pinned_classifier_calibration",),
     Guarantee.HOOK_BOUNDARY: (
         "boundary_malformed",
         "boundary_missing_telemetry",
@@ -53,7 +52,6 @@ DRIVER_METHODS = (
     "access_grants",
     "configure_access",
     "persistent_guidance",
-    "runner_contract",
     "malformed",
     "corrupt_telemetry",
     "deadline_passes",

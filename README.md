@@ -181,9 +181,6 @@ State, events and handoffs live under `~/.context-guard/` (layout in
 installed with `--home <dir>` stays in `<dir>`); `CONTEXT_GUARD_HOME=<dir>` overrides it for a
 checkout or plugin, while an installed kit from another home then passes without acting.
 
-The optional runner, classifier and calibration keys are listed in the
-[runner key table](docs/architecture.md#optional-runner).
-
 ## Tests
 
 Commands, test layers and the live smoke (`scripts/sandbox_smoke.sh`, which spends model calls)
@@ -211,7 +208,6 @@ Gap links explain the reason and kind; universal guarantees cannot be opted out.
 | `compaction_recovery` | supported | supported | supported | supported | [not_applicable](docs/grok.md#native-compaction) |
 | `background_result_wake` | supported | supported | supported | [runtime_limit](docs/genie.md#unsupported) | [not_applicable](docs/grok.md#background-agents) |
 | `handoff_access` | supported | supported | supported | supported | [not_applicable](docs/grok.md#handoff-writes) |
-| `runner` | supported | supported | supported | [runtime_limit](docs/genie.md#unsupported) | [runtime_limit](docs/grok.md#no-session-or-prompt-context) |
 <!-- END generated: declared-support -->
 
 Copilot's `handoff_access` needs its explicit per-workspace helper: installation adds no grant,

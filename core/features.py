@@ -18,7 +18,6 @@ class Feature(Enum):
     COMPACTION_RECOVERY = "compaction_recovery"
     BACKGROUND_RESULT_WAKE = "background_result_wake"
     HANDOFF_ACCESS = "handoff_access"
-    RUNNER = "runner"
 
 
 @unique

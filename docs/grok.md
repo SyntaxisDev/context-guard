@@ -80,8 +80,7 @@ the next request after both manual and automatic compaction, so there is nothing
 
 Output of `SessionStart`, `UserPromptSubmit`, `SubagentStart`, `PreCompact` and `PostCompact` hooks
 never reached the model in Grok Build 2.0.25, although the vendor documents it for some of them. Only `PreToolUse`, `PostToolUse`, `Stop` and `SubagentStop` can add context.
-The guidance is a rule for this reason, and ranked handoffs and the optional runner, which starts at a
-context threshold and reports through the prompt, are unavailable.
+The guidance is a rule for this reason, and ranked handoffs are unavailable.
 
 ### Background agents
 

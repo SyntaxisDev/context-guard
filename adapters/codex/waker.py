@@ -24,7 +24,7 @@ KIT = Path(__file__).resolve().parents[2]
 if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
-from adapters.codex import mapping, rollout, runner  # noqa: E402
+from adapters.codex import mapping, rollout  # noqa: E402
 from core import config as config_mod, events, policy, processes  # noqa: E402
 from core.observation import STOP, Observation  # noqa: E402
 from core.state import file_lock, read_json, write_json  # noqa: E402
@@ -40,6 +40,7 @@ POLL_LIMIT_SECONDS = 15.0
 SETTLE_SECONDS = 1.0
 QUEUE_TIMEOUT_SECONDS = 30.0
 PENDING_SECONDS = 60.0
+EXECUTABLE = "codex"
 MARKER_DAYS = 1
 LOG_FILE = "waker.log"
 LOG_LIMIT_BYTES = 256 * 1024
@@ -410,9 +411,9 @@ def queue(job: Job, name: str, run: Callable[..., subprocess.CompletedProcess], 
     Returns:
         SENT with an empty reason, or FAILED with the reason.
     """
-    program = which(runner.EXECUTABLE)
+    program = which(EXECUTABLE)
     if not program:
-        return FAILED, f"{runner.EXECUTABLE} is not on PATH"
+        return FAILED, f"{EXECUTABLE} is not on PATH"
     argv = [program, "queue", "--thread", job.root, "--message", MESSAGE.format(name=name)]
     try:
         result = run(
