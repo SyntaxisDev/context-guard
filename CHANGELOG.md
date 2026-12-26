@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.0](https://github.com/SyntaxisDev/context-guard/compare/v0.6.0...v0.7.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **orchestration:** `subagent_budget` and `subagents.silence_minutes` have no effect. Existing user settings are left in place.
+* the `runner`, `classifier` and `calibration` settings no longer have any effect, and session and compaction context no longer lists reports under `handoffs/pending/`. Existing user files and settings are left in place.
+
+### Code Refactoring
+
+* **orchestration:** remove subagent budgets and silence tracking ([#72](https://github.com/SyntaxisDev/context-guard/issues/72)) ([8df448c](https://github.com/SyntaxisDev/context-guard/commit/8df448cc6810ff7c1cb96ac6b3907224f7fa53b5))
+* remove the optional runner ([#71](https://github.com/SyntaxisDev/context-guard/issues/71)) ([090834b](https://github.com/SyntaxisDev/context-guard/commit/090834b96ae1477c88f210c95d833cff5a5b2a4c))
+
 ## [0.6.0](https://github.com/SyntaxisDev/context-guard/compare/v0.5.0...v0.6.0) (2026-12-26)
 
 
