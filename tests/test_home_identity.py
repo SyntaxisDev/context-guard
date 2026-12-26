@@ -3,6 +3,7 @@
 import importlib
 import io
 import os
+import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stderr
@@ -134,9 +135,24 @@ class SpellingTests(IdentityCase):
                     self.assertEqual(code, cli.EXIT_OK, text)
                     self.assertEqual(snapshot(self.home), {".context-guard": "<dir>"})
 
+    def test_letter_case_does_not_make_another_home(self) -> None:
+        other = self.root / "HOME"
+        if not other.exists():
+            self.skipTest("the file system distinguishes letter case")
+        self.assertEqual(self.script(self.home, "codex", "install")[0], cli.EXIT_OK)
+        installed = snapshot(self.home, (".context-guard/installation.json",))
+        self.age_kit()
+        for command in ("install", "doctor"):
+            code, text = self.script(other, "codex", command)
+            self.assertEqual(code, cli.EXIT_OK, text)
+        self.assertEqual(snapshot(self.home, (".context-guard/installation.json",)), installed)
+        code, text = self.script(other, "codex", "uninstall")
+        self.assertEqual(code, cli.EXIT_OK, text)
+        self.assertEqual(snapshot(self.home), {".context-guard": "<dir>"})
+
     def test_plugin_helpers_agree(self) -> None:
         for runtime in HELPERS:
-            for name in ("access", "instructions"):
+            for name in ("access", "instructions") if runtime == "claude" else ("instructions",):
                 for old, new in ((self.alias, self.home), (self.home, self.dotted)):
                     with self.subTest(runtime=runtime, helper=name, old=old):
                         for home, command in ((old, "install"), (new, "install"), (new, "uninstall")):
@@ -145,6 +161,22 @@ class SpellingTests(IdentityCase):
                             self.assertNotIn("note:", text)
                         self.assertFalse(installation.record_path(self.home).exists())
                         self.assertEqual([path for path in self.profile(runtime).rglob("*") if path.is_file()], [])
+
+    def test_an_access_edit_in_another_spelling_is_kept_and_reported(self) -> None:
+        for runtime in ("codex", "genie"):
+            config = self.profile(runtime) / "config.toml"
+            for initial in ("", "[sandbox_workspace_write]\nnetwork_access = false\n"):
+                with self.subTest(runtime=runtime, initial=initial):
+                    config.parent.mkdir(exist_ok=True)
+                    config.write_text(initial)
+                    self.assertEqual(self.helper("access", self.alias, runtime, "install")[0], cli.EXIT_OK)
+                    written = config.read_text()
+                    for flags in (("--dry-run",), ()):
+                        code, text = self.helper("access", self.home, runtime, "uninstall", *flags)
+                        self.assertEqual((code, config.read_text()), (cli.EXIT_ISSUES, written), text)
+                        self.assertIn(str(config), text)
+                    self.assertEqual(self.helper("access", self.alias, runtime, "uninstall")[0], cli.EXIT_OK)
+                    self.assertEqual(config.read_text(), initial)
 
     def test_an_installation_whose_spelling_leads_elsewhere_is_left_alone(self) -> None:
         self.assertEqual(self.script(self.alias, "codex", "install")[0], cli.EXIT_OK)
@@ -163,6 +195,59 @@ class SpellingTests(IdentityCase):
         self.alias.unlink()
         self.alias.symlink_to("home")
         self.assertEqual(self.script(self.home, "codex", "install")[0], cli.EXIT_OK)
+
+
+class RecoveryTests(IdentityCase):
+    """Following a refusal's message ends in a clean home and never touches another installation."""
+
+    def assert_clean_uninstall(self, home: Path) -> None:
+        """Uninstall Codex and check that nothing of the installation is left.
+
+        Args:
+            home: The home.
+        """
+        code, text = self.script(home, "codex", "uninstall")
+        self.assertEqual(code, cli.EXIT_OK, text)
+        self.assertEqual([path for path in home.rglob("*") if path.is_file()], [])
+
+    def test_a_moved_home_is_moved_back_and_uninstalled(self) -> None:
+        moved = self.root / "moved"
+        self.assertEqual(self.script(self.home, "codex", "install")[0], cli.EXIT_OK)
+        self.home.rename(moved)
+        self.assert_refused(self.script(moved, "codex", "uninstall"), snapshot(self.root), self.home, moved)
+        moved.rename(self.home)
+        self.assert_clean_uninstall(self.home)
+        self.home.rename(moved)
+        self.assertEqual(self.script(moved, "codex", "install")[0], cli.EXIT_OK)
+        self.assert_clean_uninstall(moved)
+
+    def test_a_context_guard_directory_replaced_by_a_link_is_restored(self) -> None:
+        other = self.root / "other"
+        for home in (self.home, other):
+            home.mkdir(exist_ok=True)
+            self.assertEqual(self.script(home, "codex", "install")[0], cli.EXIT_OK)
+        directory, saved = self.home / ".context-guard", self.home / "saved"
+        directory.rename(saved)
+        directory.symlink_to(other / ".context-guard")
+        before = snapshot(self.root)
+        for argv in SCRIPT_COMMANDS:
+            result = self.script(self.home, "codex", *argv)
+            self.assert_refused(result, before, directory, other, self.home)
+            self.assertNotIn("delete", result[1])
+        directory.unlink()
+        saved.rename(directory)
+        installed = snapshot(other)
+        self.assert_clean_uninstall(self.home)
+        self.assertEqual(snapshot(other), installed)
+
+    def test_a_link_in_place_of_a_deleted_profile_is_removed(self) -> None:
+        self.assertEqual(self.script(self.home, "codex", "install")[0], cli.EXIT_OK)
+        profile = self.profile("codex")
+        shutil.rmtree(profile)
+        profile.symlink_to("absent")
+        self.assert_refused(self.script(self.home, "codex", "uninstall"), snapshot(self.root), profile)
+        profile.unlink()
+        self.assert_clean_uninstall(self.home)
 
 
 class ReplacedDirectoryTests(IdentityCase):
