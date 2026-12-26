@@ -16,7 +16,7 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 
 | item | Genie |
 | --- | --- |
-| Telemetry | Tail of the rollout JSONL from `transcript_path` (last `rollout.tail_bytes`, 2 MiB): latest `token_count.last_token_usage` and `model_context_window`. A later compaction record invalidates the count. Missing or changed telemetry fails open. |
+| Telemetry | Tail of the rollout JSONL from `transcript_path` (last `rollout.tail_bytes`, 2 MiB): latest `token_count.last_token_usage` and `model_context_window`. A later compaction record invalidates the count. Subagent observations report no token usage or context window. Missing or changed telemetry fails open. |
 | Events | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop` in `$GENIE_HOME/hooks.json` (else `~/.genie/hooks.json`). The installer merges only context-guard handlers. |
 | Channel | Handoff list and notices through `SessionStart` `additionalContext`; prompt and tool notes through same-hook `additionalContext`; prompt blocks include `reason` and `systemMessage`; Stop refresh uses `decision: block` to continue. A compacted session is `SessionStart` with `source: compact`. Context is composed within `context_budget` (`session_bytes` for SessionStart and compact, `note_bytes` for prompt and tool notes), below the native check at the defaults (9000 and 2000); `session_bytes` above 24,000 bytes or `note_bytes` above 10,000 is not capped by configuration and spills as described next. Setup offers come after the handoff list and are recorded only when delivered. Genie checks each handler's context against 2,500 approximate tokens (UTF-8 bytes / 4, rounded up) and spills a larger one to a temporary file, giving the model only a head and tail preview and the path; the SessionStart handler sets `additionalContextLimit` (same unit) from `hook_output.session_context_limit` (6000, about 24,000 bytes). Measured on 0.3.0 against a local mock endpoint; the behaviour matches Codex. |
 | Delegation | `spawn_agent` takes `agent_type`, `model`, `reasoning_effort` and `fork_turns`; the `delegation` skill asks for `fork_turns: "none"`, because the default copies the full chat. With Genie 0.6.0, both settings were applied, an omitted effort became the named model's default rather than the parent's, and only Genie's own model names were accepted. `genie exec` stops unfinished agents when the parent's turn ends. |
@@ -147,7 +147,7 @@ packaged skills refer to each other by plain name. Handoff access and state are 
 `plugins/cache/<marketplace>/context-guard-genie/<version>`.
 
 Both listing entries are visible to Genie. `context-guard@context-guard` installs the Codex package
-there, so installing both ids doubles the hooks and skills; install only
+there, so installing both ids registers both sets of hooks (9 handlers) and two skill sets; install only
 `context-guard-genie`. Codex installs the Genie entry without a warning, which is why the entry is
 selected only by its explicit id.
 
