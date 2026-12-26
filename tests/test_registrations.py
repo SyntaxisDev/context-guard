@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from core import registrations
+from core import install, registrations
 from core.install_spec import TextEdit
 
 AGENTS_DIR = Path("/home/user/.codex/agents")
@@ -47,7 +47,7 @@ class RemovalTests(unittest.TestCase):
     """Only context-guard's section leaves; every other byte of the file stays."""
 
     def remove(self, text: str) -> str:
-        return registrations.remove(text, AGENTS_DIR)
+        return registrations.remove(text, AGENTS_DIR, set())
 
     def test_the_section_leaves_the_users_bytes(self) -> None:
         for user in ("", USER, USER.rstrip("\n"), USER + "\n"):
@@ -87,15 +87,17 @@ class ProfileCase(unittest.TestCase):
         self.profile = Path(temporary.name).resolve()
         self.agents = self.profile / "agents"
         self.agents.mkdir()
+        body = 'description = "Fast search."\nmodel = "m"\n'
+        self.recorded = {(str(self.agents / f"{name}.toml"), install.digest(body)) for name in registrations.AGENTS}
         for name in registrations.AGENTS:
-            (self.agents / f"{name}.toml").write_text('description = "Fast search."\nmodel = "m"\n')
+            (self.agents / f"{name}.toml").write_text(body)
 
 
 class EditedTableTests(ProfileCase):
     """A table goes only while it is exactly what was installed for its agent file."""
 
     def left(self, *tables: str) -> dict:
-        text = registrations.remove(f"{USER}\n{section(*tables)}", self.agents)
+        text = registrations.remove(f"{USER}\n{section(*tables)}", self.agents, self.recorded)
         return {name: value for name, value in tomllib.loads(text)["agents"].items() if name != "max_threads"}
 
     def test_every_other_table_stays_as_it_is(self) -> None:
@@ -110,6 +112,18 @@ class EditedTableTests(ProfileCase):
             with self.subTest(label):
                 left = self.left(table("reviewer", self.agents), text, table("runner", self.agents))
                 self.assertEqual(left, tomllib.loads(text)["agents"])
+
+    def test_the_table_of_an_edited_file_stays_even_when_both_were_edited_alike(self) -> None:
+        for description in ("Fast search.", "Mine."):
+            with self.subTest(description):
+                (self.agents / "scout.toml").write_text(f'description = "{description}"\nmodel = "mine"\n')
+                left = self.left(table("scout", self.agents, description), table("runner", self.agents))
+                self.assertEqual(list(left), ["scout"])
+
+    def test_text_in_a_string_that_looks_like_a_table_is_never_cut(self) -> None:
+        mine = '[agents.mine]\ndescription = """\nUse after\n[agents.reviewer]\nis done.\n"""\nconfig_file = "m.toml"\n'
+        text = f"{USER}\n{section(table('reviewer', self.agents), mine)}"
+        self.assertEqual(registrations.remove(text, self.agents, self.recorded), text)
 
     def test_a_table_whose_file_is_gone_leaves_whatever_its_description(self) -> None:
         (self.agents / "scout.toml").unlink()
@@ -146,7 +160,7 @@ class ComposedEditTests(unittest.TestCase):
             apply=lambda text: text if line in text else text + line,
             revert=lambda text: text.replace(line, ""),
         )
-        combined = registrations.without_registrations(edit, AGENTS_DIR)
+        combined = registrations.without_registrations(edit, AGENTS_DIR, Path("/home/user"))
         self.assertEqual(combined.apply(f"{USER}\n{OURS}"), USER + line)
         self.assertEqual(combined.apply(USER + line), USER + line)
         self.assertEqual(combined.revert(f"{USER}{line}\n{OURS}"), USER)

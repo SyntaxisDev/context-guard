@@ -308,7 +308,7 @@ class RegisteredAgentsTests(RetiredAgentsCase):
                 self.assertEqual(self.run_command(SCRIPT_INSTALL), cli.EXIT_OK)
                 self.assertEqual((self.registered(), self.files_left()), ({}, []))
 
-    def test_an_edited_file_stays_without_its_unedited_registration(self) -> None:
+    def test_an_edited_file_stays_registered(self) -> None:
         for runtime in BLOCK_RUNTIMES:
             for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
                 with self.case(runtime, command=command):
@@ -317,7 +317,8 @@ class RegisteredAgentsTests(RetiredAgentsCase):
                     edited = self.profile / "agents" / "reviewer.toml"
                     edited.write_text(edited.read_text() + 'model = "mine"\n')
                     self.assertEqual(self.run_command(command), cli.EXIT_ISSUES)
-                    self.assertEqual((self.registered(), self.files_left()), ({}, ["reviewer"]))
+                    self.assertEqual((self.registered(), self.files_left()), ({"reviewer": "reviewer"}, ["reviewer"]))
+                    self.drop_registration("reviewer")
                     edited.unlink()
                     self.assertEqual(self.run_command(command), cli.EXIT_OK)
 

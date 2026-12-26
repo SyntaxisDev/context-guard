@@ -216,8 +216,8 @@ Offers are low-priority keyed items that come after handoffs and are recorded on
   remove what the record says context-guard installed there: agent files, their registrations in the Codex and
   Genie `config.toml` and Copilot CLI's per-agent preferences. Edited ones stay and are reported; agents of
   the user's own are not touched. A registration counts as unedited while it holds only the installed file's path and
-  the description that file gives, or once the file is gone. An agent file that a remaining registration names, edited
-  or the user's own, stays with it as a conflict: remove the registration, or point its `config_file` at a copy of the
+  the description that file gives and the file is unedited too, or once the file is gone. An agent file that a remaining
+  registration in the same profile's `config.toml` names stays with it as a conflict: remove the registration, or point its `config_file` at a copy of the
   file under another name, then rerun. Only a script install or uninstall changes registrations, because only script
   installs wrote them. A plugin session offers the command once while such a record exists, because hooks never
   change the profile.
@@ -453,7 +453,7 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
    temporary file beside it and renames it into place (a shared file through a symlink to its
    target, keeping the existing mode), so a hook importing a kit module during an install reads the old or the new
    file, never a partial one; files whose content would not change are not rewritten. Owned files are removed
-   after the shared files are changed, so an interruption never leaves a setting that names a removed file. It then
+   after the shared files are changed, so an interruption leaves none of the changed settings naming a removed file. It then
    writes the entry once, atomically, the same way. **Dry run** prints the plan and writes nothing,
    the record included.
 5. **Retirement** removes what the entry recorded and the current version no longer renders: files,

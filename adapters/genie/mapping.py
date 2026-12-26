@@ -378,7 +378,7 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
                 script,
             )
         ],
-        text_edits=[registrations.without_registrations(access, profile / "agents"), *entry.text_edits],
+        text_edits=[registrations.without_registrations(access, profile / "agents", home), *entry.text_edits],
         retired_helper=entry.retired_helper,
         kept=partial(registrations.still_named, profile),
     )
