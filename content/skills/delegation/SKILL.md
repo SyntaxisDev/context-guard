@@ -38,6 +38,7 @@ This skill explicitly asks you to choose the model and effort for each task, wit
 - Use a lighter model or lower effort when the task is well specified and mistakes would be cheap and visible.
 - Use a stronger model or higher effort when the task needs judgment, errors would be costly or hard to notice, or a weaker attempt has failed for lack of capability.
 - When you name a model, also name the effort if the tool accepts one. A different model may otherwise run at its own default effort instead of yours.
+- A built-in agent type may set its own model or effort when you name none. Check that its defaults suit the task, or name both.
 
 {{spawn_notes}}
 
