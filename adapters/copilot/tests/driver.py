@@ -62,13 +62,13 @@ class Driver(Operations):
 
         Args:
             action: Shared semantic action.
-            **overrides: Explicit native field overrides, plus semantic role/path.
+            **overrides: Explicit native field overrides, plus semantic agent/path.
 
         Returns:
             Native payload retaining the recorded event's shape.
         """
         fields = dict(overrides)
-        role = fields.pop("role", "scout")
+        agent = fields.pop("agent", "worker")
         path = fields.pop("path", str(self.home / ".context-guard/handoffs/task.md"))
         data = harness.payload(
             self.runtime, self.fixtures[action], self.home, self.project, sessionId=self.session, cwd=str(self.project)
@@ -76,14 +76,14 @@ class Driver(Operations):
         if "transcriptPath" in data or action == "leaf":
             data["transcriptPath"] = str(self.transcript)
         if action in {"leaf", "leaf_start"}:
-            data.update(agentId=self.agent, agentType=role, parentAgentId=self.session)
+            data.update(agentId=self.agent, agentType=agent, parentAgentId=self.session)
             if action == "leaf":
                 data["sessionId"] = self.agent
         else:
             for field in ("agentId", "agentType", "parentAgentId"):
                 data.pop(field, None)
         if action == "spawn":
-            data["toolArgs"] = {**data["toolArgs"], "agent_type": role, "prompt": "inspect"}
+            data["toolArgs"] = {**data["toolArgs"], "agent_type": agent, "prompt": "inspect"}
         elif action == "shell_write":
             data["toolArgs"] = {"command": f"printf x > '{path}'"}
         elif action == "write":
@@ -121,7 +121,7 @@ class Driver(Operations):
                 raise AssertionError(msg)
             harness.append_transcript(self.transcript, record)
         if action == "leaf":
-            self.fire("leaf_start", role=overrides.get("role", "scout"))
+            self.fire("leaf_start", agent=overrides.get("agent", "worker"))
         return super().fire(action, **overrides)
 
     def tokens(self, count: int, *, leaf: bool = False) -> None:

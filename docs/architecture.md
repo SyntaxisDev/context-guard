@@ -5,11 +5,11 @@ delegating work to the runtime's own subagents. One runtime-neutral core and one
 Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 
 ```text
-content/   policy, roles/, skills, defaults.json                     (what users receive)
+content/   policy, skills, defaults.json                             (what users receive)
            engineering/ principles, project foundations, skills/      (installed by the engineering component)
 core/      config, observation, policy, compose, handoffs, state, events,     (runtime-neutral logic)
            render, install, install_spec, installation, instructions, kit, package, deadline,
-           processes, spawn
+           processes
 adapters/<runtime>/  adapter.py, mapping.py, hooks.py, config.json, instructions.py, tests/
            (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py)
 cli.py     install | uninstall | doctor | status | package
@@ -40,7 +40,7 @@ without hooks has:
 | `respond(decision) -> payload`                                   | `Decision` to the runtime's response shape; any error means pass.                                                                          |
 | `mapping.runtime_mapping`/render                                 | the runtime's values for shared text: names, handoff and transcript locations, spawn notes, parent-resume capability.                      |
 | `mapping.install_spec(home, kit, python, config) -> InstallSpec` | kit-owned files, JSON merges (hook events and matchers, `deadline.HOOK_TIMEOUT_SECONDS`), text edits, retired entries.                      |
-| `config.json`                                                    | tiers plus runtime-specific telemetry, hook and subagent settings.                                                         |
+| `config.json`                                                    | runtime-specific telemetry, hook and subagent settings, where the runtime has any.                                                         |
 | `contribute(obs, state) -> Contribution`                         | optional adapter context for the composer: mandatory text, keyed items, `mark`, `settle`. Read only on the state.                  |
 | `hold(decision, state) -> None`                                  | optional state-only callback after composition; it cannot change the composed decision.                                                    |
 
@@ -156,8 +156,7 @@ other paths sharing a basename never match.
 
 ## Delegation
 
-context-guard installs no agents, models or permissions of its own. `content/roles/` and the `tiers` in each
-adapter's `config.json` only label logged spawns with a role's default tier. The orchestration entry says when to
+context-guard ships no agents, models or permissions of its own. The orchestration entry says when to
 delegate; the `delegation` skill says how to brief, coordinate and integrate the work of the runtime's
 own agents, whose tools, models and effort levels the runtime's spawn tool describes. No runtime's spawn
 tool sets permissions for one agent: an agent works under the parent session's, so a limit stated in a
@@ -278,7 +277,7 @@ pushes the tree `scripts/build_marketplace.py` extracts from the published asset
 `note`, `note_delivered` (a note's text was handed to the model in a native response), `block`, `resend`,
 `context_overflow` (bytes, capacity and omitted count when reserved text alone exceeded the
 capacity), `handoff_requested` (source `user`, `refresh` or `unwritten`), `handoff_written`, `handoff_read`,
-`subagent_spawn` (role, tier, model
+`subagent_spawn` (agent type, model
 and effort, each only when the native payload states it),
 `subagent_wake` (Codex: outcome `sent`, `skipped` or `failed`, reason, agent, name, matched, for
 the idle-root wake after a background subagent finished; session is the root thread).
@@ -288,11 +287,10 @@ the idle-root wake after a background subagent finished; session is the root thr
 Precedence, low to high: `content/defaults.json`, `adapters/<rt>/config.json`,
 `~/.context-guard/config.json` top level, its `runtimes.<rt>` section, then environment
 `CONTEXT_GUARD_<SECTION>_<KEY>`. User and environment values must match the type of the
-shipped value; malformed values are ignored, unknown keys kept, except that a new entry in a
-nested section of objects (tier profiles) must be an object. A user file that exists but is not a JSON
+shipped value; malformed values are ignored, unknown keys kept. A user file that exists but is not a JSON
 object (invalid JSON, another JSON type, undecodable bytes) counts as empty. A missing or blank file is absent. The user file is
 written by `cli.py config set NAME VALUE`, which rejects a name absent from the
-defaults and every adapter config (except a new object entry in a section of objects), a
+defaults and every adapter config, a
 value of the wrong type and a whole section, so a typo fails instead of being silently ignored.
 
 `cli.py config list|get|set|unset` works on dotted names (`context_budget.note_bytes`). `set` and

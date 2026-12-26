@@ -1,6 +1,5 @@
 """Render the shipped content for one runtime from mapping data the adapter supplies."""
 
-import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -31,25 +30,6 @@ PARENT_RESUMES = frozenset({"native", "adapter", "none"})
 
 class RenderError(ValueError):
     """Content or mapping data that cannot be rendered completely."""
-
-
-@dataclass(frozen=True)
-class Role:
-    """One delegation role declared in roles.json.
-
-    Attributes:
-        name: Role name, also the name of its body file.
-        description: One-line description shown to the orchestrator.
-        capabilities: Every declared capability mapped to whether the role has it.
-        default_tier: Tier the role runs on unless overridden.
-        allowed_tiers: Tiers the role may run on, including the default.
-    """
-
-    name: str
-    description: str
-    capabilities: Mapping[str, bool]
-    default_tier: str
-    allowed_tiers: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -94,77 +74,6 @@ def render(template: str, values: Mapping[str, str]) -> str:
         raise RenderError(msg)
     filled = TOKEN_PARAGRAPH.sub(lambda match: match[0] if values[match[1]] else "", template)
     return TOKEN.sub(lambda match: values[match[1]], filled)
-
-
-def read_roles_file(content: Path) -> dict:
-    """Read `roles/roles.json` from a content directory.
-
-    Args:
-        content: The content directory.
-
-    Returns:
-        The parsed file, which holds a `roles` object.
-
-    Raises:
-        RenderError: The file is unreadable, not JSON, or lacks a `roles` object.
-    """
-    try:
-        data = json.loads((content / "roles" / "roles.json").read_text())
-    except (OSError, ValueError) as error:
-        msg = f"unreadable roles.json: {error}"
-        raise RenderError(msg) from error
-    if not isinstance(data, dict) or not isinstance(data.get("roles"), dict):
-        msg = "roles.json must contain a roles object"
-        raise RenderError(msg)
-    return data
-
-
-def parse_role(name: str, spec: dict, capabilities: list[str], tiers: list[str]) -> Role:
-    """Validate one roles.json entry.
-
-    Args:
-        name: The role name.
-        spec: The role's roles.json object.
-        capabilities: Every capability a role must declare.
-        tiers: Every known tier.
-
-    Returns:
-        The validated role.
-
-    Raises:
-        RenderError: Capabilities are not exactly `capabilities` as booleans, the tiers are
-            invalid, or the description is missing.
-    """
-    caps = spec.get("capabilities")
-    if (
-        not isinstance(caps, dict)
-        or sorted(caps) != sorted(capabilities)
-        or not all(type(value) is bool for value in caps.values())
-    ):
-        msg = f"role {name}: capabilities must declare {capabilities} as booleans"
-        raise RenderError(msg)
-    allowed = tuple(spec.get("allowed_tiers") or ())
-    if not allowed or not set(allowed) <= set(tiers) or spec.get("default_tier") not in allowed:
-        msg = f"role {name}: default_tier must be one of allowed_tiers within {tiers}"
-        raise RenderError(msg)
-    if not isinstance(spec.get("description"), str) or not spec["description"]:
-        msg = f"role {name}: description is required"
-        raise RenderError(msg)
-    return Role(name, spec["description"], dict(caps), spec["default_tier"], allowed)
-
-
-def load_roles(content: Path = CONTENT_DIR) -> dict[str, Role]:
-    """Load and validate every role.
-
-    Args:
-        content: The content directory.
-
-    Returns:
-        Role names mapped to roles, in file order.
-    """
-    data = read_roles_file(content)
-    capabilities, tiers = data.get("capabilities") or [], data.get("tiers") or []
-    return {name: parse_role(name, spec, capabilities, tiers) for name, spec in data["roles"].items()}
 
 
 def subagent_delivery(mapping: RuntimeMapping) -> str:

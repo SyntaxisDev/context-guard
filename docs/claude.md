@@ -25,7 +25,7 @@ For isolated checks, unset `CLAUDE_CONFIG_DIR` or set it to a temporary director
 | Subagent detection | `agent_id` on `UserPromptSubmit`/`PostToolUse`. `agent_type` alone is not enough (also set for `--agent` sessions). `Stop` fires only for the main agent. |
 | Channel | Persistent guidance in the owned file `~/.claude/rules/context-guard.md` ([Persistent guidance](architecture.md#persistent-guidance)); handoff list through `SessionStart` `additionalContext`, which Claude Code sends again after compaction (`source: compact`), so the list is redelivered there. Context is composed whole within `context_budget` (`session_bytes` for session context, `note_bytes` for prompt and tool notes) and never clipped. Claude Code 2.1.311 caps each hook output string at 10,000 UTF-16 code units, not configurable; a longer one is saved to a file and the model gets only the path and a 2,000-unit preview (measured against a local mock endpoint). The budgets are context-guard limits; the shipped defaults (9000 and 2000) stay below that native cap, and a configured budget above 10,000 bytes is not capped by configuration, so context larger than 10,000 units reaches the model only as that path and preview. |
 | Notes | `hookSpecificOutput.additionalContext` in the same hook, logged as `note` and `note_delivered`; block and stop refresh as `{"decision":"block","reason"}`. |
-| Delegation | The Agent tool takes `subagent_type`, `model` and `effort`. Its description reserves `model` and `effort` for explicit requests, so the rendered `delegation` skill states that it is that request. A `fork` agent ignores both without an error. When a call names a model without an effort, the agent does not take the parent's effort. A spawn is logged as `subagent_spawn` with its role, tier, model and effort ([Tiers](#tiers)). |
+| Delegation | The Agent tool takes `subagent_type`, `model` and `effort`. Its description reserves `model` and `effort` for explicit requests, so the rendered `delegation` skill states that it is that request. A `fork` agent ignores both without an error. When a call names a model without an effort, the agent does not take the parent's effort. A spawn is logged as `subagent_spawn` with the values the call states. |
 | Transcripts | `~/.claude/projects/<project-slug>/<session-id>.jsonl`. |
 
 ## How the orchestrator is woken
@@ -136,19 +136,6 @@ installed skill. Claude Code's own review skills are named `code-review` and `se
 `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` user skills are listed by name only, so the activation section of the rule is
 then the only text saying when they help.
 [Invocation on every runtime and what was verified](feature-registry.md#engineering-skill-discovery-and-invocation).
-
-## Tiers
-
-The tiers choose nothing: each profile only labels a logged `subagent_spawn` with the tier its model
-belongs to, and supplies the model and effort of a call that names a shipped role and no model.
-
-<!-- BEGIN generated: tiers -->
-| tier | model | effort | call |
-| --- | --- | --- | --- |
-| cheap | `claude-haiku-5-5` | `low` | `haiku` |
-| standard | `sonnet` | `medium` | `sonnet` |
-| deep | `opus` | `high` | `opus` |
-<!-- END generated: tiers -->
 
 ## Plugin
 

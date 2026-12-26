@@ -42,7 +42,7 @@ class Driver(Operations):
             The observed native result.
         """
         fields = dict(overrides)
-        role = fields.pop("role", "scout")
+        agent = fields.pop("agent", "worker")
         path = fields.pop("path", str(self.home / ".context-guard/handoffs/recorded-fixture-task-0123456789abcdef.md"))
         data = harness.payload(
             self.runtime,
@@ -57,7 +57,7 @@ class Driver(Operations):
         if action in {"tool", "leaf"}:
             data.update(tool_name="Bash", tool_input={"command": "true"})
         elif action == "spawn":
-            data.update(tool_input={"subagent_type": role, "prompt": "inspect", "description": "inspect"})
+            data.update(tool_input={"subagent_type": agent, "prompt": "inspect", "description": "inspect"})
         elif action == "write":
             data.update(tool_input={"file_path": path, "content": "# Task"})
         elif action == "shell_write":
@@ -65,7 +65,7 @@ class Driver(Operations):
         elif action == "read":
             data.update(tool_input={"file_path": path})
         if action == "leaf":
-            data.update(agent_id=self.agent, agent_type=role)
+            data.update(agent_id=self.agent, agent_type=agent)
         if action == "stop":
             data.update(stop_hook_active=False)
         if action == "resume":

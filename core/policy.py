@@ -249,7 +249,7 @@ def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
     if tool is None:
         return []
     if tool.action == SPAWN:
-        detail = {key: tool.detail.get(key) for key in ("role", "tier", "model", "effort")}
+        detail = {key: value for key, value in tool.detail.items() if value}
         return [events.record("subagent_spawn", obs, detail=detail)]
     if tool.action not in (READ, WRITE) or not handoffs.in_store(tool.path, ctx.handoff_dir, ctx.home):
         return []

@@ -3,8 +3,7 @@
 import re
 from pathlib import Path
 
-from adapters.copilot.mapping import PLUGIN_PREFIX, SCRIPT_PREFIX
-from core import config as config_mod, handoffs, render, spawn
+from core import config as config_mod, handoffs
 from core.observation import READ, SPAWN, WRITE, ToolUse
 
 PATCH_TARGET = re.compile(r"^\*\*\* (?:Add|Update) File: (.+?)\s*$", re.MULTILINE)
@@ -22,73 +21,16 @@ def text(value: object) -> str | None:
     return value if isinstance(value, str) and value and "\0" not in value else None
 
 
-def known_agents() -> frozenset[str]:
-    """List the shipped agent names: every role and declared variant.
-
-    Returns:
-        The names, or an empty set when roles.json is unreadable.
-    """
-    try:
-        data = render.read_roles_file(render.CONTENT_DIR)
-    except render.RenderError:
-        return frozenset()
-    variants = [item.get("name") for item in data.get("variants") or [] if isinstance(item, dict)]
-    return frozenset(data["roles"]) | {name for name in variants if isinstance(name, str)}
-
-
-def role_name(value: object) -> str | None:
-    """Map context-guard's own agent names back to the shared agent name.
-
-    Plugin agents are `context-guard:<name>` and script-installed agents `context-guard-<name>`; only a
-    prefix followed by a shipped agent name is removed, so `context-guard-foo` stays as it is.
+def spawn_detail(data: dict) -> dict[str, str | None]:
+    """Describe a recorded task tool invocation by the agent and model it names.
 
     Args:
-        value: Native agent type.
+        data: Native tool arguments, which have no reasoning effort.
 
     Returns:
-        The shared agent name for one of context-guard's agents, otherwise the native name or None.
+        The spawn detail logged with the event; a value the call does not state is None.
     """
-    name = text(value)
-    if not name:
-        return None
-    known = known_agents()
-    for prefix in (PLUGIN_PREFIX, SCRIPT_PREFIX):
-        rest = name.removeprefix(prefix)
-        if rest != name and rest in known:
-            return rest
-    return name
-
-
-def profile_model(profile: dict) -> tuple[str | None, str | None]:
-    """Read model and effort from a tier profile.
-
-    Args:
-        profile: Configured tier.
-
-    Returns:
-        Model and effort when provided.
-    """
-    return text(profile.get("model")), text(profile.get("effort"))
-
-
-def spawn_detail(data: dict, tiers: dict) -> dict:
-    """Describe a recorded task tool invocation.
-
-    Args:
-        data: Native tool arguments.
-        tiers: Configured tier profiles.
-
-    Returns:
-        Role, tier, model and effort, preserving explicit model selection.
-    """
-    role = role_name(data.get("agent_type"))
-    detail = spawn.default_detail(role, tiers, profile_model)
-    model = text(data.get("model"))
-    if model:
-        detail.update(
-            model=model, tier=next((key for key, value in tiers.items() if value.get("model") == model), None)
-        )
-    return detail
+    return {"agent": text(data.get("agent_type")), "model": text(data.get("model"))}
 
 
 def tool_use(payload: dict, config: dict, home: Path) -> ToolUse | None:
@@ -115,7 +57,7 @@ def tool_use(payload: dict, config: dict, home: Path) -> ToolUse | None:
     if not isinstance(data, dict):
         return ToolUse(name)
     if name == "task":
-        return ToolUse(name, SPAWN, detail=spawn_detail(data, config["tiers"]))
+        return ToolUse(name, SPAWN, detail=spawn_detail(data))
     if name == "view":
         return ToolUse(name, READ, text(data.get("path")))
     command = text(data.get("command")) if name == "bash" else None
