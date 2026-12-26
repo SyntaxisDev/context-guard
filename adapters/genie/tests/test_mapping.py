@@ -146,7 +146,8 @@ class HandoffAccessTests(SpecCase):
         self.assertNotIn(config, [change.path for change in plan.changes])
 
     def test_registrations_of_an_earlier_version_leave_with_either_command(self) -> None:
-        table = f'[agents.scout]\ndescription = "x"\nconfig_file = "{self.genie / "agents" / "scout.toml"}"\n'
+        description, file = registrations.AGENTS["scout"], self.genie / "agents" / "scout.toml"
+        table = f'[agents.scout]\ndescription = "{description}"\nconfig_file = "{file}"\n'
         section = f"{registrations.BEGIN}\n{table}{registrations.END}\n"
         installed = self.edit.apply(USER_CONFIG)
         for text in (f"{USER_CONFIG}\n{section}", f"{installed}\n{section}"):

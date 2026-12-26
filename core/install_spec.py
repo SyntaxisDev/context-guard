@@ -25,7 +25,7 @@ class OwnedEntries:
     """Entries of one JSON object that an earlier version wrote and recorded, and this version removes.
 
     The record holds each entry's name and value. An entry that still has a recorded value is removed; one
-    with another value was edited since and is kept and reported.
+    with another value was edited since and is kept as a conflict.
 
     Attributes:
         path: The JSON object file the user also owns.

@@ -7,7 +7,9 @@ Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content sourc
   except on Grok Build, which gives hooks no context size.
 - Keeps handoff files so a new chat can resume a task.
 - Delivers short persistent orchestration and continuity guidance through each runtime's native instructions;
-  the `delegation` skill covers briefing, coordinating and integrating work given to the runtime's own
+  they ask the agent to delegate when it helps and to choose each agent's model and effort, so installing
+  context-guard makes that request on your behalf. What you say in a conversation takes precedence.
+  The `delegation` skill covers briefing, coordinating and integrating work given to the runtime's own
   subagents, while `handoff` covers saves and resumes. Hooks add only dynamic context.
 
 ![context-guard architecture: one content source and core, thin adapters, native files and hooks for five runtimes](docs/architecture.svg)

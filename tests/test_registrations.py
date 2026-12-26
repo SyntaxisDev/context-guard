@@ -14,17 +14,18 @@ USER = 'model = "m"\n\n[agents]\nmax_threads = 4\n\n[mcp_servers.docs]\ncommand 
 TRUST = '[projects."/work"]\ntrust_level = "trusted"\n\n[hooks.state."/x/hooks.json:stop:0:0"]\ntrusted_hash = "ab"\n'
 
 
-def table(name: str, directory: Path = AGENTS_DIR, description: str = "Fast search.") -> str:
+def table(name: str, directory: Path = AGENTS_DIR, description: str | None = None) -> str:
     """Write one registration as earlier versions did.
 
     Args:
         name: The agent name.
         directory: The directory of the agent's file.
-        description: The registered description.
+        description: The registered description; by default the one the version wrote.
 
     Returns:
         The TOML table.
     """
+    description = description or registrations.AGENTS.get(name, "Mine.")
     return f'[agents.{name}]\ndescription = "{description}"\nconfig_file = "{directory / name}.toml"\n'
 
 
@@ -81,8 +82,14 @@ class RemovalTests(unittest.TestCase):
                 left = self.remove((USER + "\n" + commented + TRUST).replace("\n", newline))
                 self.assertEqual(left, (USER + "\n# in scout\n# before runner\n" + TRUST).replace("\n", newline))
 
+    def test_kept_lines_keep_their_own_line_endings(self) -> None:
+        tables = OURS.replace("\n", "\r\n").removesuffix(f"{registrations.END}\r\n")
+        for notes in ("# a\r\n# b\n", "# a\n# b\r\n"):
+            with self.subTest(notes=notes):
+                self.assertEqual(self.remove(f"{USER}\n{tables}{notes}{registrations.END}\r\n"), f"{USER}\n{notes}")
+
     def test_a_table_with_a_comment_after_a_value_stays(self) -> None:
-        scout = table("scout").replace('search."', 'search." # mine')
+        scout = table("scout").replace('only."', 'only." # mine')
         self.assertEqual(self.remove(USER + "\n" + section(scout, table("runner"))), USER + "\n" + scout)
 
     def test_text_that_is_not_toml_is_unchanged(self) -> None:
@@ -126,7 +133,7 @@ class EditedTableTests(ProfileCase):
                 self.assertEqual(left, tomllib.loads(text)["agents"])
 
     def test_the_table_of_an_edited_file_stays_even_when_both_were_edited_alike(self) -> None:
-        for description in ("Fast search.", "Mine."):
+        for description in (registrations.AGENTS["scout"], "Mine."):
             with self.subTest(description):
                 (self.agents / "scout.toml").write_text(f'description = "{description}"\nmodel = "mine"\n')
                 left = self.left(table("scout", self.agents, description), table("runner", self.agents))
@@ -137,9 +144,18 @@ class EditedTableTests(ProfileCase):
         text = f"{USER}\n{section(table('reviewer', self.agents), mine)}"
         self.assertEqual(registrations.remove(text, self.agents, self.recorded), text)
 
-    def test_a_table_whose_file_is_gone_leaves_whatever_its_description(self) -> None:
+    def test_once_the_file_is_gone_only_an_unedited_table_leaves(self) -> None:
         (self.agents / "scout.toml").unlink()
-        self.assertEqual(self.left(table("scout", self.agents, "Mine.")), {})
+        self.assertEqual(self.left(table("scout", self.agents)), {})
+        self.assertEqual(list(self.left(table("scout", self.agents, "Mine."))), ["scout"])
+
+    def test_the_table_of_a_file_replaced_by_a_symlink_stays(self) -> None:
+        file = self.agents / "scout.toml"
+        real = file.rename(self.profile / "scout.toml")
+        file.symlink_to(real)
+        self.assertEqual(list(self.left(table("scout", self.agents))), ["scout"])
+        real.unlink()
+        self.assertEqual(list(self.left(table("scout", self.agents))), ["scout"])
 
 
 class StillNamedTests(ProfileCase):
@@ -157,6 +173,14 @@ class StillNamedTests(ProfileCase):
                 with self.subTest(spelling):
                     self.assertEqual(self.named(f'[agents.mine]\nconfig_file = "{spelling}"\n'), ["scout.toml"])
             self.assertEqual(self.named('[agents.scout]\nconfig_file = "agents/mine.toml"\n'), [])
+
+    def test_a_symlink_is_named_by_its_own_path_and_a_file_also_by_links_to_it(self) -> None:
+        (self.profile / "alias.toml").symlink_to(self.agents / "scout.toml")
+        self.assertEqual(self.named('[agents.mine]\nconfig_file = "alias.toml"\n'), ["scout.toml"])
+        (self.agents / "runner.toml").rename(self.profile / "real.toml")
+        (self.agents / "runner.toml").symlink_to(self.profile / "real.toml")
+        self.assertEqual(self.named('[agents.mine]\nconfig_file = "agents/runner.toml"\n'), ["runner.toml"])
+        self.assertEqual(self.named('[agents.mine]\nconfig_file = "real.toml"\n'), [])
 
     def test_every_file_stays_while_the_config_cannot_be_read(self) -> None:
         self.assertEqual(self.named("model = \n"), [f"{name}.toml" for name in registrations.AGENTS])

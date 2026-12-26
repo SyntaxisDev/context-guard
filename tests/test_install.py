@@ -396,6 +396,24 @@ class MergeAndEditTests(EngineCase):
         self.uninstall()
         self.assertEqual(settings.read_text(), "{}\n")
 
+    def test_a_merge_and_its_reversal_keep_crlf_line_endings(self) -> None:
+        settings = self.write("settings.json", "")
+        user = b'{\r\n  "theme": "dark"\r\n}\r\n'
+        settings.write_bytes(user)
+        self.install()
+        self.assertNotIn(b"\n", settings.read_bytes().replace(b"\r\n", b""))
+        self.uninstall()
+        self.assertEqual(settings.read_bytes(), user)
+
+    def test_uninstall_empties_a_created_file_through_the_symlink_that_replaced_it(self) -> None:
+        self.install()
+        links = {name: self.base / name for name in ("settings.json", "config.toml")}
+        for name, link in links.items():
+            link.symlink_to(link.rename(self.home / name))
+        self.assertEqual(self.uninstall().conflicts, [])
+        self.assertTrue(all(link.is_symlink() for link in links.values()))
+        self.assertEqual([link.read_text() for link in links.values()], ["{}\n", ""])
+
     def test_text_edit_revert_keeps_user_text(self) -> None:
         config = self.write("config.toml", "model = 'x'\n")
         self.install()
@@ -464,10 +482,13 @@ class RetiredEntriesTests(EngineCase):
             with self.subTest(command=name):
                 self.recorded(edited, installed=self.OURS)
                 plan = run(self.retiring)
-                self.assertEqual((plan.conflicts, self.settings()), ([], edited))
-                [note] = plan.notes
-                self.assertEqual(note.path, self.path)
-                self.assertIn("subagents.agents.worker was edited", note.message)
+                self.assertEqual((plan.notes, self.settings()), ([], edited))
+                [conflict] = plan.conflicts
+                self.assertEqual(conflict.path, self.path)
+                self.assertIn("`subagents.agents.worker` was edited", conflict.message)
+                self.assertEqual(self.entry()["merges"], {str(self.path): {"created": False, "installed": self.OURS}})
+                self.write("settings.json", "{}")
+                self.assertEqual((run(self.retiring).conflicts, self.settings()), ([], {}))
                 self.assertEqual(self.entry().get("merges", {}), {})
 
     def test_an_interrupted_update_leaves_either_set_of_values_ours(self) -> None:
@@ -480,7 +501,7 @@ class RetiredEntriesTests(EngineCase):
         with self.subTest("a value never written is not reported"):
             mine = {"subagents": {"agents": {"late": {"model": "mine"}}}}
             self.recorded(mine, installed={}, pending=[newer])
-            self.assertEqual((self.install(self.retiring).notes, self.settings()), ([], mine))
+            self.assertEqual((self.install(self.retiring).conflicts, self.settings()), ([], mine))
 
     def test_the_file_leaves_only_when_the_earlier_version_created_it(self) -> None:
         for created, left in ((True, None), (False, {})):
@@ -488,6 +509,18 @@ class RetiredEntriesTests(EngineCase):
                 self.recorded({"subagents": {"agents": self.OURS}}, created=created, installed=self.OURS)
                 self.install(self.retiring)
                 self.assertEqual(self.settings(), left)
+
+    def test_a_symlink_the_user_put_in_place_of_a_created_file_stays(self) -> None:
+        real = self.home / "dotfiles.json"
+        for name, run in self.commands().items():
+            with self.subTest(command=name):
+                self.recorded({"subagents": {"agents": self.OURS}}, created=True, installed=self.OURS)
+                self.path.rename(real)
+                self.path.symlink_to(real)
+                self.assertEqual(run(self.retiring).conflicts, [])
+                self.assertTrue(self.path.is_symlink())
+                self.assertEqual(real.read_text(), "{}\n")
+                self.path.unlink()
 
     def test_an_entry_removed_by_the_user_or_a_reshaped_container_needs_nothing(self) -> None:
         for current in ({}, {"subagents": []}, {"subagents": {"agents": {}}}):
