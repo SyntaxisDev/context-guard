@@ -100,8 +100,12 @@ class ParityTests(unittest.TestCase):
     def test_parent_resume_capability_controls_completion_delivery(self) -> None:
         wake = render.render_skills(fake_mapping("wake", parent_resume="adapter"))["delegation"]
         no_wake = render.render_skills(fake_mapping("idle", parent_resume="none"))["delegation"]
+        native = render.render_skills(fake_mapping("native", parent_resume="native"))["delegation"]
         self.assertIn("end your turn", wake)
-        self.assertIn("context-guard wakes an idle parent", wake)
+        self.assertIn("context-guard starts a new turn when an agent finishes", wake)
+        self.assertNotIn("context-guard starts a new turn", native)
+        for text in (wake, native):
+            self.assertIn("use the runtime's blocking wait for the results you need before ending it", text)
         self.assertIn("keep the parent turn active", no_wake)
         self.assertIn("one long `wait_agent` or equivalent event wait", no_wake)
         self.assertIn("Fire-and-forget work may run in the background", no_wake)

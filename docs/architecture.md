@@ -180,7 +180,8 @@ can enforce them (see each runtime doc); the rest is stated in the agent text.
 The mapping also declares `parent_resume`: `native` when the runtime starts a new parent turn
 after background completion, `adapter` when context-guard supplies that wake, and `none` when
 neither can. Shared rendering uses only this capability. With `native` or `adapter`, the parent
-may end its turn and handle each result in a new turn. With `none`, required delegated work keeps
+may end its turn and handle each result in a new turn while the session stays open; in a one-shot run it
+waits for the results it needs, because the session ends with its turn. With `none`, required delegated work keeps
 the parent active through one long event wait; only fire-and-forget work may outlive the turn,
 with delayed delivery stated explicitly.
 

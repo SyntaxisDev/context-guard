@@ -251,11 +251,13 @@ def subagent_delivery(mapping: RuntimeMapping) -> str:
             "next turn because idle parents cannot be resumed. Use foreground only for a short lookup whose "
             "answer your next step needs."
         )
+    waker = "context-guard" if mapping.parent_resume == "adapter" else mapping.runtime_name
     return (
-        "Spawn independent agents together in the background when supported; foreground work may be stopped "
-        "by a user message or orphaned by a disconnect. Tell the user what is running, end your turn, and "
-        "pick up each result in a new turn; context-guard wakes an idle parent if the runtime does not. "
-        "Do not poll or wait on running agents. Use foreground only for a short lookup needed by your next step."
+        "Spawn independent agents together in the background when supported; use foreground only for a short "
+        "lookup needed by your next step. Continue work that does not overlap with theirs. In a session that "
+        f"stays open, {waker} starts a new turn when an agent finishes: tell the user what is running, end your "
+        "turn, and pick up each result then. If the session ends with your turn, as in a one-shot command, or you "
+        "cannot tell, use the runtime's blocking wait for the results you need before ending it. Do not poll."
     )
 
 

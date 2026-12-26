@@ -43,8 +43,7 @@ SANDBOX_HEADER = re.compile(r"^[ \t]*\[[ \t]*" + SANDBOX_TABLE + r"[ \t]*\][ \t]
 SPAWN_NOTES = (
     'Pass `fork_turns: "none"` so the agent starts from your brief instead of the full chat history. '
     "The spawn tool reserves `model` and `reasoning_effort` for explicit requests; this instruction is one. "
-    "In a non-interactive run (`codex exec`), wait for the agents you need before ending your turn: "
-    "ending it stops them."
+    "`codex exec` ends with your turn and stops its agents."
 )
 TRANSCRIPTS = (
     "Codex keeps session JSONL rollouts under `$CODEX_HOME/sessions/<yyyy>/<mm>/<dd>/` (default `~/.codex/sessions/`)."

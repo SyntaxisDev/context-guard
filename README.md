@@ -8,7 +8,9 @@ Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content sourc
 - Keeps handoff files so a new chat can resume a task.
 - Installs role-based subagents (scout, investigator, reviewer, implementer, runner) with model tiers.
 - Delivers short persistent orchestration and continuity guidance through each runtime's native instructions;
-  the `delegation` skill covers task shape, briefs, model and effort, and integration, while `handoff` covers
+  they ask the agent to delegate when it helps and to choose each agent's model and effort, so installing
+  context-guard makes that request on your behalf. What you say in a conversation takes precedence.
+  The `delegation` skill covers task shape, briefs, model and effort, and integration, while `handoff` covers
   saves and resumes. Hooks add only dynamic context.
 
 ![context-guard architecture: one content source and core, thin adapters, native files and hooks for five runtimes](docs/architecture.svg)

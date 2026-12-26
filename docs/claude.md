@@ -32,7 +32,7 @@ For isolated checks, unset `CLAUDE_CONFIG_DIR` or set it to a temporary director
 
 ## How the orchestrator is woken
 
-Claude Code wakes the parent natively. When a background subagent stops, it queues a `<task-notification>` (status, summary, result) and a subagent hand-back message; if the parent's turn has ended, Claude Code starts a new parent turn with them, without a user message, and mid-turn it delivers them at the next tool result. In recorded transcripts a parent turn ended (`stop_hook_summary`), a hand-back or `<task-notification>` arrived seconds to minutes later, and the next record was the parent's own reply. So the `delegation` skill's delivery guidance holds as written: spawn in the background, end the turn, pick up each result as a new turn.
+Claude Code wakes the parent natively. When a background subagent stops, it queues a `<task-notification>` (status, summary, result) and a subagent hand-back message; if the parent's turn has ended, Claude Code starts a new parent turn with them, without a user message, and mid-turn it delivers them at the next tool result. In recorded transcripts a parent turn ended (`stop_hook_summary`), a hand-back or `<task-notification>` arrived seconds to minutes later, and the next record was the parent's own reply. So the `delegation` skill's delivery guidance holds for a session that stays open: spawn in the background, end the turn, pick up each result as a new turn. For a one-shot run it asks the parent to wait for the results it needs.
 
 The native wake fixture requires a background `task_started` before the first root `result`;
 actual child assistant output

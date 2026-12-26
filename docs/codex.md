@@ -31,7 +31,7 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 
 Codex starts no root turn when a background subagent's final answer reaches an idle root (the
 native `wake_on_agent_messages` feature is still under development and off by default), while
-the `delegation` skill tells the orchestrator to end its turn instead of polling. context-guard closes the
+the `delegation` skill tells the orchestrator of an open session to end its turn instead of polling. context-guard closes the
 gap with the `SubagentStop` hook, which runs in the child and carries the root rollout as
 `transcript_path`, the root thread as `session_id` and the child thread as `agent_id`:
 
