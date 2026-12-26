@@ -206,10 +206,27 @@ class CompactionTransactionTests(harness.RuntimeHookCase):
         self.assertEqual(self.fire(), {})
         self.assertEqual(self.fire(), {})
 
-    def test_a_compaction_seen_on_a_prompt_repeats_a_guidance_offer_the_session_start_left_out(self) -> None:
+    def packaged(self) -> None:
+        """Give the patched plugin root the launcher that marks a package."""
         launcher = self.home / "plugin" / package.LAUNCHER
         launcher.parent.mkdir(parents=True)
         launcher.touch()
+
+    def test_a_held_recovery_makes_the_guidance_offer_a_refused_prompt_could_not_carry(self) -> None:
+        self.packaged()
+        with patch.object(hooks, "KIT", self.home / "plugin"):
+            self.complete("compaction-1")
+            usage = self.block_next_prompt()
+            refused = self.fire()
+            self.assertEqual(refused["decision"], "block")
+            self.assertNotIn("adapters/copilot/instructions.py", str(refused))
+            usage["data"]["usage"]["inputTokens"] = 1000
+            harness.append_transcript(self.transcript, usage)
+            self.assertIn("adapters/copilot/instructions.py install", self.fire()["additionalContext"])
+            self.assertNotIn("adapters/copilot/instructions.py", str(self.fire()))
+
+    def test_a_compaction_seen_on_a_prompt_repeats_a_guidance_offer_the_session_start_left_out(self) -> None:
+        self.packaged()
         with patch.object(hooks, "KIT", self.home / "plugin"):
             self.assertNotIn("adapters/copilot/instructions.py", str(self.fire()))
             self.complete("compaction-1")

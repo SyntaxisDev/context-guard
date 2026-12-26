@@ -345,10 +345,8 @@ def evaluate(
     directory = config_mod.state_dir(config, home, RUNTIME)
     target = compact if compact and obs.event == SESSION else replace(obs, compacted=bool(compact) or obs.compacted)
 
-    guidance = instructions.contribution(compact or obs, home, KIT, lambda: mapping.instructions_entry(home, profile))
-
     def contribute(_observed: Observation, state: dict) -> policy.Contribution:
-        """Gather recovery, silence notices and the guidance offer.
+        """Gather recovery, silence notices and the guidance offer, which a held recovery makes again.
 
         Args:
             _observed: The observation being answered, unused.
@@ -362,6 +360,8 @@ def evaluate(
             if obs.is_subagent or obs.event == STOP
             else recovery_contribution(obs, state, config, home, identity)
         )
+        seen = replace(obs, event=COMPACT) if recovered.recovery else obs
+        guidance = instructions.contribution(seen, home, KIT, lambda: mapping.instructions_entry(home, profile))
         return policy.joined(recovered, subagents.contribution(obs, state, config, directory), guidance)
 
     return hook.evaluate(

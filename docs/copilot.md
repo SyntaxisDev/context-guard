@@ -217,6 +217,8 @@ installs in place, prints `v<old> -> v<new>` and re-copies the content even at t
 Roll back with `copilot plugin uninstall context-guard`, `copilot plugin marketplace remove
 context-guard`, then add at `#marketplace/v<old>` (a commit SHA is refused) and install. Before rolling back to 0.5.0 or earlier,
 [remove the persistent guidance](architecture.md#persistent-guidance).
+To remove the plugin, first run the preference and persistent guidance helpers below with `uninstall` for each profile
+that used them: they live in the plugin, and removing it leaves what they wrote.
 Rerun the preference helper below after an update if the roles changed. A private repository needs
 GitHub sign-in.
 

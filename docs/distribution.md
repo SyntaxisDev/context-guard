@@ -236,7 +236,8 @@ stops the command before installation. If installation is interrupted or blocked
 `update --apply`: it resumes from the verified local checkout and skips targets uninstalled in the
 meantime. A target installed after the update started makes the resume refuse; uninstall it or
 remove `pending.json` to start again. Older staged checkouts remain available for manual rollback
-until the kit is uninstalled, which removes the staging directory.
+until the kit is uninstalled, which removes the staging directory. Rolling Codex or Genie back to 0.5.0 or earlier
+needs one step first ([Persistent guidance](architecture.md#persistent-guidance)).
 
 A release update refuses to write anything while its plan has a conflict: it exits 1 before changing
 the kit or any runtime file, for every recorded target. The most likely conflict is a skill of your own
@@ -707,6 +708,9 @@ plugins inline (`--plugin-dir`). It reads none of `~/.claude/settings.json` hook
 `~/.claude/rules`, `~/.claude/agents` or `~/.claude/skills`, so the script installer has no effect
 there and the persistent guidance cannot be delivered; CoWork gets the skills, agents and hooks only. Plugins reach CoWork through the organisation's plugin sync or a marketplace added in
 CoWork; plugin hooks, agents and skills load there.
+
+The plugin's hooks do not recognise a CoWork session, so one may still offer the persistent guidance. Decline it
+there: CoWork does not load the file it writes.
 
 Limits:
 

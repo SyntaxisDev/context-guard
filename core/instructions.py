@@ -132,7 +132,8 @@ def offer(home: Path, kit: Path, entry: Entry) -> Item | None:
         or present(entry.spec)
     ):
         return None
-    command = f'sh "{kit / LAUNCHER}" adapters/{entry.runtime}/instructions.py install{entry.selector}'
+    launcher = shlex.quote(str(kit / LAUNCHER))
+    command = f"sh {launcher} adapters/{entry.runtime}/instructions.py install{entry.selector}"
     text = OFFER.format(command=command, where=" and ".join(f"`{path}`" for path in entry.paths))
     return Item(NOTICE, text, key=entry.offer_key)
 

@@ -45,8 +45,9 @@ LONE_SEPARATORS = ("\n", "\r\n")
 RESOLVE_HINT = "edit or remove it by hand, then rerun"
 SYMLINK = "is a symlink; kept"
 SHARED_LINK = (
-    "is a symlink; kept, because its target may also serve a runtime you did not select. Add the section below "
-    "to the target yourself, or replace the link with a file, then rerun"
+    "is a symlink to {target}; kept, because that file may also serve a runtime you did not select. Add the section "
+    "below to {target}, in place of an older version of it, or replace the link with a file, then rerun. An agent may "
+    "do either only if the user agrees"
 )
 
 
@@ -937,7 +938,8 @@ class InstallPlanner(Planner):
                     if new == text:
                         self.note(item.path, note)
                     else:
-                        self.conflict(item.path, f"{SHARED_LINK}\n{item.block}", "edits")
+                        reason = SHARED_LINK.format(target=item.path.resolve())
+                        self.conflict(item.path, f"{reason}\n{item.block}", "edits")
                     continue
                 if item.block and new != text:
                     revert_edit(item, text or "", held.get("block"))

@@ -149,8 +149,18 @@ class OfferTests(InstructionsCase):
                 self.assertIn(str(self.guidance), text)
                 self.assertNotIn("# Orchestration", text)
                 self.assertIsNone(self.offered())
-                command = f'sh "{self.root / package.LAUNCHER}" adapters/{runtime}/instructions.py install'
+                command = f"sh {self.root / package.LAUNCHER} adapters/{runtime}/instructions.py install"
                 self.assertIn(f"`{command}`", text)
+                self.assertEqual(harness.run_hook(command, "", self.home, self.project, self.env).returncode, 0)
+                self.assertEqual(self.copies(), 1)
+
+    def test_the_offered_command_works_from_a_plugin_directory_the_shell_would_expand(self) -> None:
+        for runtime in harness.HOOK_RUNTIMES:
+            with self.case(runtime):
+                root = self.home / 'a "$HOME" plugin'
+                shutil.copytree(self.root, root)
+                command = self.offered(root)
+                self.assertIsNotNone(command)
                 self.assertEqual(harness.run_hook(command, "", self.home, self.project, self.env).returncode, 0)
                 self.assertEqual(self.copies(), 1)
 
@@ -403,6 +413,7 @@ class CompositionTests(InstructionsCase):
                 self.guidance.symlink_to(shared)
                 code, text = self.helper(install.INSTALL)
                 self.assertEqual(code, 1)
+                self.assertIn(f"is a symlink to {shared}; kept", text)
                 self.assertIn(render.orchestration_block().rstrip(), text)
                 self.assertEqual((shared.read_text(), self.guidance.readlink()), ("# Shared\n", shared))
                 shared.write_text(f"# Shared\n\n{render.orchestration_block()}")

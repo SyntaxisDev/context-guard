@@ -54,9 +54,10 @@ The helper records its own `genie-handoff-access` helper entry in the installati
 `~/.genie/AGENTS.md` (`GENIE_HOME`), independent of the engineering block. Hooks inject no static
 guidance. Ownership, conflicts, symlinked `AGENTS.md` and upgrades are in
 [Persistent guidance](architecture.md#persistent-guidance). `AGENTS.override.md` in the same directory
-replaces `AGENTS.md`; install and `doctor` note it for both blocks.
+replaces `AGENTS.md`; install, and `doctor` for a script install, note it for both blocks.
 
-Verified with Genie 0.6.0: the primary session's input holds the entry once, beside the engineering block.
+Verified with Genie 0.6.0 for the script install: the primary agent, a default subagent and a `scout` subagent
+each load the entry once, beside the engineering block, and the primary agent keeps it after automatic compaction.
 Loading the entry does not show that a model follows it.
 
 ## Engineering foundations

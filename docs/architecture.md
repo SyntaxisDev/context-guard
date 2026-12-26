@@ -232,19 +232,24 @@ Offers are low-priority keyed items that come after handoffs and are recorded on
   one entry owns it and removing the script install removes it once. After that, a plugin user
   runs the helper again; the offer was already made, so none is repeated for the same text.
   Uninstalling the helper removes only what it recorded.
-- **Conflicts.** An owned file or block the user edited is kept and reported (exit 1, `doctor`
-  lists it); nothing is replaced. A symlinked `AGENTS.md` is never written through or replaced,
-  because its target may be shared with runtimes the user did not select (for example `~/.claude/CLAUDE.md` and
-  `~/.codex/AGENTS.md` linked to one file), which would duplicate the guidance and let one
-  runtime's removal break another's. A link whose target already holds the current block is not a
-  conflict: the install does not claim it and uninstall leaves it. Otherwise the user adds the block
-  named in the message to the target, or replaces the link with a file, and reruns. On Codex and Genie an
-  `AGENTS.override.md` in the profile replaces `AGENTS.md`, so install and `doctor` note that neither block is
+- **Conflicts.** An owned file or block the user edited is kept and reported (exit 1); nothing is replaced.
+  `doctor` checks the entry of a script install. It lists plugin helpers without checking what they wrote. A
+  symlinked `AGENTS.md` is never written through or replaced, because its target may be shared with runtimes the
+  user did not select (for example `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` linked to one file), which
+  would duplicate the guidance and let one runtime's removal break another's. A link whose target already holds
+  the current block is not a conflict: the install does not claim it and uninstall leaves it. Otherwise the
+  message names the target and prints the block: the user adds it there, or replaces the link with a file, and
+  reruns. An agent does either only with the user's agreement. On Codex and Genie an `AGENTS.override.md` in the
+  profile replaces `AGENTS.md`, so an install, and `doctor` for a script install, note that neither block is
   loaded while it exists. A conflict never falls back to a hook.
 - **Upgrading a plugin from 0.5.0.** The session hook no longer delivers the policy, and the persistent
   guidance is absent until the user accepts the offer.
 - **Rolling a plugin back to 0.5.0 or earlier.** Run the helper with `uninstall` first. Those releases inject
   their policy through the session hook and cannot remove the native entry, so both would load.
+- **Rolling a script install back to 0.5.0 or earlier.** For Codex and Genie, first run the current installer's
+  `cli.py uninstall --runtime <runtime> --component orchestration`, then install the older version. An older
+  installer leaves the block in `AGENTS.md` and drops its record, so its own policy and the block would both load
+  and its uninstall would not remove the block. The other runtimes need no extra step.
 - **Upgrading Codex or Genie from before 0.5.0.** Older records do not hold the text of the engineering block, so
   one that differs from the current text cannot be told from an edited one. It is kept and reported: remove the
   block by hand and rerun `install`. The 0.5.0 block has the current text and upgrades in place.
