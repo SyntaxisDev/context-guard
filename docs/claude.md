@@ -21,15 +21,12 @@ For isolated checks, unset `CLAUDE_CONFIG_DIR` or set it to a temporary director
 | item | Claude Code |
 | --- | --- |
 | Telemetry | Tail of the session transcript JSONL: latest main-context assistant input usage (cache tokens included, output excluded). The window comes from `context_windows` patterns (model id to window), replaced by the learned compaction point (tokens before an auto compaction, recorded via `PreCompact`/`PostCompact`) once known. |
-| Events | `SessionStart`, `UserPromptSubmit`, `PostToolUse` (matcher `*`), `Stop`, `PreCompact`, `PostCompact`, `SubagentStop` in `~/.claude/settings.json` (merged; left as is when it already holds exactly these groups). The compact events only maintain the learned window; `SubagentStop` only ends background subagent tracking. |
+| Events | `SessionStart`, `UserPromptSubmit`, `PostToolUse` (matcher `*`), `Stop`, `PreCompact`, `PostCompact` in `~/.claude/settings.json` (merged; left as is when it already holds exactly these groups). The compact events only maintain the learned window. |
 | Subagent detection | `agent_id` on `UserPromptSubmit`/`PostToolUse`. `agent_type` alone is not enough (also set for `--agent` sessions). `Stop` fires only for the main agent. |
 | Channel | Persistent guidance in the owned file `~/.claude/rules/context-guard.md` ([Persistent guidance](architecture.md#persistent-guidance)); handoff list through `SessionStart` `additionalContext`, which Claude Code sends again after compaction (`source: compact`), so the list is redelivered there. Context is composed whole within `context_budget` (`session_bytes` for session context, `note_bytes` for prompt and tool notes) and never clipped. Claude Code 2.1.311 caps each hook output string at 10,000 UTF-16 code units, not configurable; a longer one is saved to a file and the model gets only the path and a 2,000-unit preview (measured against a local mock endpoint). The budgets are context-guard limits; the shipped defaults (9000 and 2000) stay below that native cap, and a configured budget above 10,000 bytes is not capped by configuration, so context larger than 10,000 units reaches the model only as that path and preview. |
 | Notes | `hookSpecificOutput.additionalContext` in the same hook, logged as `note` and `note_delivered`; block and stop refresh as `{"decision":"block","reason"}`. |
-| Agents | `~/.claude/agents/<role>.md`, frontmatter `name, description, model, effort`, plus tool restrictions. |
-| Capability mapping | `shell: false` gives `tools: Read, Glob, Grep`, which enforces every limit. Otherwise `disallowedTools` lists `Edit, Write, NotebookEdit` when `write` is false and `WebFetch, WebSearch` when `network` is false, but Bash can still do both, and no documented agent setting removes MCP tools, so a shell role's limits are advisory and the role table in the `delegation` skill lists them as not enforced. |
-| Per-spawn override | Agent tool `model` alias. No per-call effort: effort is fixed in the agent definition. The tool description discourages setting `model`, so the rendered `delegation` skill explicitly authorises it per tier. Without `model`, `subagent_spawn` logs the role's default tier and that tier's `model`; the logged effort is always the default tier's. |
+| Delegation | The Agent tool takes `subagent_type`, `model` and `effort`. Its description reserves `model` and `effort` for explicit requests, so the rendered `delegation` skill states that it is that request. A spawn is logged as `subagent_spawn` with the values the call states. |
 | Transcripts | `~/.claude/projects/<project-slug>/<session-id>.jsonl`. |
-| Silent subagents | `adapters/claude/subagents.py`. An `Agent` `PostToolUse` whose `tool_response.status` is `async_launched` (it also names `agentId`) records a background spawn in the parent's session state: role, spawn time and transcript `<session transcript without .jsonl>/subagents/agent-<id>.jsonl`. The subagent's own `PostToolUse` (parent `session_id` plus `agent_id`) refreshes its last activity, kept to the minute; its `SubagentStop` ends tracking. On each parent `PostToolUse`, `UserPromptSubmit` (unless blocked) and `SessionStart`, a spawn whose last activity (else its spawn time) is older than `subagents.silence_minutes` (10) gets one note per silence period in that same response (role, agent id, minutes, transcript, what to check) and a `subagent_silent` event (role, agent, minutes). |
 
 ## How the orchestrator is woken
 
@@ -63,8 +60,6 @@ read only and never executed. The fixture preserves native event order, stable s
 identities, sentinel framing and runtime version, with byte counts and SHA-256 hashes of
 all five source files. It contains no precomputed success flags; the independent validator
 checks the idle boundary and subsequent delivery chronologically.
-
-context-guard adds the silent-subagent note above, because a hung or killed subagent never notifies, and the note reaches the parent on its next tool result, prompt or session start. There is no note for a foreground subagent: its `Agent` call holds the parent's tool call until the result is its tool result, and no recorded transcript shows a parent moving on while a foreground subagent still runs.
 
 ## Handoff write access
 
@@ -111,7 +106,7 @@ delete the rule by hand.
 conflicts and upgrades are in [Persistent guidance](architecture.md#persistent-guidance).
 
 Verified with Claude Code 2.1.352, for the script install and the plugin helper: the primary agent, a default
-subagent and a `scout` subagent each load the entry once. With the script install it loads beside the
+subagent and a custom-agent subagent each load the entry once. With the script install it loads beside the
 engineering entry, and the primary agent keeps it after `/compact`. Loading the entry does not show that a model follows it.
 
 ## Engineering foundations
@@ -142,16 +137,6 @@ installed skill. Claude Code's own review skills are named `code-review` and `se
 then the only text saying when they help.
 [Invocation on every runtime and what was verified](feature-registry.md#engineering-skill-discovery-and-invocation).
 
-## Tiers
-
-<!-- BEGIN generated: tiers -->
-| tier | model | effort | call |
-| --- | --- | --- | --- |
-| cheap | `claude-haiku-5-5` | `low` | `haiku` |
-| standard | `sonnet` | `medium` | `sonnet` |
-| deep | `opus` | `high` | `opus` |
-<!-- END generated: tiers -->
-
 ## Plugin
 
 `cli.py package --runtime claude` renders a Claude plugin; its layout, CoWork limits and the
@@ -161,17 +146,17 @@ installed kit and the plugin, both sets of hooks fire.
 - Claude Code: unzip `context-guard-marketplace-<version>.zip`, then
   `claude plugin marketplace add <dir>` and `claude plugin install context-guard@context-guard`,
   and start a new session. Claude copies the plugin to
-  `~/.claude/plugins/cache/<marketplace>/context-guard/<version>/` and loads its hooks, agents and
+  `~/.claude/plugins/cache/<marketplace>/context-guard/<version>/` and loads its hooks and
   skills from there. A main session offers, once and with your consent,
   `sh "<plugin root>/hooks/context-guard-hook" adapters/claude/instructions.py install`, which writes
   `~/.claude/rules/context-guard.md`; without it there is no persistent guidance
   ([Persistent guidance](architecture.md#persistent-guidance)). The handoff allow rule from
   [Handoff write access](#handoff-write-access) is also offered once.
 - CoWork: upload `context-guard-claude-<version>.zip` (the plugin root is the zip root). CoWork
-  loads plugins only and reads no user rules, so it gets the skills, agents and hooks but not the persistent guidance.
+  loads plugins only and reads no user rules, so it gets the skills and hooks but not the persistent guidance.
 - Verify: `claude plugin list` shows `context-guard@context-guard` enabled, `/hooks` lists its
-  `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `PreCompact`, `PostCompact` and
-  `SubagentStop` hooks, and after a prompt `~/.context-guard/state/claude/events.jsonl` ends with a `prompt`
+  `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `PreCompact` and `PostCompact`
+  hooks, and after a prompt `~/.context-guard/state/claude/events.jsonl` ends with a `prompt`
   record.
 - Update: replace the marketplace directory with the new release, then
   `claude plugin marketplace update context-guard` and
@@ -194,6 +179,6 @@ installed kit and the plugin, both sets of hooks fire.
 
 - Transcript usage records are not a hook contract; a changed shape disables warnings (fail open).
 - `agent_id` as the subagent marker on tool and prompt events is documented, not observed in local payloads.
-- Whether the model follows the `delegation` skill's `model` authorisation despite the tool description is untested.
+- Whether the model follows the `delegation` skill's request to choose `model` and `effort` despite the tool description is untested.
 - Whether skills loaded before a compaction (such as `delegation`) stay available afterwards, and the size limit for re-attached skill text, are not measured; the persistent guidance keeps naming the skill.
-- The automatic parent turn is measured in a native streaming session; that `SubagentStop` fires for background subagents is documented, not observed in a live hook run.
+- The automatic parent turn is measured in a native streaming session, not in an interactive terminal.

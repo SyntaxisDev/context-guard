@@ -1,15 +1,16 @@
 # Architecture
 
-context-guard warns about growing chat context, keeps task handoffs, and routes work to
-role-based subagents. One runtime-neutral core and one content source serve Grok Build, Codex,
+context-guard warns about growing chat context, keeps task handoffs, and guides agents in
+delegating work to the runtime's own subagents. One runtime-neutral core and one content source serve Grok Build, Codex,
 Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 
 ```text
-content/   policy, roles.json + role bodies, skills, defaults.json   (what users receive)
+content/   policy, skills, defaults.json                             (what users receive)
            engineering/ principles, project foundations, skills/      (installed by the engineering component)
 core/      config, observation, policy, compose, handoffs, state, events,     (runtime-neutral logic)
-           render, install, install_spec, instructions, kit, package, deadline, processes, runner/
-adapters/<runtime>/  hooks.py, mapping.py, config.json, runner.py, tests/
+           render, install, install_spec, installation, instructions, kit, package, deadline,
+           processes, runner/
+adapters/<runtime>/  adapter.py, mapping.py, hooks.py, config.json, instructions.py, runner.py, tests/
            (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py)
 cli.py     install | uninstall | doctor | status | package
 ```
@@ -22,7 +23,7 @@ Python is 3.14+, standard library only. `core/` never imports an adapter and nev
 runtime home; every home and path is passed in. An adapter never reads another runtime's home.
 
 A runtime whose hooks cannot feed the policy, currently Grok Build, has no `hooks.py`: its adapter is a
-declaration, a mapping and a config, and it installs only native files ([grok.md](grok.md)).
+declaration and a mapping, and it installs only native files ([grok.md](grok.md)).
 
 Every feature has a declared disposition in every registered adapter. Where a runtime has no native mechanism,
 its adapter supplies the closest equivalent, or `docs/<runtime>.md` states the gap and why.
@@ -30,16 +31,16 @@ Shared guidance text holds for every runtime; runtime-specific wording comes fro
 
 ## Adapter contract
 
-No dispatcher superclass. Each adapter supplies functions; `mapping` and `config.json` are the only pieces
-an adapter without hooks has:
+No dispatcher superclass. Each adapter supplies functions; `mapping` is the only piece an adapter
+without hooks has:
 
 | piece                                                            | responsibility                                                                                                                             |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `observe(payload) -> Observation`                                | native payload to `Observation` (tokens, window, model, `is_subagent`, `compacted`, cwd, prompt, `ToolUse`). `ValueError` means fail open. |
 | `respond(decision) -> payload`                                   | `Decision` to the runtime's response shape; any error means pass.                                                                          |
-| `mapping.runtime_mapping`/render                                 | tier profiles, override syntax, native permissions, parent-resume capability, skills dir.                                            |
-| `mapping.install_spec(home, kit, python, config) -> InstallSpec` | kit-owned files, JSON merges (hook events and matchers, `deadline.HOOK_TIMEOUT_SECONDS`), text edits, kit signatures.                      |
-| `config.json`                                                    | tiers plus runtime-specific telemetry and hook settings.                                                                                   |
+| `mapping.runtime_mapping`/render                                 | the runtime's values for shared text: names, handoff and transcript locations, spawn notes, parent-resume capability.                      |
+| `mapping.install_spec(home, kit, python, config) -> InstallSpec` | kit-owned files, JSON merges (hook events and matchers, `deadline.HOOK_TIMEOUT_SECONDS`), text edits, retired entries.                      |
+| `config.json`                                                    | runtime-specific telemetry, hook and subagent settings, where the runtime has any.                                                         |
 | `runner.py`                                                      | provider for the optional runner.                                                                                                          |
 | `contribute(obs, state) -> Contribution`                         | optional adapter context for the composer: mandatory text, keyed items, `mark`, `settle`. Read only on the state.                  |
 | `hold(decision, state) -> None`                                  | optional state-only callback after composition; it cannot change the composed decision.                                                    |
@@ -82,17 +83,7 @@ unknown tokens fail open.
   pattern (`source: unwritten`). Otherwise the stop hook asks for an update when tokens grew by `refresh_tokens`
   since the last write or refresh request and `min_seconds` passed since that request
   (`source: refresh`), so an ignored refresh is not repeated without growth.
-- **Leaf mode** (`is_subagent`): no handoff list, notes or refresh. Once at the
-  subagent's budget one advisory note (never a block): checkpoint to the progress file (done, left, processes
-  started); with nothing produced yet (no edit, no finding) keep working, otherwise report
-  what is done and what is left, say explicitly if the remainder cannot be split, then stop
-  unless finishing is a few steps away. The budget is the role's optional `budget_tokens` in `roles.json` when the adapter
-  knows the role (`Observation.role`: the native `agent_type`), else `subagent_budget.tokens` (80k). The `delegation` skill tells the parent
-  how to continue: re-spawn from the summary, step up a tier or variant, split, or finish it,
-  and to treat budget stops and crashes as internal (never surfaced to the user, never a reason
-  for a new chat). Before re-spawning a dead subagent the parent lists what it left running or
-  locked and names it do-not-touch in the new brief. Role bodies ask every subagent to list
-  external side effects first in its progress file.
+- **Leaf mode** (`is_subagent`): no handoff list, notes, offers or refresh.
 - **Result synthesis.** The orchestration entry makes the parent responsible for the integrated
   result and for keeping the user informed of consequential progress, decisions and blockers.
 
@@ -100,7 +91,7 @@ unknown tokens fail open.
 | -------------------- | ----------------- | ----------------------------------------------------------- |
 | `session`, `compact` | pass, context     | handoff list, pending reports, notices and offers           |
 | `prompt`             | pass, note, block | note for the model; block stops the prompt                  |
-| `tool`               | pass, note        | context after a tool call (notes up to `firm`, leaf budget) |
+| `tool`               | pass, note        | context after a tool call (notes up to `firm`)              |
 | `stop`               | pass, context     | bookkeeping follow-up                                       |
 
 ## Context composition
@@ -170,31 +161,14 @@ so a worktree whose directory has another name does not match it, and two checko
 folder name both do; use an absolute path to tell them apart. Relative and `~` paths, substrings and
 other paths sharing a basename never match. Pending report lookup stays keyed by exact workspace.
 
-## Roles, capabilities, tiers
+## Delegation
 
-`content/roles/roles.json` declares per role `shell, write, network, mcp, git_push`,
-`default_tier`, `allowed_tiers` and an optional `budget_tokens` (reviewer and investigator
-120k, implementer 150k, scout and runner 60k), plus optional `variants`
-(`name, role, tier, context`).
-
-| role         | shell | write | network | mcp | git_push | default  | allowed               |
-| ------------ | ----- | ----- | ------- | --- | -------- | -------- | --------------------- |
-| scout        | no    | no    | no      | no  | no       | cheap    | cheap                 |
-| investigator | yes   | no    | yes     | yes | no       | standard | cheap, standard, deep |
-| reviewer     | yes   | no    | yes     | no  | no       | deep     | standard, deep        |
-| implementer  | yes   | yes   | no      | yes | no       | standard | standard, deep        |
-| runner       | yes   | yes   | yes     | yes | yes      | cheap    | cheap, standard       |
-
-A role says what a subagent may do; a tier (`cheap|standard|deep`) says what it runs on.
-Adapter `config.json` maps tiers to native model profiles. The `delegation` skill holds the role
-table (capabilities, advisory limits and each role's default-tier model), per-spawn override
-syntax, delivery rules, briefs, decomposition and recovery; the orchestrator prefers role
-defaults and splits bounded work before stepping up. The handoff procedure lives in the
-`handoff` skill; context-check and pending-report procedures arrive in their respective hook notes. `write: false` roles may write
-evidence only under `/tmp`. Capabilities map to native permissions only where the runtime
-can enforce them (see each runtime doc); the rest is stated in the agent text, and the role
-table has a column of the limits this runtime does not enforce (the adapter's
-`enforced_limits`), so it never claims enforcement that does not exist.
+context-guard ships no agents, models or permissions of its own. The orchestration entry says when to
+delegate; the `delegation` skill says how to brief, coordinate and integrate the work of the runtime's
+own agents, whose tools, models and effort levels the runtime's spawn tool describes. The handoff
+procedure lives in the `handoff` skill; context-check and pending-report procedures arrive in their
+respective hook notes. A mapping's `spawn_notes` adds what one runtime's spawn tool needs to be told,
+and is empty where the tool's own description is enough.
 
 The mapping also declares `parent_resume`: `native` when the runtime starts a new parent turn
 after background completion, `adapter` when context-guard supplies that wake, and `none` when
@@ -242,6 +216,12 @@ Offers are low-priority keyed items that come after handoffs and are recorded on
   reruns. An agent does either only with the user's agreement. On Codex and Genie an `AGENTS.override.md` in the
   profile replaces `AGENTS.md`, so an install, and `doctor` for a script install, note that neither block is
   loaded while it exists. A conflict never falls back to a hook.
+- **Role agents of an earlier version.** Versions up to 0.6.0 installed role agents, by script or through a
+  plugin helper. A script install of the orchestration component and either command of the instructions helper
+  remove what the record says context-guard installed there: agent files, their registrations in the Codex and
+  Genie `config.toml` and Copilot CLI's per-agent preferences. Edited ones stay and are reported; agents of
+  the user's own are not touched. A plugin session offers the command once while such a record exists, because hooks never
+  change the profile.
 - **Upgrading a plugin from 0.5.0.** The session hook no longer delivers the policy, and the persistent
   guidance is absent until the user accepts the offer.
 - **Rolling a plugin back to 0.5.0 or earlier.** Run the helper with `uninstall` first. Those releases inject
@@ -253,13 +233,13 @@ Offers are low-priority keyed items that come after handoffs and are recorded on
 - **Upgrading Codex or Genie from before 0.5.0.** Older records do not hold the text of the engineering block, so
   one that differs from the current text cannot be told from an edited one. It is kept and reported: remove the
   block by hand and rerun `install`. The 0.5.0 block has the current text and upgrades in place.
-- **Claude CoWork** reads no user rules, so it gets the skills, agents and hooks only.
+- **Claude CoWork** reads no user rules, so it gets the skills and hooks only.
 - **Evidence.** Delivery to a runtime's primary and delegated agents and behavioural compliance are
   separate. Each runtime page lists what was observed.
 
 User `CLAUDE.md` and project `AGENTS.md` files are never edited; the engineering component adds a marked
 block to the Codex and Genie profile `AGENTS.md` ([Install engine](#install-engine)). Skills (`delegation`,
-`handoff`, `install-context-guard`) and agents are native files owned through the installation record.
+`handoff`, `install-context-guard`) are native files owned through the installation record.
 Formats, layout and CoWork limits are in [distribution.md](distribution.md).
 
 ### Build identity
@@ -297,8 +277,8 @@ pushes the tree `scripts/build_marketplace.py` extracts from the published asset
 `note`, `note_delivered` (a note's text was handed to the model in a native response), `block`, `resend`,
 `context_overflow` (bytes, capacity and omitted count when reserved text alone exceeded the
 capacity), `handoff_requested` (source `user`, `refresh` or `unwritten`), `handoff_written`, `handoff_read`,
-`subagent_spawn` (role, tier, model,
-effort), `subagent_budget` (role, budget), `subagent_silent` (role, agent, minutes without activity; wording shared in `core/subagent_notes.py`),
+`subagent_spawn` (agent type, model
+and effort, each only when the native payload states it),
 `subagent_wake` (Codex: outcome `sent`, `skipped` or `failed`, reason, agent, name, matched, for
 the idle-root wake after a background subagent finished; session is the root thread).
 
@@ -307,14 +287,13 @@ the idle-root wake after a background subagent finished; session is the root thr
 Precedence, low to high: `content/defaults.json`, `adapters/<rt>/config.json`,
 `~/.context-guard/config.json` top level, its `runtimes.<rt>` section, then environment
 `CONTEXT_GUARD_<SECTION>_<KEY>`. User and environment values must match the type of the
-shipped value; malformed values are ignored, unknown keys kept, except that a new entry in a
-nested section of objects (tier profiles) must be an object. A user file that exists but is not a JSON
+shipped value; malformed values are ignored, unknown keys kept. A user file that exists but is not a JSON
 object (invalid JSON, another JSON type, undecodable bytes) counts as empty. A missing or blank file is absent. The user file is
 written by `cli.py config set NAME VALUE`, which rejects a name absent from the
-defaults and every adapter config (except a new object entry in a section of objects), a
+defaults and every adapter config, a
 value of the wrong type and a whole section, so a typo fails instead of being silently ignored.
 
-`cli.py config list|get|set|unset` works on dotted names of any depth (`tiers.standard.model`). `set` and
+`cli.py config list|get|set|unset` works on dotted names (`context_budget.note_bytes`). `set` and
 `unset` edit the user file under its lock: the shared top level, or `runtimes.<runtime>.<name>` with
 `--runtime`, which is validated against the defaults and that adapter alone (the shared scope against the
 defaults and every adapter). A value is JSON, otherwise a plain string. `unset` removes the key, prunes
@@ -373,13 +352,13 @@ installed into a home, in three sections:
   the environment (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GENIE_HOME`, `COPILOT_HOME`, `GROK_HOME` or the
   default) and its `component` (`orchestration` or `engineering`). Each component of a profile is
   its own target, with its own ownership.
-- `helpers`: plugin helper integrations run through the plugin launcher (handoff access, plugin
-  agents, workspace access). A helper is identified by
+- `helpers`: plugin helper integrations run through the plugin launcher (persistent guidance,
+  handoff access, workspace access). A helper is identified by
   `(name, runtime, profile, workspace)`; `workspace` is null for profile-wide helpers.
 
 Every entry, and the kit section, records its ownership: `files` (owned path to the sha256 of what
-was written), `merges` (per shared JSON file: whether the install created it, its list `grants` and, where a merge owns individual preference values, the values it last
-wrote), `edits` (per shared text file: whether the install created it) and `dirs` (directories it
+was written), `merges` (per shared JSON file: whether the install created it, its list `grants` and, for a
+merge of an earlier version, the entries it wrote in a shared object), `edits` (per shared text file: whether the install created it) and `dirs` (directories it
 created, pruned when empty on removal). A missing file means nothing is installed; the file is
 deleted once it holds no kit, target or helper. Handoffs, telemetry state and offer markers are
 shared by every target and are not part of the record.
@@ -392,11 +371,11 @@ notices and auto update.
 
 ### Components and targets
 
-There are two components. `orchestration` is hooks, the orchestration entry, roles, skills and handoff access.
+There are two components. `orchestration` is hooks, the orchestration entry, skills and handoff access.
 `engineering` is the engineering foundations: the kit's `content/engineering/` files and one
 native instruction entry that references them by absolute path and tells agents to read the
 applicable ones in full (`content/policy/engineering.md`, rendered by `core/render.py`). It adds no
-hooks, roles or state, and grants read access only where a runtime denies reading the kit
+hooks or state, and grants read access only where a runtime denies reading the kit
 without one. The component also installs four on-demand skills, `investigation`, `design`,
 `verification` and `review`. Their single source is `content/engineering/skills/<name>/SKILL.md`,
 not `content/skills/`, which ships with orchestration and every plugin package. The entry's
@@ -477,12 +456,16 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
    file, never a partial one; files whose content would not change are not rewritten. It then
    writes the entry once, atomically, the same way. **Dry run** prints the plan and writes nothing,
    the record included.
-5. **Uninstall** reverses the entry: owned files are removed unless edited, merges and grants are
+5. **Retirement** removes what the entry recorded and the current version no longer renders: files,
+   directories that become empty, grants, and entries of a shared JSON object that the adapter declares
+   as `InstallSpec.retired` with the recorded value. An entry edited since is kept with a note. A recorded change to
+   a JSON file that the adapter neither renders nor declares is a conflict: the file and its record stay.
+6. **Uninstall** reverses the entry: owned files are removed unless edited, merges and grants are
    unmerged semantically (the reversed object is written; a file the install created is removed
    when reversing empties it) and text edits revert exactly, including a missing final newline in
    `config.toml`. Conflicted parts stay in the entry for a later run. The uninstall also retires
    the operational resources only the removed install needed ([Resource retirement](#resource-retirement)).
-6. **Doctor** re-renders, diffs against disk, checks hook commands and the interpreter.
+7. **Doctor** re-renders, diffs against disk, checks hook commands and the interpreter.
 
 **Atomicity and recovery.** Each file and the record are replaced atomically, but an install,
 update or uninstall is not a transaction across files. Because ownership is claimed before
@@ -490,10 +473,7 @@ anything changes, an interrupted operation leaves every change it made revocable
 the same command converges without losing ownership or removing user content. A replaced owned
 file keeps its old digest in the record until the final write, so after an interrupted update it
 reads as edited: `uninstall` then reports a conflict and names the recovery (rerun `install` or
-`update --apply` to complete the interrupted operation, or remove the kept file by hand). A merge that records the
-values it wrote (Copilot CLI's agent preferences) claims the values it is about to write in the
-entry's `pending` list, so the recorded and the new values both count as owned until the final
-write: a rerun completes the update and `uninstall` removes either.
+`update --apply` to complete the interrupted operation, or remove the kept file by hand).
 
 ### Owned files: conflicts and recovery
 
@@ -635,7 +615,7 @@ labels without model calls or writes.
 
 | key                                                                                                           | default                     | meaning                                                                                                            |
 | ------------------------------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `runner.model`, `classifier.model`                                                                            | `""`                        | planner and classifier model; empty means the adapter's cheap tier                                                 |
+| `runner.model`, `classifier.model`                                                                            | `""`                        | planner and classifier model; empty means the adapter's default                                                    |
 | `runner.commands`                                                                                             | `[]`                        | exact argv lists the planner may use, e.g. `[["make", "test"]]`; `argv[0]` is a program name on `PATH`, not a path |
 | `runner.max_commands`                                                                                         | 8                           | commands per plan (at most 8)                                                                                      |
 | `runner.timeout_seconds`                                                                                      | 300                         | execution time per job (at most 1800)                                                                              |
@@ -652,7 +632,7 @@ labels without model calls or writes.
 | `calibration.batch_size`                                                                                      | 50                          | prompts per labelling call                                                                                         |
 | `calibration.max_fp_per_tp`                                                                                   | 3                           | extra classifier calls accepted per extra chore caught                                                             |
 | `calibration.min_mechanical`                                                                                  | 20                          | labelled mechanical prompts needed to tune                                                                         |
-| `calibration.model`                                                                                           | `""`                        | labelling model; empty means `classifier.model`, then the cheap tier                                               |
+| `calibration.model`                                                                                           | `""`                        | labelling model; empty means `classifier.model`, then the default                                                 |
 
 State lives in `paths.state_dir/<runtime>/`: `decisions.jsonl`, `classifier_cache.json`,
 `calibration/` (`proposal.json`, `report.md`, `last_run.json`, `run.log`, locks) and `runner/`
