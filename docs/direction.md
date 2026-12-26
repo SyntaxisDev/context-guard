@@ -30,9 +30,9 @@ The layers below describe responsibilities, not a directory or package structure
 | Layer | Responsibility | Status |
 | --- | --- | --- |
 | Context infrastructure | Context warnings and the pre-compaction block, handoffs, session context and recovery, subagent tracking and result delivery and runtime adapters. | Implemented for the runtimes whose hooks can carry it, with gaps declared in the [feature registry](feature-registry.md); Grok Build gets handoffs through the skill only. |
-| Orchestration | Delegation policy, roles with capabilities and model tiers, briefs, isolation, recovery, and the orchestrator's ownership of integration and the final result. | Implemented as the persistent entry, roles and the `delegation` and `handoff` skills. |
+| Orchestration | When to delegate, task shape and briefs, choice of model and effort, isolation, recovery, and the orchestrator's ownership of integration and the final result. | Implemented as the persistent entry and the `delegation` and `handoff` skills, on top of each runtime's own agents. |
 | Engineering foundations | Principles for code, testing and documentation; project foundations; a technical debt decision framework. | Partly implemented. The code, testing and documentation principles and the project foundations are authoritative in `content/engineering/`, read by contributor guidance, and installable on their own with `install --component engineering` on every runtime (plugin-only installs do not deliver them). The technical debt framework is intended. |
-| Engineering capabilities | Reusable judgment and procedures for investigation, design, verification, review, architecture and documentation review, planning, implementation and integration, deferred work, and agent guidance review. | Partly implemented. The `investigation`, `design`, `verification` and `review` skills ship with the engineering component and are delivered by script installs on every runtime; plugin-only installs do not deliver them. The others are intended. The `delegation` skill's modes and the shipped roles cover how such work is dispatched. |
+| Engineering capabilities | Reusable judgment and procedures for investigation, design, verification, review, architecture and documentation review, planning, implementation and integration, deferred work, and agent guidance review. | Partly implemented. The `investigation`, `design`, `verification` and `review` skills ship with the engineering component and are delivered by script installs on every runtime; plugin-only installs do not deliver them. The others are intended. The `delegation` skill covers how such work is handed to an agent. |
 
 ### Engineering foundations
 
@@ -53,8 +53,7 @@ architecture documents are not backlogs.
 ### Engineering capabilities
 
 Capabilities are responsibilities, not one skill each and not mandatory stages for every task, and
-they work without delegation or specialized agent identities; native roles and execution
-configurations remain only where a capability justifies them. They use the existing skill
+they work without delegation or specialized agent identities. They use the existing skill
 format, loaded on demand rather than growing the persistent guidance, and stay within the
 8,000-byte shipped skill limit that the render tests enforce.
 
@@ -77,12 +76,12 @@ concrete question and a measurement method that can answer it.
 Accepted direction: one source repository delivers engineering, orchestration and continuity
 capabilities that users adopt independently or together. Engineering principles and reusable
 knowledge have one authoritative source in `content/`, and context-guard's own contributor
-guidance consumes it. Portable content stays useful without hooks, delegation or role agents
+guidance consumes it. Portable content stays useful without hooks or delegation
 wherever its responsibilities allow.
 
 Today, infrastructure and orchestration ship together for each runtime. Modularity is partial:
 configuration toggles such as `handoff_list` and `handoff_access`, and Codex and
-Genie plugins that work without their optional role agents and handoff access. Content packs, per-pack policy composition and
+Genie plugins that work without their optional instruction entry and handoff access. Content packs, per-pack policy composition and
 pack selection are not implemented. Their boundaries follow capabilities that actually ship, not
 the layer table, and every pack combination multiplies the five-runtime verification matrix, so
 packs must earn that cost.
@@ -113,7 +112,7 @@ as native instructions, and the four engineering skills in the native skills dir
 static guidance on any path. Plugins cannot ship instruction files, so they offer once, with the user's
 consent, a command that installs the entry
 ([Persistent guidance](architecture.md#persistent-guidance)). Claude CoWork reads no user rules, so it gets
-skills, agents and hooks only.
+skills and hooks only.
 
 Native delivery, model retrieval of a referenced file and behavioural application are separate
 guarantees. Isolated verification against a mock model endpoint observed static instructions
@@ -139,7 +138,7 @@ corrections, assessment, a change at the right layer, verification.
   preferences. Agents never expand their own authority, weaken security boundaries or promote a
   task-specific request to global policy. Guidance changes go through the normal review and
   authorization model.
-- Guidance covers everything agents decide from: policy, skills, roles, hooks, project guides and
+- Guidance covers everything agents decide from: policy, skills, hooks, project guides and
   tooling. The intended agent guidance review capability starts as a bounded review mode, not
   self-modification.
 - Structural tests, representative measurements, native delivery and model compliance are
@@ -163,7 +162,7 @@ states; validate at the boundary that owns each guarantee.
   check for and apply published releases with the kit's `update` command
   ([distribution.md](distribution.md#updating-script-installs-from-a-published-release)). Plugins
   use their host's marketplace update first, then the runtime-specific steps on the runtime pages,
-  such as a restart, a role-agent reinstall or a hook review
+  such as a restart or a hook review
   ([distribution.md](distribution.md#marketplace-branch)).
 - A release delivers something users can install and use. Shipped content that no installation
   delivers yet waits for the increment that does.
@@ -188,8 +187,10 @@ milestones and their work are tracked as GitHub milestones and issues.
    helper; procedure lives in the `delegation` and `handoff` skills, and hooks keep only dynamic
    information and lifecycle events. Whether it changes agent behaviour is unproven; evaluation is
    deferred ([Engineering capabilities](#engineering-capabilities)).
-5. **Task-driven orchestration.** Delegation is driven by the task and the shared engineering
-   knowledge rather than fixed agent identities. Roles, tiers and execution configuration are reconsidered.
+5. **Task-driven orchestration.** Delivered: delegation is driven by the task rather than fixed agent
+   identities. context-guard ships no agents, model tiers or execution settings; the `delegation` skill guides
+   the use of each runtime's own agents, models and effort levels. Whether it improves outcomes is
+   unproven; evaluation is deferred ([Engineering capabilities](#engineering-capabilities)).
 6. **Continuity and lifecycle.** Handoffs, resuming work (including native transcript exports as a
    source), advisory context management and the lifecycle of operational data, with technical debt and
    deferred-work management and agent guidance review.

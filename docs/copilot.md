@@ -73,6 +73,11 @@ Recorded native hooks carry `agentId`, `agentType` and `parentAgentId`, includin
 child tool payloads, which carry only `sessionId`, are recognised as a subagent's. Skills install under
 `skills/`, and an actual native skill invocation delivered its content to the model.
 
+The `task` tool requires `agent_type` and accepts `model` and `reasoning_effort`. With Copilot CLI 1.0.129 a
+`general-purpose` agent ran with the settings the call named; an explicit setting wins over a configured
+per-agent preference, which wins over the parent's. An invalid effort is not rejected: the agent ran at medium.
+The native wake after a background agent does not carry its result, so the parent fetches it with `read_agent`.
+
 ## Background results
 
 Native ACP evidence establishes an idle root, child completion, a new root turn without another

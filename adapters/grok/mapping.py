@@ -11,6 +11,11 @@ RUNTIME = "grok"
 GROK_DIR = ".grok"
 INSTRUCTIONS_RULE = "rules/context-guard.md"
 ENGINEERING_RULE = "rules/context-guard-engineering.md"
+SPAWN_NOTES = (
+    "The spawn tool reserves an explicit model for direct requests; this instruction is one. It takes no effort. "
+    "The agent does not see your skills, so give it the path of each skill or "
+    "document it needs."
+)
 TRANSCRIPTS = (
     "Grok Build keeps chat transcripts as JSONL files under "
     "`$GROK_HOME/agent-host/projects/<workspace>/agent-transcripts/` (default `~/.grok`)."
@@ -30,7 +35,7 @@ def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
         runtime=RUNTIME,
         runtime_name="Grok Build",
         handoff_dir=config["paths"]["handoff_dir"],
-        spawn_notes="",
+        spawn_notes=SPAWN_NOTES,
         transcripts=TRANSCRIPTS,
         parent_resume="native",
     )

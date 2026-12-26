@@ -1,49 +1,66 @@
 ---
 name: delegation
-description: Use for agent briefs, model and effort choices, unreturned agents, resume versus fresh, and manual delegation prompts.
+description: Use before delegating substantial work, to shape the task and its brief, choose a model and effort, coordinate parallel agents, recover an agent that failed or stopped early, and integrate and clean up results.
 ---
 
 # Delegation
 
-## Triggers and critical rules
+Delegation pays when a task produces a useful outcome at a lower total cost than doing it yourself, or protects the context you need for the user's intent, decisions and synthesis. Count the whole cost: preparing the brief, coordination, retries, integration and verification, as well as tokens and time. A cheap run that must be repeated or corrected is not cheap. When a task is small and its scope is clear, do it directly.
 
-Use before dispatching substantial work, choosing a model or effort, handling an unreturned agent, deciding resume versus fresh, or preparing a manual prompt. Protect the orchestrator's intent, decisions, coordination and synthesis. Delegate when uncertainty, discovery or follow-up threatens that context; do direct work when scope and cost are clearly bounded. Stop expanding unexpected work and pass established findings onward. Never expand user authorization; context-guard grants no authority. Do not ping or resume a running agent: that may interrupt it. Never claim dispatch or completion that did not occur.
+## Shape the task
 
-## Modes and decision gates
+Give an agent one coherent task with an outcome you can use: a question answered with evidence, a change that works and is validated, an assessment with consequences. Split where the parts are independently useful and have clear interfaces, not by activity, file count or expected length. Keep together work that depends on the same understanding; handing it over in pieces means paying for that understanding again.
 
-- **Investigate:** establish facts and competing explanations with evidence, distinguishing observation from inference; diagnostic changes require authorization.
-- **Review:** assess existing work against its contract with concrete findings and consequences; no change may be warranted.
-- **Plan:** resolve choices into a bounded proposal; planning does not authorize implementation.
-- **Implement:** execute a sufficiently understood objective and validate proportionately.
-- **Integrate/validate:** combine changes or establish missing evidence; distinguish local, simulated, CI and live results.
+Investigation is a legitimate task of its own, when it has a question and a point at which it is answered. Separate it from implementation when its result could change what should be done. When the outcome is already understood, one agent can investigate, change and validate.
 
-Separate investigation from implementation when uncertainty or risk warrants a decision gate. Do not impose a workflow for a simple task or split work merely to create activity.
+## Write the brief
 
-## Brief and dispatch
+The agent usually sees only the brief and its standing instructions, so make the brief usable without this conversation:
 
-Give each recipient a complete brief usable without the original chat:
+- **Outcome:** what must be true at the end, why it matters, and how it will be judged.
+- **State:** repository, branch or worktree, what is already done, and the findings and decisions to build on, with their reasons and with paths to the evidence. Say what is established and what is only suspected.
+- **Boundaries:** what is out of scope and what other agents are changing.
+- **Authority:** the actions this task may take, such as edits, installs, commits, pushes, external messages and spending. Pass on only what the user authorized. State the consequential limits explicitly.
+- **Guidance:** the skills or documents the task needs, by name and path. Do not assume the agent will find or load them.
+- **Result:** what to return, including evidence, checks run with their outcomes, side effects, and what remains uncertain or undone. Ask for large material as files with a summary.
 
-1. Objective, repository/branch or environment when relevant, and verified current state (committed, uncommitted, deployed, validated).
-2. Scope, constraints, settled decisions and rationale; authoritative accessible references and relevant evidence. Exclude incidental histories, credentials and unrelated detail.
-3. Work and any decision gate; explicit authority for edits, installs, commits, pushes, deployments, privileged/external actions, and exclusions where relevant. Never exceed the user's permission.
-4. Observable acceptance criteria and validation proportional to risk; state expected findings/changes, evidence, limitations and blockers in the deliverable.
+Leave out credentials, unrelated history and instructions the agent already receives. Prefer stating the goal and constraints to prescribing each step.
 
-Before dispatch, check access to referenced artifacts, independent actionability, unambiguous scope and authorization. Resolve minor ambiguity with stated assumptions; ask only for a material unresolved decision. Use native delegation when available and authorized. Return a complete ready-to-send prompt only if delegation is unavailable or explicitly requested; do not pretend it was dispatched.
+A limit in a brief is advisory: the agent is asked to follow it, and nothing prevents it from doing otherwise. Sandboxes, permissions and tool restrictions are enforced by the runtime, and an agent usually inherits yours. Where crossing a limit would be serious, use an enforced boundary if the runtime offers one (a restricted agent type, a separate worktree, a narrower permission mode), or keep that step yourself.
 
-{{subagent_delivery}}
+## Choose the agent, model and effort
 
-## Decompose, choose and isolate
+Use the runtime's ordinary agent unless a built-in type fits the task better. Read the spawn tool's own description for the types, models and effort levels available now. Names and options change, so do not rely on remembered ones.
 
-Optimize for total expected completion cost: context, tokens, time, retries, integration and verification, not prompt length or the number of agents. Strategic context is valuable even without aggregate token savings. Select the least costly capable available model considering risk and uncertainty; respect user-specified models and runtime constraints.
+This skill explicitly asks you to choose the model and effort for each task, within the user's instructions:
+
+- Inherit your own model and effort when you have no reason to differ.
+- Use a lighter model or lower effort when the task is well specified and mistakes would be cheap and visible.
+- Use a stronger model or higher effort when the task needs judgment, errors would be costly or hard to notice, or a weaker attempt has failed for lack of capability.
+- When you name a model, also name the effort if the tool accepts one. A different model may otherwise run at its own default effort instead of yours.
 
 {{spawn_notes}}
 
-For parallel modifications use separate worktrees or disjoint ownership, agree on shared contracts and integration order, then run combined validation. Never let concurrent agents overwrite one another's changes.
+## Run and receive
 
-## Continuity and recovery
+{{subagent_delivery}}
 
-For long work require a durable progress file recording **done, decisions, evidence, remaining, side effects**. List background PIDs, output directories, spend, job/run IDs and check/cancel commands in its first section as they occur; append each completed stage. Keep substantive results in referenced artifacts and return a proportionate summary.
+Agents that change files at the same time need separate worktrees or files that do not overlap, with shared interfaces and the integration order agreed first. Do not redo a task while its agent is working on it. Never claim that work was dispatched, finished or verified when it was not. If you cannot delegate here, say so, and offer the brief as a prompt only if that helps the user.
 
-If an agent errors, is orphaned or does not return: inspect its progress file and transcript before replacing it. It may still be running; do not ping or resume a running agent. Check side effects, processes and locks; cancel unwanted jobs before re-spawning and mark any remaining resources do-not-touch in the next brief. Resume by ID only when supported and useful retained context exists and the agent is no longer running; otherwise start fresh with the checkpoint and do not redo completed steps. A one-shot subagent is complete when it returns; follow-up needs a new complete brief. Do not assume cache availability.
+For long or costly work, ask the agent to keep a progress file with what is done, decided and left, and the side effects to track, such as processes, jobs and temporary resources.
 
-Evaluate returned evidence against acceptance criteria, reconcile discrepancies, integrate and independently validate where risk warrants it. A subagent's success claim is not verification. The orchestrator owns acceptance and the user-facing outcome; disclose missing validation and unfinished work. Stop when acceptance criteria are met or a material blocker requires user input.
+## When an agent stops early or fails
+
+Read its report, progress file and changes before deciding. Find out whether it is still running and what it left behind: processes, jobs, locks, partial edits. Then choose what costs least from here: continue the same agent when the runtime supports it and its context is still useful, start a fresh one from the recorded state, reshape the task, or finish it yourself. Change something before retrying; the same brief under the same conditions tends to fail the same way. Interrupting an agent that is still working can lose its work.
+
+## Integrate
+
+You own the integrated result; the agent owns the evidence for what it reports. A claim of success is a claim: compare it with the evidence and the intended outcome, and look at the actual change where that matters.
+
+Build on established findings instead of repeating them. Repeat work deliberately when independence is the point: the claim is important, the evidence is thin or conflicts, or the agent could share your mistaken assumption. A reviewer is most useful when it gets the work and its contract without your conclusion.
+
+Resolve conflicts between results rather than averaging them, and validate the combined whole, since parts that pass alone can fail together. Tell the user what was achieved, what was checked and how, and what remains open.
+
+## Finish
+
+Delegated work leaves branches, worktrees, pull requests, processes and temporary files. Know which ones this task created. Once their content is integrated or deliberately abandoned, remove those you are authorized to remove, after checking that nothing useful is lost and nobody else depends on them. Report what you leave and why. Leave anything the task did not create alone.

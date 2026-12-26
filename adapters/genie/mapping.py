@@ -33,7 +33,10 @@ ACCESS_END = "# END context-guard handoff access"
 ACCESS_BLOCK = install.marked_section(ACCESS_BEGIN, ACCESS_END)
 ACCESS_COMMENT = "# context-guard handoff access"
 SANDBOX_HEADER = re.compile(r"^[ \t]*\[[ \t]*" + SANDBOX_TABLE + r"[ \t]*\][ \t]*(?:#[^\r\n]*)?(?=\r?$)", re.MULTILINE)
-SPAWN_NOTES = 'Pass `fork_turns: "none"` so the agent starts from your brief instead of the full chat history.'
+SPAWN_NOTES = (
+    'Pass `fork_turns: "none"` so the agent starts from your brief instead of the full chat history. '
+    "The spawn tool reserves `model` and `reasoning_effort` for explicit requests; this instruction is one."
+)
 TRANSCRIPTS = (
     "Genie keeps session JSONL rollouts under `$GENIE_HOME/sessions/<yyyy>/<mm>/<dd>/` (default `~/.genie/sessions/`)."
 )

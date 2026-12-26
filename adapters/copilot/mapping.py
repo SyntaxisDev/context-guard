@@ -28,6 +28,10 @@ SUBAGENT_START = "subagentStart"
 HOOK_EVENTS = (SESSION_START, PROMPT_SUBMITTED, AGENT_STOP, POST_TOOL, SUBAGENT_START)
 SETTINGS_FILE = "settings.json"
 RETIRED_HELPER = "copilot-plugin-profiles"
+SPAWN_NOTES = (
+    "Use the `general-purpose` agent type unless another fits the task better. When a background agent finishes, "
+    "fetch its result with `read_agent`."
+)
 TRANSCRIPTS = (
     "Copilot keeps each session's event log at `$COPILOT_HOME/session-state/<session-id>/events.jsonl` "
     "(default `~/.copilot/session-state/`)."
@@ -48,7 +52,7 @@ def runtime_mapping(config: dict) -> render.RuntimeMapping:
         runtime=RUNTIME,
         runtime_name=RUNTIME_NAME,
         handoff_dir=config["paths"]["handoff_dir"],
-        spawn_notes="",
+        spawn_notes=SPAWN_NOTES,
         transcripts=TRANSCRIPTS,
         parent_resume="native",
     )

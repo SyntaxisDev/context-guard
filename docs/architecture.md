@@ -26,7 +26,7 @@ A runtime whose hooks cannot feed the policy, currently Grok Build, has no `hook
 declaration and a mapping, and it installs only native files ([grok.md](grok.md)).
 
 Every feature has a declared disposition in every registered adapter. Where a runtime has no native mechanism,
-its adapter supplies the closest equivalent, or `docs/<runtime>.md` states the gap and why.
+its adapter supplies the closest equivalent, or its runtime page in `docs/` states the gap and why.
 Shared guidance text holds for every runtime; runtime-specific wording comes from mapping placeholders.
 
 ## Adapter contract
@@ -158,10 +158,12 @@ other paths sharing a basename never match.
 
 context-guard ships no agents, models or permissions of its own. The orchestration entry says when to
 delegate; the `delegation` skill says how to brief, coordinate and integrate the work of the runtime's
-own agents, whose tools, models and effort levels the runtime's spawn tool describes. The handoff
+own agents, whose tools, models and effort levels the runtime's spawn tool describes. No runtime's spawn
+tool sets permissions for one agent: an agent works under the parent session's, so a limit stated in a
+brief is advisory. The handoff
 procedure lives in the `handoff` skill; context-check procedures arrive in the hook
-notes. A mapping's `spawn_notes` adds what one runtime's spawn tool needs to be told,
-and is empty where the tool's own description is enough.
+notes. A mapping's `spawn_notes` adds what one runtime's spawn tool needs to be told
+beyond its own description, and may be empty.
 
 The mapping also declares `parent_resume`: `native` when the runtime starts a new parent turn
 after background completion, `adapter` when context-guard supplies that wake, and `none` when

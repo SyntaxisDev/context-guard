@@ -22,7 +22,7 @@ MATCHED_EVENTS = {"PostToolUse": "*"}
 ALLOW_KEYS = ("permissions", "allow")
 SPAWN_NOTES = (
     "The Agent tool's description reserves `model` and `effort` for explicit requests; "
-    "this instruction is that request."
+    "this instruction is that request. A `fork` ignores both and runs as you do."
 )
 TRANSCRIPTS = (
     "Claude Code keeps chat transcripts as JSONL files under `$CLAUDE_CONFIG_DIR/projects/` "

@@ -25,7 +25,7 @@ For isolated checks, unset `CLAUDE_CONFIG_DIR` or set it to a temporary director
 | Subagent detection | `agent_id` on `UserPromptSubmit`/`PostToolUse`. `agent_type` alone is not enough (also set for `--agent` sessions). `Stop` fires only for the main agent. |
 | Channel | Persistent guidance in the owned file `~/.claude/rules/context-guard.md` ([Persistent guidance](architecture.md#persistent-guidance)); handoff list through `SessionStart` `additionalContext`, which Claude Code sends again after compaction (`source: compact`), so the list is redelivered there. Context is composed whole within `context_budget` (`session_bytes` for session context, `note_bytes` for prompt and tool notes) and never clipped. Claude Code 2.1.311 caps each hook output string at 10,000 UTF-16 code units, not configurable; a longer one is saved to a file and the model gets only the path and a 2,000-unit preview (measured against a local mock endpoint). The budgets are context-guard limits; the shipped defaults (9000 and 2000) stay below that native cap, and a configured budget above 10,000 bytes is not capped by configuration, so context larger than 10,000 units reaches the model only as that path and preview. |
 | Notes | `hookSpecificOutput.additionalContext` in the same hook, logged as `note` and `note_delivered`; block and stop refresh as `{"decision":"block","reason"}`. |
-| Delegation | The Agent tool takes `subagent_type`, `model` and `effort`. Its description reserves `model` and `effort` for explicit requests, so the rendered `delegation` skill states that it is that request. A spawn is logged as `subagent_spawn` with the values the call states. |
+| Delegation | The Agent tool takes `subagent_type`, `model` and `effort`. Its description reserves `model` and `effort` for explicit requests, so the rendered `delegation` skill states that it is that request. A `fork` agent ignores both without an error. When a call names a model without an effort, the agent does not take the parent's effort. A spawn is logged as `subagent_spawn` with the values the call states. |
 | Transcripts | `~/.claude/projects/<project-slug>/<session-id>.jsonl`. |
 
 ## How the orchestrator is woken
@@ -179,6 +179,6 @@ installed kit and the plugin, both sets of hooks fire.
 
 - Transcript usage records are not a hook contract; a changed shape disables warnings (fail open).
 - `agent_id` as the subagent marker on tool and prompt events is documented, not observed in local payloads.
-- Whether the model follows the `delegation` skill's request to choose `model` and `effort` despite the tool description is untested.
+- Explicit `model` and `effort` were applied to a `general-purpose` agent in Claude Code 2.1.352 (`claude -p`). Whether a model makes that choice on its own because the `delegation` skill asks for it is untested.
 - Whether skills loaded before a compaction (such as `delegation`) stay available afterwards, and the size limit for re-attached skill text, are not measured; the persistent guidance keeps naming the skill.
 - The automatic parent turn is measured in a native streaming session, not in an interactive terminal.

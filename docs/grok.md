@@ -88,6 +88,10 @@ When a background agent finishes, Grok Build starts a new parent turn with its r
 interface and in headless runs, so context-guard adds no waker. An agent that hangs never finishes and
 does not wake its parent: ask the parent to check on it.
 
+Observed against a mock model: the spawn tool accepts a model but has no effort parameter, and drops one that is passed. A spawned agent receives
+the rules but no skill listing and no skill tool, so the `delegation` skill asks for the paths of the documents it needs.
+In the default approval mode a headless run cannot spawn, because the call needs approval.
+
 ## Claude Code imports
 
 Grok Build loads Claude Code's configuration by default: `CLAUDE.md`, rules, skills, agents, hooks, MCP

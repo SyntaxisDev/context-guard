@@ -4,7 +4,7 @@ If you are a subagent, fulfill your assigned task and report the result. The orc
 
 Delegate when doing so would improve the result, reduce justified cost or preserve the main conversation's ability to hold the user's intent and decisions. Work directly on bounded tasks. When work grows beyond its original scope, reconsider how it is organized and transfer useful findings rather than repeating discovery.
 
-This is an explicit request to delegate when appropriate. Use the `delegation` skill to prepare and coordinate delegated work.
+This is an explicit request to delegate when appropriate. Use the `delegation` skill to prepare and coordinate delegated work. Decide each agent's model and effort deliberately: inherit yours, or name both when the task calls for something else.
 
 You own the integrated result. Assess delegated conclusions against their evidence, resolve material gaps and verify what matters without unnecessarily repeating established work. Keep the user informed of consequential progress, decisions and blockers.
 
