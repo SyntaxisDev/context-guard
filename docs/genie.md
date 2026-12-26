@@ -6,7 +6,7 @@ Shared behaviour is in [architecture.md](architecture.md). This page lists only 
 
 The installer and plugin helpers use `GENIE_HOME`, defaulting to `<home>/.genie` when it is empty
 or unset; they reject a relative value, which hooks ignore (failing open to the default). Hooks,
-config, agent registrations, skills and the instruction block all target that directory. Use the
+config, skills and the instruction block all target that directory. Use the
 same environment for install, status, doctor and uninstall. Each resolved directory is its own
 target in `~/.context-guard/installation.json`; setup-offer markers of an alternate directory
 append a 32-character hash of its resolved path. `update --apply` reinstalls every recorded
@@ -16,13 +16,11 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 
 | item | Genie |
 | --- | --- |
-| Telemetry | Tail of the rollout JSONL from `transcript_path` (last `rollout.tail_bytes`, 2 MiB): latest `token_count.last_token_usage` and `model_context_window`. A later compaction record invalidates the count. Subagent rollouts are found by `agent_id` beside the parent date directory, including the adjacent days. Missing or changed telemetry fails open. |
+| Telemetry | Tail of the rollout JSONL from `transcript_path` (last `rollout.tail_bytes`, 2 MiB): latest `token_count.last_token_usage` and `model_context_window`. A later compaction record invalidates the count. Missing or changed telemetry fails open. |
 | Events | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop` in `$GENIE_HOME/hooks.json` (else `~/.genie/hooks.json`). The installer merges only context-guard handlers. |
 | Channel | Handoff list and notices through `SessionStart` `additionalContext`; prompt and tool notes through same-hook `additionalContext`; prompt blocks include `reason` and `systemMessage`; Stop refresh uses `decision: block` to continue. A compacted session is `SessionStart` with `source: compact`. Context is composed within `context_budget` (`session_bytes` for SessionStart and compact, `note_bytes` for prompt and tool notes), below the native check at the defaults (9000 and 2000); `session_bytes` above 24,000 bytes or `note_bytes` above 10,000 is not capped by configuration and spills as described next. Setup offers come after the handoff list and are recorded only when delivered. Genie checks each handler's context against 2,500 approximate tokens (UTF-8 bytes / 4, rounded up) and spills a larger one to a temporary file, giving the model only a head and tail preview and the path; the SessionStart handler sets `additionalContextLimit` (same unit) from `hook_output.session_context_limit` (6000, about 24,000 bytes). Measured on 0.3.0 against a local mock endpoint; the behaviour matches Codex. |
-| Agents | `$GENIE_HOME/agents/<role>.toml` (else `~/.genie/agents`), registered in a kit-owned `[agents.<role>]` section of `config.toml`. User tables and settings are preserved and uninstall reverses only the owned section. |
-| Capabilities | `features.shell_tool = false` is enforced for a role without shell. Write, network, MCP and git-push restrictions are advisory because subagents inherit the parent turn's sandbox and approvals. |
-| Per-spawn override | `spawn_agent` `model` and `reasoning_effort`; named roles use `agent_type` and `fork_turns: "none"`. Plugin users without installed role agents spawn the default agent with the packaged role brief. |
-| Tools | Direct `apply_patch`, shell tools, and Genie's namespaced `functions.exec` code mode are classified for handoff reads/writes. Namespaced `spawn_agent` calls are logged as delegation events. |
+| Delegation | `spawn_agent` takes `agent_type`, `model`, `reasoning_effort` and `fork_turns`; the `delegation` skill asks for `fork_turns: "none"`, because the default copies the full chat. With Genie 0.6.0, both settings were applied, an omitted effort became the named model's default rather than the parent's, and only Genie's own model names were accepted. `genie exec` stops unfinished agents when the parent's turn ends. |
+| Tools | Direct `apply_patch`, shell tools, and Genie's namespaced `functions.exec` code mode are classified for handoff reads/writes. Namespaced `spawn_agent` calls are logged as `subagent_spawn` with their role, tier, model and effort ([Tiers](#tiers)). |
 | Transcripts | `$GENIE_HOME/sessions/<yyyy>/<mm>/<dd>/` (else `~/.genie/sessions/...`). |
 
 The recorded Genie 0.2.1 hook schemas match the Codex-compatible response contract used by the
@@ -56,7 +54,7 @@ guidance. Ownership, conflicts, symlinked `AGENTS.md` and upgrades are in
 [Persistent guidance](architecture.md#persistent-guidance). `AGENTS.override.md` in the same directory
 replaces `AGENTS.md`; install, and `doctor` for a script install, note it for both blocks.
 
-Verified with Genie 0.6.0 for the script install: the primary agent, a default subagent and a `scout` subagent
+Verified with Genie 0.6.0 for the script install: the primary agent, a default subagent and a custom-agent subagent
 each load the entry once, beside the engineering block, and the primary agent keeps it after automatic compaction.
 Loading the entry does not show that a model follows it.
 
@@ -66,7 +64,7 @@ Loading the entry does not show that a model follows it.
 to `<!-- END context-guard engineering -->`) to `~/.genie/AGENTS.md` (`GENIE_HOME`), after a blank line;
 uninstall removes the block and that blank line, and a file the install created is removed when
 empty. The block references the kit's `content/engineering/*.md` by absolute path. Genie loads this
-file for the primary session and for every subagent, role-less or custom-role, and it survives
+file for the primary session and for every subagent, default or custom, and it survives
 compaction; this was verified natively. A more specific `AGENTS.override.md` in the same directory
 replaces `AGENTS.md`, so the block is not loaded then. A symlinked `AGENTS.md` is reported as a
 conflict and left alone, unless its target already holds the current block: install then leaves the block
@@ -85,6 +83,9 @@ review command, not this skill.
 
 ## Tiers
 
+The tiers choose nothing: each profile only labels a logged `subagent_spawn` with the tier its model
+belongs to, and supplies the model and effort of a call that names a shipped role and no model.
+
 <!-- BEGIN generated: tiers -->
 | tier | model | effort |
 | --- | --- | --- |
@@ -98,8 +99,8 @@ review command, not this skill.
 `cli.py package --runtime genie --out DIR [--marketplace NAME]` renders a Genie plugin. Use either
 the script install or plugin install, never both, because both register the same hooks.
 
-From a checkout, the repository installer packages and installs the Genie plugin plus named role
-agents in one command:
+From a checkout, the repository installer packages and installs the Genie plugin and its persistent
+guidance in one command:
 
 ```sh
 scripts/plugin_live.sh install --only genie
@@ -112,9 +113,8 @@ with `scripts/plugin_live.sh uninstall --only genie`.
 | file | role |
 | --- | --- |
 | `.codex-plugin/plugin.json` | Genie plugin metadata, skills path, author and interface fields. Hooks are discovered from root `hooks.json`; the current Genie validator rejects a top-level `hooks` field. |
-| `hooks.json` | The five handler groups, each running `adapters/genie/hooks.py` through the packaged launcher. |
+| `hooks.json` | The four handler groups, each running `adapters/genie/hooks.py` through the packaged launcher. |
 | `skills/<name>/SKILL.md` | Rendered `delegation` and `handoff` skills; `install-context-guard` is omitted. |
-| `skills/delegation/roles/<role>.md` | Runtime-neutral role body plus advisory capability limits, for a home without the named role agents. The `delegation` skill does not name it. |
 | `core/`, `content/`, `adapters/genie/` | Vendored implementation; tests and caches are excluded. |
 
 The plugin id is `context-guard-genie`, not `context-guard`: Genie shares Codex's listing path
@@ -135,17 +135,19 @@ commands as Codex with `genie`: `genie plugin marketplace add <git-url> --ref ma
 `genie plugin marketplace upgrade` alone to update. Rollback is `marketplace remove`, then add with
 `--ref marketplace/v<old>` or a commit SHA, then `plugin add`. Before rolling back to 0.5.0 or earlier,
 [remove the persistent guidance](architecture.md#persistent-guidance). Genie requires hook trust;
-whether a content change asks for it again is unverified, so check after every update. The named
-agents and handoff access commands stay as below. An update or rollback leaves installed role agents unchanged: rerun
-`adapters/genie/agents.py install` through the updated plugin's launcher, then start a new session.
+whether a content change asks for it again is unverified, so check after every update.
+
+Role agents that 0.6.0 or earlier set up through its agents command stay after the plugin updates. Run the
+persistent-guidance command below, with `install` or `uninstall`, to remove them; a main session offers it once.
+It keeps and reports an agent file you edited or `config.toml` still names
+([what is removed and kept](architecture.md#persistent-guidance)).
 
 Genie lists the skills as `context-guard-genie:delegation` and `context-guard-genie:handoff`; the
-packaged skills refer to each other by plain name. Role agents (`$GENIE_HOME/agents`), handoff access and
-state are keyed by runtime, not plugin id. The plugin cache path is
+packaged skills refer to each other by plain name. Handoff access and state are keyed by runtime, not plugin id. The plugin cache path is
 `plugins/cache/<marketplace>/context-guard-genie/<version>`.
 
 Both listing entries are visible to Genie. `context-guard@context-guard` installs the Codex package
-there, so installing both ids doubles the hooks (10 handlers, two skill sets); install only
+there, so installing both ids doubles the hooks and skills; install only
 `context-guard-genie`. Codex installs the Genie entry without a warning, which is why the entry is
 selected only by its explicit id.
 
@@ -153,16 +155,8 @@ Start Genie, review and trust the hooks, and start a new thread. A main session 
 with your consent, `sh "<plugin root>/hooks/context-guard-hook" adapters/genie/instructions.py install`, which writes the
 orchestration entry; without it there is no persistent guidance
 ([Persistent guidance](architecture.md#persistent-guidance)). Run it with `uninstall` before removing the plugin.
-The plugin cannot install named agents itself, so run this once if desired:
-
-```sh
-sh "<plugin root>/hooks/context-guard-hook" adapters/genie/agents.py install   # or uninstall
-```
-
-The command writes only role TOMLs under `$GENIE_HOME/agents`, records a `genie-agents` helper entry,
-preserves edited or foreign files, and supports `--dry-run` and `--home`. The first main session
-offers the command once, as in Codex. Verify a prompt creates `~/.context-guard/state/genie/events.jsonl` and `/hooks` shows the
-five trusted handlers.
+Verify that a prompt creates `~/.context-guard/state/genie/events.jsonl` and `/hooks` shows the
+four trusted handlers.
 
 ## Unsupported
 
@@ -182,11 +176,9 @@ transport framing recognition; the hook payload supplies no authenticated sender
 
 ## Unverified
 
-- The orchestration entry reaching a model, its delivery to subagents and its presence after compaction.
 - Add, update, rollback and skill discovery are verified with Genie 0.3.0. The repository smoke script does not exercise a live plugin install, and the hook trusted-to-`modified` transition and handoff writes in a live session are unverified.
 - The exact `tool_name` of a real `spawn_agent` PostToolUse payload was not present in the recorded
   local rollouts; namespaced and bare forms are accepted and unit-tested.
-- Per-spawn model override precedence when a named role file also pins a model is not observed.
 
 The [current Genie CLI limitations](https://docs.databricks.com/aws/en/genie-code/genie-code-cli#limitations)
 state that model selection is managed by Databricks, so accepting a model-shaped profile field

@@ -110,12 +110,12 @@ class PluginLiveTests(unittest.TestCase):
             "$ codex plugin marketplace add ~/.context-guard/plugins/codex",
             "$ codex plugin remove context-guard@context-guard",
             "$ codex plugin add context-guard@context-guard",
-            "hooks/context-guard-hook adapters/codex/agents.py install",
+            "hooks/context-guard-hook adapters/codex/instructions.py install",
             "$ genie plugin marketplace remove context-guard",
             "$ genie plugin marketplace add ~/.context-guard/plugins/genie",
             "$ genie plugin remove context-guard-genie@context-guard",
             "$ genie plugin add context-guard-genie@context-guard",
-            "hooks/context-guard-hook adapters/genie/agents.py install",
+            "hooks/context-guard-hook adapters/genie/instructions.py install",
             "Next steps",
             "/hooks",
         )
@@ -128,8 +128,8 @@ class PluginLiveTests(unittest.TestCase):
         stdout = self.script("check", dry_run=False)
         rows = {line.split()[0]: line for line in stdout.splitlines() if line.startswith("  ")}
         self.assertIn("[ok] 0.1.0, user scope", rows["Claude"])
-        self.assertIn("agents 0/5", rows["Codex"])
-        self.assertIn("agents 0/5", rows["Genie"])
+        self.assertIn("[ok] 0.1.0", rows["Codex"])
+        self.assertIn("[ok] 0.1.0", rows["Genie"])
         self.assertNotIn("$ ", stdout)
         (log,) = (self.root / "tmp").iterdir()
         self.assertIn(f"Full log: {log}", stdout)
@@ -158,15 +158,15 @@ class PluginLiveTests(unittest.TestCase):
         self.assertNotIn("CONTEXT_GUARD_HOME", stdout)
         self.assertNotIn("genie exec resume --last --json --skip-git-repo-check --sandbox", stdout)
 
-    def test_uninstall_removes_plugins_marketplaces_and_agents(self) -> None:
+    def test_uninstall_removes_plugins_marketplaces_and_guidance(self) -> None:
         self.assert_prints(
             self.script("uninstall"),
             "$ claude plugin uninstall context-guard@context-guard",
             "$ claude plugin marketplace remove context-guard",
-            "adapters/codex/agents.py uninstall --home ~",
+            "adapters/codex/instructions.py uninstall --home ~",
             "$ codex plugin remove context-guard@context-guard",
             "$ codex plugin marketplace remove context-guard",
-            "adapters/genie/agents.py uninstall --home ~",
+            "adapters/genie/instructions.py uninstall --home ~",
             "$ genie plugin remove context-guard-genie@context-guard",
             "$ genie plugin marketplace remove context-guard",
             "cli.py install --runtime all",

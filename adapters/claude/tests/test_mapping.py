@@ -10,19 +10,6 @@ from core import install, installation, render
 from core.install_spec import Grant, InstallSpec
 
 
-def frontmatter(text: str) -> dict[str, str]:
-    """Parse the flat YAML frontmatter of a rendered agent file.
-
-    Args:
-        text: The rendered file, starting with a `---` fence.
-
-    Returns:
-        Each frontmatter key mapped to its raw value text.
-    """
-    head = text.split("---\n")[1]
-    return dict(line.split(": ", 1) for line in head.strip().splitlines())
-
-
 class MappingTestCase(unittest.TestCase):
     """A temporary home with the Claude adapter config and its install spec."""
 
@@ -66,30 +53,7 @@ class MappingTestCase(unittest.TestCase):
 
 
 class RenderedFileTests(MappingTestCase):
-    """Rendered agents, instruction rule and skills for the Claude home."""
-
-    def test_agent_frontmatter_maps_tiers_and_capabilities(self) -> None:
-        agents_dir = self.home / ".claude" / "agents"
-        agents = {path.stem: frontmatter(text) for path, text in self.spec().files.items() if path.parent == agents_dir}
-        self.assertEqual(set(agents), set(render.load_roles()))
-        self.assertEqual(
-            agents["scout"],
-            {
-                "name": "scout",
-                "description": agents["scout"]["description"],
-                "model": '"claude-haiku-5-5"',
-                "effort": "low",
-                "tools": "Read, Glob, Grep",
-            },
-        )
-        for role in ("investigator", "reviewer"):
-            self.assertEqual(agents[role]["disallowedTools"], "Edit, Write, NotebookEdit")
-        self.assertEqual((agents["reviewer"]["model"], agents["reviewer"]["effort"]), ('"opus"', "high"))
-        self.assertEqual((agents["investigator"]["model"], agents["investigator"]["effort"]), ('"sonnet"', "medium"))
-        self.assertEqual(agents["implementer"]["disallowedTools"], "WebFetch, WebSearch")
-        self.assertNotIn("disallowedTools", agents["runner"])
-        self.assertNotIn("tools", agents["runner"])
-        self.assertTrue(all(json.loads(meta["description"]) for meta in agents.values()))
+    """Rendered instruction rule and skills for the Claude home."""
 
     def test_instruction_rule_and_skills_have_no_unfilled_tokens(self) -> None:
         files = self.spec().files
@@ -103,11 +67,6 @@ class RenderedFileTests(MappingTestCase):
             with self.subTest(path=path):
                 self.assertTrue(path.is_relative_to(self.home / ".claude"))
                 self.assertNotRegex(text, r"\{\{")
-
-    def test_incomplete_tier_profile_is_rejected(self) -> None:
-        del self.config["tiers"]["deep"]["call"]
-        with self.assertRaises(render.RenderError):
-            self.spec()
 
 
 class SettingsMergeTests(MappingTestCase):
@@ -213,38 +172,6 @@ class EngineeringAccessTests(MappingTestCase):
         self.assertEqual(json.loads(settings.read_text())["permissions"]["allow"], ["Bash(ls)", rule])
         self.uninstall(spec)
         self.assertEqual(json.loads(settings.read_text()), original)
-
-
-OLD_RUNNER = """---
-name: runner
-description: "Mechanical execution."
-model: "haiku"
----
-
-You run commands and report results. You don't change code to make things pass.
-"""
-OWN_REVIEWER = "---\nname: reviewer\nmodel: opus\n---\n\nReview like I do.\n"
-
-
-class UnrecordedAgentTests(MappingTestCase):
-    """Install adopts an unrecorded agent identical to the rendering and keeps any other as a conflict."""
-
-    def test_an_outdated_or_foreign_unrecorded_agent_is_a_conflict(self) -> None:
-        agents = self.profile / "agents"
-        agents.mkdir(parents=True)
-        (agents / "runner.md").write_text(OLD_RUNNER)
-        (agents / "reviewer.md").write_text(OWN_REVIEWER)
-        plan = install.plan(self.spec(), installation.empty(), self.key)
-        self.assertEqual(sorted(c.path for c in plan.conflicts), [agents / "reviewer.md", agents / "runner.md"])
-
-    def test_an_installed_agent_the_user_edited_stays_a_conflict(self) -> None:
-        spec = self.spec()
-        self.install(spec)
-        scout = self.profile / "agents" / "scout.md"
-        scout.write_text(scout.read_text().replace("\nmodel: ", "\nmodel: opus # ", 1))
-        plan = install.plan(spec, installation.load(self.home), self.key)
-        self.assertNotIn(scout, [change.path for change in plan.changes])
-        self.assertEqual([conflict.path for conflict in plan.conflicts], [scout])
 
 
 if __name__ == "__main__":

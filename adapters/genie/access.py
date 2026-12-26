@@ -80,7 +80,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
         build = partial(install.helper_plan, args.command, spec, key=key)
         result, _ = install.run_helper(home, build, dry_run=args.dry_run)
         if not args.dry_run and args.command == install.INSTALL:
-            install.record_offer(home, hooks.offer_identity(home, profile, HELPER))
+            install.record_offer(home, install.offer_key(HELPER, profile, home / mapping.GENIE_DIR))
     except (ValueError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR

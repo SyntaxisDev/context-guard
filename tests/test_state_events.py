@@ -22,7 +22,7 @@ class StateTests(unittest.TestCase):
 
     def test_state_round_trips_and_drops_damaged_or_unknown_fields(self) -> None:
         with state.session_state(self.directory, "test", "s1") as current:
-            current.update(tier="note", turn=2, handoff_at=-5, unknown="x", budget_sent="yes")
+            current.update(tier="note", turn=2, handoff_at=-5, unknown="x", blocked="yes")
         with state.session_state(self.directory, "test", "s1") as current:
             self.assertEqual(current, {"tier": "note", "turn": 2})
         with state.session_state(self.directory, "test", "s2") as other:

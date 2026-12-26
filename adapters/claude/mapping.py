@@ -1,6 +1,5 @@
-"""Claude Code rendering and install spec: agents, skills, the instruction rule and hook registration."""
+"""Claude Code rendering and install spec: skills, the instruction rule and hook registration."""
 
-import json
 import os
 from collections.abc import Callable, Mapping
 from functools import partial
@@ -15,17 +14,11 @@ CLAUDE_DIR = ".claude"
 INSTRUCTIONS_RULE = "rules/context-guard.md"
 ENGINEERING_RULE = "rules/context-guard-engineering.md"
 ENGINEERING_DIR = Path("content", "engineering")
-SKILLS_DIR = f"{CLAUDE_DIR}/skills"
-AGENTS_DIR = f"{CLAUDE_DIR}/agents"
 SETTINGS_FILE = f"{CLAUDE_DIR}/settings.json"
 PLUGIN_ACCESS = "claude-handoff-access"
 HOOK_SCRIPT = Path("adapters", RUNTIME, "hooks.py")
 HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "PreCompact", "PostCompact")
 MATCHED_EVENTS = {"PostToolUse": "*"}
-SCOUT_TOOLS = ("Read", "Glob", "Grep")
-EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
-NETWORK_TOOLS = ("WebFetch", "WebSearch")
-PROFILE_KEYS = ("model", "effort", "call")
 ALLOW_KEYS = ("permissions", "allow")
 SPAWN_NOTES = (
     "The Agent tool's description reserves `model` and `effort` for explicit requests; "
@@ -104,89 +97,22 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
     return root.resolve()
 
 
-def valid_tiers(tiers: object) -> dict[str, dict[str, str]]:
-    """Validate the configured tiers before rendering.
-
-    Args:
-        tiers: The configuration's `tiers` section.
-
-    Returns:
-        A copy of the tiers as plain dicts.
-
-    Raises:
-        RenderError: A tier lacks a non-blank `model`, `effort` or `call` string.
-    """
-    if not isinstance(tiers, Mapping) or not all(
-        isinstance(profile, Mapping)
-        and all(isinstance(profile.get(key), str) and profile[key].strip() for key in PROFILE_KEYS)
-        for profile in tiers.values()
-    ):
-        msg = f"{RUNTIME}: every tier needs {', '.join(PROFILE_KEYS)} strings"
-        raise render.RenderError(msg)
-    return {tier: dict(profile) for tier, profile in tiers.items()}
-
-
-def capability_lines(capabilities: Mapping[str, bool]) -> list[str]:
-    """Render a role's capabilities as agent frontmatter lines.
-
-    Args:
-        capabilities: The role's capability flags.
-
-    Returns:
-        A read-only `tools` allowlist for a role without shell, else `disallowedTools` for the
-        missing write and network capabilities, or no lines.
-    """
-    if not capabilities["shell"]:
-        return [f"tools: {', '.join(SCOUT_TOOLS)}"]
-    denied = [*(() if capabilities["write"] else EDIT_TOOLS), *(() if capabilities["network"] else NETWORK_TOOLS)]
-    return [f"disallowedTools: {', '.join(denied)}"] if denied else []
-
-
-def render_agent(agent: render.Agent, profile: Mapping[str, str]) -> render.RenderedFile:
-    """Render a role as a Claude Code agent file.
-
-    Args:
-        agent: The role variant to render.
-        profile: Tier profile with the `model` and `effort` the agent runs on.
-
-    Returns:
-        The agent markdown file under the agents directory, ending with its permissions.
-    """
-    lines = [
-        "---",
-        f"name: {agent.name}",
-        f"description: {json.dumps(agent.role.description)}",
-        f"model: {json.dumps(profile['model'])}",
-        f"effort: {profile['effort']}",
-        *capability_lines(agent.role.capabilities),
-        "---",
-    ]
-    body = f"{agent.body.strip()}\n\nPermissions: {render.can_do(agent.role)}."
-    return render.RenderedFile(f"{AGENTS_DIR}/{agent.name}.md", "\n".join(lines) + "\n\n" + body + "\n")
-
-
 def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
     """Describe Claude Code's rendering of the shared content.
-
-    Invalid tiers raise RenderError from `valid_tiers`.
 
     Args:
         config: Loaded Claude Code adapter configuration.
 
     Returns:
-        The runtime mapping the renderer uses for agents and skills.
+        The runtime mapping the renderer uses for skills.
     """
-    tiers = valid_tiers(config["tiers"])
     return render.RuntimeMapping(
         runtime=RUNTIME,
         runtime_name=RUNTIME_NAME,
         handoff_dir=config["paths"]["handoff_dir"],
-        tiers=tiers,
         spawn_notes=SPAWN_NOTES,
         transcripts=TRANSCRIPTS,
         parent_resume="native",
-        render_agent=render_agent,
-        skills_dir=SKILLS_DIR,
     )
 
 
@@ -257,9 +183,7 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
     Returns:
         The install spec for the shared installer.
     """
-    mapping = runtime_mapping(config)
-    files = {profile / Path(item.path).relative_to(CLAUDE_DIR): item.text for item in render.rendered_files(mapping)}
-    files |= instruction_files(profile)
+    files = render.skill_files(profile, runtime_mapping(config)) | instruction_files(profile)
     script = kit / HOOK_SCRIPT
     settings = profile / "settings.json"
     hooks = hookfile.group_merge(settings, hook_groups(partial(hookfile.hook_command, python, script)), script)

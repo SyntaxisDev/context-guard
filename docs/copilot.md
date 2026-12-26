@@ -45,6 +45,9 @@ Usage-output files use different cache accounting and are not this telemetry sou
 
 ## Tiers
 
+The tiers choose nothing: each profile only labels a logged `subagent_spawn` with the tier its model
+belongs to, and supplies the model and effort of a call that names a shipped role and no model.
+
 <!-- BEGIN generated: tiers -->
 | tier | model | effort |
 | --- | --- | --- |
@@ -68,7 +71,7 @@ Manual `preCompact` and `session.compaction_start` / `session.compaction_complet
 are captured. A successful, applied completion is consumed once using its native event ID.
 The next prompt/tool hook rearms warnings and redelivers the handoff list as an
 optional group composed within `session_bytes`. Setup
-notices are recorded only when delivered.
+offers are recorded only when delivered.
 `sessionStart` context is lost on compaction (`github/copilot-cli#5225`) and re-injection by the
 runtime is not established, which is why the adapter redelivers. Recovery survives
 an interrupted hook or refused prompt: the adapter holds a flag, not text, for the latest compaction
@@ -80,7 +83,14 @@ provider counts. Automatic compaction has not been forced in native testing.
 
 Recorded native hooks carry `agentId`, `agentType` and `parentAgentId`, including the built-in
 `general-purpose` agent. `subagentStart` records the genuine root/child relationship, so that later
-child tool payloads, which carry only `sessionId`, are recognised as a subagent's.
+child tool payloads, which carry only `sessionId`, are recognised as a subagent's. Skills install under
+`skills/`, and an actual native skill invocation delivered its content to the model.
+
+The `task` tool requires `agent_type` and accepts `model` and `reasoning_effort`. With Copilot CLI 1.0.129 a
+`general-purpose` agent ran with the settings the call named; an explicit setting wins over a configured
+per-agent preference, which wins over the parent's. A built-in type can bring its own defaults: `explore` agents
+spawned without settings ran on another model than the parent. An invalid effort is not rejected: the agent ran at medium.
+The native wake after a background agent does not carry its result, so the parent fetches it with `read_agent`.
 
 ## Background results
 
@@ -146,16 +156,6 @@ prompt. A denied request or a session without an approval flow, such as an SDK o
 must be reported as blocked; the handoff remains pending. This guidance does not itself install
 a grant or guarantee model compliance.
 
-## Roles
-
-Script installs write user agents named `context-guard-<role>` (`agents/context-guard-<role>.agent.md`),
-because colons in user agent names are unproven in Copilot and invalid in Windows filenames; plugin
-agents keep the native `context-guard:<role>` namespace. Tier model, effort and context preferences
-are written under `settings.json` `subagents.agents.<effective-name>`. Native plugin-agent probes
-established namespaced model/effort resolution. Every permission limit is described as advisory;
-parsed tool allowlists alone do not prove enforcement. Skills install under `skills/`, and an
-actual native skill invocation delivered its content to the model.
-
 ## Persistent guidance
 
 `install` writes the orchestration entry (`content/policy/orchestration.md`) as the owned file
@@ -164,16 +164,16 @@ entry. Ownership, conflicts and upgrades are in
 [Persistent guidance](architecture.md#persistent-guidance).
 
 Verified with Copilot CLI 1.0.129 for the script install: the primary agent, a default subagent and a
-`context-guard-scout` subagent each load the entry once, beside the engineering entry, and the primary agent
+custom-agent subagent each load the entry once, beside the engineering entry, and the primary agent
 keeps it after `/compact`. Loading the entry does not show that a model follows it.
 
 ## Engineering foundations
 
 `install --component engineering` writes `~/.copilot/instructions/context-guard-engineering.instructions.md`
 (`applyTo: "**"`), which references the kit's `content/engineering/*.md` by absolute path. Native
-delivery was verified for the primary session and for role-less child agents. Custom agents receive
-no custom instructions unless their frontmatter sets `include-custom-instructions: true`, which the
-rendered role agents do, so roles read the entry too; this was verified natively. Reading the
+delivery was verified for the primary session and for the default child agents. A custom agent receives
+no custom instructions, neither this entry nor the orchestration one, unless its frontmatter sets
+`include-custom-instructions: true`; this was verified natively. Reading the
 foundations outside the working directory needs no grant in non-interactive runs (Copilot CLI
 1.0.129). Retrieval is model behaviour: the default model read and applied them in the primary
 session and in a `task` subagent, and a cheaper model skipped reading them on a trivial task.
@@ -195,7 +195,7 @@ uv run --python 3.14 python cli.py package --runtime copilot --out /tmp/copilot-
 ```
 
 The plugin root is `/tmp/copilot-package/copilot/plugins/context-guard`, with
-`.github/plugin/plugin.json`, flat `hooks/hooks.json`, agents and skills. The local catalogue
+`.github/plugin/plugin.json`, flat `hooks/hooks.json` and skills. The local catalogue
 uses `.github/plugin/marketplace.json`, a path recognized by the pinned native loader.
 Hook environment mapping expands `${PLUGIN_ROOT}` into the packaged launcher path. Package
 rendering and the public CLI route are tested. A pinned 1.0.107 native package probe also
@@ -210,37 +210,20 @@ installs in place, prints `v<old> -> v<new>` and re-copies the content even at t
 Roll back with `copilot plugin uninstall context-guard`, `copilot plugin marketplace remove
 context-guard`, then add at `#marketplace/v<old>` (a commit SHA is refused) and install. Before rolling back to 0.5.0 or earlier,
 [remove the persistent guidance](architecture.md#persistent-guidance).
-To remove the plugin, first run the preference and persistent guidance helpers below with `uninstall` for each profile
-that used them: they live in the plugin, and removing it leaves what they wrote.
-Rerun the preference helper below after an update if the roles changed. A private repository needs
+To remove the plugin, first run the persistent guidance helper below with `uninstall` for each profile
+that used it: it lives in the plugin, and removing the plugin leaves what it wrote. A private repository needs
 GitHub sign-in.
 
-Use one installation route per profile. Plugin agents are named `context-guard:<role>`;
-subagent tracking strips `context-guard:` or `context-guard-` only before a shipped role name. Model frontmatter travels with agents,
-but per-agent effort/context preferences live in the host profile's `settings.json`, which a
-package cannot install automatically. Apply or remove just those namespaced preferences:
-
-```sh
-sh <plugin-root>/hooks/context-guard-hook adapters/copilot/agents.py install --dry-run
-sh <plugin-root>/hooks/context-guard-hook adapters/copilot/agents.py install
-sh <plugin-root>/hooks/context-guard-hook adapters/copilot/agents.py uninstall
-```
-
-The helper honors `COPILOT_HOME` and `--home`, records its own `copilot-plugin-profiles` helper
-entry for the profile, and changes no
-hooks, agent files, trust or permissions. Uninstall preserves user-owned and edited settings.
-Both main installation and the helper add an entry only where the user has none, so a
-pre-existing entry stays the user's through reinstall and uninstall; uninstall removes the
-`subagents.agents` and `subagents` containers once removing the owned entries empties them. Their
-installation record entries also record each owned preference's last installed value: a changed tier replaces an unchanged
-kit entry, and uninstall removes it even when the current tier differs. User-edited entries
-stay the user's: they are kept and reported as notes without failing the run, and entries
-with no recorded value are treated as user-owned.
+Use one installation route per profile.
 
 Persistent guidance: a main session offers once, with your consent,
 `sh <plugin-root>/hooks/context-guard-hook adapters/copilot/instructions.py install` (or `uninstall`),
 which writes the orchestration entry for the profile ([Persistent guidance](architecture.md#persistent-guidance)).
 Without it there is no persistent guidance. It supports `--dry-run`, `--home` and `--profile`.
+
+Agent preferences that 0.6.0 or earlier wrote to `settings.json` through its agents command stay after the plugin
+updates. The same command, with `install` or `uninstall`, removes them; a main session offers it once.
+[What it removes and keeps](architecture.md#persistent-guidance).
 
 ## Unverified
 

@@ -6,38 +6,45 @@ import re
 import shutil
 import tempfile
 import unittest
-from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
 
-from adapters.claude import mapping as claude_mapping
-from adapters.codex import mapping as codex_mapping
-from adapters.genie import mapping as genie_mapping
-from adapters.grok import mapping as grok_mapping
 from adapters.registry import discover
 from core import config as config_mod, kit, render
-from core.render import Agent, RenderedFile, RenderError, RuntimeMapping
+from core.render import RenderError, RuntimeMapping
 
 
 def fake_mapping(name: str, parent_resume: render.ParentResume = "native") -> RuntimeMapping:
-    def agent_file(agent: Agent, profile: Mapping[str, str]) -> RenderedFile:
-        header = f"name: {agent.name}\nmodel: {profile['model']}\nshell: {agent.role.capabilities['shell']}\n"
-        return RenderedFile(f".{name}/agents/{agent.name}.md", header + "\n" + agent.body)
-
     return RuntimeMapping(
         runtime=name,
         runtime_name=f"Runtime-{name}",
         handoff_dir=f"/stores/{name}/handoffs",
-        tiers={tier: {"model": f"{name}-{tier}-model"} for tier in ("cheap", "standard", "deep")},
         spawn_notes=f"Pass `{name}` to the spawn tool.",
         transcripts=f"{name} keeps transcripts somewhere.",
         parent_resume=parent_resume,
-        render_agent=agent_file,
-        skills_dir=f".{name}/skills",
     )
 
 
 MAPPINGS = (fake_mapping("alpha"), fake_mapping("beta"), fake_mapping("gamma"))
+
+
+def shipped() -> list[tuple[str, RuntimeMapping, dict[str, str]]]:
+    """Render the shipped configuration of every adapter and its plugin-native files.
+
+    Returns:
+        One runtime mapping and package content per registered runtime; the content is empty without a plugin.
+    """
+    found = []
+    for name in discover():
+        adapter = render.CONTENT_DIR.parent / "adapters" / name
+        config = json.loads((render.CONTENT_DIR / "defaults.json").read_text())
+        if (adapter / "config.json").is_file():
+            config_mod.deep_merge(config, json.loads((adapter / "config.json").read_text()))
+        mapping = importlib.import_module(f"adapters.{name}.mapping").runtime_mapping(config)
+        has_plugin = (adapter / "plugin.py").is_file()
+        packaged = importlib.import_module(f"adapters.{name}.plugin").native_files(config) if has_plugin else {}
+        found.append((name, mapping, packaged))
+    return found
 
 
 class ParityTests(unittest.TestCase):
@@ -47,25 +54,18 @@ class ParityTests(unittest.TestCase):
         values = render.slot_values(mapping)
         for slot in sorted(render.RUNTIME_SLOTS, key=lambda slot: -len(values[slot])):
             text = text.replace(values[slot], "<" + slot + ">")
-        for profile in mapping.tiers.values():
-            text = text.replace(profile["model"], "<model>")
         return text
 
-    def test_skills_and_role_bodies_differ_only_in_slots(self) -> None:
-        outputs = [
-            (render.render_skills(mapping), [agent.body for agent in render.agents(mapping)]) for mapping in MAPPINGS
-        ]
+    def test_skills_differ_only_in_slots(self) -> None:
+        outputs = [render.render_skills(mapping) for mapping in MAPPINGS]
         masked = [
-            (
-                {name: self.masked(text, mapping) for name, text in skills.items()},
-                [self.masked(body, mapping) for body in bodies],
-            )
-            for (skills, bodies), mapping in zip(outputs, MAPPINGS, strict=True)
+            {name: self.masked(text, mapping) for name, text in skills.items()}
+            for skills, mapping in zip(outputs, MAPPINGS, strict=True)
         ]
         self.assertEqual(masked[0], masked[1])
         self.assertEqual(masked[0], masked[2])
-        self.assertNotEqual(outputs[0][0], outputs[1][0])
-        self.assertEqual(set(outputs[0][0]), {"delegation", "handoff", "install-context-guard"})
+        self.assertNotEqual(outputs[0], outputs[1])
+        self.assertEqual(set(outputs[0]), {"delegation", "handoff", "install-context-guard"})
 
     def test_content_uses_only_declared_slots_and_renders_without_other_runtimes(self) -> None:
         for path in render.CONTENT_DIR.rglob("*.md"):
@@ -81,14 +81,14 @@ class ParityTests(unittest.TestCase):
                 self.assertIn("Save them without requesting permission again", text)
                 self.assertIn("Respect enforced filesystem approval decisions", text)
 
-    def test_rendered_files_fill_every_slot_and_name_no_other_runtime(self) -> None:
+    def test_rendered_skills_fill_every_slot_and_name_no_other_runtime(self) -> None:
         for mapping in MAPPINGS:
             others = [other.runtime for other in MAPPINGS if other is not mapping]
-            for file in render.rendered_files(mapping):
-                with self.subTest(runtime=mapping.runtime, path=file.path):
-                    self.assertNotIn("{{", file.text)
+            for path, text in render.skill_files(Path("profile"), mapping).items():
+                with self.subTest(runtime=mapping.runtime, path=path):
+                    self.assertNotIn("{{", text)
                     for other in others:
-                        self.assertNotIn(other, file.text.lower())
+                        self.assertNotIn(other, text.lower())
 
     def test_spawn_notes_reach_the_delegation_skill_or_leave_no_gap(self) -> None:
         noted = render.render_skills(MAPPINGS[0])["delegation"]
@@ -108,24 +108,14 @@ class ParityTests(unittest.TestCase):
         self.assertNotIn("end your turn", no_wake)
 
     def test_every_adapter_declares_its_parent_resume_capability(self) -> None:
-        tiers = {tier: {"model": tier, "effort": "low", "call": tier} for tier in ("cheap", "standard", "deep")}
-        config = {"paths": {"handoff_dir": "/handoffs"}, "tiers": tiers, "context_budget": {"session_bytes": 9000}}
-        declared = {
-            "grok": grok_mapping.runtime_mapping(config).parent_resume,
-            "codex": codex_mapping.runtime_mapping(config).parent_resume,
-            "claude": claude_mapping.runtime_mapping(config).parent_resume,
-            "genie": genie_mapping.runtime_mapping(config).parent_resume,
-        }
-        self.assertEqual(declared, {"grok": "native", "codex": "adapter", "claude": "native", "genie": "none"})
-        self.assertTrue(set(declared.values()) <= render.PARENT_RESUMES)
-        for name, adapter in (
-            ("grok", grok_mapping),
-            ("codex", codex_mapping),
-            ("claude", claude_mapping),
-            ("genie", genie_mapping),
-        ):
+        declared = {name: mapping.parent_resume for name, mapping, _ in shipped()}
+        self.assertEqual(
+            declared,
+            {"grok": "native", "codex": "adapter", "claude": "native", "genie": "none", "copilot": "native"},
+        )
+        for name, mapping, _ in shipped():
             with self.subTest(runtime=name):
-                skill = render.render_skills(adapter.runtime_mapping(config))["delegation"]
+                skill = render.render_skills(mapping)["delegation"]
                 kept, absent = "end your turn", "keep the parent turn active"
                 if name == "genie":
                     kept, absent = absent, kept
@@ -135,24 +125,6 @@ class ParityTests(unittest.TestCase):
 
 class ShippedContentTests(unittest.TestCase):
     """Every runtime and package carries the complete entry and bounded skills."""
-
-    @staticmethod
-    def variants() -> list[tuple[str, render.RuntimeMapping, dict[str, str]]]:
-        """Render real adapter configs and their plugin-native files.
-
-        Returns:
-            One runtime mapping and package content per registered runtime; the content is empty without a plugin.
-        """
-        variants = []
-        for name in discover():
-            config = json.loads((render.CONTENT_DIR / "defaults.json").read_text())
-            adapter_config = render.CONTENT_DIR.parent / "adapters" / name / "config.json"
-            config_mod.deep_merge(config, json.loads(adapter_config.read_text()))
-            mapping = importlib.import_module(f"adapters.{name}.mapping").runtime_mapping(config)
-            has_plugin = (render.CONTENT_DIR.parent / "adapters" / name / "plugin.py").is_file()
-            packaged = importlib.import_module(f"adapters.{name}.plugin").native_files(config) if has_plugin else {}
-            variants.append((name, mapping, packaged))
-        return variants
 
     def test_the_entry_is_the_shipped_text_and_opens_with_the_subagent_gate(self) -> None:
         entry = render.orchestration_entry()
@@ -164,24 +136,19 @@ class ShippedContentTests(unittest.TestCase):
 
     def test_plugins_ship_the_skills_but_no_copy_of_the_entry(self) -> None:
         entry = render.orchestration_entry()
-        for name, _, packaged in self.variants():
+        for name, _, packaged in shipped():
             with self.subTest(runtime=name):
                 self.assertFalse([path for path, text in packaged.items() if entry in text])
                 self.assertFalse([path for path in packaged if path.startswith("policy/")])
-            if name in ("codex", "genie"):
-                briefs = {f"skills/delegation/roles/{role}.md" for role in render.load_roles()}
-                self.assertEqual({path for path in packaged if "/roles/" in path}, briefs)
 
     def test_shipped_skill_sizes_and_named_references_hold_on_every_runtime(self) -> None:
-        for name, mapping, packaged in self.variants():
+        for name, mapping, packaged in shipped():
             skills = render.render_skills(mapping)
-            script_paths = {file.path for file in render.rendered_files(mapping)}
             cited = set(re.findall(r"`(delegation|handoff)` skill", render.orchestration_entry()))
             self.assertEqual(cited, {"delegation", "handoff"})
             for skill in cited:
                 with self.subTest(runtime=name, skill=skill):
                     self.assertLessEqual(len(skills[skill].encode()), 8_000)
-                    self.assertIn(f"{mapping.skills_dir}/{skill}/SKILL.md", script_paths)
                     if packaged:
                         self.assertLessEqual(len(packaged[f"skills/{skill}/SKILL.md"].encode()), 8_000)
 
@@ -212,7 +179,7 @@ class ShippedContentTests(unittest.TestCase):
 
 
 class FailureTests(unittest.TestCase):
-    """Unfilled tokens, missing tier profiles and invalid roles raise RenderError."""
+    """Unfilled tokens, unknown capabilities and invalid roles raise RenderError."""
 
     def test_unfilled_token_raises(self) -> None:
         with self.assertRaisesRegex(RenderError, "unfilled tokens: missing"):
@@ -220,40 +187,18 @@ class FailureTests(unittest.TestCase):
         self.assertEqual(render.render("{{a}}", {"a": "{{b}}"}), "{{b}}")
 
     def test_unknown_parent_resume_capability_raises(self) -> None:
-        mapping = fake_mapping("alpha")
-        broken = RuntimeMapping(**{**mapping.__dict__, "parent_resume": "later"})
+        broken = replace(fake_mapping("alpha"), parent_resume="later")
         with self.assertRaisesRegex(RenderError, "unknown parent resume capability"):
             render.render_skills(broken)
 
-    def test_invalid_roles_and_variants_raise(self) -> None:
+    def test_invalid_roles_raise(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             content = Path(tmp) / "content"
             shutil.copytree(render.CONTENT_DIR, content)
             roles = content / "roles" / "roles.json"
-            original = roles.read_text()
-            roles.write_text(original.replace('"default_tier": "deep"', '"default_tier": "cheap"'))
+            roles.write_text(roles.read_text().replace('"default_tier": "deep"', '"default_tier": "cheap"'))
             with self.assertRaisesRegex(RenderError, "reviewer"):
                 render.load_roles(content)
-            roles.write_text(
-                original.replace(
-                    '"variants": []', '"variants": [{"name": "scout-deep", "role": "scout", "tier": "deep"}]'
-                )
-            )
-            with self.assertRaisesRegex(RenderError, "invalid variant"):
-                render.agents(fake_mapping("alpha"), content)
-            roles.write_text(
-                original.replace(
-                    '"variants": []',
-                    '"variants": [{"name": "implementer-long", "role": "implementer", '
-                    '"tier": "deep", "context": "1m"}]',
-                )
-            )
-            variant = [
-                agent for agent in render.agents(fake_mapping("alpha"), content) if agent.name == "implementer-long"
-            ]
-            self.assertEqual(
-                [(agent.role.name, agent.tier, agent.context) for agent in variant], [("implementer", "deep", "1m")]
-            )
 
 
 if __name__ == "__main__":
