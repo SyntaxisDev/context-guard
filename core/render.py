@@ -2,13 +2,14 @@
 
 import json
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 CONTENT_DIR = Path(__file__).resolve().parent.parent / "content"
 TOKEN = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
+TOKEN_PARAGRAPH = re.compile(rf"^{TOKEN.pattern}\n\n?", re.MULTILINE)
 ENGINEERING_BEGIN = "<!-- BEGIN context-guard engineering (managed by context-guard install) -->"
 ENGINEERING_END = "<!-- END context-guard engineering -->"
 ORCHESTRATION_BEGIN = "<!-- BEGIN context-guard orchestration (managed by context-guard install) -->"
@@ -18,9 +19,7 @@ RUNTIME_SLOTS = frozenset(
     {
         "runtime_name",
         "handoff_dir",
-        "role_table",
-        "tier_table",
-        "override_syntax",
+        "spawn_notes",
         "transcripts",
         "handoff_rules",
         "subagent_delivery",
@@ -92,18 +91,6 @@ class RenderedFile:
     text: str
 
 
-def no_enforced_limits(_capabilities: Mapping[str, bool]) -> frozenset[str]:
-    """Report that the runtime enforces none of a role's denied capabilities.
-
-    Args:
-        _capabilities: The role's capabilities; unused.
-
-    Returns:
-        An empty set.
-    """
-    return frozenset()
-
-
 @dataclass(frozen=True)
 class RuntimeMapping:
     """Runtime slots and native rendering hooks; every path is relative to the user home.
@@ -113,32 +100,28 @@ class RuntimeMapping:
         runtime_name: Display name filled into the content.
         handoff_dir: Handoff directory shown in the content.
         tiers: Each tier name mapped to its native model profile.
-        override_syntax: How the runtime overrides a tier for one spawn.
+        spawn_notes: What this runtime's delegation tool needs to be told, empty for nothing.
         transcripts: Where the runtime keeps past chats, as shown in the content.
         parent_resume: How completed background work resumes an idle parent.
-        describe_tier: Render a native profile for the tier table.
         render_agent: Render one agent with its tier's native profile.
         skills_dir: Directory the skills are rendered into.
-        enforced_limits: The denied capabilities the runtime enforces for a role's capabilities.
-        agent_prefix: What the installation route puts before every agent name, as the skills must name it.
     """
 
     runtime: str
     runtime_name: str
     handoff_dir: str
     tiers: Mapping[str, Mapping[str, str]]
-    override_syntax: str
+    spawn_notes: str
     transcripts: str
     parent_resume: ParentResume
-    describe_tier: Callable[[Mapping[str, str]], str]
     render_agent: Callable[[Agent, Mapping[str, str]], RenderedFile]
     skills_dir: str
-    enforced_limits: Callable[[Mapping[str, bool]], frozenset[str]] = no_enforced_limits
-    agent_prefix: str = ""
 
 
 def render(template: str, values: Mapping[str, str]) -> str:
     """Substitute every `{{token}}`; inserted values are not rendered again.
+
+    A paragraph holding only a token with an empty value is dropped with its blank line.
 
     Args:
         template: Text holding `{{token}}` placeholders.
@@ -154,7 +137,8 @@ def render(template: str, values: Mapping[str, str]) -> str:
     if missing:
         msg = "unfilled tokens: " + ", ".join(missing)
         raise RenderError(msg)
-    return TOKEN.sub(lambda match: values[match[1]], template)
+    filled = TOKEN_PARAGRAPH.sub(lambda match: match[0] if values[match[1]] else "", template)
+    return TOKEN.sub(lambda match: values[match[1]], filled)
 
 
 def read_roles_file(content: Path) -> dict:
@@ -228,18 +212,6 @@ def load_roles(content: Path = CONTENT_DIR) -> dict[str, Role]:
     return {name: parse_role(name, spec, capabilities, tiers) for name, spec in data["roles"].items()}
 
 
-def load_tiers(content: Path = CONTENT_DIR) -> tuple[str, ...]:
-    """Load the tier names declared in roles.json.
-
-    Args:
-        content: The content directory.
-
-    Returns:
-        The tiers in declared order; empty when none are declared.
-    """
-    return tuple(read_roles_file(content).get("tiers") or ())
-
-
 def can_do(role: Role) -> str:
     """Describe what a role may do for the role table.
 
@@ -254,75 +226,6 @@ def can_do(role: Role) -> str:
         return "read and search only"
     text = "read, " + ", ".join(granted)
     return text if role.capabilities.get("write") else text + "; no edits (evidence only under /tmp)"
-
-
-def advisory_limits(role: Role, mapping: RuntimeMapping) -> str:
-    """List the denied capabilities the runtime cannot enforce for this role; the brief must hold them.
-
-    Args:
-        role: The role.
-        mapping: The runtime mapping that reports enforced limits.
-
-    Returns:
-        Comma-separated capability labels, or "none".
-    """
-    enforced = mapping.enforced_limits(role.capabilities)
-    denied = [
-        label for key, label in CAPABILITY_LABELS.items() if not role.capabilities.get(key) and key not in enforced
-    ]
-    return ", ".join(denied) or "none"
-
-
-def role_table(roles: Mapping[str, Role], mapping: RuntimeMapping) -> str:
-    """Render the Markdown role table for the delegation skill.
-
-    Args:
-        roles: The roles to list, in order.
-        mapping: The runtime mapping.
-
-    Returns:
-        The table without a trailing newline.
-
-    Raises:
-        RenderError: A default tier has no native profile.
-    """
-    missing = sorted({role.default_tier for role in roles.values()} - mapping.tiers.keys())
-    if missing:
-        msg = f"{mapping.runtime}: no native profile for tiers {missing}"
-        raise RenderError(msg)
-    rows = [
-        f"| role | can do | limits {mapping.runtime_name} does not enforce | default tier/model | allowed tiers |",
-        "| --- | --- | --- | --- | --- |",
-    ]
-    rows += [
-        f"| `{role.name}` | {can_do(role)} | {advisory_limits(role, mapping)} "
-        f"| {role.default_tier} ({mapping.describe_tier(mapping.tiers[role.default_tier])}) "
-        f"| {', '.join(role.allowed_tiers)} |"
-        for role in roles.values()
-    ]
-    return "\n".join(rows)
-
-
-def tier_table(tiers: tuple[str, ...], mapping: RuntimeMapping) -> str:
-    """Render the Markdown tier table for the delegation skill.
-
-    Args:
-        tiers: The tiers to list, in order.
-        mapping: The runtime mapping holding each tier's native profile.
-
-    Returns:
-        The table without a trailing newline.
-
-    Raises:
-        RenderError: A tier has no native profile in the mapping.
-    """
-    missing = [tier for tier in tiers if tier not in mapping.tiers]
-    if missing:
-        msg = f"{mapping.runtime}: no native profile for tiers {missing}"
-        raise RenderError(msg)
-    rows = ["| tier | runs on |", "| --- | --- |"]
-    rows += [f"| {tier} | {mapping.describe_tier(mapping.tiers[tier])} |" for tier in tiers]
-    return "\n".join(rows)
 
 
 def subagent_delivery(mapping: RuntimeMapping) -> str:
@@ -369,10 +272,8 @@ def slot_values(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> dict[st
     values = {
         "runtime_name": mapping.runtime_name,
         "handoff_dir": mapping.handoff_dir,
-        "override_syntax": mapping.override_syntax,
+        "spawn_notes": mapping.spawn_notes,
         "transcripts": mapping.transcripts,
-        "role_table": role_table(load_roles(content), mapping),
-        "tier_table": tier_table(load_tiers(content), mapping),
         "subagent_delivery": subagent_delivery(mapping),
     }
     fragment = read_text(content / "policy" / "handoff.md")
@@ -466,21 +367,6 @@ def engineering_skills(profile: Path, content: Path = CONTENT_DIR) -> dict[Path,
     return {profile / "skills" / path.parent.name / path.name: read_text(path) for path in sources}
 
 
-def namespace_agents(text: str, names: Iterable[str], prefix: str) -> str:
-    """Prefix every agent name that appears alone in backticks.
-
-    Args:
-        text: Rendered markdown.
-        names: Shared agent names.
-        prefix: The installation route's agent prefix; empty leaves the names as they are.
-
-    Returns:
-        `text` with each backticked agent name `name` written as `prefix + name`.
-    """
-    pattern = re.compile(r"`(" + "|".join(map(re.escape, names)) + r")`")
-    return pattern.sub(lambda match: f"`{prefix}{match[1]}`", text)
-
-
 def render_skills(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> dict[str, str]:
     """Render every shipped skill for one runtime.
 
@@ -492,10 +378,8 @@ def render_skills(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> dict[
         Skill directory names mapped to their rendered SKILL.md text, sorted by name.
     """
     values = slot_values(mapping, content)
-    names = [agent.name for agent in agents(mapping, content)]
     return {
-        path.parent.name: namespace_agents(render(read_text(path), values), names, mapping.agent_prefix)
-        for path in sorted((content / "skills").glob("*/SKILL.md"))
+        path.parent.name: render(read_text(path), values) for path in sorted((content / "skills").glob("*/SKILL.md"))
     }
 
 

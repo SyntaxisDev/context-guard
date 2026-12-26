@@ -96,14 +96,7 @@ class RenderedFileTests(MappingTestCase):
         rule = files[self.home / ".claude" / "rules" / "context-guard.md"]
         self.assertEqual(rule, (render.CONTENT_DIR / "policy" / "orchestration.md").read_text())
         delegation = files[self.home / ".claude" / "skills" / "delegation" / "SKILL.md"]
-        self.assertIn(mapping.override_syntax(self.config["tiers"]), delegation)
-        default = mapping.describe_tier(self.config["tiers"]["cheap"])
-        self.assertIn(f"| `scout` | read and search only | none | cheap ({default}) | cheap |", delegation)
-        self.assertIn(
-            "| `reviewer` | read, shell, network; no edits (evidence only under /tmp) "
-            "| edit files, MCP tools, git push / PRs |",
-            delegation,
-        )
+        self.assertIn(mapping.SPAWN_NOTES, delegation)
         for name in ("delegation", "handoff", "install-context-guard"):
             self.assertIn(self.home / ".claude" / "skills" / name / "SKILL.md", files)
         for path, text in files.items():

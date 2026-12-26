@@ -209,14 +209,6 @@ class LayoutTests(PluginTestCase):
             with self.subTest(path=str(path.relative_to(root))):
                 self.assertIsNone(render.TOKEN.search(path.read_text()))
 
-    def test_the_delegation_skill_covers_homes_with_and_without_the_named_agents(self) -> None:
-        skill = (self.build() / plugin.SKILLS_DIR / "delegation" / "SKILL.md").read_text()
-        self.assertIn("`agent_type`", skill)
-        self.assertIn("omit `agent_type`", skill)
-        self.assertIn("`roles/<role>.md`", skill)
-        self.assertIn("| `scout` | read and search only | shell, edit files", skill)
-        self.assertNotIn(plugin.ROOT_TOKEN, skill)
-
     def test_role_briefs_hold_every_denied_capability(self) -> None:
         brief = (self.build() / plugin.ROLES_DIR / "scout.md").read_text()
         for limit in plugin.ROLELESS_LIMITS.values():

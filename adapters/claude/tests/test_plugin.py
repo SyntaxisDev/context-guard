@@ -103,13 +103,6 @@ class LayoutTests(PluginTestCase):
         """claude.ai rejects uploaded plugins that ship bin/ executables."""
         self.assertFalse((self.build() / "bin").exists())
 
-    def test_the_delegation_skill_names_agents_as_claude_namespaces_plugin_agents(self) -> None:
-        skill = (self.build() / "skills" / "delegation" / "SKILL.md").read_text()
-        for role in render.load_roles():
-            with self.subTest(role=role):
-                self.assertIn(f"| `context-guard:{role}` |", skill)
-                self.assertNotIn(f"| `{role}` |", skill)
-
     def test_every_hook_command_resolves_inside_the_package(self) -> None:
         root = self.build()
         commands = self.hook_commands(root)

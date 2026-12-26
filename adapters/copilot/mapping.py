@@ -36,38 +36,14 @@ PLUGIN_NAME = "context-guard"
 SCRIPT_PREFIX = f"{PLUGIN_NAME}-"
 PLUGIN_PREFIX = f"{PLUGIN_NAME}:"
 READ_ONLY_TOOLS = ("view", "glob", "grep")
-OVERRIDE_SYNTAX = "the `task` tool's `agent_type` and `model` arguments"
+SPAWN_NOTES = (
+    "Use the `general-purpose` agent type unless another fits the task better. When a background agent finishes, "
+    "fetch its result with `read_agent`."
+)
 TRANSCRIPTS = (
     "Copilot keeps each session's event log at `$COPILOT_HOME/session-state/<session-id>/events.jsonl` "
     "(default `~/.copilot/session-state/`)."
 )
-
-
-def describe_tier(profile: Mapping[str, str]) -> str:
-    """Describe a tier for the delegation skill's tier table.
-
-    Args:
-        profile: Tier profile with `model` and `effort`.
-
-    Returns:
-        Markdown naming the model and its reasoning effort.
-    """
-    return f"`{profile['model']}` with `{profile['effort']}` reasoning"
-
-
-def enforced_limits(_capabilities: Mapping[str, bool]) -> frozenset[str]:
-    """Report the denied capabilities Copilot enforces for a role: none.
-
-    The agent file's `tools` allowlist is parsed natively, but no run showed it removing a tool from a
-    child, and shell, MCP and network access can replace removed tools, so every limit stays advisory.
-
-    Args:
-        _capabilities: The role's capability flags; unused.
-
-    Returns:
-        An empty set.
-    """
-    return frozenset()
 
 
 def capability_lines(capabilities: Mapping[str, bool]) -> list[str]:
@@ -115,7 +91,7 @@ def runtime_mapping(config: dict, agent_prefix: str = SCRIPT_PREFIX) -> render.R
 
     Args:
         config: Loaded Copilot adapter configuration.
-        agent_prefix: What the skills call the agents by: SCRIPT_PREFIX for script installs, which also
+        agent_prefix: The installation route's agent prefix: SCRIPT_PREFIX for script installs, which also
             prefixes the agent files, or PLUGIN_PREFIX for the plugin package, whose namespace Copilot adds itself.
 
     Returns:
@@ -127,14 +103,11 @@ def runtime_mapping(config: dict, agent_prefix: str = SCRIPT_PREFIX) -> render.R
         runtime_name=RUNTIME_NAME,
         handoff_dir=config["paths"]["handoff_dir"],
         tiers=config["tiers"],
-        override_syntax=OVERRIDE_SYNTAX,
+        spawn_notes=SPAWN_NOTES,
         transcripts=TRANSCRIPTS,
         parent_resume="native",
-        describe_tier=describe_tier,
         render_agent=partial(render_agent, prefix="" if agent_prefix == PLUGIN_PREFIX else agent_prefix),
         skills_dir=SKILLS_DIR,
-        enforced_limits=enforced_limits,
-        agent_prefix=agent_prefix,
     )
 
 

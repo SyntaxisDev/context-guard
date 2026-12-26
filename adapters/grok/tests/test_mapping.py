@@ -80,13 +80,12 @@ class RenderingTests(unittest.TestCase):
                 self.assertEqual(fields, expected)
         self.assertEqual(frontmatter(files["agents/scout.md"])["readonly"], "true")
 
-    def test_a_configured_tier_model_reaches_its_agents_and_the_delegation_skill(self) -> None:
+    def test_a_configured_tier_model_reaches_its_agents(self) -> None:
         self.config["tiers"]["cheap"]["model"] = "grok-example-fast"
         files = self.files()
         for name, role in render.load_roles().items():
             expected = '"grok-example-fast"' if role.default_tier == "cheap" else None
             self.assertEqual(frontmatter(files[f"agents/{name}.md"]).get("model"), expected, name)
-        self.assertIn("`grok-example-fast`", files["skills/delegation/SKILL.md"])
 
     def test_instructions_are_fully_rendered_and_claim_only_enforced_limits(self) -> None:
         files = self.files()
@@ -96,9 +95,7 @@ class RenderingTests(unittest.TestCase):
             files["rules/context-guard.md"], (render.CONTENT_DIR / "policy" / "orchestration.md").read_text()
         )
         delegation = files["skills/delegation/SKILL.md"]
-        self.assertIn(mapping.INHERITED_MODEL, delegation)
-        self.assertIn(mapping.OVERRIDE_SYNTAX, delegation)
-        self.assertIn("| `scout` | read and search only | network, MCP tools, git push / PRs |", delegation)
+        self.assertIn(mapping.SPAWN_NOTES, delegation)
 
     def test_relative_grok_home_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "GROK_HOME"):

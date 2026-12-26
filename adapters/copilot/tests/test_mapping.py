@@ -23,10 +23,8 @@ class RoleTests(unittest.TestCase):
         self.config = hooks.load_config(self.home, environ={})
         self.runtime = mapping.runtime_mapping(self.config)
 
-    def test_idle_parents_resume_natively_and_no_limit_is_claimed_enforced(self) -> None:
+    def test_idle_parents_resume_natively(self) -> None:
         self.assertEqual(self.runtime.parent_resume, "native")
-        for role in render.load_roles().values():
-            self.assertEqual(self.runtime.enforced_limits(role.capabilities), frozenset())
 
     def test_only_a_role_without_shell_or_write_gets_a_tools_allowlist(self) -> None:
         files = {Path(item.path).name: item.text for item in render.render_agents(self.runtime)}

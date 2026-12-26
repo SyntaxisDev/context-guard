@@ -151,8 +151,7 @@ a grant or guarantee model compliance.
 Script installs write user agents named `context-guard-<role>` (`agents/context-guard-<role>.agent.md`),
 because colons in user agent names are unproven in Copilot and invalid in Windows filenames; plugin
 agents keep the native `context-guard:<role>` namespace. Tier model, effort and context preferences
-are written under `settings.json` `subagents.agents.<effective-name>`, and the `delegation` skill names
-roles the way their installation route does. Native plugin-agent probes
+are written under `settings.json` `subagents.agents.<effective-name>`. Native plugin-agent probes
 established namespaced model/effort resolution. Every permission limit is described as advisory;
 parsed tool allowlists alone do not prove enforcement. Skills install under `skills/`, and an
 actual native skill invocation delivered its content to the model.
@@ -216,7 +215,7 @@ that used them: they live in the plugin, and removing it leaves what they wrote.
 Rerun the preference helper below after an update if the roles changed. A private repository needs
 GitHub sign-in.
 
-Use one installation route per profile. The packaged `delegation` skill names roles `context-guard:<role>`;
+Use one installation route per profile. Plugin agents are named `context-guard:<role>`;
 subagent tracking strips `context-guard:` or `context-guard-` only before a shipped role name. Model frontmatter travels with agents,
 but per-agent effort/context preferences live in the host profile's `settings.json`, which a
 package cannot install automatically. Apply or remove just those namespaced preferences:
