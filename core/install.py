@@ -10,7 +10,8 @@ path that is a symlink and a file no longer wanted that the spec says is still n
 another entry owns is left to that entry. Nothing is backed up: the only user files an install
 rewrites are shared JSON and text files, whose merges and marked sections it owns.
 Reversing a merge writes the reversed object; a file the install created is removed when reversing
-empties it. Planning never writes; dry runs only describe the plan.
+empties it, unless the user has since replaced it with a symlink. Planning never writes; dry runs only
+describe the plan.
 
 JsonMerge.merge and TextEdit.apply must be idempotent: doctor treats merge(current) ==
 current as installed, and reinstalling an unchanged home plans no changes.
@@ -396,16 +397,18 @@ def parse_object(path: Path, text: str | None) -> dict:
     return data
 
 
-def dump_object(data: dict) -> str:
+def dump_object(data: dict, current: str | None) -> str:
     """Serialize a JSON object the way merged files are written.
 
     Args:
         data: The object.
+        current: The text it replaces, or None for a new file.
 
     Returns:
-        Indented JSON with a trailing newline.
+        Indented JSON with a trailing newline, in CRLF lines when the current text has them.
     """
-    return json.dumps(data, indent=2) + "\n"
+    text = json.dumps(data, indent=2) + "\n"
+    return text.replace("\n", "\r\n") if current and "\r\n" in current else text
 
 
 def text_diff(path: Path, current: str, proposed: str) -> str:
@@ -589,9 +592,11 @@ class Planner:
             path: The file.
 
         Returns:
-            The recorded value, empty when the entry has none.
+            The recorded value, empty when the entry has none. A path that is a symlink now is the user's, so
+            it does not count as created: reversing its changes empties the target and leaves both in place.
         """
-        return self.entry.get(section, {}).get(str(path), {})
+        held = self.entry.get(section, {}).get(str(path), {})
+        return {**held, "created": False} if held and path.is_symlink() else held
 
     def change(self, kind: str, path: Path, text: str | None = None, reason: str = "") -> None:
         """Queue a change.
@@ -620,6 +625,9 @@ class Planner:
         kept = self.spec.kept({change.path: change.text for change in changes}) if self.spec.kept else {}
         for name, recorded in files.items():
             path = Path(name)
+            if path in kept:
+                self.conflict(path, f"{prefix}{kept[path]}", "files")
+                continue
             if self.kept_link(path, f"{prefix}{SYMLINK}; {RESOLVE_HINT}"):
                 continue
             try:
@@ -627,11 +635,9 @@ class Planner:
             except ValueError as exc:
                 self.conflict(path, str(exc), "files")
                 continue
-            if path in kept:
-                self.conflict(path, f"{prefix}{kept[path]}", "files")
-            elif current is None:
+            if current is None:
                 continue
-            elif digest(current) != recorded:
+            if digest(current) != recorded:
                 self.conflict(path, f"{prefix}edited since install; kept; {RESOLVE_HINT}", "files")
             elif location(path) not in self.needed:
                 self.change(REMOVE, path, reason=reason)
@@ -780,39 +786,45 @@ class Planner:
         heir = next((other for other, entry in self.others if str(path) in entry.get(section, {})), None)
         return [] if heir is None else [Transfer(heir, str(path), (), "", 0, file_created=True)]
 
-    def withdraw(self, data: dict, path: Path, held: dict) -> None:
+    def withdraw(self, data: dict, path: Path, held: dict) -> dict:
         """Remove the recorded object entries the spec retires from a file, then the containers that empties.
 
         An interrupted earlier update may have left either the values it recorded (`installed`) or the ones
-        it was writing (`pending`). An entry with any other value is the user's: it stays, with a note when
+        it was writing (`pending`). An entry with any other value is the user's: it stays, as a conflict when
         it was recorded as written.
 
         Args:
             data: The parsed JSON object; changed in place.
             path: The JSON file.
             held: The entry's record of the file.
+
+        Returns:
+            The record to keep: the installed value of each conflicting entry, or nothing.
         """
         keys = next((item.keys for item in self.spec.retired if item.path == path), None)
         if keys is None:
-            return
+            return {}
         containers = [data]
         for key in keys:
             containers.append(containers[-1].get(key))
             if not isinstance(containers[-1], dict):
-                return
+                return {}
         entries, installed = containers[-1], held.get("installed", {})
         recorded = [installed, *held.get("pending", [])]
-        removed = False
+        removed, edited = False, {}
         for name in sorted({name for values in recorded for name in values} & set(entries)):
             if any(name in values and values[name] == entries[name] for values in recorded):
                 del entries[name]
                 removed = True
             elif name in installed:
-                self.note(path, f"{'.'.join((*keys, name))} was edited since install; kept")
+                edited[name] = installed[name]
+                message = "was edited since install; kept; remove or rename that entry, then rerun"
+                self.conflict(path, f"`{'.'.join((*keys, name))}` {message}")
         for parent, key in zip(containers[-2::-1], reversed(keys), strict=True):
             if not removed or parent[key]:
-                return
+                break
             del parent[key]
+        return {"installed": edited} if edited else {}
 
     @staticmethod
     def held_by(entry: dict, path: Path) -> list[dict]:
@@ -924,7 +936,7 @@ class InstallPlanner(Planner):
             text = read_text(path)
             current = parse_object(path, text)
             merged = item.merge(copy.deepcopy(current)) if item else copy.deepcopy(current)
-            self.withdraw(merged, path, held)
+            kept = self.withdraw(merged, path, held)
             created = held.get("created", text is None)
             grants, transfers = self.place_grants(merged, path, held.get("grants", []), wanted, file_created=created)
         except ValueError as exc:
@@ -935,13 +947,13 @@ class InstallPlanner(Planner):
             if text is not None:
                 self.change(REMOVE, path, reason="merge")
             return
-        new = text if text is not None and merged == current else dump_object(merged)
+        new = text if text is not None and merged == current else dump_object(merged, text)
         if new != text:
             self.change(WRITE, path, new, "merge")
-        if item is None and not grants:
+        if item is None and not grants and not kept:
             self.plan.transfers += self.pass_creation(path, held, merged, transfers)
             return
-        self.recorded["merges"][str(path)] = {"created": created, **({"grants": grants} if grants else {})}
+        self.recorded["merges"][str(path)] = {"created": created, **({"grants": grants} if grants else {}), **kept}
 
     def place_grants(
         self, data: dict, path: Path, held: list[dict], wanted: list[Grant], *, file_created: bool
@@ -1073,8 +1085,8 @@ class UninstallPlanner(Planner):
     def merges(self) -> None:
         """Plan the reversal of every recorded merge and grant; a file reversing empties is removed if created."""
         items = {item.path: item for item in self.spec.json_merges}
-        for name, held in self.entry.get("merges", {}).items():
-            path = Path(name)
+        for path in map(Path, self.entry.get("merges", {})):
+            held = self.held("merges", path)
             item = items.get(path)
             if item is None and not self.reversible(path):
                 self.conflict(path, UNKNOWN_REVERSAL, "merges")
@@ -1082,19 +1094,23 @@ class UninstallPlanner(Planner):
             try:
                 text = read_text(path)
                 current = parse_object(path, text)
-                restored, transfers = self.unmerged(item, path, held, current)
+                restored, transfers, kept = self.unmerged(item, path, held, current)
             except ValueError as exc:
                 self.conflict(path, str(exc), "merges")
                 continue
             if text is None:
                 continue
+            if kept:
+                self.recorded["merges"][str(path)] = {"created": held["created"], **kept}
             self.plan.transfers += transfers + self.pass_creation(path, held, restored, transfers)
             if not restored and held["created"]:
                 self.change(REMOVE, path, reason="merges")
             elif restored != current:
-                self.change(WRITE, path, dump_object(restored), "merges")
+                self.change(WRITE, path, dump_object(restored, text), "merges")
 
-    def unmerged(self, item: JsonMerge | None, path: Path, held: dict, current: dict) -> tuple[dict, list[Transfer]]:
+    def unmerged(
+        self, item: JsonMerge | None, path: Path, held: dict, current: dict
+    ) -> tuple[dict, list[Transfer], dict]:
         """Reverse one file's merge, retired entries and grants.
 
         Args:
@@ -1104,20 +1120,21 @@ class UninstallPlanner(Planner):
             current: The object on disk.
 
         Returns:
-            The reversed object, and the ownership of granted elements passed to other entries.
+            The reversed object, the ownership of granted elements passed to other entries, and what `withdraw`
+            keeps on record.
 
         A container of a granted list with the wrong type raises ValueError from `grant_list`.
         """
         restored = item.unmerge(copy.deepcopy(current)) if item else copy.deepcopy(current)
-        self.withdraw(restored, path, held)
+        kept = self.withdraw(restored, path, held)
         retired = [self.retire(restored, path, grant, file_created=held["created"]) for grant in held.get("grants", [])]
-        return restored, [transfer for transfer in retired if transfer]
+        return restored, [transfer for transfer in retired if transfer], kept
 
     def edits(self) -> None:
         """Plan the reversal of every recorded text edit; a file reversing empties is removed if created."""
         items = {item.path: item for item in self.spec.text_edits}
-        for name, held in self.entry.get("edits", {}).items():
-            path = Path(name)
+        for path in map(Path, self.entry.get("edits", {})):
+            held = self.held("edits", path)
             if path not in items:
                 self.conflict(path, UNKNOWN_REVERSAL, "edits")
                 continue

@@ -118,7 +118,7 @@ class InstructionsCase(unittest.TestCase):
         return result.returncode, result.stdout
 
     def script(self, command: str, component: str = installation.ORCHESTRATION) -> int:
-        """Run the script installer for one component.
+        """Run the script installer for one component, leaving what it printed in `self.printed`.
 
         Args:
             command: install or uninstall.
@@ -128,7 +128,10 @@ class InstructionsCase(unittest.TestCase):
             The exit status.
         """
         argv = [command, "--runtime", self.runtime, "--component", component, "--home", str(self.home)]
-        return cli.main(argv, toolchain=TOOLCHAIN, source=harness.ROOT, out=io.StringIO())
+        out = io.StringIO()
+        code = cli.main(argv, toolchain=TOOLCHAIN, source=harness.ROOT, out=out)
+        self.printed = out.getvalue()
+        return code
 
     def copies(self) -> int:
         """Count the entry in the runtime's native file.

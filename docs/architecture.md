@@ -215,13 +215,15 @@ Offers are low-priority keyed items that come after handoffs and are recorded on
 - **Role agents of an earlier version.** Versions up to 0.6.0 installed role agents, by script or through a
   plugin helper. A script install of the orchestration component and either command of the instructions helper
   remove what the record says context-guard installed there: agent files, their registrations in the Codex and
-  Genie `config.toml` and Copilot CLI's per-agent preferences. Edited ones stay and are reported; agents of
-  the user's own are not touched. A registration counts as unedited while it holds only the installed file's path and
-  the description that file gives, as written, and the file is unedited too, or once the file is gone; comment
-  lines around it stay. While a registration in the same profile's `config.toml` still names an agent file, both
-  stay as a conflict, reported even when the file was deleted: remove both, or, to keep the agent, rename the file
-  and point `config_file` at its new name, then rerun. Only a script install or uninstall changes registrations, because only script
-  installs wrote them. A plugin session offers the command once while such a record exists, because hooks never
+  Genie `config.toml` and Copilot CLI's per-agent preferences. Edited ones stay as a conflict; agents of
+  the user's own are not touched. A registration counts as unedited while it holds only the installed description
+  and file path, as written, and the file is unedited too or gone; a file replaced by a symlink counts as edited.
+  Comment lines around it stay. While a registration in the same profile's `config.toml` still names an agent file,
+  both stay as a conflict: remove both, or, to keep the agent, rename the file and point `config_file` at its new
+  name, then rerun. When the file is already gone, remove the registration or point it at another file. An edited
+  Copilot CLI preference stays until its entry is removed or renamed. Only a script install or uninstall changes
+  registrations, because only script installs wrote them. While a script install still records role agents, the
+  helper leaves them to it and exits 1, naming them and the command that updates that install. A plugin session offers the command once while such a record exists, because hooks never
   change the profile.
 - **Upgrading a plugin from 0.5.0.** The session hook no longer delivers the policy, and the persistent
   guidance is absent until the user accepts the offer.
@@ -455,19 +457,20 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
    and created parent directories in the record (claim before apply). It writes each file to a
    temporary file beside it and renames it into place (a shared file through a symlink to its
    target, keeping the existing mode), so a hook importing a kit module during an install reads the old or the new
-   file, never a partial one; files whose content would not change are not rewritten. Owned files are removed
+   file, never a partial one; files whose content would not change are not rewritten, and a
+   rewritten JSON file keeps CRLF line endings. Owned files are removed
    after the shared files are changed, so an interruption leaves none of the changed settings naming a removed file. It then
    writes the entry once, atomically, the same way. **Dry run** prints the plan and writes nothing,
    the record included.
 5. **Retirement** removes what the entry recorded and the current version no longer renders: files,
    directories that become empty, grants, and entries of a shared JSON object that the adapter declares
-   as `InstallSpec.retired` with the recorded value. An entry edited since is kept with a note. A file that
+   as `InstallSpec.retired` with the recorded value. An entry edited since is a conflict: it and its record stay. A file that
    `InstallSpec.kept` names, because a shared file will still refer to it, is a conflict here and on uninstall: it
    and its record stay until the user removes the reference. A recorded change to
    a JSON file that the adapter neither renders nor declares is a conflict: the file and its record stay.
 6. **Uninstall** reverses the entry: owned files are removed unless edited, merges and grants are
    unmerged semantically (the reversed object is written; a file the install created is removed
-   when reversing empties it) and text edits revert exactly, including a missing final newline in
+   when reversing empties it, but one the user has since replaced with a symlink is emptied through the link) and text edits revert exactly, including a missing final newline in
    `config.toml`. Conflicted parts stay in the entry for a later run. The uninstall also retires
    the operational resources only the removed install needed ([Resource retirement](#resource-retirement)).
 7. **Doctor** re-renders, diffs against disk, checks hook commands and the interpreter.

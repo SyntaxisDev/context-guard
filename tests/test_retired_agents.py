@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import cli
-from core import install, installation, registrations
+from core import install, installation, kit, registrations
 from tests import harness
 from tests.driver_support import GUIDANCE_FILES
 from tests.test_install import snapshot
@@ -143,11 +143,15 @@ class PluginHelperTests(RetiredAgentsCase):
                 code, text = self.helper(install.INSTALL)
                 self.assertEqual(self.left(), [MINE, "reviewer"])
                 self.assertIn("edited since install; kept", text)
+                self.assertEqual(code, cli.EXIT_ISSUES)
                 if runtime == COPILOT:
-                    self.assertEqual((code, self.held()), (0, None))
+                    [merge] = self.held()["merges"].values()
+                    self.assertEqual(list(merge["installed"]), ["reviewer"])
+                    self.settings.write_text(self.settings.read_text().replace('"reviewer"', '"my-reviewer"'))
+                    self.assertEqual(self.helper(install.INSTALL)[0], cli.EXIT_OK)
+                    self.assertEqual((self.left(), self.held()), ([MINE, "my-reviewer"], None))
                 else:
-                    kept = self.profile / "agents" / "reviewer.md"
-                    self.assertEqual((code, list(self.held()["files"])), (1, [str(kept)]))
+                    self.assertEqual(list(self.held()["files"]), [str(self.profile / "agents" / "reviewer.md")])
 
     def test_a_session_offers_the_removal_once_and_changes_nothing_itself(self) -> None:
         provided = {
@@ -179,36 +183,57 @@ class PluginHelperTests(RetiredAgentsCase):
 class ScriptInstallTests(RetiredAgentsCase):
     """What an earlier script install set up leaves with the next one."""
 
+    @property
+    def key(self) -> tuple:
+        """The script target's record key."""
+        identity = {"runtime": self.runtime, "profile": str(self.profile), "component": installation.ORCHESTRATION}
+        return installation.entry_key(installation.TARGETS, identity)
+
     def test_an_update_removes_its_agents_and_keeps_edited_ones_and_the_users(self) -> None:
         for runtime in harness.RUNTIMES:
             for edited in (False, True):
                 with self.case(runtime, edited=edited):
                     self.assertEqual(self.script("install"), cli.EXIT_OK)
-                    identity = {"runtime": runtime, "profile": str(self.profile)}
-                    key = installation.entry_key(
-                        installation.TARGETS, {**identity, "component": installation.ORCHESTRATION}
-                    )
-                    self.leave_files(key, edited=edited)
+                    self.leave_files(self.key, edited=edited)
                     if runtime == COPILOT:
-                        self.leave_preferences(key, edited=edited)
+                        self.leave_preferences(self.key, edited=edited)
                     kept = [MINE, "reviewer"] if edited else [MINE]
                     self.assertEqual(self.script("install"), cli.EXIT_ISSUES if edited else cli.EXIT_OK)
                     self.assertEqual(self.files_left(), kept)
-                    entry = installation.find(installation.load(self.home), key)
+                    entry = installation.find(installation.load(self.home), self.key)
                     owned = [Path(path).stem for path in entry["files"] if Path(path).parent.name == "agents"]
                     self.assertEqual(owned, ["reviewer"] if edited else [])
                     if runtime == COPILOT:
-                        self.assertEqual((self.preferences_left(), entry["merges"]), (kept, {}))
+                        held = [name for merge in entry["merges"].values() for name in merge["installed"]]
+                        self.assertEqual((self.preferences_left(), held), (kept, ["reviewer"] if edited else []))
+
+    def test_the_plugins_helper_leaves_them_and_names_the_command_that_removes_them(self) -> None:
+        for runtime in harness.HOOK_RUNTIMES:
+            for leave in (self.leave_files, *([self.leave_preferences] if runtime == COPILOT else [])):
+                with self.case(runtime, left=leave.__name__):
+                    self.script("install")
+                    leave(self.key, edited=False)
+                    before = snapshot(self.home)
+                    for command in (install.INSTALL, install.UNINSTALL):
+                        code, text = self.helper(command)
+                        self.assertEqual((code, snapshot(self.home)), (cli.EXIT_ISSUES, before))
+                        self.assertIn(f"`{kit.update_command(self.home, kit.kit_dir(self.home))}`", text)
+                        self.assertIn(f"`cli.py install --runtime {runtime}`", text)
+                    self.assertEqual(self.script("install"), cli.EXIT_OK)
+                    self.assertEqual(self.helper(install.INSTALL)[0], cli.EXIT_OK)
 
 
 SCRIPT_INSTALL, SCRIPT_UNINSTALL = "script install", "script uninstall"
 HELPER_INSTALL, HELPER_UNINSTALL = "helper install", "helper uninstall"
-SCOUT = '[agents.scout]\ndescription = "Finds."\nconfig_file = "{agents}/scout.toml"\n'
-REVIEWER = '[agents.reviewer]\ndescription = "Reviews."\nconfig_file = "{agents}/reviewer.toml"\n'
+SCOUT, REVIEWER = (
+    f'[agents.{name}]\ndescription = "{registrations.AGENTS[name]}"\nconfig_file = "{{agents}}/{name}.toml"\n'
+    for name in ("scout", "reviewer")
+)
 SECTION = f"\n{registrations.BEGIN}\n{SCOUT}\n{REVIEWER}{registrations.END}\n"
 CUSTOM = '\n[agents.my_reviewer]\ndescription = "Mine."\nconfig_file = "{agents}/reviewer.toml"\n'
+EDITED = SECTION.replace(registrations.AGENTS["reviewer"], "Mine.")
 SURVIVORS = {
-    "an edited description": (SECTION.replace("Reviews.", "Mine."), "reviewer"),
+    "an edited description": (EDITED, "reviewer"),
     "an added key": (SECTION.replace(REVIEWER, REVIEWER + 'nickname_candidates = ["r"]\n'), "reviewer"),
     "a registration of the user's": (SECTION + CUSTOM, "my_reviewer"),
 }
@@ -336,6 +361,52 @@ class RegisteredAgentsTests(RetiredAgentsCase):
                         self.assertIn("[agents.reviewer]", self.config.read_text())
                     self.drop_registration("reviewer")
                     self.assertEqual(self.run_command(command), cli.EXIT_OK)
+
+    def test_once_its_file_is_deleted_only_an_unedited_registration_leaves(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
+                for text, left in ((SECTION, []), (EDITED, ["reviewer"])):
+                    with self.case(runtime, command=command, left=left):
+                        self.script("install")
+                        self.leave_agents(text, helper=False)
+                        for name in OURS:
+                            (self.profile / "agents" / f"{name}.toml").unlink()
+                        self.assertEqual(self.run_command(command), cli.EXIT_ISSUES if left else cli.EXIT_OK)
+                        found = registrations.registered(self.config.read_text()) if self.config.exists() else {}
+                        self.assertEqual(list(found), left)
+                        if left:
+                            self.assertIn("names this file, which is missing; remove that table", self.printed)
+                            self.drop_registration("reviewer")
+                            self.assertEqual(self.run_command(command), cli.EXIT_OK)
+
+    def test_a_symlinked_agent_file_and_its_registration_are_reported_together(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
+                for text in (SECTION, EDITED):
+                    with self.case(runtime, command=command, edited=text == EDITED):
+                        self.script("install")
+                        self.leave_agents(text, helper=False)
+                        link = self.profile / "agents" / "reviewer.toml"
+                        link.symlink_to(link.rename(self.home / "reviewer.toml"))
+                        self.assertEqual(self.run_command(command), cli.EXIT_ISSUES)
+                        self.assertIn(f"[agents.reviewer] in {self.config} names this file; remove both", self.printed)
+                        self.assertEqual(self.registered(), {"reviewer": "reviewer"})
+                        self.drop_registration("reviewer")
+                        link.unlink()
+                        self.assertEqual(self.run_command(command), cli.EXIT_OK)
+                        self.assertTrue((self.home / "reviewer.toml").exists())
+
+    def test_a_symlinked_config_toml_loses_the_registrations_with_the_files(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
+                with self.case(runtime, command=command):
+                    self.script("install")
+                    self.leave_agents(SECTION, helper=False)
+                    real = self.config.rename(self.home / "dotfiles.toml")
+                    self.config.symlink_to(real)
+                    self.assertEqual(self.run_command(command), cli.EXIT_OK)
+                    self.assertEqual(self.config.readlink(), real)
+                    self.assertEqual((registrations.registered(real.read_text()), self.files_left()), ({}, []))
 
     def test_an_interrupted_write_leaves_no_registration_without_its_file(self) -> None:
         replace = install.replace_text

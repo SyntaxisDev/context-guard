@@ -15,7 +15,7 @@ from functools import partial
 from pathlib import Path
 from typing import TextIO
 
-from core import config as config_mod, install, installation, policy
+from core import config as config_mod, install, installation, kit as kit_mod, policy
 from core.compose import NOTICE, Item
 from core.install_spec import InstallSpec
 from core.observation import COMPACT, SESSION, Observation
@@ -199,18 +199,45 @@ def contribution(obs: Observation, home: Path, kit: Path, entry: Callable[[], En
     return policy.Contribution(items=items, settle=settle)
 
 
-def helper_plan(command: str, entry: Entry, record: dict) -> install.Plan:
+def script_agents(home: Path, entry: Entry, record: dict) -> list[install.Conflict]:
+    """Report the role agents of an earlier version that a script install owns, which only that install removes.
+
+    Args:
+        home: The user home holding the installation record.
+        entry: The runtime's entry.
+        record: The installation record as loaded.
+
+    Returns:
+        One conflict naming what it still records and the command that removes it, or none.
+    """
+    identity = {"runtime": entry.runtime, "profile": str(entry.profile), "component": installation.ORCHESTRATION}
+    target = installation.find(record, installation.entry_key(installation.TARGETS, identity)) or {}
+    paths = [Path(name) for name in target.get("files", {})]
+    names = sorted(path.name for path in paths if path.parent == entry.profile / "agents")
+    names += [Path(name).name for name, merge in target.get("merges", {}).items() if merge.get("installed")]
+    if not names:
+        return []
+    message = (
+        f"the context-guard installer still owns role agents of an earlier version here ({', '.join(names)}); left to "
+        f"it: update it with `{kit_mod.update_command(home, kit_mod.kit_dir(home))}`, or run `cli.py install --runtime "
+        f"{entry.runtime}` from a checkout of this version"
+    )
+    return [install.Conflict(entry.profile, message)]
+
+
+def helper_plan(home: Path, command: str, entry: Entry, record: dict) -> install.Plan:
     """Plan the helper's change; an entry a script install provides is left to that install.
 
     A helper record beside it, left by an interrupted adoption, stays for the script install to adopt.
 
     Args:
+        home: The user home holding the installation record.
         command: install.INSTALL or install.UNINSTALL.
         entry: The runtime's entry.
         record: The installation record as loaded.
 
     Returns:
-        The plan, whose note says when the script install keeps the entry.
+        The plan, whose note says when the script install keeps the entry; role agents it still owns conflict.
     """
     key = install.helper_key(helper_name(entry.runtime), entry.runtime, entry.profile)
     if not provided(record, entry):
@@ -218,6 +245,7 @@ def helper_plan(command: str, entry: Entry, record: dict) -> install.Plan:
     plan = install.Plan(key, helper_name(entry.runtime), entry=installation.find(record, key))
     message = "provided by the context-guard installer; update or remove it there"
     plan.notes += [install.Conflict(path, message) for path in entry.paths]
+    plan.conflicts += script_agents(home, entry, record)
     return plan
 
 
@@ -233,7 +261,7 @@ def change_profile(home: Path, command: str, entry: Entry, *, dry_run: bool) -> 
     Returns:
         The entry's plan and, when the record holds a retired helper, the plan that removes it.
     """
-    result, record = install.run_helper(home, partial(helper_plan, command, entry), dry_run=dry_run)
+    result, record = install.run_helper(home, partial(helper_plan, home, command, entry), dry_run=dry_run)
     plans, offered = [result], []
     if command == install.INSTALL and not result.conflicts and not provided(record, entry):
         offered.append(entry.offer_key)
