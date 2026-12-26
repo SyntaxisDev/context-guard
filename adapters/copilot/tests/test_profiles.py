@@ -7,7 +7,6 @@ import unittest
 from pathlib import Path
 
 from adapters.copilot import agents, hooks, mapping, tools
-from adapters.copilot.tests import test_hooks
 from core import install, installation, render
 
 SCOUT = f"{mapping.SCRIPT_PREFIX}scout"
@@ -218,21 +217,3 @@ class ProfileTests(unittest.TestCase):
                 "subagents": {"agents": {"context-guard:scout": data["subagents"]["agents"]["context-guard:scout"]}},
             },
         )
-
-
-class PluginLeafTests(test_hooks.HookTests):
-    """Recorded hook inputs retain the plugin leaf role's own budget."""
-
-    def test_plugin_reviewer120k_uses_leaf_budget(self) -> None:
-        start = self.payload(
-            "subagentStart-general-purpose",
-            agentId="child",
-            parentAgentId="root",
-            agentType="context-guard:reviewer120k",
-        )
-        self.fire("subagentStart", start)
-        self.usage(100000, "child")
-        tool = self.payload("postToolUse-bash-subagent")
-        tool["sessionId"] = "child"
-        response = self.fire("postToolUse", tool)
-        self.assertIn("budget", response["additionalContext"].lower())

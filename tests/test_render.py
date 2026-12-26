@@ -15,7 +15,7 @@ from adapters.codex import mapping as codex_mapping
 from adapters.genie import mapping as genie_mapping
 from adapters.grok import mapping as grok_mapping
 from adapters.registry import discover
-from core import config as config_mod, kit, render, subagent_notes
+from core import config as config_mod, kit, render
 from core.render import Agent, RenderedFile, RenderError, RuntimeMapping
 
 
@@ -220,8 +220,7 @@ class ShippedContentTests(unittest.TestCase):
         for name, mapping, packaged in self.variants():
             skills = render.render_skills(mapping)
             script_paths = {file.path for file in render.rendered_files(mapping)}
-            sources = (render.orchestration_entry(), subagent_notes.RECOVERY)
-            cited = {match for source in sources for match in re.findall(r"`(delegation|handoff)` skill", source)}
+            cited = set(re.findall(r"`(delegation|handoff)` skill", render.orchestration_entry()))
             self.assertEqual(cited, {"delegation", "handoff"})
             for skill in cited:
                 with self.subTest(runtime=name, skill=skill):

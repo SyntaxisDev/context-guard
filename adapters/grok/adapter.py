@@ -28,13 +28,6 @@ ADAPTER = Adapter(
         Feature.TOOL_WARNING: NO_USAGE,
         Feature.HANDOFF_REFRESH: NO_USAGE,
         Feature.COMPACTION_RECOVERY: NATIVE_COMPACTION,
-        Feature.SUBAGENT_BUDGET: NO_USAGE,
-        Feature.SILENT_SUBAGENT_NOTE: Gap(
-            GapKind.RUNTIME_LIMIT,
-            "Hook output reaches the model only with a tool result or a stop, not at an idle parent or its next "
-            "prompt, where a silent background agent has to be reported",
-            "docs/grok.md#background-agents",
-        ),
         Feature.BACKGROUND_RESULT_WAKE: Gap(
             GapKind.NOT_APPLICABLE,
             "Grok Build itself starts a parent turn when a background agent finishes",

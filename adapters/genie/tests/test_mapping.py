@@ -359,12 +359,12 @@ class HooksJsonTests(SpecCase):
         self.uninstall(self.spec)
         self.assertEqual(json.loads(hooks_json.read_text()), json.loads(original))
 
-    def test_reinstall_keeps_one_subagent_stop_registration(self) -> None:
+    def test_a_reinstall_drops_a_registration_for_an_event_no_longer_handled(self) -> None:
         command = f"{self.python} {self.kit / mapping.HOOK_SCRIPT} SubagentStop"
         stale = {"hooks": [{"type": "command", "command": command}]}
-        merged = self.merge.merge({"hooks": {"SubagentStop": [stale]}})
-        self.assertEqual(self.commands(merged)["SubagentStop"], [command])
-        self.assertEqual(set(merged["hooks"]), set(mapping.HOOK_EVENTS))
+        merged = self.merge.merge({"hooks": {"SubagentStop": [stale, {"hooks": [self.user_hook]}]}})
+        self.assertEqual(self.commands(merged)["SubagentStop"], ["notify-send done"])
+        self.assertEqual(self.merge.merge({"hooks": {"SubagentStop": [stale]}}), self.merge.merge({}))
 
     def test_a_command_that_only_mentions_the_hook_script_is_not_ours(self) -> None:
         script = self.kit / mapping.HOOK_SCRIPT

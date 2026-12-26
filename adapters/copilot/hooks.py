@@ -14,7 +14,7 @@ KIT = Path(__file__).resolve().parents[2]
 if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
-from adapters.copilot import events, mapping, subagents, tools
+from adapters.copilot import events, mapping, tools
 from core import config as config_mod, hook, instructions, policy, state as state_mod
 from core.observation import BLOCK, COMPACT, CONTEXT, PASS, PROMPT, SESSION, STOP, TOOL, Decision, Observation
 
@@ -74,15 +74,15 @@ def observe(event_name: str, payload: dict[str, object], config: dict, copilot_h
         home: User home for handoff path expansion.
 
     Returns:
-        The root or isolated child observation; tokens, window and model are None when the event log
-        gives no usable usage record.
+        The root or isolated child observation; tokens, window and model are None for a child and when
+        the event log gives no usable usage record.
     """
     check_payload(payload)
     agent = tools.text(payload.get("agentId"))
     session = agent or payload.get("sessionId") or ""
-    parent = tools.text(payload.get("parentAgentId"))
-    path = events.events_path(copilot_home, parent or session, payload.get("transcriptPath"))
-    usage = events.latest_usage(path, config["events"]["tail_bytes"], agent if parent else None)
+    subagent = bool(agent and payload.get("parentAgentId"))
+    path = events.events_path(copilot_home, session, payload.get("transcriptPath"))
+    usage = None if subagent else events.latest_usage(path, config["events"]["tail_bytes"])
     event = EVENTS[event_name]
     return Observation(
         RUNTIME,
@@ -91,8 +91,7 @@ def observe(event_name: str, payload: dict[str, object], config: dict, copilot_h
         tokens=usage.tokens if usage else None,
         window=usage.window if usage else None,
         model=usage.model if usage else None,
-        is_subagent=bool(agent and payload.get("parentAgentId")),
-        role=tools.role_name(payload.get("agentType")),
+        is_subagent=subagent,
         tool=tools.tool_use(payload, config, home) if event == TOOL else None,
         cwd=payload.get("cwd") or "",
         prompt=payload.get("prompt") if event == PROMPT else None,
@@ -114,7 +113,7 @@ def remember_agent(payload: dict, config: dict, home: Path) -> None:
     directory = config_mod.state_dir(config, home, RUNTIME)
     with state_mod.session_state(directory, RUNTIME, agent) as state:
         state.setdefault("adapter", {})["identity"] = {
-            key: payload[key] for key in ("agentId", "parentAgentId", "agentType") if key in payload
+            key: payload[key] for key in ("agentId", "parentAgentId") if key in payload
         }
 
 
@@ -235,17 +234,12 @@ def handle(
     check_payload(payload)
     if event_name == mapping.SUBAGENT_START:
         remember_agent(payload, config, home)
-        subagents.track(event_name, payload, config_mod.state_dir(config, home, RUNTIME))
-        return {}
-    if event_name == subagents.STOP:
-        subagents.track(event_name, payload, config_mod.state_dir(config, home, RUNTIME))
         return {}
     if event_name not in EVENTS:
         return {}
     if event_name == mapping.AGENT_STOP and any(payload.get(key) is True for key in STOP_ACTIVE_KEYS):
         return {}
     payload = with_identity(payload, config, home)
-    subagents.track(event_name, payload, config_mod.state_dir(config, home, RUNTIME))
     copilot_home = mapping.profile_dir(home, os.environ if environ is None else environ)
     obs = observe(event_name, payload, config, copilot_home, home)
     path = events.events_path(copilot_home, payload.get("sessionId"), payload.get("transcriptPath"))
@@ -342,11 +336,10 @@ def evaluate(
     Returns:
         Native response for the decision.
     """
-    directory = config_mod.state_dir(config, home, RUNTIME)
     target = compact if compact and obs.event == SESSION else replace(obs, compacted=bool(compact) or obs.compacted)
 
     def contribute(_observed: Observation, state: dict) -> policy.Contribution:
-        """Gather recovery, silence notices and the guidance offer, which a held recovery makes again.
+        """Gather recovery and the guidance offer, which a held recovery makes again.
 
         Args:
             _observed: The observation being answered, unused.
@@ -362,7 +355,7 @@ def evaluate(
         )
         seen = replace(obs, event=COMPACT) if recovered.recovery else obs
         guidance = instructions.contribution(seen, home, KIT, lambda: mapping.instructions_entry(home, profile))
-        return policy.joined(recovered, subagents.contribution(obs, state, config, directory), guidance)
+        return policy.joined(recovered, guidance)
 
     return hook.evaluate(
         target,

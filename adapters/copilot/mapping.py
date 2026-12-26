@@ -28,8 +28,7 @@ PROMPT_SUBMITTED = "userPromptSubmitted"
 AGENT_STOP = "agentStop"
 POST_TOOL = "postToolUse"
 SUBAGENT_START = "subagentStart"
-SUBAGENT_STOP = "subagentStop"
-HOOK_EVENTS = (SESSION_START, PROMPT_SUBMITTED, AGENT_STOP, POST_TOOL, SUBAGENT_START, SUBAGENT_STOP)
+HOOK_EVENTS = (SESSION_START, PROMPT_SUBMITTED, AGENT_STOP, POST_TOOL, SUBAGENT_START)
 SETTINGS_FILE = "settings.json"
 PLUGIN_NAME = "context-guard"
 # Script-installed user agents are `context-guard-<role>`: colons in user agent names are unproven in

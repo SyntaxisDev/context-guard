@@ -7,7 +7,6 @@ a changed or unreadable latest record yields no count so policy fails open.
 
 import datetime as dt
 import json
-import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -16,7 +15,6 @@ from core.tail import tail_lines
 
 SYNTHETIC_MODEL = "<synthetic>"
 AUTO_TRIGGER = "auto"
-AGENT_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
 @dataclass(frozen=True)
@@ -178,27 +176,3 @@ def size(path: str | None) -> int:
         return Path(path).stat().st_size
     except OSError:
         return 0
-
-
-def subagent_path(payload: dict[str, object]) -> str | None:
-    """Locate a subagent's own transcript.
-
-    Args:
-        payload: Validated subagent hook payload.
-
-    Returns:
-        `agent_transcript_path`, else `<session transcript>/subagents/agent-<id>.jsonl`, or
-        None when neither can be derived.
-    """
-    explicit = payload.get("agent_transcript_path")
-    if isinstance(explicit, str) and explicit:
-        return explicit
-    parent, agent = payload.get("transcript_path"), payload.get("agent_id")
-    if (
-        not isinstance(parent, str)
-        or not parent.endswith(".jsonl")
-        or not isinstance(agent, str)
-        or not AGENT_ID.fullmatch(agent)
-    ):
-        return None
-    return str(Path(parent).with_suffix("") / "subagents" / f"agent-{agent}.jsonl")

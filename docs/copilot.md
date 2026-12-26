@@ -68,7 +68,7 @@ Manual `preCompact` and `session.compaction_start` / `session.compaction_complet
 are captured. A successful, applied completion is consumed once using its native event ID.
 The next prompt/tool hook rearms warnings and redelivers the handoff list as an
 optional group composed within `session_bytes`. Setup
-notices and silent-subagent notes are recorded only when delivered.
+notices are recorded only when delivered.
 `sessionStart` context is lost on compaction (`github/copilot-cli#5225`) and re-injection by the
 runtime is not established, which is why the adapter redelivers. Recovery survives
 an interrupted hook or refused prompt: the adapter holds a flag, not text, for the latest compaction
@@ -79,14 +79,8 @@ provider counts. Automatic compaction has not been forced in native testing.
 ## Subagents
 
 Recorded native hooks carry `agentId`, `agentType` and `parentAgentId`, including the built-in
-`general-purpose` agent. Child usage is selected by exact agent identity and native interaction
-type from the root journal; parent usage never becomes child usage. `subagentStart` records
-the genuine root/child relationship. Leaf and role budgets deliver one advisory note without
-handoffs. Child prompt/tool activity rearms silence tracking; `subagentStop`
-removes completed children. Parent prompt/tool responses deliver one silence notice per
-inactive period and log it only with returned text. Refused prompts retain pending notices.
-An idle parent receives the notice at its next prompt/tool opportunity; this mechanism does
-not start a turn independently. Native completion wake remains separate from silence tracking.
+`general-purpose` agent. `subagentStart` records the genuine root/child relationship, so that later
+child tool payloads, which carry only `sessionId`, are recognised as a subagent's.
 
 ## Background results
 

@@ -7,10 +7,6 @@
     "block_fraction": 0.92,
     "block_cap": 260000
   },
-  "subagent_budget": {
-    "enabled": true,
-    "tokens": 80000
-  },
   "handoff_list": {
     "enabled": true,
     "limit": 5

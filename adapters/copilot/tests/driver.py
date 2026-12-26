@@ -31,7 +31,6 @@ class Driver(Operations):
         "spawn": "postToolUse-task-root",
         "leaf": "postToolUse-bash-subagent",
         "leaf_start": "subagentStart-plugin-child",
-        "leaf_stop": "subagentStop-plugin-child",
         "compact": "userPromptSubmitted-root",
         "precompact": "preCompact-manual",
         "shell_write": "postToolUse-bash-root",
@@ -76,7 +75,7 @@ class Driver(Operations):
         )
         if "transcriptPath" in data or action == "leaf":
             data["transcriptPath"] = str(self.transcript)
-        if action in {"leaf", "leaf_stop", "leaf_start"}:
+        if action in {"leaf", "leaf_start"}:
             data.update(agentId=self.agent, agentType=role, parentAgentId=self.session)
             if action == "leaf":
                 data["sessionId"] = self.agent
@@ -215,17 +214,6 @@ class Driver(Operations):
             from captured native journal events and actual model-output chunks.
         """
         return native_lifecycle.observed_wake(harness.read_fixture(self.runtime, "lifecycle/idle-parent-wake"))
-
-    def silence(self) -> Outcome:
-        """Deliver a once-only notice from recorded child activity under a controlled clock.
-
-        Returns:
-            The parent's actual native tool response after the child goes silent.
-        """
-        self.now = 100.0
-        self.fire("leaf_start", role="investigator")
-        self.now += 601
-        return self.fire("tool")
 
     def instruction_references(self) -> set[Path]:
         """Read the user custom instructions Copilot loads from its home.

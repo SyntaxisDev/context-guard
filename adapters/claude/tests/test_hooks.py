@@ -6,8 +6,7 @@ from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
-from adapters.claude import hooks, subagents, transcript
-from core import policy
+from adapters.claude import hooks, transcript
 from tests import harness
 
 RECORDED = {
@@ -17,11 +16,9 @@ RECORDED = {
     "Stop": "Stop-root",
     "PreCompact": "PreCompact-auto",
     "PostCompact": "PostCompact-auto",
-    "SubagentStop": "SubagentStop-subagent",
 }
 FUTURE = "2099-01-01T00:00:00Z"
 MODEL = "claude-sonnet-5-5"
-START = 1_800_000_000.0
 
 
 class HookTestCase(harness.RuntimeHookCase):
@@ -251,47 +248,20 @@ class CompactionTests(HookTestCase):
 
 
 class LeafAndEventTests(HookTestCase):
-    """Subagent budgets on their own transcripts, spawn logging and handoff read/write events."""
+    """Subagents stay out of the conversation's guidance; spawns and handoff reads and writes are logged."""
 
     def subagent(self, agent: str) -> Path:
         return self.transcript.with_suffix("") / "subagents" / f"agent-{agent}.jsonl"
 
-    def test_leaf_mode_sends_budget_once_on_own_transcript(self) -> None:
+    def test_a_subagent_gets_nothing_while_its_parent_is_blocked(self) -> None:
         self.usage(190_000)
-        self.usage(85_000, path=self.subagent("a1"))
-        self.usage(30_000, path=self.subagent("a2"))
+        self.usage(190_000, path=self.transcript.with_suffix("") / "subagents" / "agent-a1.jsonl")
         self.handoff("open-task", "Open task")
-        text = self.context(
-            self.hook("PostToolUse", agent_id="a1", agent_type="scout", tool_name="Read"), "PostToolUse"
-        )
-        self.assertEqual(text, policy.BUDGET_MESSAGE.format(tokens=85, budget=60))
-        self.assertNotIn("Open task", text)
-        self.assertEqual(self.hook("PostToolUse", agent_id="a1", tool_name="Read"), {})
-        self.assertEqual(self.hook("PostToolUse", agent_id="a2", tool_name="Read"), {})
-        for event in ("SessionStart", "Stop", "PreCompact", "PostCompact"):
-            self.assertEqual(self.hook(event, agent_id="a1", trigger="auto"), {})
+        for event in ("PostToolUse", "SessionStart", "Stop", "PreCompact", "PostCompact"):
+            with self.subTest(event=event):
+                response = self.hook(event, agent_id="a1", agent_type="Explore", tool_name="Read", trigger="auto")
+                self.assertEqual(response, {})
         self.assertEqual(self.hook("UserPromptSubmit", prompt="go")["decision"], "block")
-        budget = [entry for entry in self.logged() if entry["event"] == "subagent_budget"]
-        self.assertEqual([entry["session"] for entry in budget], ["a1"])
-
-    def test_agent_type_selects_the_role_budget(self) -> None:
-        self.usage(190_000)
-        self.usage(65_000, path=self.subagent("r1"))
-        text = self.context(
-            self.hook("PostToolUse", agent_id="r1", agent_type="runner", tool_name="Read"), "PostToolUse"
-        )
-        self.assertEqual(text, policy.BUDGET_MESSAGE.format(tokens=65, budget=60))
-        self.usage(65_000, path=self.subagent("v1"))
-        self.assertEqual(self.hook("PostToolUse", agent_id="v1", agent_type="investigator", tool_name="Read"), {})
-
-    def test_explicit_agent_transcript_path_wins(self) -> None:
-        explicit = self.home / "elsewhere" / "agent.jsonl"
-        self.usage(85_000, path=explicit)
-        text = self.context(
-            self.hook("PostToolUse", agent_id="a9", agent_transcript_path=str(explicit), tool_name="Read"),
-            "PostToolUse",
-        )
-        self.assertEqual(text, policy.BUDGET_MESSAGE.format(tokens=85, budget=80))
 
     def test_agent_type_without_agent_id_is_a_main_session(self) -> None:
         self.usage(120_000)
@@ -310,14 +280,6 @@ class LeafAndEventTests(HookTestCase):
         self.assertEqual(
             spawns, [{"role": "reviewer", "tier": "standard", "model": "sonnet", "effort": "high"}, scout, scout]
         )
-
-    def test_plugin_agent_type_selects_the_role_budget(self) -> None:
-        self.usage(190_000)
-        self.usage(65_000, path=self.subagent("p1"))
-        text = self.context(
-            self.hook("PostToolUse", agent_id="p1", agent_type="context-guard:runner", tool_name="Read"), "PostToolUse"
-        )
-        self.assertEqual(text, policy.BUDGET_MESSAGE.format(tokens=65, budget=60))
 
     def test_handoff_reads_and_writes_are_logged(self) -> None:
         path = self.store / "task-0123456789abcdef.md"
@@ -358,97 +320,6 @@ class LeafAndEventTests(HookTestCase):
             [entry["detail"] for entry in self.logged() if entry["event"] == "handoff_requested"],
             [{"source": "unwritten"}],
         )
-
-
-class SilentSubagentTests(HookTestCase):
-    """Background subagents silent past the threshold leave one note per silence period for the parent."""
-
-    agent = "a4b66ab873f0ba277"
-
-    def at(self, minutes: float, event: str, **extra: object) -> dict:
-        with patch.object(subagents, "clock", return_value=START + minutes * 60):
-            return self.hook(event, **extra)
-
-    def spawn(self, status: str = "async_launched") -> None:
-        response = {"isAsync": True, "status": status, "agentId": self.agent, "canContinueAgent": True}
-        data = {"subagent_type": "context-guard:investigator", "description": "audit", "prompt": "audit"}
-        self.at(0, "PostToolUse", tool_name="Agent", tool_input=data, tool_response=response)
-
-    def parent_tool(self, minutes: float) -> dict:
-        return self.at(minutes, "PostToolUse", tool_name="Bash", tool_input={"command": "true"})
-
-    def child_tool(self, minutes: float) -> dict:
-        return self.at(minutes, "PostToolUse", agent_id=self.agent, agent_type="investigator", tool_name="Read")
-
-    def silent(self) -> list[dict]:
-        return [entry["detail"] for entry in self.logged() if entry["event"] == "subagent_silent"]
-
-    def test_silent_background_subagent_gets_one_note_per_silence_period(self) -> None:
-        self.spawn()
-        self.child_tool(1)
-        self.assertEqual(self.parent_tool(10), {})
-        note = self.context(self.parent_tool(11.5), "PostToolUse")
-        transcript_path = self.transcript.with_suffix("") / "subagents" / f"agent-{self.agent}.jsonl"
-        self.assertIn(f"Subagent `investigator` (agent {self.agent}) has been silent for 10 minutes", note)
-        self.assertIn(f"Transcript: {transcript_path}.", note)
-        self.assertIn("Do not ping or resume a running agent", note)
-        self.assertIn("`delegation` skill", note)
-        self.assertEqual(self.parent_tool(30), {})
-        self.child_tool(31)
-        self.assertEqual(self.parent_tool(40), {})
-        prompt = self.context(self.at(41, "UserPromptSubmit", prompt="any news?"), "UserPromptSubmit")
-        self.assertIn("silent for 10 minutes", prompt)
-        self.assertEqual(self.silent(), [{"role": "investigator", "agent": self.agent, "minutes": 10}] * 2)
-
-    def test_subagent_stop_ends_tracking(self) -> None:
-        self.spawn()
-        self.at(2, "SubagentStop", agent_id=self.agent, agent_type="investigator")
-        self.assertEqual(self.parent_tool(30), {})
-        self.assertEqual(self.silent(), [])
-
-    def test_foreground_result_is_not_tracked(self) -> None:
-        self.spawn(status="completed")
-        self.assertEqual(self.parent_tool(30), {})
-        self.assertEqual(self.silent(), [])
-
-    def test_silence_note_reaches_a_new_session_start_and_follows_the_user_config(self) -> None:
-        self.config["subagents"]["silence_minutes"] = 3
-        self.spawn()
-        context = self.context(self.at(4, "SessionStart", source="resume"), "SessionStart")
-        self.assertIn(f"Subagent `investigator` (agent {self.agent}) has been silent for 4 minutes", context)
-
-    def test_blocked_prompt_keeps_the_note_for_the_next_tool_result(self) -> None:
-        self.spawn()
-        self.usage(250_000)
-        blocked = self.at(11, "UserPromptSubmit", prompt="go")
-        self.assertNotIn("silent", blocked["reason"])
-        self.assertIn("silent for 12 minutes", self.context(self.parent_tool(12), "PostToolUse"))
-
-    def quiet(self) -> None:
-        self.spawn()
-        self.config["context_budget"]["note_bytes"] = 10
-
-    def test_an_omitted_note_is_not_marked_or_logged_and_arrives_later(self) -> None:
-        self.quiet()
-        self.assertEqual(self.parent_tool(11), {})
-        self.assertEqual(self.silent(), [])
-        self.config["context_budget"]["note_bytes"] = 2000
-        self.assertIn("silent for 12 minutes", self.context(self.parent_tool(12), "PostToolUse"))
-        self.assertEqual(self.parent_tool(13), {})
-        self.assertEqual(len(self.silent()), 1)
-
-    def test_a_response_that_cannot_be_built_or_delivers_nothing_consumes_nothing(self) -> None:
-        self.spawn()
-        with (
-            patch.object(hooks, "respond", side_effect=ValueError("bad")),
-            self.assertRaises(ValueError),
-        ):
-            self.parent_tool(11)
-        with patch.object(hooks, "respond", return_value={}):
-            self.assertEqual(self.parent_tool(11), {})
-        self.assertEqual(self.silent(), [])
-        self.assertIn("silent for 12 minutes", self.context(self.parent_tool(12), "PostToolUse"))
-        self.assertEqual(len(self.silent()), 1)
 
 
 class EntryPointTests(harness.HookBoundaryChecks, HookTestCase):

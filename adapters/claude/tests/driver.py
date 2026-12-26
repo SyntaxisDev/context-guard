@@ -27,7 +27,6 @@ class Driver(Operations):
         "shell_write": "PostToolUse-bash",
         "leaf": "PostToolUse-subagent-bash",
         "read": "PostToolUse-read",
-        "leaf_stop": "SubagentStop-subagent",
         "precompact": "PreCompact-auto",
         "postcompact": "PostCompact-auto",
     }
@@ -65,7 +64,7 @@ class Driver(Operations):
             data.update(tool_input={"command": f"printf x > '{path}'"})
         elif action == "read":
             data.update(tool_input={"file_path": path})
-        if action in {"leaf", "leaf_stop"}:
+        if action == "leaf":
             data.update(agent_id=self.agent, agent_type=role)
         if action == "stop":
             data.update(stop_hook_active=False)
@@ -99,26 +98,6 @@ class Driver(Operations):
         text = context or raw.get("reason", "")
         channel = "additionalContext" if context else "reason" if raw.get("reason") else "none"
         return Outcome(raw, text, raw.get("decision") == "block", channel)
-
-    def silence(self) -> Outcome:
-        """Advance native background activity under a controlled clock to deliver silence.
-
-        Returns:
-            The observed native result.
-        """
-        self.now = 1_800_000_000.0
-        self.fire(
-            "spawn",
-            role="investigator",
-            tool_response={
-                "isAsync": True,
-                "status": "async_launched",
-                "agentId": self.agent,
-                "canContinueAgent": True,
-            },
-        )
-        self.now += 12 * 60
-        return self.fire("tool")
 
     def wake(self) -> dict:
         """Replay measured native completion delivery from the scrubbed lifecycle fixture.

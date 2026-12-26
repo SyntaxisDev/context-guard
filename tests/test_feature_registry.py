@@ -107,7 +107,7 @@ class FeatureRegistryTests(unittest.TestCase):
     def test_missing_or_external_documentation_target_is_rejected(self) -> None:
         for link in (
             "docs/grok.md#missing-anchor",
-            "docs/codex.md#subagent-silence-notes",
+            "docs/codex.md#plugin",
             "../outside.md#anchor",
         ):
             with self.subTest(link=link), self.assertRaises(ValueError):
@@ -140,7 +140,7 @@ class FeatureRegistryTests(unittest.TestCase):
         adapter = registry.discover()["codex"]
         for guarantee in Guarantee:
             for kind in GapKind:
-                gaps = {guarantee: Gap(kind, "reason", "docs/codex.md#subagent-silence-notes")}
+                gaps = {guarantee: Gap(kind, "reason", "docs/codex.md#plugin")}
                 invalid = Adapter(adapter.name, adapter.hooks, adapter.mapping, gaps)
                 with self.subTest(guarantee=guarantee, kind=kind), self.assertRaisesRegex(ValueError, "feature gap"):
                     registry.validate_declaration(invalid, adapter.name)

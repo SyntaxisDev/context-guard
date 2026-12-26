@@ -185,51 +185,18 @@ class TierTests(PolicyFixture):
 
 
 class LeafTests(PolicyFixture):
-    """Subagents get one budget message instead of the listing and tier notes."""
+    """Subagents get no listing and no tier notes on any event."""
 
     def test_subagents_get_no_listing_or_tier_notes(self) -> None:
         self.store.mkdir(parents=True)
         (self.store / "task-0123456789abcdef.md").write_text("# Task\nStatus: open\n")
         session = self.observe("session", is_subagent=True, cwd=str(self.home))
         self.assertEqual(policy.decide(session, self.state, self.ctx()).kind, "pass")
-        self.assertEqual(self.prompt("go", 79_999, is_subagent=True).kind, "pass")
-        self.assertEqual(
-            policy.decide(self.observe("stop", 300_000, is_subagent=True), self.state, self.ctx()).kind,
-            "pass",
-        )
-
-    def test_budget_message_fires_once(self) -> None:
-        tool = self.observe("tool", 80_000, is_subagent=True)
-        first = policy.decide(tool, self.state, self.ctx())
-        self.assertEqual(first.kind, "note")
-        self.assertEqual(first.message, policy.BUDGET_MESSAGE.format(tokens=80, budget=80))
-        self.assertEqual(self.names(first), ["subagent_budget"])
-        self.assertEqual(first.events[0]["detail"], {"role": None, "budget": 80_000})
-        self.assertEqual(policy.decide(tool, self.state, self.ctx()).kind, "pass")
-
-    def test_role_budgets_come_from_roles_json_and_fall_back_to_the_global_budget(self) -> None:
-        for role, below, at in (
-            ("reviewer", 119_999, 120_000),
-            ("runner", 59_999, 60_000),
-            ("implementer", 149_999, 150_000),
-            ("not-a-role", 79_999, 80_000),
-        ):
-            with self.subTest(role=role):
-                self.state = {}
-                self.assertEqual(self.prompt("go", below, is_subagent=True, role=role).kind, "pass")
-                decision = self.prompt("go", at, is_subagent=True, role=role)
-                self.assertEqual(decision.kind, "note")
-                self.assertEqual(decision.events[0]["detail"], {"role": role, "budget": at})
-
-    def test_unusable_role_budgets_fall_back(self) -> None:
-        content = self.home / "content"
-        (content / "roles").mkdir(parents=True)
-        (content / "roles" / "roles.json").write_text(
-            '{"roles": {"runner": {"budget_tokens": "big"}, "scout": {"budget_tokens": 0}}}'
-        )
-        for role in ("runner", "scout"):
-            self.assertEqual(policy.role_budget(self.config, role, content), 80_000)
-        self.assertEqual(policy.role_budget(self.config, "runner", self.home / "missing"), 80_000)
+        self.assertEqual(self.prompt("go", 300_000, is_subagent=True).kind, "pass")
+        for event in ("tool", "stop"):
+            with self.subTest(event=event):
+                observed = self.observe(event, 300_000, is_subagent=True)
+                self.assertEqual(policy.decide(observed, self.state, self.ctx()).kind, "pass")
 
     def test_main_session_gets_the_listing_and_nothing_when_there_is_none(self) -> None:
         for event in ("session", "compact"):

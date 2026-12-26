@@ -16,8 +16,6 @@ class Feature(Enum):
     TOOL_WARNING = "tool_warning"
     HANDOFF_REFRESH = "handoff_refresh"
     COMPACTION_RECOVERY = "compaction_recovery"
-    SUBAGENT_BUDGET = "subagent_budget"
-    SILENT_SUBAGENT_NOTE = "silent_subagent_note"
     BACKGROUND_RESULT_WAKE = "background_result_wake"
     HANDOFF_ACCESS = "handoff_access"
     ROLES = "roles"

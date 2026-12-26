@@ -150,10 +150,6 @@ class DriverProtocol(Protocol):
         """Read the installed file from which the runtime natively loads the persistent guidance."""
         ...
 
-    def silence(self) -> Outcome:
-        """Exercise controlled native background activity and silence delivery."""
-        ...
-
     def wake(self) -> dict:
         """Return observed wake evidence and explicit lifecycle limitations."""
         ...
@@ -248,7 +244,6 @@ class Operations:
         self.call = "call-conformance"
         self.transcript = home / f"{self.native_dir}/sessions/rollout-2026-10-18T09-00-00-{session}.jsonl"
         self.commands: dict[str, str] | None = None
-        self.now: float | None = None
 
     def hooks_path(self) -> str:
         """Locate the adapter's hook entry point.
@@ -334,8 +329,6 @@ class Operations:
         data = self.payload(action, **overrides)
         event = self.event_name(action, data)
         command = self.commands[event] if self.commands is not None else harness.source_hook(self.runtime, event)
-        if self.now is not None:
-            command = self.timed_command(event)
         run = harness.run_hook(command, data, self.home, self.project)
         if run.returncode != 0 or run.stderr:
             msg = f"{self.runtime}/{event}: exit={run.returncode}, stderr={run.stderr!r}"
@@ -348,25 +341,6 @@ class Operations:
         if problems:
             raise AssertionError(problems)
         return self.decode(raw)
-
-    def timed_command(self, event: str) -> list[str]:
-        """Run a real hook with only its native activity clock controlled.
-
-        Args:
-            event: Native hook event name.
-
-        Returns:
-            The observed native result.
-        """
-        script = (
-            "import runpy,sys; from unittest.mock import patch; "
-            f"sys.path.insert(0,{str(harness.ROOT)!r}); "
-            f"sys.argv=['hooks.py',{event!r}]; "
-            f"p=patch('adapters.{self.runtime}.subagents.clock',return_value={self.now!r}); "
-            "p.start(); "
-            f"runpy.run_path({self.hooks_path()!r},run_name='__main__')"
-        )
-        return [sys.executable, "-c", script]
 
     def events(self) -> list[dict]:
         """Read the adapter's observed event log without changing policy state.
@@ -638,15 +612,6 @@ class Operations:
             raise AssertionError(problems)
         outcome = self.decode(raw)
         return not outcome.blocked and not outcome.text and "AttributeError: boom" in run.stderr
-
-    def silence(self) -> Outcome:
-        """Reject invocation when the runtime declares no silence-note implementation.
-
-        Raises:
-            NotImplementedError: When a gap scenario is incorrectly executed.
-        """
-        msg = "silence notes have no implementation for this declared capability gap"
-        raise NotImplementedError(msg)
 
     def wake(self) -> dict:
         """Reject invocation when the runtime has no idle-parent wake mechanism.
