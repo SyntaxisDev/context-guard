@@ -389,7 +389,8 @@ Two states are not matched across spellings:
 - Without a kit, as when only plugin helpers ran, no home spelling is recorded. A Codex or Genie handoff access edit
   written under another spelling is indistinguishable from one the user edited, so it is left alone and uninstall
   reports it and exits 1. A helper run in another letter case does not find the recorded profile and changes nothing.
-  Uninstall with the spelling used to install.
+  Uninstall with the spelling used to install. If a kit was installed later under another spelling, its spelling is
+  used instead: remove the reported edit from `config.toml` by hand, then uninstall again.
 - Version 0.6.0 could install runtimes into one home under different spellings. This is unsupported: the kit's spelling
   is used for all of them, so an upgrade or uninstall can leave the old hook commands of the others behind.
 
