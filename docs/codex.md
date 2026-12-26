@@ -16,7 +16,7 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 
 | item                 | Codex                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Telemetry            | Tail of the rollout JSONL (`transcript_path`, last `rollout.tail_bytes`, 2 MiB): latest `token_count` `last_token_usage` and `model_context_window`. A compaction record after it invalidates the count. For subagents, the single `rollout-*<agent_id>.jsonl` in the parent rollout's date directory or the day before or after.                                                                                                              |
+| Telemetry            | Tail of the rollout JSONL (`transcript_path`, last `rollout.tail_bytes`, 2 MiB): latest `token_count` `last_token_usage` and `model_context_window`. A compaction record after it invalidates the count. Subagent observations report no token usage or context window.                                                                                                              |
 | Events               | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SubagentStop` in `~/.codex/hooks.json` (merged; left as is when it already holds exactly these handlers). `SubagentStop` always passes; it only starts the root waker (see [How the orchestrator is woken](#how-the-orchestrator-is-woken)).                                                                                                                                       |
 | Subagent detection   | `agent_id` present. Subagent hooks carry the parent's `session_id`, so state is keyed by `agent_id`. `SessionStart` and `Stop` never fire in subagents.                                                                                                                                                                                                                                                                                        |
 | Channel              | Handoff list and notices through `SessionStart` `additionalContext`. `PostCompact` cannot carry context, so compaction is handled by `SessionStart` with `source: compact` (re-arms tiers, re-injects). Context is composed within `context_budget` (`session_bytes` for SessionStart and compact, `note_bytes` for prompt and tool notes), below the native check at the defaults (9000 and 2000); `session_bytes` above the session limit (about 24,000 bytes at the shipped 6000) or `note_bytes` above 10,000 is not capped by configuration and spills as described next. Codex checks each handler's context against 2,500 approximate tokens (UTF-8 bytes / 4, rounded up) and spills a larger one to a temporary file, giving the model only a head and tail preview and the path; the SessionStart handler sets `additionalContextLimit` (same unit) from `hook_output.session_context_limit` (6000, about 24,000 bytes; env `CONTEXT_GUARD_HOOK_OUTPUT_SESSION_CONTEXT_LIMIT`, applied at install). Source: `codex-rs/hooks/src/output_spill.rs` at `rust-v0.169.0`; confirmed live on 0.169.0 against a local mock endpoint, where every hook context arrives as its own developer message.                    |
@@ -259,23 +259,6 @@ Host report prompts beginning with `[Subagent hand-back]`, `<task-notification>`
 most a firm warning above the context block tier. Quoted or embedded markers and
 markerless `agent-message` wrappers retain ordinary prompt classification. This is
 transport framing recognition; the hook payload supplies no authenticated sender field.
-
-## Subagent silence notes
-
-Child hooks carrying `agent_id` and the parent's `session_id` start or refresh silence
-tracking, retaining the child role and its own rollout path. The adapter also observes child
-rollout modification times, so text generation can rearm activity without a tool call.
-`SubagentStop` retires tracking. The next root `SessionStart`, prompt or tool response adds
-one model-facing note and `subagent_silent` event per inactive period after
-`subagents.silence_minutes` (default 10). Refused prompts retain pending notes; child hooks
-keep their leaf budgets and never receive silence notes. No role or ancestry
-is inferred from a T3 transport envelope.
-
-Tracking begins at the first observed child hook, rather than guessing an identity from a
-scrubbed spawn result. A child that never emits a hook is not tracked. Idle roots receive
-silence notes only at their next hook opportunity; Genie starts no idle waker. These
-contracts are covered offline with temporary homes; fresh native delivery has not been
-measured.
 
 ## Unverified
 

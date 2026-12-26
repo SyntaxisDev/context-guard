@@ -208,8 +208,6 @@ Gap links explain the reason and kind; universal guarantees cannot be opted out.
 | `tool_warning` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
 | `handoff_refresh` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
 | `compaction_recovery` | supported | supported | supported | supported | [not_applicable](docs/grok.md#native-compaction) |
-| `subagent_budget` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
-| `silent_subagent_note` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#background-agents) |
 | `background_result_wake` | supported | supported | supported | [runtime_limit](docs/genie.md#unsupported) | [not_applicable](docs/grok.md#background-agents) |
 | `handoff_access` | supported | supported | supported | supported | [not_applicable](docs/grok.md#handoff-writes) |
 | `roles` | supported | supported | supported | supported | supported |

@@ -34,15 +34,12 @@ ROOT_EXPECTED = {
     "UserPromptSubmit": "block",
     "postToolUse": "note",
     "PostToolUse": "note",
-    "preToolUse": "pass",
     "Stop": "refresh",
     "PreCompact": "pass",
     "PostCompact": "pass",
     "userPromptSubmitted": "block",
     "agentStop": "refresh",
     "subagentStart": "pass",
-    "subagentStop": "pass",
-    "preCompact": "pass",
 }
 ROOT_TOKENS, LEAF_TOKENS, WINDOW = 195_000, 160_000, 200_000
 CODEX_TOKENS, CODEX_WINDOW = 250_000, 258_400
@@ -59,22 +56,17 @@ def registered_events(runtime: str) -> set[str]:
 def expected(rec: harness.Recorded, state: str = "armed") -> str:
     """The decision class a recorded payload must produce in a state.
 
-    Without telemetry or open handoffs nothing speaks. A recorded event the runtime does not register passes.
+    Without telemetry or open handoffs nothing speaks. Subagents get nothing, and an event the runtime does not
+    register passes.
 
     Returns:
-        pass, block, note, budget, refresh or context.
+        pass, block, note, refresh or context.
     """
     if state != "armed":
         return "pass"
     if rec.event not in registered_events(rec.runtime):
         return "pass"
-    if rec.runtime == "copilot" and rec.event in {"subagentStart", "subagentStop", "preCompact"}:
-        return "pass"
-    if rec.runtime == "copilot" and rec.subagent and rec.event in {"agentStop", "sessionStart"}:
-        return "pass"
-    if rec.subagent:
-        return "pass" if rec.event in ("preToolUse", "SubagentStop") else "budget"
-    return ROOT_EXPECTED[rec.event]
+    return "pass" if rec.subagent else ROOT_EXPECTED[rec.event]
 
 
 def classify(event: str, response: dict) -> str:
@@ -84,8 +76,6 @@ def classify(event: str, response: dict) -> str:
         return "block"
     specific = response.get("hookSpecificOutput") or {}
     text = response.get("additionalContext") or specific.get("additionalContext") or response.get("reason") or ""
-    if "subagent budget" in text:
-        return "budget"
     if event in STOP_EVENTS and text.startswith("[context-guard]"):
         return "refresh"
     return "note" if text.startswith("Context check") else "context"

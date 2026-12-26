@@ -81,17 +81,7 @@ unknown tokens fail open.
   pattern (`source: unwritten`). Otherwise the stop hook asks for an update when tokens grew by `refresh_tokens`
   since the last write or refresh request and `min_seconds` passed since that request
   (`source: refresh`), so an ignored refresh is not repeated without growth.
-- **Leaf mode** (`is_subagent`): no handoff list, notes or refresh. Once at the
-  subagent's budget one advisory note (never a block): checkpoint to the progress file (done, left, processes
-  started); with nothing produced yet (no edit, no finding) keep working, otherwise report
-  what is done and what is left, say explicitly if the remainder cannot be split, then stop
-  unless finishing is a few steps away. The budget is the role's optional `budget_tokens` in `roles.json` when the adapter
-  knows the role (`Observation.role`: the native `agent_type`), else `subagent_budget.tokens` (80k). The `delegation` skill tells the parent
-  how to continue: re-spawn from the summary, step up a tier or variant, split, or finish it,
-  and to treat budget stops and crashes as internal (never surfaced to the user, never a reason
-  for a new chat). Before re-spawning a dead subagent the parent lists what it left running or
-  locked and names it do-not-touch in the new brief. Role bodies ask every subagent to list
-  external side effects first in its progress file.
+- **Leaf mode** (`is_subagent`): no handoff list, notes, offers or refresh.
 - **Result synthesis.** The orchestration entry makes the parent responsible for the integrated
   result and for keeping the user informed of consequential progress, decisions and blockers.
 
@@ -99,7 +89,7 @@ unknown tokens fail open.
 | -------------------- | ----------------- | ----------------------------------------------------------- |
 | `session`, `compact` | pass, context     | handoff list, notices and offers           |
 | `prompt`             | pass, note, block | note for the model; block stops the prompt                  |
-| `tool`               | pass, note        | context after a tool call (notes up to `firm`, leaf budget) |
+| `tool`               | pass, note        | context after a tool call (notes up to `firm`) |
 | `stop`               | pass, context     | bookkeeping follow-up                                       |
 
 ## Context composition
@@ -166,8 +156,7 @@ other paths sharing a basename never match.
 ## Roles, capabilities, tiers
 
 `content/roles/roles.json` declares per role `shell, write, network, mcp, git_push`,
-`default_tier`, `allowed_tiers` and an optional `budget_tokens` (reviewer and investigator
-120k, implementer 150k, scout and runner 60k), plus optional `variants`
+`default_tier` and `allowed_tiers`, plus optional `variants`
 (`name, role, tier, context`).
 
 | role         | shell | write | network | mcp | git_push | default  | allowed               |
@@ -291,7 +280,7 @@ pushes the tree `scripts/build_marketplace.py` extracts from the published asset
 `context_overflow` (bytes, capacity and omitted count when reserved text alone exceeded the
 capacity), `handoff_requested` (source `user`, `refresh` or `unwritten`), `handoff_written`, `handoff_read`,
 `subagent_spawn` (role, tier, model,
-effort), `subagent_budget` (role, budget), `subagent_silent` (role, agent, minutes without activity; wording shared in `core/subagent_notes.py`),
+effort),
 `subagent_wake` (Codex: outcome `sent`, `skipped` or `failed`, reason, agent, name, matched, for
 the idle-root wake after a background subagent finished; session is the root thread).
 

@@ -15,8 +15,5 @@
   },
   "events": {
     "tail_bytes": 2097152
-  },
-  "subagents": {
-    "silence_minutes": 10
   }
 }

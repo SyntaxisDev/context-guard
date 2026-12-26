@@ -96,8 +96,8 @@ by default; if you use a profile that limits writes, add the directory to its `r
 ### No context measurements
 
 Hook payloads and transcripts carry no token usage, so a hook has nothing to compare with a threshold.
-Prompt and tool warnings, the prompt block, handoff refreshes and subagent budgets are unavailable.
-Threshold and budget settings have no effect for Grok Build. The vendor documents a context size for the
+Prompt and tool warnings, the prompt block and handoff refreshes are unavailable.
+Threshold settings have no effect for Grok Build. The vendor documents a context size for the
 status line, but that shows text to you, not to the model.
 
 ### Native compaction
@@ -116,7 +116,7 @@ The guidance is a rule for this reason, and ranked handoffs are unavailable.
 When a background agent finishes, Grok Build starts a new parent turn with its result, in the terminal
 interface and in headless runs, so context-guard adds no waker. An agent that hangs never finishes and
 does not wake its parent. A hook could mention it only on a later tool result, not to an idle parent or
-at its next prompt, so there is no silent-agent note: ask the parent to check on it.
+at its next prompt, so context-guard adds no note: ask the parent to check on it.
 
 ## Claude Code imports
 

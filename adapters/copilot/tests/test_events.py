@@ -10,7 +10,7 @@ from tests import harness
 class EventTests(unittest.TestCase):
     """Native event selection separates root, child and compaction records."""
 
-    def test_root_and_child_usage_are_selected_independently(self) -> None:
+    def test_child_usage_is_never_the_roots(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "events.jsonl"
             root = copy.deepcopy(harness.read_fixture("copilot", "events-usage-record")["record"])
@@ -21,8 +21,6 @@ class EventTests(unittest.TestCase):
             child["data"]["usage"].update(inputTokens=200, interactionType="conversation-subagent")
             harness.append_transcript(path, child)
             self.assertEqual(events.latest_usage(path, 10000).tokens, 100)
-            self.assertEqual(events.latest_usage(path, 10000, "child").tokens, 200)
-            self.assertIsNone(events.latest_usage(path, 10000, "another-child"))
 
     def test_successful_applied_compaction_invalidates_stale_usage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -41,7 +39,7 @@ class EventTests(unittest.TestCase):
             self.assertIsNone(events.latest_usage(path, 10000))
             self.assertEqual(events.latest_compaction(path, 10000), "compaction-1")
 
-    def test_corrupt_latest_usage_is_isolated_to_its_exact_agent(self) -> None:
+    def test_only_the_roots_corrupt_latest_usage_invalidates_its_usage(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "events.jsonl"
             root = copy.deepcopy(harness.read_fixture("copilot", "events-usage-record")["record"])
@@ -54,18 +52,11 @@ class EventTests(unittest.TestCase):
             corrupt_child = copy.deepcopy(child)
             corrupt_child["data"]["usage"]["inputTokens"] = "changed"
             harness.append_transcript(path, corrupt_child)
-            self.assertIsNone(events.latest_usage(path, 10000, "child"))
             self.assertEqual(events.latest_usage(path, 10000).tokens, 270000)
-            harness.append_transcript(path, child)
             root["data"]["usage"]["inputTokens"] = "changed"
             harness.append_transcript(path, root)
             self.assertIsNone(events.latest_usage(path, 10000))
-            self.assertEqual(events.latest_usage(path, 10000, "child").tokens, 60000)
-            foreign = copy.deepcopy(child)
-            foreign["agentId"] = "another-child"
-            foreign["data"]["usage"]["inputTokens"] = 270000
-            harness.append_transcript(path, foreign)
-            self.assertEqual(events.latest_usage(path, 10000, "child").tokens, 60000)
+            harness.append_transcript(path, child)
             self.assertIsNone(events.latest_usage(path, 10000))
 
     def test_missing_corrupt_and_foreign_interaction_usage_fails_open(self) -> None:

@@ -1,9 +1,8 @@
 """Claude Code hooks: `hooks.py <HookEvent>` reads the hook payload on stdin and prints the response.
 
-Payloads carrying agent_id come from subagents: they run in leaf mode on the subagent's own
-transcript; of the parent session they only touch its background spawn bookkeeping
-(`subagents.py`). The context window is the learned
-auto-compaction point when known, else the configured window for the model.
+Payloads carrying agent_id come from subagents: they run in leaf mode, without reading usage or
+touching the parent session. The context window is the learned auto-compaction point when known,
+else the configured window for the model.
 """
 
 import contextlib
@@ -18,7 +17,7 @@ KIT_ROOT = Path(__file__).resolve().parents[2]
 if str(KIT_ROOT) not in sys.path:
     sys.path.insert(0, str(KIT_ROOT))
 
-from adapters.claude import mapping, subagents, transcript
+from adapters.claude import mapping, transcript
 from core import (
     config as config_mod,
     handoffs,
@@ -51,8 +50,7 @@ from core.package import LAUNCHER
 RUNTIME = "claude"
 ADAPTER_CONFIG = Path(__file__).resolve().parent / "config.json"
 OBSERVED = {"SessionStart": SESSION, "UserPromptSubmit": PROMPT, "PostToolUse": TOOL, "Stop": STOP}
-SUBAGENT_STOP = "SubagentStop"
-BOOKKEEPING = ("PreCompact", "PostCompact", SUBAGENT_STOP)
+BOOKKEEPING = ("PreCompact", "PostCompact")
 HOOK_EVENTS = (*OBSERVED, *BOOKKEEPING)
 LEAF_EVENTS = ("UserPromptSubmit", "PostToolUse")
 COMPACT_SOURCE = "compact"
@@ -71,7 +69,6 @@ TEXT_FIELDS = (
     "tool_name",
     "agent_id",
     "agent_type",
-    "agent_transcript_path",
 )
 FOREIGN_HOST_KEYS = ("cursor_version",)
 FOREIGN_HOST_ENV = "GROK_HOOK_EVENT"
@@ -413,7 +410,7 @@ def observe_main(event: str, payload: dict[str, object], config: dict, directory
 
 
 def observe_leaf(event: str, payload: dict[str, object], config: dict, home: Path) -> Observation:
-    """Observe a subagent from its own transcript, without touching session state.
+    """Observe a subagent without reading its usage or touching session state.
 
     Args:
         event: Native leaf event.
@@ -422,17 +419,13 @@ def observe_leaf(event: str, payload: dict[str, object], config: dict, home: Pat
         home: Home directory that the handoff store resolves against.
 
     Returns:
-        The subagent's observation, keyed by its agent id, with no window.
+        The subagent's observation, keyed by its agent id, with no tokens, window or model.
     """
-    reading = transcript.read(transcript.subagent_path(payload), config["transcript"]["tail_bytes"])
     return Observation(
         RUNTIME,
         payload["agent_id"],
         OBSERVED[event],
-        tokens=reading.tokens,
-        model=reading.model,
         is_subagent=True,
-        role=role_name(payload.get("agent_type")),
         cwd=payload.get("cwd") or "",
         prompt=payload.get("prompt") if event == "UserPromptSubmit" else None,
         tool=tool_use(payload, config, home) if event == "PostToolUse" else None,
@@ -592,7 +585,7 @@ def observed(event: str, payload: dict[str, object], config: dict, home: Path) -
     """
     if payload.get("agent_id"):
         return observe_leaf(event, payload, config, home) if event in LEAF_EVENTS else None
-    if not payload.get("session_id") or event == SUBAGENT_STOP:
+    if not payload.get("session_id"):
         return None
     directory = config_mod.state_dir(config, home, RUNTIME)
     if event == "PreCompact":
@@ -624,9 +617,6 @@ def handle(
     if event not in HOOK_EVENTS or foreign_host(environ) or not valid_payload(payload):
         return {}
     profile = mapping.profile_dir(home, environ)
-    directory = config_mod.state_dir(config, home, RUNTIME)
-    data = payload.get("tool_input")
-    subagents.track(event, payload, role_name(data.get("subagent_type")) if isinstance(data, dict) else None, directory)
     obs = observed(event, payload, config, home)
     if obs is None:
         return {}
@@ -636,8 +626,7 @@ def handle(
         home,
         lambda decision: respond(decision, event),
         lambda response: "hookSpecificOutput" in response,
-        lambda _obs, state: policy.joined(
-            subagents.contribution(obs, state, config, directory),
+        lambda _obs, _state: policy.joined(
             instructions.contribution(obs, home, KIT_ROOT, lambda: mapping.instructions_entry(home, profile)),
             offers(obs, config, home, environ),
         ),
