@@ -20,7 +20,7 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 | Events | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop` in `$GENIE_HOME/hooks.json` (else `~/.genie/hooks.json`). The installer merges only context-guard handlers. |
 | Channel | Handoff list and notices through `SessionStart` `additionalContext`; prompt and tool notes through same-hook `additionalContext`; prompt blocks include `reason` and `systemMessage`; Stop refresh uses `decision: block` to continue. A compacted session is `SessionStart` with `source: compact`. Context is composed within `context_budget` (`session_bytes` for SessionStart and compact, `note_bytes` for prompt and tool notes), below the native check at the defaults (9000 and 2000); `session_bytes` above 24,000 bytes or `note_bytes` above 10,000 is not capped by configuration and spills as described next. Setup offers come after the handoff list and are recorded only when delivered. Genie checks each handler's context against 2,500 approximate tokens (UTF-8 bytes / 4, rounded up) and spills a larger one to a temporary file, giving the model only a head and tail preview and the path; the SessionStart handler sets `additionalContextLimit` (same unit) from `hook_output.session_context_limit` (6000, about 24,000 bytes). Measured on 0.3.0 against a local mock endpoint; the behaviour matches Codex. |
 | Delegation | `spawn_agent` takes `agent_type`, `model`, `reasoning_effort` and `fork_turns`; the `delegation` skill asks for `fork_turns: "none"`, because the default copies the full chat. With Genie 0.6.0, both settings were applied, an omitted effort became the named model's default rather than the parent's, and only Genie's own model names were accepted. `genie exec` stops unfinished agents when the parent's turn ends. |
-| Tools | Direct `apply_patch`, shell tools, and Genie's namespaced `functions.exec` code mode are classified for handoff reads/writes. Namespaced `spawn_agent` calls are logged as `subagent_spawn` with their role, tier, model and effort ([Tiers](#tiers)). |
+| Tools | Direct `apply_patch`, shell tools, and Genie's namespaced `functions.exec` code mode are classified for handoff reads/writes. Namespaced `spawn_agent` calls are logged as `subagent_spawn` with the agent type, model and effort the call states. |
 | Transcripts | `$GENIE_HOME/sessions/<yyyy>/<mm>/<dd>/` (else `~/.genie/sessions/...`). |
 
 The recorded Genie 0.2.1 hook schemas match the Codex-compatible response contract used by the
@@ -80,19 +80,6 @@ one of these names is never overwritten
 A session lists the four skills with their descriptions. Invoke a skill as `$review`; `/review` is Genie's own
 review command, not this skill.
 [Invocation on every runtime and what was verified](feature-registry.md#engineering-skill-discovery-and-invocation).
-
-## Tiers
-
-The tiers choose nothing: each profile only labels a logged `subagent_spawn` with the tier its model
-belongs to, and supplies the model and effort of a call that names a shipped role and no model.
-
-<!-- BEGIN generated: tiers -->
-| tier | model | effort |
-| --- | --- | --- |
-| cheap | `gpt-5.6-luna` | `low` |
-| standard | `gpt-5.6-sol` | `medium` |
-| deep | `gpt-5.6-sol` | `high` |
-<!-- END generated: tiers -->
 
 ## Plugin
 

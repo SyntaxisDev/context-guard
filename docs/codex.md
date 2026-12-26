@@ -21,7 +21,7 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 | Subagent detection   | `agent_id` present. Subagent hooks carry the parent's `session_id`, so state is keyed by `agent_id`. `SessionStart` and `Stop` never fire in subagents.                                                                                                                                                                                                                                                                                        |
 | Channel              | Handoff list and notices through `SessionStart` `additionalContext`. `PostCompact` cannot carry context, so compaction is handled by `SessionStart` with `source: compact` (re-arms tiers, re-injects). Context is composed within `context_budget` (`session_bytes` for SessionStart and compact, `note_bytes` for prompt and tool notes), below the native check at the defaults (9000 and 2000); `session_bytes` above the session limit (about 24,000 bytes at the shipped 6000) or `note_bytes` above 10,000 is not capped by configuration and spills as described next. Codex checks each handler's context against 2,500 approximate tokens (UTF-8 bytes / 4, rounded up) and spills a larger one to a temporary file, giving the model only a head and tail preview and the path; the SessionStart handler sets `additionalContextLimit` (same unit) from `hook_output.session_context_limit` (6000, about 24,000 bytes; env `CONTEXT_GUARD_HOOK_OUTPUT_SESSION_CONTEXT_LIMIT`, applied at install). Source: `codex-rs/hooks/src/output_spill.rs` at `rust-v0.169.0`; confirmed live on 0.169.0 against a local mock endpoint, where every hook context arrives as its own developer message.                    |
 | Notes                | UserPromptSubmit/PostToolUse `additionalContext` in the same hook, logged as `note` and `note_delivered`; block `{"decision":"block","reason","systemMessage"}`; Stop refresh as `decision: block` (continue).                                                                                                                                                                                                                                 |
-| Delegation           | `spawn_agent` takes `agent_type`, `model`, `reasoning_effort` and `fork_turns`; the `delegation` skill asks for `fork_turns: "none"`, because the default copies the full chat. With Codex 0.179.0, both settings were applied, an omitted effort became the named model's default rather than the parent's, and an unknown model or unsupported effort was rejected. `codex exec` stops unfinished agents when the parent's turn ends. A spawn is logged as `subagent_spawn` with its role, tier, model and effort ([Tiers](#tiers)). |
+| Delegation           | `spawn_agent` takes `agent_type`, `model`, `reasoning_effort` and `fork_turns`; the `delegation` skill asks for `fork_turns: "none"`, because the default copies the full chat. With Codex 0.179.0, both settings were applied, an omitted effort became the named model's default rather than the parent's, and an unknown model or unsupported effort was rejected. `codex exec` stops unfinished agents when the parent's turn ends. A spawn is logged as `subagent_spawn` with the agent type, model and effort the call states. |
 | Shell handoff access | Shell tools resolve relative handoff paths against the call's `workdir`, else the payload `cwd`.                                                                                                                                                                                                                                                                                                                                               |
 | Transcripts          | `~/.codex/sessions/<yyyy>/<mm>/<dd>/`.                                                                                                                                                                                                                                                                                                                                                                                                         |
 
@@ -155,19 +155,6 @@ A session lists the four skills by name and path without their descriptions, so 
 block is what tells the model when they help. Invoke a skill as `$review`; `/review` is Codex's own review
 command, not this skill.
 [Invocation on every runtime and what was verified](feature-registry.md#engineering-skill-discovery-and-invocation).
-
-## Tiers
-
-The tiers choose nothing: each profile only labels a logged `subagent_spawn` with the tier its model
-belongs to, and supplies the model and effort of a call that names a shipped role and no model.
-
-<!-- BEGIN generated: tiers -->
-| tier | model | effort |
-| --- | --- | --- |
-| cheap | `gpt-6-luna` | `low` |
-| standard | `gpt-6.1-sol` | `medium` |
-| deep | `gpt-6.1-sol` | `high` |
-<!-- END generated: tiers -->
 
 ## Plugin
 

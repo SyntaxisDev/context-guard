@@ -5,8 +5,7 @@ content/defaults.json, then the adapter's config.json, then the user's
 then CONTEXT_GUARD_<SECTION>_<KEY> environment variables. User and environment
 values must match the type of the shipped value they replace and respect its
 minimum (MINIMUMS); malformed or below-minimum values are ignored. Unknown keys
-are kept, except that a new entry in a nested section of objects (tier profiles)
-must be an object too.
+are kept.
 """
 
 import copy
@@ -310,35 +309,21 @@ def keeping_minimums(config: dict, apply: Callable[[], None]) -> None:
             config[section][key] = value
 
 
-def holds_objects(section: dict) -> bool:
-    """Tell whether a section is a nested section of objects only (tier profiles).
-
-    Args:
-        section: Configuration section.
-
-    Returns:
-        True when `section` is non-empty and every value is a dict; new entries must then be objects too.
-    """
-    return bool(section) and all(isinstance(value, dict) for value in section.values())
-
-
-def merge_user_overrides(base: dict, extra: Mapping, *, nested: bool = False) -> None:
+def merge_user_overrides(base: dict, extra: Mapping) -> None:
     """Merge user values into `base` in place, keeping only valid overrides of shipped values.
 
-    Unknown keys are added, except that a new entry in a nested section of objects must be an object.
+    Unknown keys are added.
 
     Args:
         base: Configuration to update.
         extra: User values.
-        nested: True when `base` is a section inside the configuration rather than its top level.
     """
     for key, value in extra.items():
         if key not in base:
-            if not (nested and holds_objects(base)) or isinstance(value, Mapping):
-                base[key] = copy.deepcopy(value)
+            base[key] = copy.deepcopy(value)
         elif valid_override(value, base[key]):
             if isinstance(base[key], dict):
-                merge_user_overrides(base[key], value, nested=True)
+                merge_user_overrides(base[key], value)
             else:
                 base[key] = copy.deepcopy(value)
 

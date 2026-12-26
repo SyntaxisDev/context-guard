@@ -65,7 +65,6 @@ class RegistryConsumerTests(unittest.TestCase):
             (root / "README.md").write_text(f"{gen_docs.SUPPORT_BEGIN}\nstale\n{gen_docs.SUPPORT_END}")
             with (
                 patch.object(gen_docs, "ROOT", root),
-                patch.object(gen_docs, "RUNTIMES", ()),
                 contextlib.redirect_stderr(io.StringIO()),
             ):
                 self.assertEqual(gen_docs.main(["--check"]), 1)

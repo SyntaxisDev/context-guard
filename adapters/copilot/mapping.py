@@ -27,10 +27,6 @@ POST_TOOL = "postToolUse"
 SUBAGENT_START = "subagentStart"
 HOOK_EVENTS = (SESSION_START, PROMPT_SUBMITTED, AGENT_STOP, POST_TOOL, SUBAGENT_START)
 SETTINGS_FILE = "settings.json"
-PLUGIN_NAME = "context-guard"
-# Earlier versions installed user agents as `context-guard-<role>` and plugin agents as `context-guard:<role>`.
-SCRIPT_PREFIX = f"{PLUGIN_NAME}-"
-PLUGIN_PREFIX = f"{PLUGIN_NAME}:"
 RETIRED_HELPER = "copilot-plugin-profiles"
 SPAWN_NOTES = (
     "Use the `general-purpose` agent type unless another fits the task better. When a background agent finishes, "

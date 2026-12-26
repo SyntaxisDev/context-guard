@@ -13,7 +13,7 @@ from adapters.copilot import mapping
 from core import deadline, kit, render
 from core.package import LAUNCHER, PLUGINS_DIR, PluginSpec
 
-NAME = mapping.PLUGIN_NAME
+NAME = "context-guard"
 DESCRIPTION = "Context warnings, task handoffs and delegation support for GitHub Copilot CLI"
 MANIFEST_FILE = ".github/plugin/plugin.json"
 MARKETPLACE_FILE = ".github/plugin/marketplace.json"

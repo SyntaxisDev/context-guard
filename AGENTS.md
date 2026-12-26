@@ -32,18 +32,17 @@ mapping placeholders.
 
 ## Code ownership
 
-- `content/` is the single source of shipped text: `policy/`, `roles/` (the names and default tiers that
-  label logged spawns), `skills/`, `engineering/`
+- `content/` is the single source of shipped text: `policy/`, `skills/`, `engineering/`
   (principles, project foundations and the engineering component's `skills/`), `defaults.json`.
 - `core/` is runtime-neutral: config, observation, policy, handoffs, state, events, render,
   install, install_spec, installation, instructions, kit, package, deadline and processes. It never imports an adapter
   and never names or discovers a runtime home, executable or database; paths come in as arguments.
 - `adapters/<runtime>/` owns `adapter.py` (declared gaps), `mapping.py` (values for shared text,
-  `install_spec`), `config.json` (tiers and runtime settings) and `tests/`; `hooks.py` (payload to `Observation`,
+  `install_spec`) and `tests/`; `config.json`, `hooks.py` (payload to `Observation`,
   `Decision` to native response) where the runtime supports them; `instructions.py` (the plugin helper for the persistent entry, on runtimes with a package); plus runtime-specific extras: Codex `rollout.py` and `tools.py`,
   Claude `transcript.py` and `plugin.py` (the package spec). No dispatcher superclass; an adapter never reads another runtime's home.
 - `cli.py` is the install/uninstall/doctor/status/package entry point; `scripts/gen_docs.py`
-  regenerates the tier tables in `docs/<runtime>.md` and the declared-support table in `README.md`.
+  regenerates the declared-support table in `README.md`.
 
 ## Function scope
 
@@ -147,7 +146,7 @@ Pull requests are squash-merged, so the pull request title is the commit header 
 description its body. The title uses a Conventional Commits header whose type matches the whole
 change: `feat` (a significant capability), `fix`, `perf`, `refactor` or `revert` (or `!` for a
 breaking change) when it changes a shipped file, `docs`, `test`, `ci`, `build`, `chore` or `style`
-otherwise; shipped `content/` (principles, skills, policies, roles) is product content. Split a
+otherwise; shipped `content/` (principles, skills, policies) is product content. Split a
 pull request rather than mislabel it. The description follows `.github/pull_request_template.md`
 (summary, validation, compatibility or operational impact where applicable). Any `Release-As:` or `BREAKING CHANGE:` footer on a branch
 commit must also be in the description. Check a branch with
@@ -211,7 +210,7 @@ not waited on.
 ## Documentation
 
 Update `docs/`, the README and shipped content when behaviour, configuration or paths
-change; run `scripts/gen_docs.py` after editing an adapter's tiers or declared gaps. Docs stand alone, without chat
+change; run `scripts/gen_docs.py` after editing an adapter's declared gaps. Docs stand alone, without chat
 history or personal paths:
 
 - Documentation of implemented behaviour, including shipped content, states the current contract

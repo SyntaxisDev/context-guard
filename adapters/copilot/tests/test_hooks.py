@@ -87,7 +87,7 @@ class HookTests(harness.RuntimeHookCase):
 
     def test_child_session_start_receives_no_root_context(self) -> None:
         harness.seed_handoff(self.home, self.project)
-        payload = self.payload("sessionStart-new", agentId="child", parentAgentId="root", agentType="scout")
+        payload = self.payload("sessionStart-new", agentId="child", parentAgentId="root")
         self.assertEqual(self.fire("sessionStart", payload), {})
 
     def test_root_session_start_lists_handoffs_without_persistent_guidance(self) -> None:
@@ -110,7 +110,7 @@ class HookTests(harness.RuntimeHookCase):
         logged = self.logged()
         self.assertIn("handoff_written", {entry["event"] for entry in logged})
         detail = next(entry["detail"] for entry in logged if entry["event"] == "subagent_spawn")
-        self.assertEqual(detail["role"], "plugin-child")
+        self.assertEqual(detail["agent"], "plugin-child")
         self.assertEqual(detail["model"], "gpt-6-luna")
 
     def test_recorded_patch_add_and_update_credit_handoff_writes(self) -> None:

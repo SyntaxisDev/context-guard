@@ -3,8 +3,6 @@
 import importlib
 import json
 import re
-import shutil
-import tempfile
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -179,7 +177,7 @@ class ShippedContentTests(unittest.TestCase):
 
 
 class FailureTests(unittest.TestCase):
-    """Unfilled tokens, unknown capabilities and invalid roles raise RenderError."""
+    """Unfilled tokens and unknown capabilities raise RenderError."""
 
     def test_unfilled_token_raises(self) -> None:
         with self.assertRaisesRegex(RenderError, "unfilled tokens: missing"):
@@ -190,15 +188,6 @@ class FailureTests(unittest.TestCase):
         broken = replace(fake_mapping("alpha"), parent_resume="later")
         with self.assertRaisesRegex(RenderError, "unknown parent resume capability"):
             render.render_skills(broken)
-
-    def test_invalid_roles_raise(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            content = Path(tmp) / "content"
-            shutil.copytree(render.CONTENT_DIR, content)
-            roles = content / "roles" / "roles.json"
-            roles.write_text(roles.read_text().replace('"default_tier": "deep"', '"default_tier": "cheap"'))
-            with self.assertRaisesRegex(RenderError, "reviewer"):
-                render.load_roles(content)
 
 
 if __name__ == "__main__":

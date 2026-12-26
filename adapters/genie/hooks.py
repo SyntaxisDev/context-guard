@@ -102,11 +102,7 @@ def observe(event_name: str, payload: dict[str, object], config: dict, home: Pat
     compacted = event_name == SESSION_START and payload.get("source") == COMPACT_SOURCE
     event = COMPACT if compacted else EVENTS[event_name]
     cwd = payload.get("cwd") or ""
-    tool = (
-        tools.classify(payload, cwd, home, config_mod.handoff_dir(config, home), config["tiers"])
-        if event == TOOL
-        else None
-    )
+    tool = tools.classify(payload, cwd, home, config_mod.handoff_dir(config, home)) if event == TOOL else None
     return Observation(
         RUNTIME,
         agent if subagent else payload.get("session_id") or "",
