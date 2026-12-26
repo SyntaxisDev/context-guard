@@ -17,7 +17,7 @@ Fixtures are collected explicitly through `scripts/record_payloads.py --runtime 
 The kit registers flat command handlers in `$COPILOT_HOME/hooks/context-guard.json`, with
 `bash` commands and `timeoutSec`. With no override, the root is `<home>/.copilot`. The installer
 owns that one file and preserves other hook files; hook trust remains entirely with Copilot.
-`sessionStart` returns `additionalContext` with ranked handoffs, pending reports and notices; it
+`sessionStart` returns `additionalContext` with ranked handoffs and notices; it
 carries no static guidance ([Persistent guidance](#persistent-guidance)). Native
 resume payloads are recorded. Payload event names come from the registered command argument.
 
@@ -66,8 +66,8 @@ and `note_delivered` are checked; native probes separately established model-fac
 
 Manual `preCompact` and `session.compaction_start` / `session.compaction_complete` records
 are captured. A successful, applied completion is consumed once using its native event ID.
-The next prompt/tool hook rearms warnings and redelivers the handoff list and pending reports as
-optional groups composed within `session_bytes`. Setup
+The next prompt/tool hook rearms warnings and redelivers the handoff list as an
+optional group composed within `session_bytes`. Setup
 notices and silent-subagent notes are recorded only when delivered.
 `sessionStart` context is lost on compaction (`github/copilot-cli#5225`) and re-injection by the
 runtime is not established, which is why the adapter redelivers. Recovery survives
@@ -256,17 +256,6 @@ Without it there is no persistent guidance. It supports `--dry-run`, `--home` an
   investigated (`github/copilot-cli#5225`). The adapter's redelivery does not depend on it.
 - Automatic compaction has not been forced in native testing.
 - Interactive delivery of hook context; only headless sessions were probed.
-- Windows runner execution.
-
-## Runner
-
-The optional runner pins model and reasoning effort, uses scratch `COPILOT_HOME`, disables
-hooks/custom instructions/MCP/history synchronization/updates and denies tool categories.
-Only account-selection metadata is copied; credentials remain in the existing auth store.
-Tools can remain visible to the model, so a run with tool activity is discarded. Native
-deny behavior was observed; shared classifier/calibration and command-validation checks pass.
-Missing, empty or corrupt native tool-activity evidence also discards the answer.
-The invocation currently uses POSIX `/usr/bin/env`; Windows runner execution is unverified.
 
 ## Native smoke
 

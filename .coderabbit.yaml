@@ -42,9 +42,9 @@ reviews:
         shared behaviour belongs in core/ or content/. Runtime parity: a feature or fix ships for
         every registered runtime, or the runtime declares the gap (kind, reason, docs link) in
         adapters/<runtime>/adapter.py and explains it in docs/<runtime>.md (see
-        docs/feature-registry.md). Telemetry failures fail open; runner command validation fails
-        closed; hooks finish within their deadline and pass on overrun. An adapter never reads
-        another runtime's home.
+        docs/feature-registry.md). Telemetry failures fail open; hooks finish
+        within their deadline and pass on overrun. An adapter never reads another runtime's
+        home.
     - path: "{core/compose.py,core/policy.py,core/state.py,adapters/*/hooks.py}"
       instructions: >-
         Keep three guarantees distinct (docs/architecture.md "Context composition" and

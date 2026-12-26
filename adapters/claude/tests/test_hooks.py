@@ -8,7 +8,6 @@ from unittest.mock import patch
 
 from adapters.claude import hooks, subagents, transcript
 from core import policy
-from core.runner.provider import INTERNAL_ENV
 from tests import harness
 
 RECORDED = {
@@ -37,7 +36,6 @@ class HookTestCase(harness.RuntimeHookCase):
         environ = patch.dict(os.environ)
         environ.start()
         self.addCleanup(environ.stop)
-        os.environ.pop(INTERNAL_ENV, None)
         self.config = hooks.load_config(self.home, environ={})
 
     def append(self, record: dict, path: Path | None = None) -> None:
@@ -181,8 +179,6 @@ class PromptAndToolTests(HookTestCase):
             with self.subTest(payload=bad):
                 self.assertEqual(hooks.handle("UserPromptSubmit", bad, self.config, self.home), {})
         self.assertEqual(hooks.handle("Notification", payload, self.config, self.home), {})
-        with patch.dict(os.environ, {INTERNAL_ENV: "1"}):
-            self.assertEqual(hooks.run("UserPromptSubmit", payload, self.home), {})
         self.assertEqual(self.hook("UserPromptSubmit", prompt="go")["decision"], "block")
 
     def test_desktop_payloads_from_an_imported_plugin_are_ignored(self) -> None:

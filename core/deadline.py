@@ -14,14 +14,12 @@ from typing import Self
 
 HOOK_TIMEOUT_SECONDS = 5
 HOOK_WORK_SECONDS = 4
-POLICY_RESERVE_SECONDS = 1
 COMMIT_RESERVE_SECONDS = 0.5
-MODEL_CLEANUP_SECONDS = 0.25
 ACTIVE = contextvars.ContextVar("hook_deadline", default=None)
 
 
 class DeadlineExceeded(BaseException):
-    """A lifecycle deadline, distinct from optional-service I/O failures."""
+    """A lifecycle deadline, distinct from I/O failures."""
 
 
 class HookDeadline:
@@ -201,21 +199,3 @@ def run_within[T](work: Callable[[], T], fallback: T, seconds: float = HOOK_WORK
                 ACTIVE.reset(token)
     except DeadlineExceeded:
         return fallback
-
-
-def model_timeout(configured: float, deadline: HookDeadline | None = None) -> float:
-    """Bound a model call so time is left for process cleanup, policy decisions and state persistence.
-
-    An expired `deadline` raises `DeadlineExceeded` instead of returning a zero timeout.
-
-    Args:
-        configured: The configured model timeout in seconds.
-        deadline: The hook deadline to fit within, or None for no bound.
-
-    Returns:
-        The timeout in seconds to give the model call, never negative.
-    """
-    if deadline is None:
-        return configured
-    deadline.check()
-    return min(configured, max(0, deadline.remaining() - POLICY_RESERVE_SECONDS))

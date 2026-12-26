@@ -10,7 +10,6 @@ from unittest import mock
 
 from adapters.genie import hooks, rollout
 from core import policy, state
-from core.runner.provider import INTERNAL_ENV
 from tests import harness
 
 RECORDED = {
@@ -350,18 +349,13 @@ class EventLogTests(HookCase):
 
 
 class EntryPointTests(harness.HookBoundaryChecks, HookCase):
-    """The Genie hook process entry passes on missing arguments, errors, overruns and internal runs."""
+    """The Genie hook process entry passes on missing arguments, errors and overruns."""
 
     hook_module, hook_event, pass_response = hooks, "UserPromptSubmit", {}
 
-    def test_configuration_errors_and_internal_runs_pass(self) -> None:
+    def test_configuration_errors_pass(self) -> None:
         with mock.patch.object(hooks.config_mod, "load_config", side_effect=ValueError("bad config")):
             self.assertEqual(hooks.run("UserPromptSubmit", {"session_id": "s"}, self.home), {})
-        self.store.mkdir(parents=True)
-        (self.store / "task-0123456789abcdef.md").write_text(f"# Task\nStatus: open\nWorkspace: {self.project}\n")
-        payload = {"session_id": SESSION, "cwd": str(self.project), "source": "startup"}
-        self.assertEqual(hooks.run("SessionStart", payload, self.home, {INTERNAL_ENV: "1"}), {})
-        self.assertIn("Task", self.context(self.event("SessionStart", source="startup"), "SessionStart"))
 
 
 if __name__ == "__main__":

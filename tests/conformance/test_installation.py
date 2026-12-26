@@ -50,12 +50,6 @@ class InstallationContracts:
         }
         self.assertEqual(self.driver.role_models(), expected)
 
-    def test_runner_pinned_classifier_calibration(self) -> None:
-        evidence = self.driver.runner_contract()
-        for key in ("model_pinned", "routed", "confirmed", "executed", "invalid_command_rejected"):
-            self.assertIs(type(evidence[key]), bool)
-            self.assertTrue(evidence[key], key)
-
     def test_install_uninstall_preservation(self) -> None:
         originals = self.driver.seed_user_files()
         self.assertEqual(self.driver.install().returncode, 0)

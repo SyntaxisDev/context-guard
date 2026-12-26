@@ -8,8 +8,8 @@ Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 content/   policy, roles.json + role bodies, skills, defaults.json   (what users receive)
            engineering/ principles, project foundations, skills/      (installed by the engineering component)
 core/      config, observation, policy, compose, handoffs, state, events,     (runtime-neutral logic)
-           render, install, install_spec, instructions, kit, package, deadline, processes, runner/
-adapters/<runtime>/  hooks.py, mapping.py, config.json, runner.py, tests/
+           render, install, install_spec, instructions, kit, package, deadline, processes
+adapters/<runtime>/  hooks.py, mapping.py, config.json, tests/
            (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py)
 cli.py     install | uninstall | doctor | status | package
 ```
@@ -40,7 +40,6 @@ an adapter without hooks has:
 | `mapping.runtime_mapping`/render                                 | tier profiles, override syntax, native permissions, parent-resume capability, skills dir.                                            |
 | `mapping.install_spec(home, kit, python, config) -> InstallSpec` | kit-owned files, JSON merges (hook events and matchers, `deadline.HOOK_TIMEOUT_SECONDS`), text edits, kit signatures.                      |
 | `config.json`                                                    | tiers plus runtime-specific telemetry and hook settings.                                                                                   |
-| `runner.py`                                                      | provider for the optional runner.                                                                                                          |
 | `contribute(obs, state) -> Contribution`                         | optional adapter context for the composer: mandatory text, keyed items, `mark`, `settle`. Read only on the state.                  |
 | `hold(decision, state) -> None`                                  | optional state-only callback after composition; it cannot change the composed decision.                                                    |
 
@@ -98,7 +97,7 @@ unknown tokens fail open.
 
 | event                | decisions         | meaning                                                     |
 | -------------------- | ----------------- | ----------------------------------------------------------- |
-| `session`, `compact` | pass, context     | handoff list, pending reports, notices and offers           |
+| `session`, `compact` | pass, context     | handoff list, notices and offers           |
 | `prompt`             | pass, note, block | note for the model; block stops the prompt                  |
 | `tool`               | pass, note        | context after a tool call (notes up to `firm`, leaf budget) |
 | `stop`               | pass, context     | bookkeeping follow-up                                       |
@@ -113,20 +112,15 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
   other prompt and tool notes. Both sit below each runtime's known per-output cap (the native
   limits and their evidence are in each runtime doc). Separators count.
 - **Selection.** Reserved text always appears: mandatory
-  text (the tier or refresh note, routing labels, an adapter recovery header) and each
-  group's header, trailer and worst-case fallback line. Optional items fill the rest by priority
-  `pending > recovery > handoff > notices and offers`; an item that does not fit whole is
-  skipped and lower priorities still try. A group's entries (reports, handoffs) are kept as a
-  contiguous ranked prefix and the fallback line states the omitted count.
+  text (the tier or refresh note, an adapter recovery header) and each group's header, trailer and
+  worst-case fallback line. Optional items fill the rest by priority
+  `recovery > handoff > notices and offers`; an item that does not fit whole is skipped and lower
+  priorities still try. A group's entries (handoffs) are kept as a contiguous ranked prefix and
+  the fallback line states the omitted count.
 - **Overflow.** When the reserved text alone exceeds the capacity, only that is emitted, no
   optional item is selected and one `context_overflow` event records bytes, capacity and the
   omitted count.
-- **Pending reports.** Session and compact context and prompt-time runner routing
-  (`runner.reports`, budgeted by `note_bytes`) share one group of runner reports for the exact resolved workspace with a final status (done, failed, timed out). Its
-  fallback line names the directory, the exact workspace and the final-status rule so the agent
-  can list the omitted ones itself. Delivery never consumes or edits a report; the agent merges
-  and deletes only the exact reports it consumed.
-- **Commit point.** `policy.evaluate` runs, inside the session-state lock: decide, route,
+- **Commit point.** `policy.evaluate` runs, inside the session-state lock: decide,
   contribute, compose, `hold`, `respond` (pure; an error raises and saves nothing), `mark`
   (in-state markers of selected items), then the save commits the deadline. Only after the save,
   and only when the native response delivers context, `settle` (external markers such as offer
@@ -160,7 +154,6 @@ name the saved path and ask to keep it. `saved_task_path` adopts the single regu
 the session's suffix whatever its slug, so a semantic first save is found by suffix and listed once;
 with two or more such files, the requested path is kept. A written store file becomes the session's
 handoff path while it exists; a remembered path with no file falls back to the provisional one.
-Pending runner reports resolve their optional `handoff` target through `saved_task_path`.
 
 **Project.** A handoff may carry `Project: <absolute path or name>` next to `Workspace:`. Ranking
 treats a matching project like the same workspace; without the header ranking uses `Workspace:`
@@ -168,7 +161,7 @@ alone. An absolute path matches a session whose project root or working director
 inside it. A bare name (no `/`) matches only the final component of the session's git project root,
 so a worktree whose directory has another name does not match it, and two checkouts with the same
 folder name both do; use an absolute path to tell them apart. Relative and `~` paths, substrings and
-other paths sharing a basename never match. Pending report lookup stays keyed by exact workspace.
+other paths sharing a basename never match.
 
 ## Roles, capabilities, tiers
 
@@ -190,7 +183,7 @@ Adapter `config.json` maps tiers to native model profiles. The `delegation` skil
 table (capabilities, advisory limits and each role's default-tier model), per-spawn override
 syntax, delivery rules, briefs, decomposition and recovery; the orchestrator prefers role
 defaults and splits bounded work before stepping up. The handoff procedure lives in the
-`handoff` skill; context-check and pending-report procedures arrive in their respective hook notes. `write: false` roles may write
+`handoff` skill; context-check procedures arrive in the hook notes. `write: false` roles may write
 evidence only under `/tmp`. Capabilities map to native permissions only where the runtime
 can enforce them (see each runtime doc); the rest is stated in the agent text, and the role
 table has a column of the limits this runtime does not enforce (the adapter's
@@ -208,7 +201,7 @@ with delayed delivery stated explicitly.
 One entry, `content/policy/orchestration.md`, carries the orchestration and continuity guidance. It has no
 runtime slots and is delivered only through each runtime's native instructions; hooks inject no static
 guidance on any path. The procedure lives in the `delegation` and `handoff` skills, and hooks deliver only
-dynamic context within `context_budget`: ranked handoffs, pending reports, warnings, notices and offers.
+dynamic context within `context_budget`: ranked handoffs, warnings, notices and offers.
 Offers are low-priority keyed items that come after handoffs and are recorded only when delivered.
 
 | runtime | location |
@@ -348,7 +341,7 @@ Hooks delete session state files in `paths.state_dir/<runtime>/` untouched for
 `paths.prune_days` (30) days; each state file's lock goes with its json, and an orphaned lock
 of the same age goes too.
 
-Hooks and the runner worker resolve their home once in `main()` (`config.resolve_home`):
+Hooks resolve their home once in `main()` (`config.resolve_home`):
 `CONTEXT_GUARD_HOME`, else the home of the installed kit they run from
 (`<home>/.context-guard/kit`), else the user's home. A kit installed with `--home` into a
 sandbox therefore keeps its state, events and handoffs there even when the runtime runs with
@@ -568,101 +561,10 @@ it.
 Hook trust is never written; each runtime reviews new hooks itself. Exit codes: 0 ok,
 1 conflicts, doctor problems or nothing installed (doctor), 2 the command could not run.
 
-## Internal runs
-
-Runner child runs (classifier, planner, calibration labelling) start the runtime CLI with
-`CONTEXT_GUARD_INTERNAL=1` (`core.runner.provider.environment`). Every hook that sees it
-returns the native pass response before reading state or telemetry, so these child runs
-neither get notes nor write events or handoffs.
-
-## Optional runner
-
-`core/runner/`, off by default. Each switch works on its own:
-
-Genie 0.2.1 cannot run this optional subsystem because `genie exec` has no isolated model or
-configuration override; its provider fails open. Core warnings, handoffs and delegation remain
-active. See [genie.md](genie.md#unsupported).
-
-- `runner.enabled`: hand mechanical prompts to the runner. It turns on the classifier routing it
-  needs; `classifier.enabled` is not required.
-- `classifier.enabled`: classify prompts and add a delegation note (mechanical) or a fresh-chat
-  note (new task); no job runs.
-- `calibration.enabled`: log prompt decisions and periodically tune the prefilter.
-
-Subagent prompts, prompts starting with `!`, bookkeeping prompts and handoff requests are never
-routed. One contract on
-every runtime: the adapter's provider _plans_ commands, `mechanical.execute_plan`
-_validates_ the whole plan (fail closed: configured exact commands or a narrow Git grammar,
-no shell metacharacters), then a detached worker _executes_. Scheduling is two-phase so a
-job never runs beside a prompt that went through anyway: the hook stages the job (only when
-`SCHEDULE_RESERVE_SECONDS` of its deadline remain), prints and flushes its blocking response,
-and only then marks the job `scheduled`, outside the deadline. A worker whose job is still
-`staged` after `CONFIRM_SECONDS` (15 s) marks it `cancelled`. The classifier is consulted only
-when tokens reach the note threshold and inside the hook deadline. Reports reach the chat
-through the handoff store's `pending/` directory.
-
-- **Prefilter** (`prefilter.py`): a cheap recall-oriented check on the prompt (single line, length,
-  question wording, `classifier.keywords`) that decides whether the classifier is asked at all.
-- **Prompt services** (`prompt_services.py`): run the prefilter and, when the runner or classifier
-  is on, ask the classifier and cache its label.
-- **Calibration** (`calibration.py`): see below.
-
-Validation (`mechanical.py`) accepts only exact `runner.commands` entries or this Git grammar:
-`status`, `diff`, `log` with fixed flags, `branch --show-current`, `add <paths>`, `commit -m <msg>`
-and a bare `push`; `add`, `commit` and `push` also need an affirmative request in the prompt.
-`add` paths must resolve inside the workspace and must not start with `-` or `:`; Git runs with
-`GIT_LITERAL_PATHSPECS=1`, so globs and pathspec magic are literal. `git commit` and `git push`
-run the repository's own hooks. Any argument with shell characters, a shell or `env` as the
-program, or `-c`/`-e`/`--eval`/`--command` rejects the whole plan.
-
-**Calibration.** With `calibration.enabled`, each prompt's decision (prefilter result, label,
-tokens, model, the prompt cut to `classifier.max_chars` + 1 characters and its full length, which
-calibration's length check uses) is appended to `decisions.jsonl`, bounded to `calibration.window` lines.
-Nothing is logged with calibration off. Once `first_run_prompts` decisions exist and
-`interval_days` have passed since the last run, a prompt spawns a detached `hooks.py --calibrate`.
-It labels unlabelled prompts in batches, tunes `keywords`, `short_keywords`, `short_max_words` and
-`max_chars` on half of them and drops changes that score worse on the other half. With `mode`
-`propose` it writes `calibration/proposal.json` and the next prompt carries a one-time note; the
-user replies `calibration apply`, `calibration auto` (apply and switch to `auto`) or
-`calibration keep` (discard and stay on `propose`). With `mode` `auto` the update goes straight to
-the runtime's user config, the note says so once, and `calibration keep` switches back to
-`propose`. Such a reply is intercepted only while calibration is on and a proposal is pending or
-was just applied; otherwise it is an ordinary prompt.
-
-Entry points of each adapter's `hooks.py`: `--worker <job.json>` plans and executes one staged
-job; `--calibrate` runs calibration now; `--calibrate --dry-run` prints the result from existing
-labels without model calls or writes.
-
-| key                                                                                                           | default                     | meaning                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `runner.model`, `classifier.model`                                                                            | `""`                        | planner and classifier model; empty means the adapter's cheap tier                                                 |
-| `runner.commands`                                                                                             | `[]`                        | exact argv lists the planner may use, e.g. `[["make", "test"]]`; `argv[0]` is a program name on `PATH`, not a path |
-| `runner.max_commands`                                                                                         | 8                           | commands per plan (at most 8)                                                                                      |
-| `runner.timeout_seconds`                                                                                      | 300                         | execution time per job (at most 1800)                                                                              |
-| `runner.plan_timeout_seconds`                                                                                 | 60                          | planner call                                                                                                       |
-| `runner.cooldown_seconds`                                                                                     | 60                          | minimum gap between scheduled jobs                                                                                 |
-| `classifier.timeout_seconds`                                                                                  | 20                          | classifier call, further bounded by the hook deadline                                                              |
-| `classifier.cache_entries`                                                                                    | 5000                        | cached labels                                                                                                      |
-| `classifier.max_chars`, `max_question_words`, `polite_words`, `keywords`, `short_keywords`, `short_max_words` | see `content/defaults.json` | prefilter rules (`prefilter.py`)                                                                                   |
-| `calibration.mode`                                                                                            | `propose`                   | `propose` or `auto`                                                                                                |
-| `calibration.first_run_prompts`                                                                               | 1000                        | logged decisions before the first run                                                                              |
-| `calibration.interval_days`                                                                                   | 30                          | days between runs                                                                                                  |
-| `calibration.window`                                                                                          | 10000                       | decision lines kept and read                                                                                       |
-| `calibration.sample_rejected`                                                                                 | 2000                        | prefilter-rejected prompts sampled for labelling                                                                   |
-| `calibration.batch_size`                                                                                      | 50                          | prompts per labelling call                                                                                         |
-| `calibration.max_fp_per_tp`                                                                                   | 3                           | extra classifier calls accepted per extra chore caught                                                             |
-| `calibration.min_mechanical`                                                                                  | 20                          | labelled mechanical prompts needed to tune                                                                         |
-| `calibration.model`                                                                                           | `""`                        | labelling model; empty means `classifier.model`, then the cheap tier                                               |
-
-State lives in `paths.state_dir/<runtime>/`: `decisions.jsonl`, `classifier_cache.json`,
-`calibration/` (`proposal.json`, `report.md`, `last_run.json`, `run.log`, locks) and `runner/`
-(`<job>.json` record and `<job>.log` output per job, `last.json` for the cooldown).
-
 ## Failure contracts
 
 - Missing, unreadable or changed telemetry, bad payloads, config errors and any unexpected
   exception at the hook boundary: **fail open** (pass, one stderr line for the unexpected case).
-- Runner command validation: **fail closed**.
 - Every hook finishes within `deadline.HOOK_WORK_SECONDS` (4 s) and passes on overrun.
 - Installers preserve user files, dry runs write nothing, and trust is the runtime's call.
 
