@@ -15,7 +15,7 @@ Investigation can be a task of its own when it has a question and a point at whi
 
 ## Hand over settled work
 
-Once the decisions are made, much of what remains is execution: applying an agreed change across files, running and watching checks, collecting data. It seldom needs the model that made the decisions, and its output fills your context at every later step. Look for this point. If a script or a single command can do the work reliably, use that. Otherwise give it to a less expensive model when it is:
+Once the decisions are made, much of what remains is execution: applying an agreed change across files, running and watching checks, collecting data. It seldom needs a strong model, and its output fills your context at every later step. Look for this point. If a script or a single command can do the work reliably, use that. Otherwise give it to an inexpensive model when it is:
 
 - **Settled:** the brief can say what to do, including for expected exceptions. Make open choices first.
 - **Checkable:** a test, a diff or a count would reveal a wrong result, for much less than doing the work.
@@ -42,13 +42,15 @@ A limit in a brief is an instruction; only the runtime's sandbox, permissions an
 
 Use the runtime's ordinary agent unless a built-in type fits the task better. Read the spawn tool's description for the types, models and effort levels available now.
 
-This skill explicitly asks you to choose the model and effort for each task. The user's own instructions take precedence:
+This skill explicitly asks you to choose the model and effort for each task. The user's own instructions take precedence. Decide from the task, whatever model you run on:
 
-- Use a lighter model or lower effort for settled, checkable work. Name it: omitting the model usually means paying for yours.
-- Otherwise inherit your own, including when you cannot tell how the available models compare. Never guess a model name.
-- Use a stronger model or higher effort when errors would be serious and hard to notice, or a weaker attempt failed for lack of capability. Tell the user when this adds substantial cost.
-- When you name a model, also name the effort if the tool accepts one.
-- A built-in agent type may set its own model or effort when you name none. Check that they suit the task, or name both.
+- **Complexity and uncertainty:** how much the agent must work out beyond the brief.
+- **Consequences:** what an error would cost, and whether your checks would reveal it.
+- **Total expected cost:** the run plus likely retries and corrections.
+
+Settled, checkable work suits a light model; subtle judgment whose errors are hard to notice needs a strong one, even when yours is lighter. Raise effort for difficult reasoning, not for long routine work.
+
+Name the model, and the effort if the tool accepts one. The runtime sets what you leave out, often to your own model or a built-in type's default; rely on that only when it suits the task. Never guess a model name.
 
 {{spawn_notes}}
 
@@ -62,7 +64,7 @@ For long or costly work, ask the agent to keep a progress file outside the repos
 
 ## When an agent stops early, fails or needs redirecting
 
-Read its report, progress file and changes before deciding. Check whether it is still running and what it left behind: processes, jobs, locks, partial edits. Then choose what costs least: continue the same agent when the runtime supports it and its context is still useful, start a fresh one from the recorded state, reshape the task, or finish it yourself. Retry a transient failure when that is safe; otherwise change something first, since the same brief under the same conditions tends to fail the same way.
+Read its report, progress file and changes before deciding. Check whether it is still running and what it left behind: processes, jobs, locks, partial edits. Then choose what costs least: continue the same agent when the runtime supports it and its context is still useful, start a fresh one from the recorded state, reshape the task, or finish it yourself. Retry a transient failure when that is safe; otherwise change what caused it first, such as the brief, the access or the model.
 
 If the user changes or withdraws the request, first redirect or stop the affected agents, and report what they had already done. Otherwise do not interrupt a working agent: its work may be lost.
 
