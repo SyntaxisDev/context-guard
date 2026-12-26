@@ -164,6 +164,27 @@ def has_root(parsed: dict, root: Path) -> bool:
     return isinstance(roots, list) and str(root) in roots
 
 
+def written_root(text: str, root: Path) -> Path:
+    """Find how our access edit spells the handoff directory, since one home can be named by several paths.
+
+    Args:
+        text: Current config.toml text.
+        root: The absolute handoff directory.
+
+    Returns:
+        The path in `writable_roots` that leads to the same directory while the text holds our marker, else `root`.
+    """
+    if ACCESS_BEGIN not in text and ACCESS_COMMENT not in text:
+        return root
+    try:
+        table = tomllib.loads(text).get(SANDBOX_TABLE)
+    except tomllib.TOMLDecodeError:
+        return root
+    roots = table.get(ROOTS_KEY) if isinstance(table, dict) else None
+    written = [Path(item) for item in roots if isinstance(item, str)] if isinstance(roots, list) else []
+    return next((path for path in written if path.resolve() == root.resolve()), root)
+
+
 def evict_access_tables(text: str, root: Path) -> str:
     """Move tables Genie inserted inside our access block, when it ends the file, to just after it.
 
@@ -252,6 +273,7 @@ def apply_access(text: str, root: Path) -> str:
     Returns:
         The edited text, or the text unchanged when the directory is present or the shape is foreign.
     """
+    root = written_root(text, root)
     text = evict_access_tables(text, root)
     parsed = parse_toml(text, "before install")
     if has_root(parsed, root):
@@ -279,6 +301,7 @@ def strip_access(text: str, root: Path) -> str:
     Returns:
         The text without our unedited access edit.
     """
+    root = written_root(text, root)
     text = evict_access_tables(text, root)
     match = ACCESS_BLOCK.search(text)
     if match is not None and install.same_section(match[0].rstrip("\r\n"), access_block(root).rstrip("\n")):
@@ -317,7 +340,7 @@ def access_notice(text: str, root: Path) -> str:
         The note, or an empty string when the directory is present or the text does not parse.
     """
     try:
-        if has_root(tomllib.loads(text), root):
+        if has_root(tomllib.loads(text), written_root(text, root)):
             return ""
     except tomllib.TOMLDecodeError:
         return ""
@@ -440,7 +463,9 @@ def instructions_entry(home: Path, profile: Path) -> instructions.Entry:
     Returns:
         The entry.
     """
-    return instructions.Entry(RUNTIME, RUNTIME_NAME, profile, home / GENIE_DIR, instructions_spec(profile))
+    return instructions.Entry(
+        RUNTIME, RUNTIME_NAME, profile, home / GENIE_DIR, GENIE_HOME_ENV, instructions_spec(profile)
+    )
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
@@ -471,13 +496,14 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
         The absolute, resolved `$GENIE_HOME` when set, else `<home>/.genie`.
 
     Raises:
-        ValueError: GENIE_HOME is set to a relative path.
+        ValueError: GENIE_HOME is set to a relative path; `install.profile_directory` also raises it, for a
+            symlink that leads nowhere.
     """
     configured = (os.environ if environ is None else environ).get(GENIE_HOME_ENV) or ""
     if configured and not Path(configured).is_absolute():
         msg = "GENIE_HOME must be an absolute path"
         raise ValueError(msg)
-    return (Path(configured) if configured else home / GENIE_DIR).resolve()
+    return install.profile_directory(Path(configured) if configured else home / GENIE_DIR)
 
 
 def genie_home(home: Path, environ: Mapping[str, str]) -> Path:

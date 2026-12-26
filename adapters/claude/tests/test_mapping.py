@@ -37,7 +37,7 @@ class MappingTestCase(unittest.TestCase):
         Returns:
             The install plan.
         """
-        plan = install.plan(spec, installation.load(self.home), self.key)
+        plan = install.plan(spec, installation.load(self.home), self.key, self.home)
         install.apply(plan, self.home)
         return plan
 
@@ -47,7 +47,7 @@ class MappingTestCase(unittest.TestCase):
         Returns:
             The install plan.
         """
-        plan = install.plan_uninstall(spec, installation.load(self.home), self.key)
+        plan = install.plan_uninstall(spec, installation.load(self.home), self.key, self.home)
         install.apply(plan, self.home)
         return plan
 

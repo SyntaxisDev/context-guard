@@ -223,7 +223,8 @@ Offers are low-priority keyed items that come after handoffs and are recorded on
   name, then rerun. When the file is already gone, remove the registration or point it at another file. An edited
   Copilot CLI preference stays until its entry is removed or renamed. Only a script install or uninstall changes
   registrations, because only script installs wrote them. While a script install still records role agents, the
-  helper leaves them to it and exits 1, naming them and the command that updates that install. A plugin session offers the command once while such a record exists, because hooks never
+  helper leaves them to it and exits 1, naming them and the commands that update that install in the same home and
+  profile. A plugin session offers the command once while such a record exists, because hooks never
   change the profile.
 - **Upgrading a plugin from 0.5.0.** The session hook no longer delivers the policy, and the persistent
   guidance is absent until the user accepts the offer.
@@ -372,6 +373,27 @@ with a message naming the file, and they write nothing to it. `doctor` and `stat
 way. Hooks read it leniently and fail open: an unreadable record suppresses setup offers, kit
 notices and auto update.
 
+### Home and profile identity
+
+Every command that uses the record (`install`, `uninstall`, `update`, `doctor`, `status` and the plugin
+helpers) first identifies the installation, in `install.locate`. A preview and a real run make the same check.
+
+One home can be named by several paths: through a symlink, as `/tmp` and `/private/tmp`, or with `..`. They are
+one installation. Owned files, hook commands and grants keep the spelling they were written with, so a command
+uses the home as spelled in the kit's recorded paths, whichever spelling `--home` gives. The first install
+decides it.
+
+A command exits 2, names the path and changes nothing when:
+
+- `~/.context-guard` or the selected profile is behind a symlink that leads nowhere;
+- a profile in the record is reached through a symlink. Recorded profiles are resolved paths, so the symlink appeared
+  after the install and may lead to another installation. To move a profile behind a link, uninstall, create the
+  link, then install;
+- the kit was recorded under a path that no longer leads to this home, for example because the home moved.
+
+A profile or `~/.context-guard` that already was a link to an existing directory when context-guard was installed is
+followed.
+
 ### Components and targets
 
 There are two components. `orchestration` is hooks, the orchestration entry, skills and handoff access.
@@ -429,7 +451,13 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
 2. **Conflicts.** An owned file whose hash differs from the record (user edited) is reported and
    kept, as is an unrecorded file that differs from the rendering; an unrecorded file identical to
    the rendering is adopted. An owned file path that is a symlink (dangling or not) is never
-   written or removed through the link: it is a conflict too. Conflicts are never overridden: the
+   written or removed through the link: it is a conflict too. So is any file, shared or owned, reached through a
+   symlink that leads out of both the home and the runtime profile, or nowhere: nothing is written, created or
+   removed through it, because what it leads to may belong to another install and what a dangling link stood for
+   is unknown. (The `AGENTS.md` block is never written through any link, as above.) The conflict names the link and its target; the user removes the link or replaces it with a file or
+   directory, then reruns. A link that stays inside is followed; for links at `~/.context-guard` and the profile themselves, see
+   [Home and profile identity](#home-and-profile-identity). When `~/.context-guard/kit` or its venv is behind such a link, the script install or uninstall changes
+   nothing and exits 2. Conflicts are never overridden: the
    user edits or removes the path, then reruns. Nothing is backed up, because the only user
    files an install rewrites are shared JSON and text files, and the merges and marked sections it
    rewrites in them are installer-owned. A file another record entry owns is left to
@@ -463,7 +491,9 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
    the record included.
 5. **Retirement** removes what the entry recorded and the current version no longer renders: files,
    directories that become empty, grants, and entries of a shared JSON object that the adapter declares
-   as `InstallSpec.retired` with the recorded value. An entry edited since is a conflict: it and its record stay. A file that
+   as `InstallSpec.retired` with the recorded value. An entry edited since is a conflict: it and its record stay. So
+   is a container on the way to the entries that is no longer an object: restoring or removing it lets the next run
+   finish. A file that
    `InstallSpec.kept` names, because a shared file will still refer to it, is a conflict here and on uninstall: it
    and its record stay until the user removes the reference. A recorded change to
    a JSON file that the adapter neither renders nor declares is a conflict: the file and its record stay.
@@ -494,6 +524,7 @@ outcome below is per file: a conflict makes `install` or `uninstall` exit 1, and
 | your own file, different content | kept, conflict, never recorded | not touched | To get the shipped file, rename yours, then rerun `install`. To keep yours under that name, see below. |
 | your own file, identical content | adopted: managed from then on | removed | Before uninstalling, keep a copy under another name if you want one. |
 | a symlink at the file itself | kept, conflict | kept if recorded, conflict | Replace or remove the link, then rerun. |
+| below a directory symlink that leads out of the home and the profile, or nowhere | kept, conflict | kept if recorded, conflict | Replace or remove the link the message names, then rerun. |
 
 To rename a skill, change both its directory and the `name` in its frontmatter so that they agree. For example, when the conflict names `~/.claude/skills/review/SKILL.md`:
 

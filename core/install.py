@@ -6,7 +6,8 @@ install created it and the list elements (grants) it added, per shared text file
 install created it, and the directories it created.
 An owned file whose current hash differs from the record was edited by the user: it is reported
 as a conflict and kept, as are an unrecorded file that differs from the rendering, an owned
-path that is a symlink and a file no longer wanted that the spec says is still needed. A file
+path that is a symlink and a file no longer wanted that the spec says is still needed. So is anything
+reached through a symlink that leads out of the home and the runtime profile, or nowhere. A file
 another entry owns is left to that entry. Nothing is backed up: the only user files an install
 rewrites are shared JSON and text files, whose merges and marked sections it owns.
 Reversing a merge writes the reversed object; a file the install created is removed when reversing
@@ -33,7 +34,7 @@ from functools import partial
 from pathlib import Path
 
 from core import installation
-from core.config import kit_root
+from core.config import installed_kit, kit_root
 from core.install_spec import Grant, InstallSpec, JsonMerge, TextEdit
 from core.state import directory_lock
 
@@ -46,6 +47,19 @@ LONE_SEPARATORS = ("\n", "\r\n")
 UNKNOWN_REVERSAL = "the current adapter no longer knows how to remove its change; edit it by hand"
 RESOLVE_HINT = "edit or remove it by hand, then rerun"
 SYMLINK = "is a symlink; kept"
+LINKED = (
+    "{link} is a symlink to {target}, {where}; kept; remove the link or replace it with a file or directory, then rerun"
+)
+MOVED_PROFILE = (
+    "context-guard is installed in {profile}, but {link} is now a symlink to {target}; nothing was changed. Put the "
+    "original directory back in place of the link, then rerun. To use the link, uninstall before you create it and "
+    "install again afterwards"
+)
+MOVED_HOME = (
+    "{record} describes an installation in {recorded}, which does not lead to {home}; nothing was changed. Make "
+    "{recorded} lead to {home} again, then rerun. If the home moved for good, delete that file and the {kit} directory "
+    "beside it, then install again"
+)
 SHARED_LINK = (
     "is a symlink to {target}; kept, because that file may also serve a runtime you did not select. Add the section "
     "below to {target}, in place of an older version of it, or replace the link with a file, then rerun. An agent may "
@@ -350,6 +364,90 @@ def record_offer(home: Path, name: str) -> None:
     marker.touch()
 
 
+def link_problem(path: Path, roots: Iterable[Path] = ()) -> str | None:
+    """Tell why a path must not be changed because of a symlink at it or at a directory above it.
+
+    Args:
+        path: The path.
+        roots: The resolved directories a symlink inside them must not lead out of; none allows any target.
+
+    Returns:
+        The outermost symlink that leads nowhere or out of the roots and how to resolve it, or None.
+    """
+    for link in (*reversed(path.parents), path):
+        if not link.is_symlink():
+            continue
+        target = link.resolve()
+        if not target.exists():
+            where = "which does not exist"
+        elif any(link.parent.resolve().is_relative_to(root) for root in roots) and not any(
+            target.is_relative_to(root) for root in roots
+        ):
+            where = "outside the home and the runtime profile"
+        else:
+            continue
+        return LINKED.format(link=link, target=target, where=where)
+    return None
+
+
+def profile_directory(path: Path) -> Path:
+    """Resolve a selected runtime profile directory, which may be a symlink or not exist yet.
+
+    Args:
+        path: The directory as the user or the environment names it.
+
+    Returns:
+        The absolute, resolved directory.
+
+    Raises:
+        ValueError: A symlink on the path leads nowhere, so what it stood for is unknown.
+    """
+    path = path.absolute()
+    problem = link_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    return path.resolve()
+
+
+def locate(home: Path) -> Path:
+    """Identify the installation a command is about to act on, before it plans or changes anything.
+
+    One home can be spelled in several ways (a symlink, `..`), while owned files, hook commands and grants are
+    matched by the spelling they were written with. Recorded profiles are resolved paths, so a symlink on one
+    appeared after the install.
+
+    Args:
+        home: The absolute home directory the command names.
+
+    Returns:
+        The home as spelled when its kit was installed, or `home` itself when no kit is recorded.
+
+    Raises:
+        installation.RecordError: Context-guard's directory is behind a symlink that leads nowhere, a recorded
+            profile is reached through a symlink, or the kit was recorded under a path that no longer leads to
+            this home. `installation.load` raises it too, for an unusable record.
+    """
+    problem = link_problem(kit_root(home))
+    if problem is not None:
+        raise installation.RecordError(problem)
+    record = installation.load(home)
+    for key, _ in installation.others(record, installation.KIT_KEY):
+        profile = Path(installation.identity(key)["profile"])
+        link = next((path for path in (*reversed(profile.parents), profile) if path.is_symlink()), None)
+        if link is not None:
+            raise installation.RecordError(MOVED_PROFILE.format(profile=profile, link=link, target=link.resolve()))
+    files = record.get(installation.KIT, {}).get("files", {})
+    kits = (parent for name in files for parent in Path(name).parents if installed_kit(parent))
+    kit = next(kits, None)
+    if kit is None or kit.parent.parent == home:
+        return home
+    recorded = kit.parent.parent
+    if recorded.resolve() != home.resolve():
+        msg = MOVED_HOME.format(record=installation.record_path(home), recorded=recorded, home=home, kit=kit.name)
+        raise installation.RecordError(msg)
+    return recorded
+
+
 def read_text(path: Path) -> str | None:
     """Read a file the installer may change.
 
@@ -360,12 +458,16 @@ def read_text(path: Path) -> str | None:
         The file's text, or None when it does not exist.
 
     Raises:
-        ValueError: The file exists but cannot be read as text.
+        ValueError: The file exists but cannot be read as text, or a symlink to it leads nowhere, which does not
+            tell what the file held.
     """
     try:
         return path.read_text(newline="")
-    except FileNotFoundError:
-        return None
+    except FileNotFoundError as exc:
+        problem = link_problem(path)
+        if problem is None:
+            return None
+        raise ValueError(problem) from exc
     except (OSError, UnicodeDecodeError) as exc:
         msg = f"cannot read {path}: {exc}"
         raise ValueError(msg) from exc
@@ -563,10 +665,12 @@ class Planner:
         spec: The spec being installed or reversed.
         record: The installation record as loaded.
         key: The entry's installation record key.
+        home: The user home the record belongs to.
 
     Attributes:
         spec: The spec being installed or reversed.
         key: The entry's installation record key.
+        roots: Where the home and context-guard's directory really are, and the entry's resolved profile.
         entry: A copy of the entry as recorded; empty when there is none.
         others: Copies of every other record entry, by key.
         taken: The files other entries own.
@@ -575,14 +679,33 @@ class Planner:
         recorded: Per ownership section, what the new entry will hold.
     """
 
-    def __init__(self, spec: InstallSpec, record: dict, key: tuple) -> None:
+    def __init__(self, spec: InstallSpec, record: dict, key: tuple, home: Path) -> None:
         self.spec, self.key = spec, key
+        profile = installation.identity(key).get("profile")
+        self.roots = [home.resolve(), kit_root(home).resolve(), *([Path(profile)] if profile else [])]
         self.entry = copy.deepcopy(installation.find(record, key) or {})
         self.others = [(other, copy.deepcopy(entry)) for other, entry in installation.others(record, key)]
         self.taken = owned_elsewhere(record, key)
         self.needed = {location(Path(name)) for name in self.taken}
         self.plan = Plan(key, spec.runtime)
         self.recorded = {section: {} for section in SECTIONS}
+
+    def read(self, path: Path) -> str | None:
+        """Read a file this plan may change, refusing one reached through a symlink that leads out of the roots.
+
+        Args:
+            path: The file.
+
+        Returns:
+            The file's text, or None when it does not exist.
+
+        Raises:
+            ValueError: A symlink leads out of the roots or nowhere, or `read_text` cannot read the file.
+        """
+        problem = link_problem(path, self.roots)
+        if problem is not None:
+            raise ValueError(problem)
+        return read_text(path)
 
     def held(self, section: str, path: Path) -> dict:
         """Return the entry's record of a merged or edited path.
@@ -612,8 +735,7 @@ class Planner:
     def remove_files(self, files: dict[str, str], reason: str, *, prefix: str = "", after: Plan | None = None) -> None:
         """Plan removal of recorded files, after every other change since those decide what still needs a file.
 
-        Edited files, symlinks and files the spec keeps conflict, the last even when missing; one another entry
-        owns is only dropped.
+        A file with an obstacle conflicts, even when missing; one another entry owns is only dropped.
 
         Args:
             files: Recorded digests by path.
@@ -625,22 +747,33 @@ class Planner:
         kept = self.spec.kept({change.path: change.text for change in changes}) if self.spec.kept else {}
         for name, recorded in files.items():
             path = Path(name)
-            if path in kept:
-                self.conflict(path, f"{prefix}{kept[path]}", "files")
-                continue
-            if self.kept_link(path, f"{prefix}{SYMLINK}; {RESOLVE_HINT}"):
-                continue
-            try:
-                current = read_text(path)
-            except ValueError as exc:
-                self.conflict(path, str(exc), "files")
-                continue
-            if current is None:
-                continue
-            if digest(current) != recorded:
-                self.conflict(path, f"{prefix}edited since install; kept; {RESOLVE_HINT}", "files")
-            elif location(path) not in self.needed:
+            obstacles = self.obstacles(path, recorded, kept.get(path))
+            for obstacle in obstacles:
+                self.conflict(path, f"{prefix}{obstacle}", "files")
+            if not obstacles and path.exists() and location(path) not in self.needed:
                 self.change(REMOVE, path, reason=reason)
+
+    def obstacles(self, path: Path, recorded: str, needed: str | None) -> list[str]:
+        """Say everything that keeps a recorded file from being removed, so that one round resolves it.
+
+        Args:
+            path: The recorded file.
+            recorded: Its recorded digest.
+            needed: Why the spec keeps it, or None.
+
+        Returns:
+            Each reason with how to resolve it, none when the file can go.
+        """
+        if path.is_symlink():
+            return [needed or f"{SYMLINK}; {RESOLVE_HINT}"]
+        try:
+            current = self.read(path)
+        except ValueError as exc:
+            return [str(exc), *([needed] if needed else [])]
+        if needed:
+            return [needed]
+        edited = current is not None and digest(current) != recorded
+        return [f"edited since install; kept; {RESOLVE_HINT}"] if edited else []
 
     def note(self, path: Path, message: str) -> None:
         """Report something about a path that does not fail the run.
@@ -800,17 +933,24 @@ class Planner:
 
         Returns:
             The record to keep: the installed value of each conflicting entry, or nothing.
+
+        Raises:
+            ValueError: Recorded entries cannot be told because a container on the way to them is not an object.
         """
+        installed = held.get("installed", {})
+        recorded = [installed, *held.get("pending", [])]
         keys = next((item.keys for item in self.spec.retired if item.path == path), None)
-        if keys is None:
+        if keys is None or not any(recorded):
             return {}
         containers = [data]
-        for key in keys:
-            containers.append(containers[-1].get(key))
-            if not isinstance(containers[-1], dict):
+        for depth, key in enumerate(keys, 1):
+            if key not in containers[-1]:
                 return {}
-        entries, installed = containers[-1], held.get("installed", {})
-        recorded = [installed, *held.get("pending", [])]
+            containers.append(containers[-1][key])
+            if not isinstance(containers[-1], dict):
+                msg = f"`{'.'.join(keys[:depth])}` is not an object; kept; restore or remove it, then rerun"
+                raise ValueError(msg)  # noqa: TRY004 - malformed native data is an installer conflict
+        entries = containers[-1]
         removed, edited = False, {}
         for name in sorted({name for values in recorded for name in values} & set(entries)):
             if any(name in values and values[name] == entries[name] for values in recorded):
@@ -875,13 +1015,14 @@ class InstallPlanner(Planner):
         spec: The spec to install.
         record: The installation record as loaded.
         key: The entry's installation record key.
+        home: The user home the record belongs to.
 
     Attributes:
         known: Recorded digests of owned files by path.
     """
 
-    def __init__(self, spec: InstallSpec, record: dict, key: tuple) -> None:
-        super().__init__(spec, record, key)
+    def __init__(self, spec: InstallSpec, record: dict, key: tuple, home: Path) -> None:
+        super().__init__(spec, record, key, home)
         self.known = self.entry.get("files", {})
 
     def files(self) -> None:
@@ -890,7 +1031,7 @@ class InstallPlanner(Planner):
             if str(path) in self.taken or self.kept_link(path, f"{SYMLINK}; {RESOLVE_HINT}"):
                 continue
             try:
-                current = read_text(path)
+                current = self.read(path)
             except ValueError as exc:
                 self.conflict(path, str(exc), "files")
                 continue
@@ -933,7 +1074,7 @@ class InstallPlanner(Planner):
         """
         held = self.held("merges", path)
         try:
-            text = read_text(path)
+            text = self.read(path)
             current = parse_object(path, text)
             merged = item.merge(copy.deepcopy(current)) if item else copy.deepcopy(current)
             kept = self.withdraw(merged, path, held)
@@ -996,7 +1137,7 @@ class InstallPlanner(Planner):
         for item in self.spec.text_edits:
             held = self.held("edits", item.path)
             try:
-                text = read_text(item.path)
+                text = self.read(item.path) if item.follow_symlink else read_text(item.path)
                 new = item.apply(text or "")
                 note = item.notice(new) if item.notice else ""
                 if not item.follow_symlink and item.path.is_symlink():
@@ -1048,13 +1189,16 @@ def adopted_record(record: dict, key: tuple, helper: tuple) -> dict:
     return record
 
 
-def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = None, adopt: tuple | None = None) -> Plan:
+def plan(
+    spec: InstallSpec, record: dict, key: tuple, home: Path, *, extra: dict | None = None, adopt: tuple | None = None
+) -> Plan:
     """Plan an install of one record entry without writing anything.
 
     Args:
         spec: The spec to install.
         record: The installation record as loaded.
         key: The entry's installation record key.
+        home: The user home the record belongs to.
         extra: Further entry fields such as the kit version.
         adopt: Key of a helper entry whose ownership passes to this one, or None.
 
@@ -1065,7 +1209,7 @@ def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = No
     present = adopt is not None and installation.find(record, adopt) is not None
     if adopt is not None:
         record = adopted_record(record, key, adopt)
-    planner = InstallPlanner(spec, record, key)
+    planner = InstallPlanner(spec, record, key, home)
     planner.files()
     planner.merges()
     planner.edits()
@@ -1092,7 +1236,7 @@ class UninstallPlanner(Planner):
                 self.conflict(path, UNKNOWN_REVERSAL, "merges")
                 continue
             try:
-                text = read_text(path)
+                text = self.read(path)
                 current = parse_object(path, text)
                 restored, transfers, kept = self.unmerged(item, path, held, current)
             except ValueError as exc:
@@ -1141,7 +1285,7 @@ class UninstallPlanner(Planner):
             if not items[path].follow_symlink and self.kept_link(path, f"{SYMLINK}; {RESOLVE_HINT}", "edits"):
                 continue
             try:
-                text = read_text(path)
+                text = self.read(path)
                 restored = None if text is None else revert_edit(items[path], text, held.get("block"))
             except ValueError as exc:
                 self.conflict(path, str(exc), "edits")
@@ -1156,26 +1300,27 @@ class UninstallPlanner(Planner):
                 self.change(WRITE, path, restored, "edits")
 
 
-def plan_uninstall(spec: InstallSpec, record: dict, key: tuple, *, after: Plan | None = None) -> Plan:
+def plan_uninstall(spec: InstallSpec, record: dict, key: tuple, home: Path, *, after: Plan | None = None) -> Plan:
     """Reverse a record entry; conflicted parts stay in a residual entry for a later run.
 
     Args:
         spec: The spec as currently rendered, which knows how to reverse merges and edits.
         record: The installation record as loaded.
         key: The entry's installation record key.
+        home: The user home the record belongs to.
         after: A plan applied before this one, whose changes count as made; None for none.
 
     Returns:
         The plan; its entry is None when nothing is left, and the recorded directories are pruned.
     """
-    planner = UninstallPlanner(spec, record, key)
+    planner = UninstallPlanner(spec, record, key, home)
     planner.merges()
     planner.edits()
     planner.remove_files(planner.entry.get("files", {}), "file", after=after)
     result = planner.finish(None)
     if not any(result.entry[section] for section in SECTIONS):
         result.entry = None
-    result.prune = list(planner.entry.get("dirs", []))
+    result.prune = [name for name in planner.entry.get("dirs", []) if link_problem(Path(name), planner.roots) is None]
     return result
 
 
@@ -1444,7 +1589,7 @@ def helper_key(name: str, runtime: str, profile: Path, workspace: Path | None = 
 def retired_key(spec: InstallSpec, record: dict, runtime: str, profile: Path) -> tuple | None:
     """Find what the plugin helper a spec retires still owns in a profile.
 
-    `plan_uninstall(spec.retired_helper, record, key)` plans its removal from the record alone.
+    `plan_uninstall(spec.retired_helper, record, key, home)` plans its removal from the record alone.
 
     Args:
         spec: The spec of the install that reverses the helper's changes.
@@ -1461,7 +1606,7 @@ def retired_key(spec: InstallSpec, record: dict, runtime: str, profile: Path) ->
     return key if installation.find(record, key) is not None else None
 
 
-def helper_plan(command: str, spec: InstallSpec, record: dict, key: tuple) -> Plan:
+def helper_plan(command: str, spec: InstallSpec, record: dict, key: tuple, home: Path) -> Plan:
     """Plan a helper's install or uninstall against its record entry without writing anything.
 
     Args:
@@ -1469,13 +1614,14 @@ def helper_plan(command: str, spec: InstallSpec, record: dict, key: tuple) -> Pl
         spec: The helper's spec.
         record: The installation record as loaded.
         key: The helper's record key from `helper_key`.
+        home: The user home the record belongs to.
 
     Returns:
         The plan.
     """
     if command == INSTALL:
-        return plan(spec, record, key)
-    return plan_uninstall(spec, record, key)
+        return plan(spec, record, key, home)
+    return plan_uninstall(spec, record, key, home)
 
 
 def run_helper(home: Path, build: Callable[[dict], Plan], *, dry_run: bool) -> tuple[Plan, dict]:
