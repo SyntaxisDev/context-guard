@@ -1,4 +1,4 @@
-"""Handoff store contracts: naming, ranked listing and pending runner reports."""
+"""Handoff store contracts: naming and ranked listing."""
 
 import os
 import tempfile
@@ -109,6 +109,11 @@ class NamingTests(StoreFixture):
         short = self.store / "task-01234567.md"
         (self.store / "semantic-01234567.md").write_text("# Task\n")
         self.assertEqual(handoffs.saved_task_path(str(short)), str(short))
+
+    def test_unusable_paths_are_returned_unchanged(self) -> None:
+        for name in ("bad\0directory", "bad\ud800directory"):
+            target = str(self.store / name / "task-0123456789abcdef.md")
+            self.assertEqual(handoffs.saved_task_path(target), target)
 
     def test_tee_options_and_copy_destinations_are_writes(self) -> None:
         handoff = str(self.store / "task-0123456789abcdef.md")
@@ -310,67 +315,6 @@ class WorkspaceFieldTests(StoreFixture):
             self.assertEqual(self.entry(f"{marker} Workspace: {self.workspace}/").workspace, str(self.workspace))
         shaped = self.entry(f"Status: open · Workspace: {self.workspace}")
         self.assertEqual((shaped.status, shaped.workspace), ("open", str(self.workspace)))
-
-
-class PendingTests(StoreFixture):
-    """Pending runner reports resolve to saved handoffs and damaged ones are skipped."""
-
-    def test_pending_target_resolves_semantic_save_without_rewriting_report(self) -> None:
-        original = self.store / "task-0123456789abcdef.md"
-        report = handoffs.publish_pending(
-            {"id": "job", "workspace": str(self.workspace), "status": "done", "handoff": str(original)}, self.store, {}
-        )
-        saved = self.store / "fix-invoice-rounding-0123456789abcdef.md"
-        saved.write_text("# Task\n")
-        before = report.read_text()
-        self.assertIn(str(saved), full(handoffs.pending_group([str(self.workspace)], self.store)))
-        self.assertEqual(report.read_text(), before)
-
-    def test_damaged_reports_do_not_hide_valid_ones_and_other_workspaces_are_ignored(self) -> None:
-        for index, malformed in enumerate(("bad\0directory", "bad\ud800directory")):
-            target = str(self.store / malformed / "task-0123456789abcdef.md")
-            self.assertEqual(handoffs.saved_task_path(target), target)
-            handoffs.publish_pending(
-                {"id": f"damaged-{index}", "workspace": str(self.workspace), "status": "done", "handoff": target},
-                self.store,
-                {},
-            )
-        (self.store / "pending" / "broken.json").write_text("{")
-        handoffs.publish_pending({"id": "valid", "workspace": str(self.workspace), "status": "done"}, self.store, {})
-        handoffs.publish_pending({"id": "foreign", "workspace": str(self.home), "status": "done"}, self.store, {})
-        context = full(handoffs.pending_group([str(self.workspace)], self.store))
-        self.assertIn("valid.json", context)
-        self.assertNotIn("foreign.json", context)
-        with self.assertRaises(ValueError):
-            handoffs.publish_pending(
-                {"id": "job", "workspace": str(self.workspace), "status": "running"}, self.store, {}
-            )
-
-    def test_header_counts_reports_and_fallback_names_directory_workspace_and_final_statuses(self) -> None:
-        reports = [
-            handoffs.publish_pending(
-                {"id": f"job-{index}", "workspace": str(self.workspace), "status": "done"}, self.store, {}
-            )
-            for index in range(4)
-        ]
-        before = {report: report.read_text() for report in reports}
-        group = handoffs.pending_group([str(self.workspace)], self.store)
-        self.assertEqual(group.priority, compose.PENDING)
-        self.assertTrue(group.header.startswith("4 pending runner report(s)"))
-        self.assertIn("Save the handoff successfully FIRST", group.header)
-        result = compose.compose(compose.size(group.render(0)) + compose.size(group.entries[0]) + 1, groups=[group])
-        self.assertIn(str(reports[0]), result.text)
-        self.assertNotIn(str(reports[1]), result.text)
-        fallback = result.text.splitlines()[-1]
-        self.assertIn(f"3 more pending report(s) in {self.store / 'pending'}", fallback)
-        self.assertIn(f"exactly {self.workspace.resolve()}", fallback)
-        self.assertIn("(done, failed, timed out)", fallback)
-        self.assertEqual({report: report.read_text() for report in reports}, before)
-
-    def test_no_group_without_an_eligible_report(self) -> None:
-        handoffs.publish_pending({"id": "foreign", "workspace": str(self.home), "status": "done"}, self.store, {})
-        self.assertIsNone(handoffs.pending_group([str(self.workspace)], self.store))
-        self.assertIsNone(handoffs.pending_group([], self.store))
 
 
 if __name__ == "__main__":

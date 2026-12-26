@@ -18,7 +18,7 @@ KIT = Path(__file__).resolve().parents[2]
 if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
-from adapters.genie import mapping, rollout, runner, subagents, tools
+from adapters.genie import mapping, rollout, subagents, tools
 from core import config as config_mod, hook, install, installation, instructions, policy, render
 from core.compose import NOTICE, Item
 from core.observation import BLOCK, COMPACT, CONTEXT, PASS, PROMPT, SESSION, STOP, TOOL, Decision, Observation
@@ -423,7 +423,6 @@ def handle(
         obs,
         config,
         home,
-        lambda: runner.services(home),
         lambda decision: respond(decision, event_name),
         lambda response: "hookSpecificOutput" in response,
         contribute=lambda _obs, state: policy.joined(
@@ -446,7 +445,7 @@ def run(event_name: str, payload: object, home: Path, environ: Mapping[str, str]
         environ: Environment overrides; None reads the process environment.
 
     Returns:
-        The native response, or `{}` for internal runs, foreign homes and unreadable
+        The native response, or `{}` for foreign homes and unreadable
         configuration, state, telemetry or payloads.
     """
     return hook.guarded(
@@ -460,7 +459,7 @@ def main(argv: list[str] | None = None) -> None:
     Args:
         argv: Command-line arguments after the script; None reads `sys.argv`.
     """
-    hook.main(KIT, sys.argv[1:] if argv is None else argv, runner.services, run)
+    hook.main(KIT, sys.argv[1:] if argv is None else argv, run)
 
 
 if __name__ == "__main__":

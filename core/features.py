@@ -21,7 +21,6 @@ class Feature(Enum):
     BACKGROUND_RESULT_WAKE = "background_result_wake"
     HANDOFF_ACCESS = "handoff_access"
     ROLES = "roles"
-    RUNNER = "runner"
 
 
 @unique

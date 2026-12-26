@@ -349,9 +349,8 @@ def kit_notice(ctx: Context) -> str | None:
 def session_context(obs: Observation, ctx: Context) -> Decision:
     """Gather the parts of the context for a session start or compaction.
 
-    Pending runner reports for the workspace and the open
-    handoff listing are groups and, on session start, the kit notice is an item, as configured. The
-    parts are composed within the response's capacity by `composed`.
+    The open handoff listing is a group and, on session start, the kit notice is an item, as
+    configured. The parts are composed within the response's capacity by `composed`.
 
     Args:
         obs: A session or compact observation.
@@ -360,7 +359,7 @@ def session_context(obs: Observation, ctx: Context) -> Decision:
     Returns:
         A context decision carrying the uncomposed parts, or a pass when there is nothing to add.
     """
-    groups = [handoffs.pending_group([obs.cwd] if obs.cwd else [], ctx.handoff_dir)]
+    groups = []
     if ctx.config["handoff_list"]["enabled"]:
         groups.append(handoffs.listing_group(ctx.handoff_dir, obs.cwd, ctx.home, ctx.config["handoff_list"]["limit"]))
     notice = kit_notice(ctx) if obs.event == SESSION and ctx.config["kit_check"]["enabled"] else None
@@ -657,9 +656,6 @@ def chained(first: Callable | None, second: Callable | None) -> Callable | None:
 def joined(*parts: Contribution) -> Contribution:
     """Combine contributions in order: texts and units concatenated, callbacks chained.
 
-    A response carries one pending-reports group: the first in order wins, so a routed group
-    precedes an adapter's for the same reports.
-
     Args:
         parts: Contributions in output order.
 
@@ -668,8 +664,6 @@ def joined(*parts: Contribution) -> Contribution:
     """
     result = Contribution()
     for part in parts:
-        if any(group.priority == compose.PENDING for group in result.groups):
-            part = replace(part, groups=tuple(g for g in part.groups if g.priority != compose.PENDING))  # noqa: PLW2901
         result = Contribution(
             (*result.mandatory, *part.mandatory),
             (*result.groups, *part.groups),
@@ -709,7 +703,7 @@ def composed(
         obs: The observation answered.
         decision: The decided message with its uncomposed groups and items.
         limit: Capacity in UTF-8 bytes.
-        part: The routed and adapter contributions.
+        part: The adapter contribution.
 
     Returns:
         The decision with the composed message and no uncomposed parts, and the composition.
@@ -752,13 +746,12 @@ def evaluate(
     home: Path,
     *,
     delivery: Delivery = NO_DELIVERY,
-    routing: Contribution = NO_CONTRIBUTION,
     contribute: Callable[[Observation, dict], Contribution] | None = None,
     hold: Callable[[Decision, dict], None] | None = None,
 ) -> tuple[Decision, dict]:
     """Decide, compose and answer one observation in the locked session-state transaction.
 
-    Inside the transaction: decide, gather the routed and adapter contributions, compose them
+    Inside the transaction: decide, gather the adapter's contribution, compose it
     within the response's capacity, let `hold` change the state, build the native response and, when it delivers
     context, let contributors mark what was selected. The save then commits the hook deadline, so
     a saved decision is never replaced by the pass fallback; a construction error or an expired
@@ -770,7 +763,6 @@ def evaluate(
         config: Loaded configuration.
         home: Home directory the hook acts on.
         delivery: Native response rendering; the default renders nothing and delivers nothing.
-        routing: The prompt router's contribution.
         contribute: Reads the locked state and returns the adapter's contribution.
         hold: Optional state-only callback for the composed decision, inside the transaction; the
             decision is never changed after composition.
@@ -782,7 +774,7 @@ def evaluate(
     ctx = Context(config, config_mod.handoff_dir(config, home), home)
     with state_mod.session_state(directory, obs.runtime, obs.session_id, commit=True) as state:
         decision = decide(obs, state, ctx)
-        part = joined(routing, contribute(obs, state)) if contribute is not None else routing
+        part = contribute(obs, state) if contribute is not None else NO_CONTRIBUTION
         limit = capacity(config, obs.event, recovery=part.recovery)
         decision, composition = composed(obs, decision, limit, part)
         if hold is not None:

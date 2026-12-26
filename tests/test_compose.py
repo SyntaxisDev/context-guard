@@ -3,7 +3,7 @@
 import unittest
 
 from core import compose, policy
-from core.compose import HANDOFF, NOTICE, PENDING, RECOVERY, Group, Item
+from core.compose import HANDOFF, NOTICE, RECOVERY, Group, Item
 from core.observation import BLOCK, Decision, Observation
 
 
@@ -27,9 +27,9 @@ class ComposeTests(unittest.TestCase):
             1000,
             mandatory=("FIRST", "POLICY"),
             groups=(Group(HANDOFF, "H", ("h1",), more),),
-            items=(Item(NOTICE, "offer", "o"), Item(PENDING, "pending")),
+            items=(Item(NOTICE, "offer", "o"), Item(RECOVERY, "recovery")),
         )
-        self.assertEqual(result.text, "FIRST\n\nPOLICY\n\npending\n\nH\nh1\n\noffer")
+        self.assertEqual(result.text, "FIRST\n\nPOLICY\n\nrecovery\n\nH\nh1\n\noffer")
         self.assertEqual((result.selected, result.omitted, result.overflow), (frozenset({"o"}), 0, False))
         self.assertEqual(result.size, len(result.text))
 
@@ -41,14 +41,14 @@ class ComposeTests(unittest.TestCase):
         self.assertEqual((result.selected, result.omitted), (frozenset({"s"}), 1))
 
     def test_group_keeps_a_contiguous_prefix_with_an_accurate_fallback_count(self) -> None:
-        group = Group(PENDING, "H", ("a" * 5, "b" * 50, "c"), more, "T", hidden=2)
+        group = Group(HANDOFF, "H", ("a" * 5, "b" * 50, "c"), more, "T", hidden=2)
         result = compose.compose(40, groups=(group,))
         self.assertEqual(result.text, "H\naaaaa\n4 more in /store\nT")
         self.assertEqual(result.omitted, 2)
         self.assertLessEqual(result.size, 40)
 
     def test_group_keeps_every_entry_when_dropping_the_fallback_makes_room(self) -> None:
-        group = Group(PENDING, "H", ("a", "b"), lambda omitted: f"{omitted} omitted")
+        group = Group(HANDOFF, "H", ("a", "b"), lambda omitted: f"{omitted} omitted")
         result = compose.compose(11, groups=(group,))
         self.assertEqual(result.text, "H\na\nb")
         self.assertEqual(result.omitted, 0)
@@ -60,7 +60,7 @@ class ComposeTests(unittest.TestCase):
         self.assertTrue(compose.compose(reserved - 1, mandatory=("M",), groups=(group,)).overflow)
 
     def test_overflow_emits_mandatory_complete_and_nothing_optional(self) -> None:
-        group = Group(PENDING, "H", ("entry",), more)
+        group = Group(HANDOFF, "H", ("entry",), more)
         result = compose.compose(
             10, mandatory=("FIRST LINE", "P" * 50), groups=(group,), items=(Item(RECOVERY, "n", "k"),)
         )
@@ -92,20 +92,13 @@ class ContributionTests(unittest.TestCase):
     def test_block_carries_only_its_message_and_marks_nothing(self) -> None:
         part = policy.Contribution(
             mandatory=("MANDATORY",),
-            groups=(Group(PENDING, "GROUP"),),
+            groups=(Group(HANDOFF, "GROUP"),),
             items=(Item(NOTICE, "ITEM", "k"),),
         )
         decision = Decision(BLOCK, "refused", groups=(Group(HANDOFF, "OWN-GROUP"),))
         result, composition = policy.composed(Observation("test", "s", "prompt"), decision, 9000, part)
         self.assertEqual(result.message, "refused")
         self.assertEqual(composition.selected, frozenset())
-
-    def test_joined_keeps_only_the_first_pending_group(self) -> None:
-        first = policy.Contribution(groups=(Group(PENDING, "ROUTED"), Group(HANDOFF, "H1")))
-        second = policy.Contribution(groups=(Group(PENDING, "ADAPTER"), Group(HANDOFF, "H2")))
-        result = policy.joined(first, second)
-        self.assertEqual([g.header for g in result.groups], ["ROUTED", "H1", "H2"])
-        self.assertEqual(policy.joined(second, first).groups[0].header, "ADAPTER")
 
 
 if __name__ == "__main__":

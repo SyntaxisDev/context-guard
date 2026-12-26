@@ -1,16 +1,13 @@
-"""Handoff store: naming, discovery, ranked listing and pending runner reports."""
+"""Handoff store: naming, discovery and ranked listing."""
 
 import hashlib
-import json
-import os
 import re
 import shlex
-import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.compose import HANDOFF, PENDING, Group
+from core.compose import HANDOFF, Group
 from core.config import expand_path
 from core.observation import READ, WRITE
 
@@ -33,8 +30,6 @@ NEUTRAL_STEM = "task"
 WORKSPACE_FIELD = re.compile(r"(?:^|·)\s*(?:(?:[-*+]|\d+[.)])\s+)?[*_]*workspace:[*_]*\s*([^·]+)", re.IGNORECASE)
 PROJECT_FIELD = re.compile(r"(?:^|·)\s*project:\s*([^·]+)", re.IGNORECASE)
 SCRATCH_DIRS = ("", "Documents", "Desktop", "Downloads")
-FINAL_JOB_STATUSES = ("done", "failed", "timed out")
-MAX_PENDING_BYTES = 65536
 MAX_TITLE_CHARS = 80
 SHELL_SEPARATORS = {"|", "||", "&&", ";", "&"}
 SHELL_REDIRECTS = {">", ">>"}
@@ -539,156 +534,4 @@ def listing_group(directory: Path, cwd: str, home: Path, limit: int) -> Group | 
         "If the request continues one of these, read it before anything else and confirm the match in "
         "one line; if two could match, ask which. Ignore the list for unrelated requests.",
         hidden=len(order) - len(offered),
-    )
-
-
-def publish_pending(job: dict, directory: Path, logs: dict) -> Path:
-    """Publish a final runner report into the store independently of its retained job logs.
-
-    The report is written atomically to `<directory>/pending/<job id>.json`, with request and report
-    text truncated and task completion marked unverified.
-
-    Args:
-        job: The runner job record with `id`, `status` and `workspace`.
-        directory: The handoff store.
-        logs: References to the job's retained logs, stored as given.
-
-    Returns:
-        The published report file.
-
-    Raises:
-        ValueError: When the job is not final or its id is not a safe file name.
-    """
-    if job.get("status") not in FINAL_JOB_STATUSES:
-        msg = "only final jobs can be published"
-        raise ValueError(msg)
-    job_id = job["id"]
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", job_id):
-        msg = "invalid job id"
-        raise ValueError(msg)
-    entry = {
-        "id": job_id,
-        "workspace": str(Path(job["workspace"]).resolve()),
-        "conversation": job.get("conversation") or None,
-        "handoff": None if job.get("handoff") in (None, "none", "") else job["handoff"],
-        "execution_status": job["status"],
-        "task_status": "unverified",
-        "request": str(job.get("prompt") or "")[:2500],
-        "report": str(job.get("report") or job.get("error") or "")[-2500:],
-        "finished_at": time.time(),
-        "seconds": job.get("seconds"),
-        "logs": logs,
-        "denials": [
-            {"subject": str(g.get("subject") or "")[:500], "reason": str(g["denied"])[:500]}
-            for g in job.get("guard") or []
-            if g.get("denied")
-        ][:20],
-    }
-    pending = directory / "pending"
-    pending.mkdir(parents=True, exist_ok=True)
-    destination = pending / (job_id + ".json")
-    temporary = None
-    try:
-        with tempfile.NamedTemporaryFile(mode="w", dir=str(pending), suffix=".tmp", delete=False) as out:
-            temporary = Path(out.name)
-            json.dump(entry, out, indent=1)
-            out.flush()
-            os.fsync(out.fileno())
-        temporary.replace(destination)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-    return destination
-
-
-def read_pending(path: Path) -> dict | None:
-    """Read one pending runner report, failing open.
-
-    Args:
-        path: The report file.
-
-    Returns:
-        The report object, or None when it is unreadable, larger than MAX_PENDING_BYTES, malformed or
-        not an object.
-    """
-    try:
-        if path.stat().st_size > MAX_PENDING_BYTES:
-            return None
-        text = path.read_text()
-    except OSError, UnicodeDecodeError:
-        return None
-    try:
-        entry = json.loads(text)
-    except ValueError:
-        return None
-    return entry if isinstance(entry, dict) else None
-
-
-def pending_entries(roots: list[str], directory: Path) -> list[tuple[Path, dict]]:
-    """Read exact-workspace reports; malformed or unavailable files fail open.
-
-    Args:
-        roots: Workspaces to match exactly after resolving; empty entries are ignored.
-        directory: The handoff store.
-
-    Returns:
-        (file, report) pairs of final reports for those workspaces, sorted by file name.
-    """
-    workspaces = {str(Path(root).resolve()) for root in roots if root}
-    try:
-        paths = sorted((directory / "pending").glob("*.json"))
-    except OSError:
-        return []
-    entries = []
-    for path in paths:
-        entry = read_pending(path)
-        if (
-            entry is not None
-            and isinstance(entry.get("workspace"), str)
-            and entry["workspace"] in workspaces
-            and entry.get("execution_status") in FINAL_JOB_STATUSES
-            and isinstance(entry.get("id"), str)
-        ):
-            entries.append((path, entry))
-    return entries
-
-
-def pending_group(roots: list[str], directory: Path) -> Group | None:
-    """Group the pending runner reports for the session's workspaces with merge instructions.
-
-    The header carries the count and the full instructions; each entry is one complete report
-    reference. The fallback names the pending directory and the exact workspace and final statuses
-    that make a report eligible, so omitting references never broadens what may be consumed.
-
-    Args:
-        roots: Workspaces to match exactly.
-        directory: The handoff store.
-
-    Returns:
-        The group, or None when there are no reports.
-    """
-    entries = pending_entries(roots, directory)
-    if not entries:
-        return None
-    workspaces = " or ".join(sorted({str(Path(root).resolve()) for root in roots if root}))
-    header = (
-        f"{len(entries)} pending runner report(s) for this exact workspace. Before continuing work, read these exact "
-        "reports and their logs as needed. Merge the request, result, verified completion and remaining work into the "
-        "matching task handoff (create one if needed). Save the handoff successfully FIRST, then delete ONLY the exact "
-        "consumed reports. A failed save deletes nothing. Process success alone does not prove the task is complete."
-    )
-    lines = []
-    for path, entry in entries:
-        handoff = entry.get("handoff")
-        target = saved_task_path(handoff) if isinstance(handoff, str) and handoff else "no handoff yet"
-        lines.append(f"- {path} — execution {entry['execution_status']}; task completion unverified; target: {target}")
-    statuses = ", ".join(FINAL_JOB_STATUSES)
-    return Group(
-        PENDING,
-        header,
-        tuple(lines),
-        lambda omitted: (
-            f"{omitted} more pending report(s) in {directory / 'pending'}: use only reports whose `workspace` is "
-            f"exactly {workspaces} and whose `execution_status` is final ({statuses})."
-        ),
     )

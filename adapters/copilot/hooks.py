@@ -14,7 +14,7 @@ KIT = Path(__file__).resolve().parents[2]
 if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
-from adapters.copilot import events, mapping, runner, subagents, tools
+from adapters.copilot import events, mapping, subagents, tools
 from core import config as config_mod, hook, instructions, policy, state as state_mod
 from core.observation import BLOCK, COMPACT, CONTEXT, PASS, PROMPT, SESSION, STOP, TOOL, Decision, Observation
 
@@ -257,7 +257,7 @@ def handle(
 def recovery_contribution(
     obs: Observation, state: dict, config: dict, home: Path, identity: str | None
 ) -> policy.Contribution:
-    """Offer native compaction recovery: the handoff listing and pending reports, read afresh.
+    """Offer native compaction recovery: the handoff listing, read afresh.
 
     A new compaction recovers, and so does one an earlier refused prompt held back. Nothing is recorded
     or consumed until the response delivers context (or `hold_refused_recovery` records the compaction).
@@ -368,7 +368,6 @@ def evaluate(
         target,
         config,
         home,
-        lambda: runner.services(home),
         lambda decision: respond(decision, event_name),
         delivered,
         contribute=contribute,
@@ -386,7 +385,7 @@ def run(event_name: str, payload: object, home: Path, environ: Mapping[str, str]
         environ: Environment overrides; None reads the process environment.
 
     Returns:
-        The native response, or `{}` for internal runs, foreign homes and unreadable
+        The native response, or `{}` for foreign homes and unreadable
         configuration, state, telemetry or payloads.
     """
     return hook.guarded(
@@ -400,7 +399,7 @@ def main(argv: list[str] | None = None) -> None:
     Args:
         argv: Command-line arguments after the script; None reads `sys.argv`.
     """
-    hook.main(KIT, sys.argv[1:] if argv is None else argv, runner.services, run)
+    hook.main(KIT, sys.argv[1:] if argv is None else argv, run)
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ class StateTests(unittest.TestCase):
     def test_prune_removes_only_stale_session_files(self) -> None:
         self.directory.mkdir(parents=True)
         stale_key, fresh_key = state.session_key("test", "old"), state.session_key("test", "new")
-        kept = (events.EVENTS_FILE, "install-manifest.json", "classifier_cache.json", "old.json")
+        kept = (events.EVENTS_FILE, "install-manifest.json", "learned_windows.json", "old.json")
         names = (f"{stale_key}.json", f"{stale_key}.lock", f"{fresh_key}.json", *kept)
         for name in names:
             (self.directory / name).write_text("{}")

@@ -29,7 +29,6 @@ A runtime directory containing `hooks.py` must also contain an adapter declarati
 | `BACKGROUND_RESULT_WAKE` | Start an idle parent turn when a background result arrives. |
 | `HANDOFF_ACCESS` | Configure access to handoffs outside the workspace. |
 | `ROLES` | Install named delegation roles with their tier models. |
-| `RUNNER` | Support the optional model-pinned runner, classifier and calibration. |
 
 Resend, unwritten handoffs, file and shell write credit, and leaf and role budgets are scenarios
 within their respective contracts, not separate opt-outs. Conformance should still exercise each
@@ -92,8 +91,8 @@ A gap covers a whole runtime and skips its scenarios.
 Every gap has a kind (`runtime_limit`, `not_applicable`, or `not_implemented`), reason and link
 to its runtime's documentation. A missing implementation is not evidence that the runtime cannot
 support it. Codex, Claude and Copilot implement every catalogue capability through their native adapter
-mechanisms or explicit setup helpers. Genie implements silence notes but retains runtime limits for
-starting an idle parent turn and isolated model-pinned runner calls. Grok Build supports `PERSISTENT_GUIDANCE`, `ROLES` and the
+mechanisms or explicit setup helpers. Genie implements silence notes but retains a runtime limit for
+starting an idle parent turn. Grok Build supports `PERSISTENT_GUIDANCE`, `ROLES` and the
 guarantees that need no hooks; its hooks receive no context size and cannot add session or prompt
 context, and it compacts, wakes the parent and gates writes by itself ([grok.md](grok.md#gaps)).
 

@@ -29,7 +29,7 @@ The layers below describe responsibilities, not a directory or package structure
 
 | Layer | Responsibility | Status |
 | --- | --- | --- |
-| Context infrastructure | Context warnings and the pre-compaction block, handoffs, session context and recovery, subagent tracking and result delivery, runtime adapters and the optional runner. | Implemented for the runtimes whose hooks can carry it, with gaps declared in the [feature registry](feature-registry.md); Grok Build gets handoffs through the skill only. |
+| Context infrastructure | Context warnings and the pre-compaction block, handoffs, session context and recovery, subagent tracking and result delivery and runtime adapters. | Implemented for the runtimes whose hooks can carry it, with gaps declared in the [feature registry](feature-registry.md); Grok Build gets handoffs through the skill only. |
 | Orchestration | Delegation policy, roles with capabilities and model tiers, briefs, isolation, recovery, and the orchestrator's ownership of integration and the final result. | Implemented as the persistent entry, roles and the `delegation` and `handoff` skills. |
 | Engineering foundations | Principles for code, testing and documentation; project foundations; a technical debt decision framework. | Partly implemented. The code, testing and documentation principles and the project foundations are authoritative in `content/engineering/`, read by contributor guidance, and installable on their own with `install --component engineering` on every runtime (plugin-only installs do not deliver them). The technical debt framework is intended. |
 | Engineering capabilities | Reusable judgment and procedures for investigation, design, verification, review, architecture and documentation review, planning, implementation and integration, deferred work, and agent guidance review. | Partly implemented. The `investigation`, `design`, `verification` and `review` skills ship with the engineering component and are delivered by script installs on every runtime; plugin-only installs do not deliver them. The others are intended. The `delegation` skill's modes and the shipped roles cover how such work is dispatched. |
@@ -81,7 +81,7 @@ guidance consumes it. Portable content stays useful without hooks, delegation or
 wherever its responsibilities allow.
 
 Today, infrastructure and orchestration ship together for each runtime. Modularity is partial:
-configuration toggles such as `handoff_list`, `handoff_access` and the runner, and Codex and
+configuration toggles such as `handoff_list` and `handoff_access`, and Codex and
 Genie plugins that work without their optional role agents and handoff access. Content packs, per-pack policy composition and
 pack selection are not implemented. Their boundaries follow capabilities that actually ship, not
 the layer table, and every pack combination multiplies the five-runtime verification matrix, so

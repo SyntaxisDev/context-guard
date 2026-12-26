@@ -2,7 +2,6 @@
 
 import importlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -11,9 +10,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
-from unittest import mock
 
-from core.runner import mechanical, service
 from tests import harness
 
 DEADLINE_LIMIT_SECONDS = 2
@@ -159,10 +156,6 @@ class DriverProtocol(Protocol):
 
     def wake(self) -> dict:
         """Return observed wake evidence and explicit lifecycle limitations."""
-        ...
-
-    def runner_contract(self) -> dict[str, bool]:
-        """Exercise native runner model pinning and service validation."""
         ...
 
     def malformed(self) -> Outcome:
@@ -645,116 +638,6 @@ class Operations:
             raise AssertionError(problems)
         outcome = self.decode(raw)
         return not outcome.blocked and not outcome.text and "AttributeError: boom" in run.stderr
-
-    def runner_roundtrip(self, hooks: object, runner: object, staged: list[Path], index: int) -> tuple:
-        """Send a native prompt, confirm its staged job and run its worker.
-
-        Args:
-            hooks: This adapter's real hook module.
-            runner: This adapter's real runner module.
-            staged: Worker paths captured by the fake process launcher.
-            index: The number of jobs already sent.
-
-        Returns:
-            Staged and confirmed statuses, worker exit code and job record.
-
-        Raises:
-            AssertionError: When the native response or staging is incorrect.
-        """
-        data = self.payload("prompt", prompt=f"git status and commit task {index}")
-        event = self.event_name("prompt", data)
-        raw = hooks.run(event, data, self.home)
-        if problems := self.response_problems(event, raw):
-            raise AssertionError(problems)
-        outcome = self.decode(raw)
-        if not outcome.blocked or "Mechanical runner scheduled" not in str(raw):
-            raise AssertionError(raw)
-        if len(staged) != index + 1:
-            msg = "runner did not stage a worker"
-            raise AssertionError(msg)
-        path = staged[-1]
-        staged_status = json.loads(path.read_text())["status"]
-        service.confirm_staged(raw)
-        confirmed_status = json.loads(path.read_text())["status"]
-        code = runner.services(self.home).work(["--worker", str(path)])
-        return staged_status, confirmed_status, code, json.loads(path.read_text())
-
-    def runner_contract(self) -> dict[str, bool]:
-        """Drive native prompt routing and the confirmed worker with fake transports.
-
-        Returns:
-            Observed routing, model pinning, staging, execution and rejection.
-        """
-        hooks = importlib.import_module(f"adapters.{self.runtime}.hooks")
-        runner = importlib.import_module(f"adapters.{self.runtime}.runner")
-        shipped = json.loads((harness.ROOT / "adapters" / self.runtime / "config.json").read_text())
-        expected_model = shipped["tiers"]["cheap"].get("model") or shipped["tiers"]["cheap"]["call"]
-        calls: list[list[str]] = []
-        executions: list[list[str]] = []
-        staged: list[Path] = []
-        plan = {"commands": [["git", "status"]]}
-
-        def transport(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-            if "stdout" in kwargs:
-                executions.append(argv)
-                return subprocess.CompletedProcess(argv, 0)
-            calls.append(argv)
-            text = json.dumps(plan) if len(calls) % 2 == 0 else "MECHANICAL"
-            scratch = Path(kwargs["cwd"])
-            if self.runtime == "codex":
-                (scratch / "answer.txt").write_text(text)
-            if self.runtime == "copilot":
-                log = scratch / "copilot-home/session-state/fake/events.jsonl"
-                log.parent.mkdir(parents=True)
-                log.write_text('{"type":"session.start","data":{}}\n')
-            stdout = json.dumps({"result": text}) if self.runtime == "claude" else text
-            if self.runtime == "codex":
-                stdout = '{"item":{"type":"agent_message"}}'
-            return subprocess.CompletedProcess(argv, 0, stdout=stdout, stderr="")
-
-        def spawn(argv: list[str], **_kwargs: object) -> None:
-            staged.append(Path(argv[-1]))
-
-        environment = harness.hook_env(
-            self.home,
-            {
-                "CONTEXT_GUARD_HOME": str(self.home),
-                "COPILOT_HOME": str(self.home / ".copilot"),
-                "CONTEXT_GUARD_INTERNAL": "0",
-                "CONTEXT_GUARD_RUNNER_ENABLED": "true",
-                "CONTEXT_GUARD_RUNNER_COOLDOWN_SECONDS": "0",
-            },
-        )
-        self.tokens(int(self.window * 0.7))
-        observations = []
-        try:
-            with (
-                mock.patch.dict(os.environ, environment, clear=True),
-                mock.patch("core.runner.provider.shutil.which", side_effect=lambda name: f"/usr/bin/{name}"),
-                mock.patch("core.runner.provider.processes.run", side_effect=transport),
-                mock.patch("core.runner.mechanical.subprocess.Popen", side_effect=spawn),
-            ):
-                for index, proposed in enumerate(
-                    (
-                        {"commands": [["git", "status"]]},
-                        {"commands": [["git", "status"], ["sh", "-c", "false"]]},
-                    )
-                ):
-                    plan = proposed
-                    observations.append(self.runner_roundtrip(hooks, runner, staged, index))
-        finally:
-            mechanical.STAGED_JOBS.clear()
-        valid, invalid = observations
-        return {
-            "model_pinned": len(calls) == 2 * len(observations)
-            and all("--model" in argv and argv[argv.index("--model") + 1] == expected_model for argv in calls),
-            "routed": len(staged) == len(observations) and valid[0] == invalid[0] == "staged",
-            "confirmed": valid[1] == invalid[1] == "scheduled",
-            "executed": valid[2] == 0 and valid[3]["status"] == "done" and len(executions) == 1,
-            "invalid_command_rejected": invalid[2] == 1
-            and invalid[3]["status"] == "failed"
-            and len(invalid[3].get("commands", [])) == 0,
-        }
 
     def silence(self) -> Outcome:
         """Reject invocation when the runtime declares no silence-note implementation.
