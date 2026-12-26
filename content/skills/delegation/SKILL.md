@@ -26,7 +26,7 @@ The agent usually sees only the brief and its standing instructions, so make the
 
 Leave out credentials, unrelated history and instructions the agent already receives. Prefer stating the goal and constraints to prescribing each step.
 
-A limit in a brief is advisory: the agent is asked to follow it, and nothing prevents it from doing otherwise. Sandboxes, permissions and tool restrictions are enforced by the runtime, and an agent usually inherits yours. Where crossing a limit would be serious, use an enforced boundary if the runtime offers one (a restricted agent type, a separate worktree, a narrower permission mode), or keep that step yourself.
+A limit in a brief is advisory: the agent is asked to follow it, and nothing prevents it from doing otherwise. Sandboxes, permissions and tool restrictions are enforced by the runtime, and an agent usually inherits yours. Where crossing a limit would be serious, use an enforced boundary if the runtime offers one (a restricted agent type, a sandbox, a narrower permission mode), or keep that step yourself. A separate worktree prevents colliding edits; it does not restrict access.
 
 ## Choose the agent, model and effort
 
