@@ -126,7 +126,8 @@ whether a content change asks for it again is unverified, so check after every u
 
 Role agents that 0.6.0 or earlier set up through its agents command stay after the plugin updates. Run the
 persistent-guidance command below, with `install` or `uninstall`, to remove them; a main session offers it once.
-[What it removes and keeps](architecture.md#persistent-guidance).
+It keeps and reports an agent file you edited or `config.toml` still names
+([what is removed and kept](architecture.md#persistent-guidance)).
 
 Genie lists the skills as `context-guard-genie:delegation` and `context-guard-genie:handoff`; the
 packaged skills refer to each other by plain name. Handoff access and state are keyed by runtime, not plugin id. The plugin cache path is

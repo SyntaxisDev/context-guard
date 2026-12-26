@@ -5,11 +5,12 @@ Every install (a script target, a plugin helper or the kit) owns one entry of
 install created it and the list elements (grants) it added, per shared text file whether the
 install created it, and the directories it created.
 An owned file whose current hash differs from the record was edited by the user: it is reported
-as a conflict and kept, as are an unrecorded file that differs from the rendering and an owned
-path that is a symlink. A file another entry owns is left to that entry. Nothing is backed up:
-the only user files an install rewrites are shared JSON and text files, whose merges and marked
-sections it owns. Reversing a merge writes the reversed object; a file the install created is
-removed when reversing empties it. Planning never writes; dry runs only describe the plan.
+as a conflict and kept, as are an unrecorded file that differs from the rendering, an owned
+path that is a symlink and a file no longer wanted that the spec says is still needed. A file
+another entry owns is left to that entry. Nothing is backed up: the only user files an install
+rewrites are shared JSON and text files, whose merges and marked sections it owns.
+Reversing a merge writes the reversed object; a file the install created is removed when reversing
+empties it. Planning never writes; dry runs only describe the plan.
 
 JsonMerge.merge and TextEdit.apply must be idempotent: doctor treats merge(current) ==
 current as installed, and reinstalling an unchanged home plans no changes.
@@ -603,6 +604,37 @@ class Planner:
         """
         self.plan.changes.append(Change(kind, path, text, reason))
 
+    def remove_files(self, files: dict[str, str], reason: str, *, prefix: str = "", after: Plan | None = None) -> None:
+        """Plan removal of recorded files, after every other change since those decide what still needs a file.
+
+        Edited files, symlinks and files the spec keeps conflict; one another entry owns is only dropped.
+
+        Args:
+            files: Recorded digests by path.
+            reason: Why the files go, shown in the report.
+            prefix: What a conflict message starts with.
+            after: A plan applied before this one, whose changes count as made.
+        """
+        changes = [*(after.changes if after else []), *self.plan.changes]
+        kept = self.spec.kept({change.path: change.text for change in changes}) if self.spec.kept else {}
+        for name, recorded in files.items():
+            path = Path(name)
+            if self.kept_link(path, f"{prefix}{SYMLINK}; {RESOLVE_HINT}"):
+                continue
+            try:
+                current = read_text(path)
+            except ValueError as exc:
+                self.conflict(path, str(exc), "files")
+                continue
+            if current is None:
+                continue
+            if path in kept:
+                self.conflict(path, f"{prefix}{kept[path]}", "files")
+            elif digest(current) != recorded:
+                self.conflict(path, f"{prefix}edited since install; kept; {RESOLVE_HINT}", "files")
+            elif location(path) not in self.needed:
+                self.change(REMOVE, path, reason=reason)
+
     def note(self, path: Path, message: str) -> None:
         """Report something about a path that does not fail the run.
 
@@ -861,23 +893,9 @@ class InstallPlanner(Planner):
             self.recorded["files"][str(path)] = digest(text)
 
     def stale_files(self) -> None:
-        """Plan removal of recorded files no longer installed; edited ones conflict, shared ones are dropped."""
-        for name, recorded in self.known.items():
-            path = Path(name)
-            if path in self.spec.files:
-                continue
-            if self.kept_link(path, f"no longer installed but {SYMLINK}; {RESOLVE_HINT}"):
-                continue
-            try:
-                current = read_text(path)
-            except ValueError as exc:
-                self.conflict(path, str(exc), "files")
-                continue
-            if current is not None and digest(current) == recorded:
-                if location(path) not in self.needed:
-                    self.change(REMOVE, path, reason="stale")
-            elif current is not None:
-                self.conflict(path, f"no longer installed but edited; {RESOLVE_HINT}", "files")
+        """Plan removal of recorded files no longer installed."""
+        stale = {name: recorded for name, recorded in self.known.items() if Path(name) not in self.spec.files}
+        self.remove_files(stale, "stale", prefix="no longer installed but ")
 
     def merges(self) -> None:
         """Plan every JSON merge and list grant, one change per file, retiring recorded changes no longer wanted."""
@@ -1036,9 +1054,9 @@ def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = No
         record = adopted_record(record, key, adopt)
     planner = InstallPlanner(spec, record, key)
     planner.files()
-    planner.stale_files()
     planner.merges()
     planner.edits()
+    planner.stale_files()
     result = planner.finish(extra)
     if result.conflicts and not any(result.entry[section] for section in (*SECTIONS, "dirs")):
         result.entry = None
@@ -1050,23 +1068,6 @@ def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = No
 
 class UninstallPlanner(Planner):
     """Plan the reversal of a record entry."""
-
-    def files(self) -> None:
-        """Plan removal of every recorded file another entry does not own; edited ones and symlinks conflict."""
-        for name, recorded in self.entry.get("files", {}).items():
-            path = Path(name)
-            if self.kept_link(path, f"{SYMLINK}; {RESOLVE_HINT}"):
-                continue
-            try:
-                current = read_text(path)
-            except ValueError as exc:
-                self.conflict(path, str(exc), "files")
-                continue
-            if current is not None and digest(current) == recorded:
-                if location(path) not in self.needed:
-                    self.change(REMOVE, path, reason="file")
-            elif current is not None:
-                self.conflict(path, f"edited since install; kept; {RESOLVE_HINT}", "files")
 
     def merges(self) -> None:
         """Plan the reversal of every recorded merge and grant; a file reversing empties is removed if created."""
@@ -1137,21 +1138,22 @@ class UninstallPlanner(Planner):
                 self.change(WRITE, path, restored, "edits")
 
 
-def plan_uninstall(spec: InstallSpec, record: dict, key: tuple) -> Plan:
+def plan_uninstall(spec: InstallSpec, record: dict, key: tuple, *, after: Plan | None = None) -> Plan:
     """Reverse a record entry; conflicted parts stay in a residual entry for a later run.
 
     Args:
         spec: The spec as currently rendered, which knows how to reverse merges and edits.
         record: The installation record as loaded.
         key: The entry's installation record key.
+        after: A plan applied before this one, whose changes count as made; None for none.
 
     Returns:
         The plan; its entry is None when nothing is left, and the recorded directories are pruned.
     """
     planner = UninstallPlanner(spec, record, key)
-    planner.files()
     planner.merges()
     planner.edits()
+    planner.remove_files(planner.entry.get("files", {}), "file", after=after)
     result = planner.finish(None)
     if not any(result.entry[section] for section in SECTIONS):
         result.entry = None

@@ -95,6 +95,8 @@ class InstallSpec:
         retired: Recorded entries of shared JSON objects to remove.
         retired_helper: The plugin helper of an earlier version whose recorded changes this install reverses,
             labelled with the helper's name; None when there is none.
+        kept: Given the planned text of every changed path (None for a removed one), name the recorded files
+            that must stay for now, each with why and how to resolve it; None when no file can be needed.
     """
 
     runtime: str
@@ -104,3 +106,4 @@ class InstallSpec:
     grants: list[Grant] = field(default_factory=list)
     retired: list[OwnedEntries] = field(default_factory=list)
     retired_helper: InstallSpec | None = None
+    kept: Callable[[dict[Path, str | None]], dict[Path, str]] | None = None

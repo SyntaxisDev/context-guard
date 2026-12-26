@@ -1,8 +1,9 @@
 """Remove the agent registrations that earlier versions kept in a marked section of a shared config.toml.
 
-The section belongs to context-guard, which regenerated it on every install. The runtime may insert its
-own tables before the closing marker when the section ends the file, so only a table that registers one
-of the shipped agents with the file context-guard installed for it is removed.
+The section holds one table per shipped agent, with the description its agent file gives and the path of that
+file. The runtime may insert its own tables before the closing marker when the section ends the file, and the
+user may have edited ours, so only a table exactly as installed is removed. An agent file that a remaining
+registration names has to stay with it.
 """
 
 import dataclasses
@@ -21,25 +22,39 @@ AGENTS = ("scout", "investigator", "reviewer", "implementer", "runner")
 TABLE_HEADER = re.compile(r"^[ \t]*\[", re.MULTILINE)
 
 
-def registers_ours(table: str, directory: Path) -> bool:
-    """Tell whether one table registers a shipped agent with the file context-guard installed for it.
+def registered(text: str) -> dict[str, dict]:
+    """Read the agent registrations of a config.toml.
 
     Args:
-        table: The table's text, from its header line.
-        directory: The profile's agents directory.
+        text: The config.toml text; invalid TOML raises `tomllib.TOMLDecodeError`.
 
     Returns:
-        True for `[agents.<name>]` naming `<directory>/<name>.toml`; False for text that does not parse alone.
+        Each `[agents.<name>]` table by name, without the scalar settings of `[agents]`.
     """
-    try:
-        agents = tomllib.loads(table).get("agents")
-    except tomllib.TOMLDecodeError:
+    agents = tomllib.loads(text).get("agents")
+    if not isinstance(agents, dict):
+        return {}
+    return {name: table for name, table in agents.items() if isinstance(table, dict)}
+
+
+def as_installed(table: dict, file: Path) -> bool:
+    """Tell whether a registration is the one context-guard wrote for an agent file.
+
+    Args:
+        table: The registration.
+        file: The agent file context-guard installed under the registration's name.
+
+    Returns:
+        True when it holds only the file's path and description. Once the file is gone nothing is left to
+        register, so any description passes.
+    """
+    if table.keys() != {"description", "config_file"} or table["config_file"] != str(file):
         return False
-    return any(
-        agents == {name: {**agents[name], "config_file": str(directory / f"{name}.toml")}}
-        for name in AGENTS
-        if isinstance(agents, dict) and isinstance(agents.get(name), dict)
-    )
+    try:
+        text = install.read_text(file)
+        return text is None or tomllib.loads(text).get("description") == table["description"]
+    except ValueError:
+        return False
 
 
 def remove(text: str, directory: Path) -> str:
@@ -50,16 +65,26 @@ def remove(text: str, directory: Path) -> str:
         directory: The profile's agents directory.
 
     Returns:
-        The text without the section and, when nothing is left of it, without the blank line before it.
+        The text without the section and, when nothing is left of it, without the blank line before it;
+        unchanged when it is not valid TOML.
     """
     match = SECTION.search(text)
     if match is None:
         return text
+    try:
+        tables = registered(text)
+    except tomllib.TOMLDecodeError:
+        return text
+    ours = {
+        f"[agents.{name}]"
+        for name in AGENTS
+        if name in tables and as_installed(tables[name], directory / f"{name}.toml")
+    }
     before, after = text[: match.start()], text[match.end() :]
     body = install.marked_body(match[0], BEGIN, END)
     starts = [0, *(header.start() for header in TABLE_HEADER.finditer(body)), len(body)]
     parts = [body[start:end] for start, end in itertools.pairwise(starts)]
-    kept = "".join(part for part in parts if not registers_ours(part, directory)).strip("\r\n")
+    kept = "".join(part for part in parts if part.split("\n", 1)[0].strip() not in ours).strip("\r\n")
     newline = "\r\n" if "\r\n" in match[0] else "\n"
     if kept:
         return before + kept + (newline if match[0].endswith("\n") else "") + after
@@ -84,3 +109,46 @@ def without_registrations(edit: TextEdit, directory: Path) -> TextEdit:
         apply=lambda text: edit.apply(remove(text, directory)),
         revert=lambda text: edit.revert(remove(text, directory)),
     )
+
+
+def named_file(value: str, profile: Path) -> Path:
+    """Resolve a registration's `config_file` as the runtime does.
+
+    Args:
+        value: The configured path: absolute, under `~`, or relative to the config.toml.
+        profile: The runtime's profile directory.
+
+    Returns:
+        The path with symlinks resolved.
+    """
+    path = Path(value)
+    return (profile / (path.expanduser() if path.parts[:1] == ("~",) else path)).resolve()
+
+
+def still_named(profile: Path, planned: dict[Path, str | None]) -> dict[Path, str]:
+    """Find the shipped agents' files that the profile's config.toml will still name.
+
+    Args:
+        profile: The runtime's profile directory.
+        planned: The planned text by changed path, as `InstallSpec.kept` receives it.
+
+    Returns:
+        Why each such file must stay and how to resolve it; every shipped agent's file when config.toml
+        cannot tell.
+    """
+    config = profile / "config.toml"
+    files = [profile / "agents" / f"{name}.toml" for name in AGENTS]
+    try:
+        tables = registered((planned[config] if config in planned else install.read_text(config)) or "")
+    except ValueError as exc:
+        return dict.fromkeys(files, f"kept, because {config} may still name it ({exc}); fix that file, then rerun")
+    users: dict[Path, list[str]] = {}
+    for name, table in tables.items():
+        if isinstance(table.get("config_file"), str):
+            users.setdefault(named_file(table["config_file"], profile), []).append(f"[agents.{name}]")
+    return {
+        file: f"kept, because {' and '.join(users[file.resolve()])} in {config} names it; remove that registration, "
+        "or point its `config_file` at a copy of this file with another name, then rerun"
+        for file in files
+        if file.resolve() in users
+    }

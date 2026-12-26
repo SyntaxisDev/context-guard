@@ -1,15 +1,17 @@
 """Agents an earlier version installed leave with an update; edited ones and the user's own stay."""
 
 import json
+import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import cli
-from core import install, installation
+from core import install, installation, registrations
 from tests import harness
 from tests.driver_support import GUIDANCE_FILES
 from tests.test_install import snapshot
-from tests.test_instructions import InstructionsCase
+from tests.test_instructions import BLOCK_RUNTIMES, InstructionsCase
 
 HELPERS = {"codex": "codex-agents", "genie": "genie-agents", "copilot": "copilot-plugin-profiles"}
 """The helper of each plugin that set up agents, by runtime."""
@@ -197,6 +199,167 @@ class ScriptInstallTests(RetiredAgentsCase):
                     self.assertEqual(owned, ["reviewer"] if edited else [])
                     if runtime == COPILOT:
                         self.assertEqual((self.preferences_left(), entry["merges"]), (kept, {}))
+
+
+SCRIPT_INSTALL, SCRIPT_UNINSTALL = "script install", "script uninstall"
+HELPER_INSTALL, HELPER_UNINSTALL = "helper install", "helper uninstall"
+SCOUT = '[agents.scout]\ndescription = "Finds."\nconfig_file = "{agents}/scout.toml"\n'
+REVIEWER = '[agents.reviewer]\ndescription = "Reviews."\nconfig_file = "{agents}/reviewer.toml"\n'
+SECTION = f"\n{registrations.BEGIN}\n{SCOUT}\n{REVIEWER}{registrations.END}\n"
+CUSTOM = '\n[agents.my_reviewer]\ndescription = "Mine."\nconfig_file = "{agents}/reviewer.toml"\n'
+SURVIVORS = {
+    "an edited description": (SECTION.replace("Reviews.", "Mine."), "reviewer"),
+    "an added key": (SECTION.replace(REVIEWER, REVIEWER + 'nickname_candidates = ["r"]\n'), "reviewer"),
+    "a registration of the user's": (SECTION + CUSTOM, "my_reviewer"),
+}
+"""Text added to config.toml and the one registration of the reviewer's file that is the user's, by what they did."""
+
+
+class RegisteredAgentsTests(RetiredAgentsCase):
+    """On Codex and Genie an agent file stays exactly as long as config.toml names it."""
+
+    @property
+    def config(self) -> Path:
+        """The file that registers agents."""
+        return self.profile / "config.toml"
+
+    def leave_agents(self, text: str, *, helper: bool) -> None:
+        """Leave agent files an earlier version wrote, and what config.toml says about them.
+
+        Args:
+            text: Text added to config.toml, with `{agents}` for the directory of the files.
+            helper: Whether the plugin's helper owns the files rather than the script install.
+        """
+        agents = self.profile / "agents"
+        agents.mkdir(parents=True)
+        files = {"scout": 'description = "Finds."\n', "reviewer": 'description = "Reviews."\n'}
+        for name, body in files.items():
+            (agents / f"{name}.toml").write_text(body)
+        with self.config.open("a") as handle:
+            handle.write(text.replace("{agents}", str(agents)))
+        identity = {"runtime": self.runtime, "profile": str(self.profile), "component": installation.ORCHESTRATION}
+        key = installation.entry_key(installation.TARGETS, identity)
+        if helper:
+            key = install.helper_key(HELPERS[self.runtime], self.runtime, self.profile)
+        self.record(key, files={str(agents / f"{name}.toml"): install.digest(body) for name, body in files.items()})
+
+    def run_command(self, command: str) -> int:
+        """Run one of the four commands that retire agents.
+
+        Args:
+            command: The installer and its command.
+
+        Returns:
+            The exit status.
+        """
+        installer, action = command.split()
+        return self.script(action) if installer == "script" else self.helper(action)[0]
+
+    def registered(self) -> dict[str, str]:
+        """Return the file name each registration names; every one must exist."""
+        agents = registrations.registered(self.config.read_text()) if self.config.exists() else {}
+        paths = {name: Path(table["config_file"]) for name, table in agents.items()}
+        self.assertEqual([path for path in paths.values() if not path.exists()], [])
+        return {name: path.stem for name, path in paths.items()}
+
+    def drop_registration(self, name: str) -> None:
+        """Remove one registration, the last table of config.toml, as the user would."""
+        text = self.config.read_text()
+        self.config.write_text(text[: text.index(f"[agents.{name}]")])
+        tomllib.loads(self.config.read_text())
+
+    def test_a_registration_of_the_users_keeps_its_file_until_it_is_resolved(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            for command, helper in ((SCRIPT_INSTALL, False), (SCRIPT_INSTALL, True), (SCRIPT_UNINSTALL, False)):
+                for label, (text, name) in SURVIVORS.items():
+                    with self.case(runtime, command=command, helper=helper, survivor=label):
+                        self.script("install")
+                        self.leave_agents(text, helper=helper)
+                        for _ in range(2):
+                            self.assertEqual(self.run_command(command), cli.EXIT_ISSUES)
+                            self.assertEqual(self.registered(), {name: "reviewer"})
+                            self.assertEqual(self.files_left(), ["reviewer"])
+                        self.drop_registration(name)
+                        self.assertEqual(self.run_command(command), cli.EXIT_OK)
+                        self.assertEqual((self.registered(), self.files_left()), ({}, []))
+
+    def test_the_plugins_helper_keeps_a_file_that_a_registration_names(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            for command in (HELPER_INSTALL, HELPER_UNINSTALL):
+                with self.case(runtime, command=command):
+                    self.leave_agents(CUSTOM, helper=True)
+                    code, text = self.helper(command.split()[1])
+                    self.assertEqual((code, self.files_left()), (cli.EXIT_ISSUES, ["reviewer"]))
+                    self.assertIn(f"[agents.my_reviewer] in {self.config} names it", text)
+                    self.assertEqual(self.registered(), {"my_reviewer": "reviewer"})
+                    mine = self.profile / "agents" / "mine.toml"
+                    mine.write_text((self.profile / "agents" / "reviewer.toml").read_text())
+                    self.config.write_text(self.config.read_text().replace("reviewer.toml", "mine.toml"))
+                    self.assertEqual(self.run_command(command), cli.EXIT_OK)
+                    self.assertEqual((self.registered(), self.files_left()), ({"my_reviewer": "mine"}, ["mine"]))
+
+    def test_files_of_the_helper_that_a_script_install_registered_leave_with_the_registrations(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            with self.case(runtime):
+                self.script("install")
+                self.leave_agents(SECTION, helper=True)
+                self.assertEqual(self.run_command(HELPER_INSTALL), cli.EXIT_ISSUES)
+                self.assertEqual(self.registered(), {name: name for name in OURS})
+                self.assertEqual(self.run_command(SCRIPT_INSTALL), cli.EXIT_OK)
+                self.assertEqual((self.registered(), self.files_left()), ({}, []))
+
+    def test_an_edited_file_stays_without_its_unedited_registration(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
+                with self.case(runtime, command=command):
+                    self.script("install")
+                    self.leave_agents(SECTION, helper=False)
+                    edited = self.profile / "agents" / "reviewer.toml"
+                    edited.write_text(edited.read_text() + 'model = "mine"\n')
+                    self.assertEqual(self.run_command(command), cli.EXIT_ISSUES)
+                    self.assertEqual((self.registered(), self.files_left()), ({}, ["reviewer"]))
+                    edited.unlink()
+                    self.assertEqual(self.run_command(command), cli.EXIT_OK)
+
+    def test_an_interrupted_write_leaves_no_registration_without_its_file(self) -> None:
+        replace = install.replace_text
+
+        def fail_on_config(path: Path, text: str) -> None:
+            if path == self.config:
+                raise KeyboardInterrupt
+            replace(path, text)
+
+        for runtime in BLOCK_RUNTIMES:
+            for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
+                with self.case(runtime, command=command):
+                    self.profile.mkdir()
+                    self.config.write_text('model = "m"\n')
+                    self.script("install")
+                    self.leave_agents(SECTION, helper=False)
+                    with (
+                        mock.patch.object(install, "replace_text", side_effect=fail_on_config),
+                        self.assertRaises(KeyboardInterrupt),
+                    ):
+                        self.run_command(command)
+                    self.assertEqual(self.registered(), {name: name for name in OURS})
+                    self.assertEqual(self.run_command(command), cli.EXIT_OK)
+                    self.assertEqual((self.registered(), self.files_left()), ({}, []))
+
+    def test_files_stay_while_an_edited_setting_keeps_config_toml_from_being_reverted(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            with self.case(runtime):
+                self.script("install")
+                installed = self.config.read_text()
+                self.leave_agents(SECTION, helper=False)
+                self.config.write_text(
+                    self.config.read_text().replace("writable_roots = [", 'writable_roots = ["/srv", ')
+                )
+                self.assertEqual(self.run_command(SCRIPT_UNINSTALL), cli.EXIT_ISSUES)
+                self.assertEqual(self.registered(), {name: name for name in OURS})
+                self.config.write_text(self.config.read_text().replace('"/srv", ', ""))
+                self.assertTrue(self.config.read_text().startswith(installed))
+                self.assertEqual(self.run_command(SCRIPT_UNINSTALL), cli.EXIT_OK)
+                self.assertEqual((self.registered(), self.files_left()), ({}, []))
 
 
 if __name__ == "__main__":

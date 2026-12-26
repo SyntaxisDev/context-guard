@@ -339,7 +339,9 @@ def target_install(ctx: Context, record: dict, target: Target) -> list[Callable[
     planners = [lambda current: install.plan(spec, current, target.key, adopt=adopt)]
     retired = install.retired_key(spec, record, target.runtime, target.profile)
     if retired is not None:
-        planners.append(lambda current: install.plan_uninstall(spec.retired_helper, current, retired))
+        planners.append(
+            lambda current: install.plan_uninstall(spec.retired_helper, current, retired, after=planners[0](current))
+        )
     return planners
 
 

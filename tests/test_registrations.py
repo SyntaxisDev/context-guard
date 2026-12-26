@@ -1,8 +1,10 @@
 """Removal of the agent registrations that earlier versions wrote into a shared config.toml."""
 
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from core import registrations
 from core.install_spec import TextEdit
@@ -71,12 +73,67 @@ class RemovalTests(unittest.TestCase):
                 left = self.remove(f"{USER}\n{rewritten}".replace("\n", newline))
                 self.assertEqual(left, f"{USER}\n{TRUST}".replace("\n", newline))
 
-    def test_only_a_registration_of_the_file_context_guard_installed_is_removed(self) -> None:
-        mine = table("mine")
-        elsewhere = table("scout", Path("/home/user/dotfiles"))
-        extended = table("reviewer") + 'nickname = "r"\n'
-        left = self.remove(section(table("runner", description="Edited."), mine, elsewhere, extended))
-        self.assertEqual(sorted(tomllib.loads(left)["agents"]), ["mine", "scout"])
+    def test_text_that_is_not_toml_is_unchanged(self) -> None:
+        broken = f"model = \n\n{OURS}"
+        self.assertEqual(self.remove(broken), broken)
+
+
+class ProfileCase(unittest.TestCase):
+    """A temporary profile holding the agent files an earlier version installed."""
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.profile = Path(temporary.name).resolve()
+        self.agents = self.profile / "agents"
+        self.agents.mkdir()
+        for name in registrations.AGENTS:
+            (self.agents / f"{name}.toml").write_text('description = "Fast search."\nmodel = "m"\n')
+
+
+class EditedTableTests(ProfileCase):
+    """A table goes only while it is exactly what was installed for its agent file."""
+
+    def left(self, *tables: str) -> dict:
+        text = registrations.remove(f"{USER}\n{section(*tables)}", self.agents)
+        return {name: value for name, value in tomllib.loads(text)["agents"].items() if name != "max_threads"}
+
+    def test_every_other_table_stays_as_it_is(self) -> None:
+        kept = {
+            "an edited description": table("scout", self.agents, "Mine."),
+            "an added key": table("scout", self.agents) + 'nickname_candidates = ["s"]\n',
+            "an added subtable": table("scout", self.agents) + "\n[agents.scout.skills]\nenabled = true\n",
+            "another file": table("scout", self.profile / "dotfiles"),
+            "another name": table("mine", self.agents),
+        }
+        for label, text in kept.items():
+            with self.subTest(label):
+                left = self.left(table("reviewer", self.agents), text, table("runner", self.agents))
+                self.assertEqual(left, tomllib.loads(text)["agents"])
+
+    def test_a_table_whose_file_is_gone_leaves_whatever_its_description(self) -> None:
+        (self.agents / "scout.toml").unlink()
+        self.assertEqual(self.left(table("scout", self.agents, "Mine.")), {})
+
+
+class StillNamedTests(ProfileCase):
+    """The files a config.toml names are found however it spells their path."""
+
+    def named(self, text: str) -> list[str]:
+        (self.profile / "config.toml").write_text(text)
+        return [path.name for path in registrations.still_named(self.profile, {})]
+
+    def test_a_path_is_compared_as_the_runtime_resolves_it(self) -> None:
+        (self.profile / "link").symlink_to(self.agents)
+        spellings = [str(self.agents / "scout.toml"), "agents/scout.toml", "./link/scout.toml", "~/agents/scout.toml"]
+        with mock.patch.dict("os.environ", HOME=str(self.profile)):
+            for spelling in spellings:
+                with self.subTest(spelling):
+                    self.assertEqual(self.named(f'[agents.mine]\nconfig_file = "{spelling}"\n'), ["scout.toml"])
+            self.assertEqual(self.named('[agents.scout]\nconfig_file = "agents/mine.toml"\n'), [])
+
+    def test_every_file_stays_while_the_config_cannot_be_read(self) -> None:
+        self.assertEqual(self.named("model = \n"), [f"{name}.toml" for name in registrations.AGENTS])
 
 
 class ComposedEditTests(unittest.TestCase):

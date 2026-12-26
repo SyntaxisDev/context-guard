@@ -215,7 +215,11 @@ Offers are low-priority keyed items that come after handoffs and are recorded on
   plugin helper. A script install of the orchestration component and either command of the instructions helper
   remove what the record says context-guard installed there: agent files, their registrations in the Codex and
   Genie `config.toml` and Copilot CLI's per-agent preferences. Edited ones stay and are reported; agents of
-  the user's own are not touched. A plugin session offers the command once while such a record exists, because hooks never
+  the user's own are not touched. A registration counts as unedited while it holds only the installed file's path and
+  the description that file gives, or once the file is gone. An agent file that a remaining registration names, edited
+  or the user's own, stays with it as a conflict: remove the registration, or point its `config_file` at a copy of the
+  file under another name, then rerun. Only a script install or uninstall changes registrations, because only script
+  installs wrote them. A plugin session offers the command once while such a record exists, because hooks never
   change the profile.
 - **Upgrading a plugin from 0.5.0.** The session hook no longer delivers the policy, and the persistent
   guidance is absent until the user accepts the offer.
@@ -448,12 +452,15 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
    and created parent directories in the record (claim before apply). It writes each file to a
    temporary file beside it and renames it into place (a shared file through a symlink to its
    target, keeping the existing mode), so a hook importing a kit module during an install reads the old or the new
-   file, never a partial one; files whose content would not change are not rewritten. It then
+   file, never a partial one; files whose content would not change are not rewritten. Owned files are removed
+   after the shared files are changed, so an interruption never leaves a setting that names a removed file. It then
    writes the entry once, atomically, the same way. **Dry run** prints the plan and writes nothing,
    the record included.
 5. **Retirement** removes what the entry recorded and the current version no longer renders: files,
    directories that become empty, grants, and entries of a shared JSON object that the adapter declares
-   as `InstallSpec.retired` with the recorded value. An entry edited since is kept with a note. A recorded change to
+   as `InstallSpec.retired` with the recorded value. An entry edited since is kept with a note. A file that
+   `InstallSpec.kept` names, because a shared file will still refer to it, is a conflict here and on uninstall: it
+   and its record stay until the user removes the reference. A recorded change to
    a JSON file that the adapter neither renders nor declares is a conflict: the file and its record stay.
 6. **Uninstall** reverses the entry: owned files are removed unless edited, merges and grants are
    unmerged semantically (the reversed object is written; a file the install created is removed

@@ -383,6 +383,7 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
         ],
         text_edits=[registrations.without_registrations(access, profile / "agents"), *entry.text_edits],
         retired_helper=entry.retired_helper,
+        kept=partial(registrations.still_named, profile),
     )
 
 
@@ -428,7 +429,8 @@ def instructions_spec(profile: Path) -> InstallSpec:
         The install spec holding only the entry, and retiring the helper that installed role agent files.
     """
     edit = instruction_edit(profile, render.orchestration_block(), render.ORCHESTRATION_BEGIN, render.ORCHESTRATION_END)
-    return InstallSpec(runtime=RUNTIME, text_edits=[edit], retired_helper=InstallSpec(RETIRED_HELPER))
+    retired = InstallSpec(RETIRED_HELPER, kept=partial(registrations.still_named, profile))
+    return InstallSpec(runtime=RUNTIME, text_edits=[edit], retired_helper=retired)
 
 
 def instructions_entry(home: Path, profile: Path) -> instructions.Entry:

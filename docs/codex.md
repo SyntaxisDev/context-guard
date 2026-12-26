@@ -207,7 +207,8 @@ refused until `codex plugin marketplace remove context-guard`; to roll back, rem
 
 Role agents that 0.6.0 or earlier set up through its agents command stay after the plugin updates. Run the
 persistent-guidance command above, with `install` or `uninstall`, to remove them; a main session offers it once.
-[What it removes and keeps](architecture.md#persistent-guidance).
+It keeps and reports an agent file you edited or `config.toml` still names
+([what is removed and kept](architecture.md#persistent-guidance)).
 
 The combined marketplace also lists `context-guard-genie`, the Genie package. Codex installs it
 without a warning and lists its skills as `context-guard-genie:<skill>`, with hooks that run
