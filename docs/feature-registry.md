@@ -81,7 +81,7 @@ these behaviours without a test failing.
   ([#61](https://github.com/SyntaxisDev/context-guard/issues/61));
 - on Copilot CLI, whether a model asked for the `review` skill in words loads it rather than the native agent;
 - skill access in subagents and under each runtime's default sandbox
-  ([#37](https://github.com/SyntaxisDev/context-guard/issues/37));
+  ([#59](https://github.com/SyntaxisDev/context-guard/issues/59));
 - which skill a runtime uses when a project or another skills directory has the same name, except that Grok Build
   prefers its own copy over Claude Code's.
 
