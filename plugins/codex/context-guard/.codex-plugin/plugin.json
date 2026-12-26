@@ -1,6 +1,6 @@
 {
   "name": "context-guard",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Context warnings, task handoffs and delegation support for Codex",
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json",

@@ -1,5 +1,5 @@
 {
-  "description": "context-guard context warnings, handoff listing and policy",
+  "description": "context-guard context warnings and handoff listing",
   "hooks": {
     "SessionStart": [
       {

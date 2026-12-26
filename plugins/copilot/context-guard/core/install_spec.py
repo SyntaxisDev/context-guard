@@ -70,7 +70,11 @@ class TextEdit:
         notice: Given the text after `apply`, return a note for the user about a part of the
             edit it left out, or an empty string; None for no notes.
         follow_symlink: Whether a symlinked path is edited at its target. When False, a symlink is
-            reported as a conflict and left alone, so a link into a shared file is never written through.
+            left alone, so a link into a shared file is never written through; it is a conflict unless
+            the target already holds the edit.
+        block: The marked block the edit keeps in the file, recorded so that a later version can tell
+            an outdated block from an edited one; empty when the edit is not one whole block.
+        binder: Build the same edit for the block recorded at the last install; None without a block.
     """
 
     path: Path
@@ -78,6 +82,8 @@ class TextEdit:
     revert: Callable[[str], str]
     notice: Callable[[str], str] | None = None
     follow_symlink: bool = True
+    block: str = ""
+    binder: Callable[[str], TextEdit] | None = None
 
 
 @dataclass(frozen=True)

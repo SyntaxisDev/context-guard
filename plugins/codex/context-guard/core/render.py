@@ -2,17 +2,17 @@
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
-
-from core import compose
 
 CONTENT_DIR = Path(__file__).resolve().parent.parent / "content"
 TOKEN = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
 ENGINEERING_BEGIN = "<!-- BEGIN context-guard engineering (managed by context-guard install) -->"
 ENGINEERING_END = "<!-- END context-guard engineering -->"
+ORCHESTRATION_BEGIN = "<!-- BEGIN context-guard orchestration (managed by context-guard install) -->"
+ORCHESTRATION_END = "<!-- END context-guard orchestration -->"
 ENGINEERING_SLOT = "engineering_dir"
 RUNTIME_SLOTS = frozenset(
     {
@@ -33,7 +33,6 @@ CAPABILITY_LABELS = {
     "mcp": "MCP tools",
     "git_push": "git push / PRs",
 }
-CHANNELS = ("rule_file", "session_context")
 ParentResume = Literal["native", "adapter", "none"]
 PARENT_RESUMES = frozenset({"native", "adapter", "none"})
 
@@ -116,13 +115,12 @@ class RuntimeMapping:
         tiers: Each tier name mapped to its native model profile.
         override_syntax: How the runtime overrides a tier for one spawn.
         transcripts: Where the runtime keeps past chats, as shown in the content.
-        channel: How the policy reaches the model, one of CHANNELS.
         parent_resume: How completed background work resumes an idle parent.
         describe_tier: Render a native profile for the tier table.
         render_agent: Render one agent with its tier's native profile.
         skills_dir: Directory the skills are rendered into.
-        policy_file: Policy file path; required by the "rule_file" channel.
         enforced_limits: The denied capabilities the runtime enforces for a role's capabilities.
+        agent_prefix: What the installation route puts before every agent name, as the skills must name it.
     """
 
     runtime: str
@@ -131,13 +129,12 @@ class RuntimeMapping:
     tiers: Mapping[str, Mapping[str, str]]
     override_syntax: str
     transcripts: str
-    channel: str
     parent_resume: ParentResume
     describe_tier: Callable[[Mapping[str, str]], str]
     render_agent: Callable[[Agent, Mapping[str, str]], RenderedFile]
     skills_dir: str
-    policy_file: str | None = None
     enforced_limits: Callable[[Mapping[str, bool]], frozenset[str]] = no_enforced_limits
+    agent_prefix: str = ""
 
 
 def render(template: str, values: Mapping[str, str]) -> str:
@@ -277,7 +274,7 @@ def advisory_limits(role: Role, mapping: RuntimeMapping) -> str:
 
 
 def role_table(roles: Mapping[str, Role], mapping: RuntimeMapping) -> str:
-    """Render the Markdown role table for the policy.
+    """Render the Markdown role table for the delegation skill.
 
     Args:
         roles: The roles to list, in order.
@@ -307,7 +304,7 @@ def role_table(roles: Mapping[str, Role], mapping: RuntimeMapping) -> str:
 
 
 def tier_table(tiers: tuple[str, ...], mapping: RuntimeMapping) -> str:
-    """Render the Markdown tier table for the policy.
+    """Render the Markdown tier table for the delegation skill.
 
     Args:
         tiers: The tiers to list, in order.
@@ -329,7 +326,7 @@ def tier_table(tiers: tuple[str, ...], mapping: RuntimeMapping) -> str:
 
 
 def subagent_delivery(mapping: RuntimeMapping) -> str:
-    """Render completion-delivery policy from the runtime's parent-resume capability.
+    """Render completion-delivery guidance from the runtime's parent-resume capability.
 
     Args:
         mapping: The runtime mapping.
@@ -402,17 +399,28 @@ def read_text(path: Path) -> str:
         raise RenderError(msg) from error
 
 
-def render_policy(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> str:
-    """Render the orchestrator policy for one runtime.
+def orchestration_entry(content: Path = CONTENT_DIR) -> str:
+    """Read the orchestration instruction entry, which is the same text for every runtime.
 
     Args:
-        mapping: The runtime mapping.
         content: The content directory.
 
     Returns:
-        The policy text.
+        The entry text; an unreadable file raises RenderError from `read_text`.
     """
-    return render(read_text(content / "policy" / "orchestrator.md"), slot_values(mapping, content))
+    return read_text(content / "policy" / "orchestration.md")
+
+
+def orchestration_block(content: Path = CONTENT_DIR) -> str:
+    """Wrap the orchestration entry in the markers that delimit it inside a shared instruction file.
+
+    Args:
+        content: The content directory.
+
+    Returns:
+        The ORCHESTRATION_BEGIN line, the entry, then the ORCHESTRATION_END line.
+    """
+    return f"{ORCHESTRATION_BEGIN}\n{orchestration_entry(content)}{ORCHESTRATION_END}\n"
 
 
 def render_engineering(kit: Path, content: Path = CONTENT_DIR) -> str:
@@ -458,27 +466,19 @@ def engineering_skills(profile: Path, content: Path = CONTENT_DIR) -> dict[Path,
     return {profile / "skills" / path.parent.name / path.name: read_text(path) for path in sources}
 
 
-def injected_policy(text: str, session_bytes: int) -> str:
-    """Check a policy that hooks inject at session start against the portability ceiling and reserve.
+def namespace_agents(text: str, names: Iterable[str], prefix: str) -> str:
+    """Prefix every agent name that appears alone in backticks.
 
     Args:
-        text: The rendered policy.
-        session_bytes: The session context capacity it is injected into, in UTF-8 bytes.
+        text: Rendered markdown.
+        names: Shared agent names.
+        prefix: The installation route's agent prefix; empty leaves the names as they are.
 
     Returns:
-        `text`, unchanged.
-
-    Raises:
-        RenderError: The policy exceeds POLICY_CEILING, or leaves less than RESERVE_BYTES of the capacity.
+        `text` with each backticked agent name `name` written as `prefix + name`.
     """
-    used = compose.size(text)
-    if used > compose.POLICY_CEILING or used + compose.RESERVE_BYTES > session_bytes:
-        msg = (
-            f"injected policy is {used} UTF-8 bytes; it must be at most {compose.POLICY_CEILING} and leave "
-            f"{compose.RESERVE_BYTES} of the {session_bytes}-byte session capacity"
-        )
-        raise RenderError(msg)
-    return text
+    pattern = re.compile(r"`(" + "|".join(map(re.escape, names)) + r")`")
+    return pattern.sub(lambda match: f"`{prefix}{match[1]}`", text)
 
 
 def render_skills(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> dict[str, str]:
@@ -492,8 +492,10 @@ def render_skills(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> dict[
         Skill directory names mapped to their rendered SKILL.md text, sorted by name.
     """
     values = slot_values(mapping, content)
+    names = [agent.name for agent in agents(mapping, content)]
     return {
-        path.parent.name: render(read_text(path), values) for path in sorted((content / "skills").glob("*/SKILL.md"))
+        path.parent.name: namespace_agents(render(read_text(path), values), names, mapping.agent_prefix)
+        for path in sorted((content / "skills").glob("*/SKILL.md"))
     }
 
 
@@ -536,28 +538,16 @@ def render_agents(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> list[
 
 
 def rendered_files(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> list[RenderedFile]:
-    """Render every kit-owned native file for one runtime, ready for the installer.
+    """Render the skills and agents for one runtime, ready for the installer.
 
     Args:
         mapping: The runtime mapping.
         content: The content directory.
 
     Returns:
-        The policy file (rule_file channel only), the skills, then the agents.
-
-    Raises:
-        RenderError: The channel is unknown, or the rule_file channel has no policy_file.
+        The skills, then the agents.
     """
-    if mapping.channel not in CHANNELS:
-        msg = f"{mapping.runtime}: unknown channel {mapping.channel!r}"
-        raise RenderError(msg)
-    files = []
-    if mapping.channel == "rule_file":
-        if not mapping.policy_file:
-            msg = f"{mapping.runtime}: rule_file channel needs policy_file"
-            raise RenderError(msg)
-        files.append(RenderedFile(mapping.policy_file, render_policy(mapping, content)))
-    files += [
+    files = [
         RenderedFile(f"{mapping.skills_dir}/{name}/SKILL.md", text)
         for name, text in render_skills(mapping, content).items()
     ]

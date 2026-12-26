@@ -150,7 +150,12 @@ def valid_body(body: object) -> bool:
         and isinstance(merges, dict)
         and all(valid_merge(value) for value in merges.values())
         and isinstance(edits, dict)
-        and all(isinstance(value, dict) and isinstance(value.get("created"), bool) for value in edits.values())
+        and all(
+            isinstance(value, dict)
+            and isinstance(value.get("created"), bool)
+            and isinstance(value.get("block", ""), str)
+            for value in edits.values()
+        )
         and string_list(body.get("dirs"))
         and isinstance(body.get("installed_at", ""), str)
     )
@@ -397,14 +402,14 @@ def targets(record: dict | None, runtime: str | None = None) -> list[dict]:
     return [entry for entry in record[TARGETS] if runtime is None or entry["runtime"] == runtime]
 
 
-def has_setup(record: dict | None, runtime: str, profile: Path, helper: str, component: str) -> bool | None:
+def has_setup(record: dict | None, runtime: str, profile: Path, helper: str | None, component: str) -> bool | None:
     """Tell whether a profile already has a setup step, through a script target or a helper.
 
     Args:
         record: The record from `peek`, or None when it is unreadable.
         runtime: The runtime.
         profile: The resolved runtime profile directory.
-        helper: The helper name that provides the step.
+        helper: The helper name that provides the step, or None to consider targets only.
         component: The target component that includes the step.
 
     Returns:

@@ -2,12 +2,11 @@
 
 import json
 import os
-import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
 
-from core import render
+from core import instructions, render
 from core.deadline import HOOK_TIMEOUT_SECONDS
 from core.hookfile import hook_command
 from core.install_spec import InstallSpec, JsonMerge
@@ -20,8 +19,9 @@ SKILLS_DIR = ".copilot/skills"
 AGENTS_DIR = ".copilot/agents"
 HOOK_SCRIPT = "adapters/copilot/hooks.py"
 HOOK_FILE = "hooks/context-guard.json"
+INSTRUCTIONS_FILE = "instructions/context-guard.instructions.md"
 ENGINEERING_INSTRUCTIONS = "instructions/context-guard-engineering.instructions.md"
-ENGINEERING_HEADER = '---\napplyTo: "**"\n---\n\n'
+INSTRUCTIONS_HEADER = '---\napplyTo: "**"\n---\n\n'
 HOOKS_VERSION = 1
 SESSION_START = "sessionStart"
 PROMPT_SUBMITTED = "userPromptSubmitted"
@@ -45,7 +45,7 @@ TRANSCRIPTS = (
 
 
 def describe_tier(profile: Mapping[str, str]) -> str:
-    """Describe a tier for the policy's tier table.
+    """Describe a tier for the delegation skill's tier table.
 
     Args:
         profile: Tier profile with `model` and `effort`.
@@ -116,12 +116,12 @@ def runtime_mapping(config: dict, agent_prefix: str = SCRIPT_PREFIX) -> render.R
 
     Args:
         config: Loaded Copilot adapter configuration.
-        agent_prefix: Prefix of rendered agent files and names: SCRIPT_PREFIX for script installs, empty for
-            the plugin package.
+        agent_prefix: What the skills call the agents by: SCRIPT_PREFIX for script installs, which also
+            prefixes the agent files, or PLUGIN_PREFIX for the plugin package, whose namespace Copilot adds itself.
 
     Returns:
-        The runtime mapping; the policy reaches Copilot as session context, not as a file. Completed
-        background subagents wake an idle parent natively (an idle root starts a turn without a user message).
+        The runtime mapping. Completed background subagents wake an idle parent natively (an idle root
+        starts a turn without a user message).
     """
     return render.RuntimeMapping(
         runtime=RUNTIME,
@@ -130,46 +130,39 @@ def runtime_mapping(config: dict, agent_prefix: str = SCRIPT_PREFIX) -> render.R
         tiers=config["tiers"],
         override_syntax=OVERRIDE_SYNTAX,
         transcripts=TRANSCRIPTS,
-        channel="session_context",
         parent_resume="native",
         describe_tier=describe_tier,
-        render_agent=partial(render_agent, prefix=agent_prefix),
+        render_agent=partial(render_agent, prefix="" if agent_prefix == PLUGIN_PREFIX else agent_prefix),
         skills_dir=SKILLS_DIR,
         enforced_limits=enforced_limits,
+        agent_prefix=agent_prefix,
     )
 
 
-def namespace_agents(text: str, names: Iterable[str], prefix: str) -> str:
-    """Prefix every agent name that appears alone in backticks.
+def instruction_files(profile: Path) -> dict[Path, str]:
+    """Render the orchestration entry, a file Copilot loads in every session.
 
     Args:
-        text: Rendered markdown.
-        names: Shared agent names.
-        prefix: The installation route's agent prefix.
+        profile: The profile, from `profile_dir`.
 
     Returns:
-        `text` with each backticked agent name `name` written as `prefix + name`.
+        The entry's text by path.
     """
-    ordered = sorted(names, key=len, reverse=True)
-    pattern = re.compile(r"`(" + "|".join(map(re.escape, ordered)) + r")`")
-    return pattern.sub(lambda match: f"`{prefix}{match[1]}`", text)
+    return {profile / INSTRUCTIONS_FILE: INSTRUCTIONS_HEADER + render.orchestration_entry()}
 
 
-def policy_text(config: dict, prefix: str = SCRIPT_PREFIX) -> str:
-    """Render the Copilot policy that sessionStart injects, naming agents as the installation route does.
+def instructions_entry(home: Path, profile: Path) -> instructions.Entry:
+    """Describe a profile's orchestration entry for the plugin's helper and offer.
 
     Args:
-        config: Loaded Copilot adapter configuration.
-        prefix: SCRIPT_PREFIX for script-installed agents, PLUGIN_PREFIX for plugin agents.
+        home: User home.
+        profile: The profile, from `profile_dir`.
 
     Returns:
-        The rendered policy markdown; `render.injected_policy` raises RenderError when it exceeds
-        its ceiling or reserve.
+        The entry.
     """
-    runtime = runtime_mapping(config)
-    names = [agent.name for agent in render.agents(runtime)]
-    text = namespace_agents(render.render_policy(runtime), names, prefix)
-    return render.injected_policy(text, config["context_budget"]["session_bytes"])
+    spec = InstallSpec(runtime=RUNTIME, files=instruction_files(profile))
+    return instructions.Entry(RUNTIME, RUNTIME_NAME, profile, home / COPILOT_DIR, spec)
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
@@ -182,7 +175,7 @@ def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
     Returns:
         The install spec for the shared installer.
     """
-    text = ENGINEERING_HEADER + render.render_engineering(kit)
+    text = INSTRUCTIONS_HEADER + render.render_engineering(kit)
     files = {profile / ENGINEERING_INSTRUCTIONS: text, **render.engineering_skills(profile)}
     return InstallSpec(runtime=RUNTIME, files=files)
 
@@ -404,6 +397,7 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
         profile / Path(rendered.path).relative_to(COPILOT_DIR): rendered.text
         for rendered in render.rendered_files(mapping)
     }
+    files |= instruction_files(profile)
     files[profile / HOOK_FILE] = hook_file_text(python, kit / HOOK_SCRIPT)
     return InstallSpec(
         runtime=RUNTIME,

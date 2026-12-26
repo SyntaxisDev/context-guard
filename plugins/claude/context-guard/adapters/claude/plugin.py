@@ -1,12 +1,10 @@
 """Claude Code plugin: the package spec for core.package.
 
-Plugins cannot ship rules files, so the policy is rendered into the package at
-`hooks.PLUGIN_POLICY_FILE`, where adapters/claude/hooks.py finds it and puts it ahead of the
-handoff listing in the session's additional context. Plugin agents are namespaced
-`context-guard:<role>`, so the packaged policy names them that way.
+Plugins cannot ship rules files, so `instructions.py` installs the persistent guidance with the user's
+consent. Plugin agents are namespaced `context-guard:<role>`, so the packaged skills name them that way.
 """
 
-import re
+import dataclasses
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -20,7 +18,6 @@ MANIFEST_FILE = ".claude-plugin/plugin.json"
 MARKETPLACE_FILE = ".claude-plugin/marketplace.json"
 HOOKS_FILE = "hooks/hooks.json"
 ROOT_TOKEN = "${CLAUDE_PLUGIN_ROOT}"  # noqa: S105
-POLICY_FILE = hooks.PLUGIN_POLICY_FILE
 UNSHIPPED_SKILLS = {"install-context-guard"}
 
 
@@ -45,22 +42,8 @@ def hook_groups() -> dict[str, list[dict]]:
     return {event: [group] for event, group in mapping.hook_groups(hook_command).items()}
 
 
-def plugin_policy(runtime: render.RuntimeMapping) -> str:
-    """Render the policy with every agent name in backticks namespaced as `context-guard:<role>`.
-
-    Args:
-        runtime: The Claude Code runtime mapping.
-
-    Returns:
-        The packaged policy markdown.
-    """
-    names = sorted((agent.name for agent in render.agents(runtime)), key=len, reverse=True)
-    pattern = re.compile(r"`(" + "|".join(map(re.escape, names)) + r")`")
-    return pattern.sub(lambda match: f"`{NAME}:{match[1]}`", render.render_policy(runtime))
-
-
 def native_files(config: Mapping) -> dict[str, str]:
-    """Render the plugin's own files: the policy, shipped skills and agents.
+    """Render the plugin's own files: the shipped skills and agents.
 
     Args:
         config: Loaded Claude Code adapter configuration.
@@ -68,9 +51,8 @@ def native_files(config: Mapping) -> dict[str, str]:
     Returns:
         Text per path relative to the plugin root.
     """
-    runtime = mapping.runtime_mapping(config)
-    files = {POLICY_FILE: render.injected_policy(plugin_policy(runtime), config["context_budget"]["session_bytes"])}
-    files |= {
+    runtime = dataclasses.replace(mapping.runtime_mapping(config), agent_prefix=f"{NAME}:")
+    files = {
         f"skills/{name}/SKILL.md": text
         for name, text in render.render_skills(runtime).items()
         if name not in UNSHIPPED_SKILLS
@@ -89,7 +71,7 @@ def plugin_spec(config: Mapping) -> PluginSpec:
         The manifest, hook file, root placeholder and native files for `core.package`.
     """
     manifest = {"name": NAME, "version": kit.source_version(), "description": DESCRIPTION}
-    hook_file = {"description": "context-guard context warnings, handoff listing and policy", "hooks": hook_groups()}
+    hook_file = {"description": "context-guard context warnings and handoff listing", "hooks": hook_groups()}
     return PluginSpec(MANIFEST_FILE, manifest, HOOKS_FILE, hook_file, ROOT_TOKEN, native_files(config))
 
 

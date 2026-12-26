@@ -83,7 +83,6 @@ class Context:
         config: Loaded configuration.
         handoff_dir: The handoff store.
         home: Home directory that `~` stands for.
-        policy_text: Policy text for session and compaction context.
         now: Current time in epoch seconds; None reads the clock.
         content: Shipped content directory holding roles.json.
     """
@@ -91,7 +90,6 @@ class Context:
     config: dict
     handoff_dir: Path
     home: Path
-    policy_text: str = ""
     now: float | None = None
     content: Path = render.CONTENT_DIR
 
@@ -351,7 +349,7 @@ def kit_notice(ctx: Context) -> str | None:
 def session_context(obs: Observation, ctx: Context) -> Decision:
     """Gather the parts of the context for a session start or compaction.
 
-    The policy text is the mandatory message; pending runner reports for the workspace and the open
+    Pending runner reports for the workspace and the open
     handoff listing are groups and, on session start, the kit notice is an item, as configured. The
     parts are composed within the response's capacity by `composed`.
 
@@ -368,10 +366,9 @@ def session_context(obs: Observation, ctx: Context) -> Decision:
     notice = kit_notice(ctx) if obs.event == SESSION and ctx.config["kit_check"]["enabled"] else None
     present = tuple(group for group in groups if group is not None)
     items = (compose.Item(compose.NOTICE, notice),) if notice else ()
-    text = ctx.policy_text.strip()
-    if not (text or present or items):
+    if not (present or items):
         return Decision(PASS)
-    return Decision(CONTEXT, text, groups=present, items=items)
+    return Decision(CONTEXT, "", groups=present, items=items)
 
 
 def prompt_digest(prompt: str) -> str:
@@ -753,7 +750,6 @@ def evaluate(
     obs: Observation,
     config: dict,
     home: Path,
-    policy_text: str = "",
     *,
     delivery: Delivery = NO_DELIVERY,
     routing: Contribution = NO_CONTRIBUTION,
@@ -773,7 +769,6 @@ def evaluate(
         obs: The observation.
         config: Loaded configuration.
         home: Home directory the hook acts on.
-        policy_text: Policy text for session and compaction context.
         delivery: Native response rendering; the default renders nothing and delivers nothing.
         routing: The prompt router's contribution.
         contribute: Reads the locked state and returns the adapter's contribution.
@@ -784,7 +779,7 @@ def evaluate(
         The composed decision and its native response.
     """
     directory = config_mod.state_dir(config, home, obs.runtime)
-    ctx = Context(config, config_mod.handoff_dir(config, home), home, policy_text)
+    ctx = Context(config, config_mod.handoff_dir(config, home), home)
     with state_mod.session_state(directory, obs.runtime, obs.session_id, commit=True) as state:
         decision = decide(obs, state, ctx)
         part = joined(routing, contribute(obs, state)) if contribute is not None else routing
