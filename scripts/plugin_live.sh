@@ -7,21 +7,17 @@
 # then installs each plugin from a local marketplace named context-guard. Plugins are reinstalled,
 # not updated: the version stays the same and the runtimes cache per version. `check` reports what
 # is installed, leftover script-install files and the events each runtime logged; `check --run`
-# spends cheap model calls (Claude 4, Codex 4, Genie 3: 2 prompts, a wake case unless Genie, a
-# roster case) in a temporary work dir with tiny thresholds and passes a runtime when a note fired
+# spends cheap model calls (Claude 3, Codex 3, Genie 2: 2 prompts and, except for
+# Genie, a wake case) in a temporary work dir with tiny thresholds and passes a runtime when a note fired
 # and was delivered. Hooks keep the real CONTEXT_GUARD_HOME.
 # Then a wake case per runtime except Genie (whose missing queue API is documented): the parent spawns a
 # background subagent that sleeps 20 s and answers a token, ends its turn, and passes when it
 # starts a new turn by itself that quotes the token (Codex: through an app server it starts, so the
 # context-guard waker's `codex queue` reaches it). Handoffs the run wrote for its work dir are deleted.
-# Then a roster case per runtime: a parent on another model spawns one role without a per-spawn model
-# (Claude, Codex: investigator, spawned as context-guard:investigator for Claude; Genie: runner)
-# and scripts/roster_check.py compares the subagent's observed model with the role's tier model in
-# adapters/<runtime>/config.json.
 #
 # Usage: scripts/plugin_live.sh install|check|checklist|uninstall [--only claude|codex|genie] [--run] [--dry-run] [-v]
 #   --dry-run       print every command without changing anything or calling a model
-#   --run           check: one live smoke per runtime, wake cases where supported and a roster case
+#   --run           check: one live smoke per runtime, and wake cases where supported
 #   -v, --verbose   also print each command and its output (VERBOSE=1); they always go to the run log
 #   PLUGIN_DIST=<dir>    package output (default: ~/.context-guard/plugins)
 #   KEEP=1          keep the temporary work dir of `check --run` (kept anyway on failure)
@@ -29,7 +25,6 @@
 #   CLAUDE_USE_API_KEY=1  keep ANTHROPIC_API_KEY for Claude (default: unset, use the login)
 #   CLAUDE_MODEL, CODEX_MODEL, CODEX_EFFORT override the cheap defaults
 #   WAKE_TIMEOUT=<s>     seconds each wake case may take (default: 180)
-#   ROSTER_TIMEOUT=<s>   seconds each roster case may take (default: 240)
 # shellcheck disable=SC2329  # cleanup runs through trap
 set -euo pipefail
 
@@ -48,7 +43,6 @@ PLUGIN=$NAME@$NAME
 GENIE_NAME=context-guard-genie
 GENIE_PLUGIN=$GENIE_NAME@$NAME
 WAKE_TIMEOUT=${WAKE_TIMEOUT:-180}
-ROSTER_TIMEOUT=${ROSTER_TIMEOUT:-240}
 
 COMMAND="" ONLY="" DRY_RUN=0 LIVE=0 VERBOSE=${VERBOSE:-0} KEEP=${KEEP:-0} FAILED=0 READY=0 CLEANED=0
 while (($#)); do
@@ -59,7 +53,7 @@ while (($#)); do
         --run) LIVE=1; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         -v|--verbose) VERBOSE=1; shift ;;
-        -h|--help) sed -n '2,32s/^# \{0,1\}//p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,27s/^# \{0,1\}//p' "$0"; exit 0 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
@@ -70,8 +64,6 @@ unset VIRTUAL_ENV
 if [[ -n ${SMOKE_PYTHON:-} ]]; then PY=("$SMOKE_PYTHON"); else PY=(uv run --python 3.14 python); fi
 DIST=${PLUGIN_DIST:-$HOME/.context-guard/plugins}
 STORE=$HOME/.context-guard/handoffs
-CODEX_AGENTS=${CODEX_HOME:-$HOME/.codex}/agents
-GENIE_AGENTS=${GENIE_HOME:-$HOME/.genie}/agents
 LAUNCHER=$DIST/codex/plugins/$NAME/hooks/context-guard-hook
 GENIE_LAUNCHER=$DIST/genie/plugins/$GENIE_NAME/hooks/context-guard-hook
 SELF=scripts/plugin_live.sh
@@ -156,7 +148,7 @@ install_claude() {
 
 install_codex() {
     if ! present codex; then ui_step skip Codex "codex not on PATH"; return 0; fi
-    ui_start Codex "installing the plugin and role agents"
+    ui_start Codex "installing the plugin and its guidance"
     local listed
     listed=$(codex_marketplace)
     if [[ -z $listed || $listed != *"$DIST/codex"* ]]; then
@@ -165,13 +157,13 @@ install_codex() {
     fi
     if codex_installed; then ui_run codex plugin remove "$PLUGIN" || return 1; fi
     ui_run codex plugin add "$PLUGIN" || return 1
-    ui_run sh "$LAUNCHER" adapters/codex/agents.py install || return 1
-    ui_done ok "plugin installed ($(dist_version codex))${UI_SEP}role agents installed in $CODEX_AGENTS"
+    ui_run sh "$LAUNCHER" adapters/codex/instructions.py install || return 1
+    ui_done ok "plugin installed ($(dist_version codex))${UI_SEP}guidance installed"
 }
 
 install_genie() {
     if ! present genie; then ui_step skip Genie "genie not on PATH"; return 0; fi
-    ui_start Genie "installing the plugin and role agents"
+    ui_start Genie "installing the plugin and its guidance"
     local listed
     listed=$(genie_marketplace)
     if [[ -z $listed || $listed != *"$DIST/genie"* ]]; then
@@ -180,8 +172,8 @@ install_genie() {
     fi
     if genie_installed; then ui_run genie plugin remove "$GENIE_PLUGIN" || return 1; fi
     ui_run genie plugin add "$GENIE_PLUGIN" || return 1
-    ui_run sh "$GENIE_LAUNCHER" adapters/genie/agents.py install || return 1
-    ui_done ok "plugin installed ($(dist_version genie))${UI_SEP}role agents installed in $GENIE_AGENTS"
+    ui_run sh "$GENIE_LAUNCHER" adapters/genie/instructions.py install || return 1
+    ui_done ok "plugin installed ($(dist_version genie))${UI_SEP}guidance installed"
 }
 
 next_steps() {
@@ -243,7 +235,7 @@ PY
 }
 
 status_row() {
-    local tool=$1 runtime=$2 leftovers=$3 plugin extras="" line role agents=0 roles=0
+    local tool=$1 runtime=$2 leftovers=$3 plugin leftover="" line
     case $runtime in
         claude)
             if ! present claude; then plugin="$UI_SKIP claude not on PATH"
@@ -253,30 +245,20 @@ status_row() {
             else
                 line=$(codex_plugin_line | sed -E 's/[[:space:]]{2,}/|/g')
                 if [[ $line == *"|installed"* ]]; then IFS='|' read -r _ _ line _ <<<"$line"; plugin="$UI_OK ${line:-?}"; fi
-            fi
-            for role in $("${PY[@]}" -c 'import json, sys; print(*json.load(open(sys.argv[1]))["roles"])' "$ROOT/content/roles/roles.json"); do
-                roles=$((roles + 1))
-                if [[ -f $CODEX_AGENTS/$role.toml ]]; then agents=$((agents + 1)); fi
-            done
-            extras="agents $agents/$roles" ;;
+            fi ;;
         genie)
             if ! present genie; then plugin="$UI_SKIP genie not on PATH"
             else
                 line=$(genie_plugin_line | sed -E 's/[[:space:]]{2,}/|/g')
                 if [[ $line == *"|installed"* ]]; then IFS='|' read -r _ _ line _ <<<"$line"; plugin="$UI_OK ${line:-?}"; fi
-            fi
-            for role in $("${PY[@]}" -c 'import json, sys; print(*json.load(open(sys.argv[1]))["roles"])' "$ROOT/content/roles/roles.json"); do
-                roles=$((roles + 1))
-                if [[ -f $GENIE_AGENTS/$role.toml ]]; then agents=$((agents + 1)); fi
-            done
-            extras="agents $agents/$roles" ;;
+            fi ;;
     esac
-    if [[ $leftovers == *" $runtime "* ]]; then extras+="${extras:+$UI_SEP}$UI_WARN script install left"; fi
-    echo "$tool|${plugin:-$UI_FAIL not installed}|${extras:--}|$(events_info "$(events_of "$runtime")")"
+    if [[ $leftovers == *" $runtime "* ]]; then leftover="$UI_WARN present"; fi
+    echo "$tool|${plugin:-$UI_FAIL not installed}|${leftover:--}|$(events_info "$(events_of "$runtime")")"
 }
 
 show_status() {
-    local leftovers rows=("Tool|Plugin|Extras|Events|Last event") missing=0 left="" row runtime
+    local leftovers rows=("Tool|Plugin|Script install|Events|Last event") missing=0 left="" row runtime
     leftovers=" $(script_installed | tr '\n' ' ') "
     ui_section Status
     if wanted claude; then rows+=("$(status_row Claude claude "$leftovers")"); fi
@@ -400,47 +382,6 @@ wake_codex() {
         -c "sandbox_workspace_write.writable_roots=[\"$STORE\"]" --enable multi_agent_v2
 }
 
-# roster_run <tool> <runtime> -- <roster_check.py args>: run one roster case and report its verdict.
-roster_run() {
-    local tool=$1 runtime=$2 log=$LOGS/$2-roster.jsonl verdict code=0 hint
-    shift 3
-    ui_start "$tool roster" "role subagent runs on its tier model (up to ${ROSTER_TIMEOUT}s)" long
-    ui_show "${PY[@]}" "$ROOT/scripts/roster_check.py" "$runtime" --log "$log" "$@"
-    if ((DRY_RUN)); then return 0; fi
-    verdict=$(env -u CONTEXT_GUARD_THRESHOLDS_NOTE_CAP -u CONTEXT_GUARD_HANDOFF_REFRESH_REFRESH_TOKENS \
-        "${PY[@]}" "$ROOT/scripts/roster_check.py" "$runtime" --log "$log" "$@" </dev/null 2>>"$UI_LOG") || code=$?
-    { printf -- '--- %s (exit %s): %s\n' "$log" "$code" "$verdict"; cat "$log" 2>/dev/null; printf -- '--- end\n'; } >>"$UI_LOG"
-    if ((code == 0)) && [[ $verdict == ok* ]]; then
-        UI_PASSED=$((UI_PASSED + 1))
-        ui_done ok "tier model${UI_SEP}${verdict#ok }"
-        return 0
-    fi
-    FAILED=1 UI_FAILED=$((UI_FAILED + 1))
-    ui_done fail "failed$UI_SEP${verdict#fail }"
-    hint=$(smoke_hint "$runtime" "$log")
-    [[ -z $hint ]] || ui_hint "$hint"
-    if [[ -s $log ]]; then ui_detail "see $log"; ui_tail "$log"; fi
-}
-
-roster_claude() {
-    claude_auth
-    roster_run Claude claude -- --cwd "$WORK" --timeout "$ROSTER_TIMEOUT" -- \
-        "${CLAUDE_AUTH[@]}" claude -p --output-format stream-json --verbose --model "$CLAUDE_MODEL" \
-        --add-dir "$STORE" --permission-mode acceptEdits
-}
-
-roster_codex() {
-    roster_run Codex codex -- --cwd "$WORK" --timeout "$ROSTER_TIMEOUT" --sessions "${CODEX_HOME:-$HOME/.codex}/sessions" -- \
-        codex exec --json --skip-git-repo-check -C "$WORK" -m "$CODEX_MODEL" -c "model_reasoning_effort=\"$CODEX_EFFORT\"" \
-        --enable multi_agent_v2
-}
-
-# No model flag: Genie's session default (gpt-5.6-sol) differs from the cheap tier of the runner role.
-roster_genie() {
-    roster_run Genie genie -- --cwd "$WORK" --timeout "$ROSTER_TIMEOUT" --sessions "${GENIE_HOME:-$HOME/.genie}/sessions" -- \
-        genie exec --json --skip-git-repo-check --sandbox workspace-write -C "$WORK"
-}
-
 # clean_handoffs: delete the handoffs this run's prompts wrote into the real store for its work dir.
 clean_handoffs() {
     local out
@@ -467,7 +408,7 @@ live_smoke() {
     fi
     WORK=$RUN_DIR/work
     LOGS=$RUN_DIR/logs
-    ui_section "Live smoke (2 cheap prompts, a wake case and a roster case per tool)"
+    ui_section "Live smoke (2 cheap prompts and a wake case per tool)"
     ui_show mkdir -p "$WORK" "$LOGS" "$STORE"
     if ((!DRY_RUN)); then
         mkdir -p "$WORK" "$LOGS" "$STORE"
@@ -491,7 +432,6 @@ live_smoke() {
         else
             smoke_skip "$tool wake" "the smoke could not start"
         fi
-        if ((READY)); then "roster_$runtime"; else smoke_skip "$tool roster" "the smoke could not start"; fi
     done
     clean_handoffs
     smoke_summary
@@ -520,18 +460,18 @@ cmd_checklist() {
         "firm: the firm warning asks for a handoff" \
         "block: the block tier stops the prompt; write the handoff, resend, and it goes through" \
         "handoff: the handoff skill writes ~/.context-guard/handoffs/<task>.md; a new chat reads it" \
-        "subagent: a delegated task spawns a role (scout, investigator, implementer, reviewer, runner)" \
+        "subagent: a delegated task runs in a native agent on the requested model and effort" \
         "wake: a background subagent's result starts a parent turn without a user message" \
         "CoWork: upload a zip with the plugin root at the zip root: (cd $DIST/claude/plugins/$NAME && zip -r /tmp/$NAME-claude.zip .)" \
         "or upload dist/context-guard-claude-<version>.zip from: uv run --python 3.14 python scripts/build_release.py --out dist" \
         "CoWork: hooks fire and handoffs land in the session"
     checklist_tool "Codex" \
         "/hooks lists the context-guard hooks; trust them (again after every hook change)" \
-        "after sh $LAUNCHER adapters/codex/agents.py install, a new session spawns a named role (e.g. scout)" \
+        "a new session follows the guidance in AGENTS.md and delegates to a native agent" \
         "note and handoff work as in Claude Code"
     checklist_tool "Genie" \
         "the plugin is enabled and the context-guard hooks are trusted" \
-        "after sh $GENIE_LAUNCHER adapters/genie/agents.py install, a new thread spawns a named role" \
+        "a new thread follows the guidance in AGENTS.md and delegates to a native agent" \
         "note and handoff work; idle-parent wake is unsupported and check --run reports it as skipped"
     checklist_tool "Cross-runtime" \
         "write a handoff in one runtime and resume it in another (\"continue from the handoff\")" \
@@ -548,20 +488,20 @@ uninstall_claude() {
 
 uninstall_codex() {
     if ! present codex; then ui_step skip Codex "codex not on PATH"; return 0; fi
-    ui_start Codex "removing the plugin and role agents"
-    ui_run "${PY[@]}" "$ROOT/adapters/codex/agents.py" uninstall --home "$HOME" || return 1
+    ui_start Codex "removing the plugin and its guidance"
+    ui_run "${PY[@]}" "$ROOT/adapters/codex/instructions.py" uninstall --home "$HOME" || return 1
     if codex_installed; then ui_run codex plugin remove "$PLUGIN" || return 1; fi
     if [[ -n $(codex_marketplace) ]]; then ui_run codex plugin marketplace remove "$NAME" || return 1; fi
-    ui_done ok "plugin, marketplace and role agents removed"
+    ui_done ok "plugin, marketplace and guidance removed"
 }
 
 uninstall_genie() {
     if ! present genie; then ui_step skip Genie "genie not on PATH"; return 0; fi
-    ui_start Genie "removing the plugin and role agents"
-    ui_run "${PY[@]}" "$ROOT/adapters/genie/agents.py" uninstall --home "$HOME" || return 1
+    ui_start Genie "removing the plugin and its guidance"
+    ui_run "${PY[@]}" "$ROOT/adapters/genie/instructions.py" uninstall --home "$HOME" || return 1
     if genie_installed; then ui_run genie plugin remove "$GENIE_PLUGIN" || return 1; fi
     if [[ -n $(genie_marketplace) ]]; then ui_run genie plugin marketplace remove "$NAME" || return 1; fi
-    ui_done ok "plugin, marketplace and role agents removed"
+    ui_done ok "plugin, marketplace and guidance removed"
 }
 
 cmd_uninstall() {

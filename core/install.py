@@ -2,14 +2,15 @@
 
 Every install (a script target, a plugin helper or the kit) owns one entry of
 `core.installation`'s record: the sha256 of every owned file, per shared JSON file whether the
-install created it, the list elements (grants) it added and the values it last
-wrote, per shared text file whether the install created it, and the directories it created.
+install created it and the list elements (grants) it added, per shared text file whether the
+install created it, and the directories it created.
 An owned file whose current hash differs from the record was edited by the user: it is reported
-as a conflict and kept, as are an unrecorded file that differs from the rendering and an owned
-path that is a symlink. A file another entry owns is left to that entry. Nothing is backed up:
-the only user files an install rewrites are shared JSON and text files, whose merges and marked
-sections it owns. Reversing a merge writes the reversed object; a file the install created is
-removed when reversing empties it. Planning never writes; dry runs only describe the plan.
+as a conflict and kept, as are an unrecorded file that differs from the rendering, an owned
+path that is a symlink and a file no longer wanted that the spec says is still needed. A file
+another entry owns is left to that entry. Nothing is backed up: the only user files an install
+rewrites are shared JSON and text files, whose merges and marked sections it owns.
+Reversing a merge writes the reversed object; a file the install created is removed when reversing
+empties it. Planning never writes; dry runs only describe the plan.
 
 JsonMerge.merge and TextEdit.apply must be idempotent: doctor treats merge(current) ==
 current as installed, and reinstalling an unchanged home plans no changes.
@@ -40,8 +41,8 @@ DIFF_LINES = 40
 WRITE, REMOVE, REMOVE_TREE = "write", "remove", "remove-tree"
 SECTIONS = installation.SECTIONS
 OWNERSHIP = (*SECTIONS, "dirs", "installed_at")
-PENDING = "pending"
 LONE_SEPARATORS = ("\n", "\r\n")
+UNKNOWN_REVERSAL = "the current adapter no longer knows how to remove its change; edit it by hand"
 RESOLVE_HINT = "edit or remove it by hand, then rerun"
 SYMLINK = "is a symlink; kept"
 SHARED_LINK = (
@@ -263,7 +264,7 @@ class Plan:
         changes: Changes to apply, in order.
         conflicts: Paths skipped, reported to the user.
         entry: The entry to record, or None to drop it.
-        prune: Directories to remove after applying when they are empty.
+        prune: Directories to remove when applying the changes leaves them empty.
         notes: Parts of an edit left out for the user to finish; they are not conflicts.
         transfers: Ownership passed to other entries.
         adopted: Key of the helper entry whose ownership this entry took over, dropped after applying.
@@ -552,37 +553,6 @@ def location(path: Path) -> Path:
     return path.parent.resolve() / path.name
 
 
-def bound_merge(item: JsonMerge, held: dict, current: dict) -> JsonMerge:
-    """Bind a merge to the recorded values the file on disk holds, entry by entry.
-
-    An interrupted install or update leaves the values it was about to write in the entry's
-    `pending` list (see `claimed_merge`). Each recorded name is owned with the first of its
-    recorded or pending values that the file holds unchanged (an entry bound alone reports no
-    notes). A name the file holds with none of them keeps its recorded value, so a user edit or
-    removal after a completed write is reported and kept; a name only a pending set holds is not
-    owned, so a write that never happened is retried and a user value is never taken for ours.
-
-    Args:
-        item: The merge as currently rendered.
-        held: The entry's record of the file, empty when none.
-        current: The object on disk.
-
-    Returns:
-        The bound merge.
-    """
-    installed = held.get("installed", {})
-    if item.notes is None:
-        return item.bind(installed)
-    candidates = [installed, *reversed(held.get(PENDING, []))]
-    owned = {}
-    for name in dict.fromkeys(name for values in candidates for name in values):
-        values = [values[name] for values in candidates if name in values]
-        held_value = next((value for value in values if not item.bind({name: value}).notes(current)), None)
-        if held_value is not None or name in installed:
-            owned[name] = installed[name] if held_value is None else held_value
-    return item.bind(owned)
-
-
 class Planner:
     """Accumulate one plan for one record entry; each path has at most one change.
 
@@ -634,6 +604,38 @@ class Planner:
         """
         self.plan.changes.append(Change(kind, path, text, reason))
 
+    def remove_files(self, files: dict[str, str], reason: str, *, prefix: str = "", after: Plan | None = None) -> None:
+        """Plan removal of recorded files, after every other change since those decide what still needs a file.
+
+        Edited files, symlinks and files the spec keeps conflict, the last even when missing; one another entry
+        owns is only dropped.
+
+        Args:
+            files: Recorded digests by path.
+            reason: Why the files go, shown in the report.
+            prefix: What a conflict message starts with.
+            after: A plan applied before this one, whose changes count as made.
+        """
+        changes = [*(after.changes if after else []), *self.plan.changes]
+        kept = self.spec.kept({change.path: change.text for change in changes}) if self.spec.kept else {}
+        for name, recorded in files.items():
+            path = Path(name)
+            if self.kept_link(path, f"{prefix}{SYMLINK}; {RESOLVE_HINT}"):
+                continue
+            try:
+                current = read_text(path)
+            except ValueError as exc:
+                self.conflict(path, str(exc), "files")
+                continue
+            if path in kept:
+                self.conflict(path, f"{prefix}{kept[path]}", "files")
+            elif current is None:
+                continue
+            elif digest(current) != recorded:
+                self.conflict(path, f"{prefix}edited since install; kept; {RESOLVE_HINT}", "files")
+            elif location(path) not in self.needed:
+                self.change(REMOVE, path, reason=reason)
+
     def note(self, path: Path, message: str) -> None:
         """Report something about a path that does not fail the run.
 
@@ -662,6 +664,17 @@ class Planner:
             self.conflict(path, message, section)
             return True
         return False
+
+    def reversible(self, path: Path) -> bool:
+        """Tell whether a recorded merge that the spec does not render can still be reversed.
+
+        Args:
+            path: The JSON file.
+
+        Returns:
+            True when the record lists the elements added to the file or the spec retires its entries.
+        """
+        return bool(self.held("merges", path).get("grants")) or any(item.path == path for item in self.spec.retired)
 
     def conflict(self, path: Path, message: str, section: str | None = None) -> None:
         """Report a conflict and keep the path's existing record so a later run can retry.
@@ -745,6 +758,62 @@ class Planner:
             return None
         return Transfer(neighbour[0], str(path), keys, neighbour[1]["value"], created, file_created)
 
+    def pass_creation(
+        self, path: Path, held: dict, restored: dict | str, transfers: Iterable[Transfer] = (), section: str = "merges"
+    ) -> list[Transfer]:
+        """Pass the creation of a file that outlives this entry's reversal to another entry that changed it.
+
+        Args:
+            path: The changed file.
+            held: The entry's record of the file.
+            restored: The object or text after the reversal; empty when nothing outlives it.
+            transfers: The ownership the reversal already passes.
+            section: The ownership section holding the file's record.
+
+        Returns:
+            One transfer of the file's creation alone (no list element), or none when this entry did
+            not create the file, the reversal empties it, a transfer already carries it or no other
+            entry changed the file.
+        """
+        if not held["created"] or not restored or any(transfer.file_created for transfer in transfers):
+            return []
+        heir = next((other for other, entry in self.others if str(path) in entry.get(section, {})), None)
+        return [] if heir is None else [Transfer(heir, str(path), (), "", 0, file_created=True)]
+
+    def withdraw(self, data: dict, path: Path, held: dict) -> None:
+        """Remove the recorded object entries the spec retires from a file, then the containers that empties.
+
+        An interrupted earlier update may have left either the values it recorded (`installed`) or the ones
+        it was writing (`pending`). An entry with any other value is the user's: it stays, with a note when
+        it was recorded as written.
+
+        Args:
+            data: The parsed JSON object; changed in place.
+            path: The JSON file.
+            held: The entry's record of the file.
+        """
+        keys = next((item.keys for item in self.spec.retired if item.path == path), None)
+        if keys is None:
+            return
+        containers = [data]
+        for key in keys:
+            containers.append(containers[-1].get(key))
+            if not isinstance(containers[-1], dict):
+                return
+        entries, installed = containers[-1], held.get("installed", {})
+        recorded = [installed, *held.get("pending", [])]
+        removed = False
+        for name in sorted({name for values in recorded for name in values} & set(entries)):
+            if any(name in values and values[name] == entries[name] for values in recorded):
+                del entries[name]
+                removed = True
+            elif name in installed:
+                self.note(path, f"{'.'.join((*keys, name))} was edited since install; kept")
+        for parent, key in zip(containers[-2::-1], reversed(keys), strict=True):
+            if not removed or parent[key]:
+                return
+            del parent[key]
+
     @staticmethod
     def held_by(entry: dict, path: Path) -> list[dict]:
         """Return the grants an entry records for a file.
@@ -825,33 +894,22 @@ class InstallPlanner(Planner):
             self.recorded["files"][str(path)] = digest(text)
 
     def stale_files(self) -> None:
-        """Plan removal of recorded files no longer installed; edited ones conflict, shared ones are dropped."""
-        for name, recorded in self.known.items():
-            path = Path(name)
-            if path in self.spec.files:
-                continue
-            if self.kept_link(path, f"no longer installed but {SYMLINK}; {RESOLVE_HINT}"):
-                continue
-            try:
-                current = read_text(path)
-            except ValueError as exc:
-                self.conflict(path, str(exc), "files")
-                continue
-            if current is not None and digest(current) == recorded:
-                if location(path) not in self.needed:
-                    self.change(REMOVE, path, reason="stale")
-            elif current is not None:
-                self.conflict(path, f"no longer installed but edited; {RESOLVE_HINT}", "files")
+        """Plan removal of recorded files no longer installed."""
+        stale = {name: recorded for name, recorded in self.known.items() if Path(name) not in self.spec.files}
+        self.remove_files(stale, "stale", prefix="no longer installed but ")
 
     def merges(self) -> None:
-        """Plan every JSON merge and list grant, one change per file, retiring grants no longer wanted."""
+        """Plan every JSON merge and list grant, one change per file, retiring recorded changes no longer wanted."""
         items = {item.path: item for item in self.spec.json_merges}
         wanted: dict[Path, list[Grant]] = {}
         for grant in self.spec.grants:
             wanted.setdefault(grant.path, []).append(grant)
-        recorded = [Path(name) for name, held in self.entry.get("merges", {}).items() if held.get("grants")]
+        recorded = [Path(name) for name in self.entry.get("merges", {})]
         for path in dict.fromkeys([*items, *wanted, *recorded]):
-            self.merge_path(path, items.get(path), wanted.get(path, []))
+            if path in items or path in wanted or self.reversible(path):
+                self.merge_path(path, items.get(path), wanted.get(path, []))
+            else:
+                self.conflict(path, UNKNOWN_REVERSAL, "merges")
 
     def merge_path(self, path: Path, item: JsonMerge | None, wanted: list[Grant]) -> None:
         """Plan one JSON file's merge and grants; an unparsable file conflicts.
@@ -865,16 +923,14 @@ class InstallPlanner(Planner):
         try:
             text = read_text(path)
             current = parse_object(path, text)
-            bound = bound_merge(item, held, current) if item else None
-            merged = bound.merge(copy.deepcopy(current)) if bound else copy.deepcopy(current)
+            merged = item.merge(copy.deepcopy(current)) if item else copy.deepcopy(current)
+            self.withdraw(merged, path, held)
             created = held.get("created", text is None)
             grants, transfers = self.place_grants(merged, path, held.get("grants", []), wanted, file_created=created)
         except ValueError as exc:
             self.conflict(path, str(exc), "merges")
             return
         self.plan.transfers += transfers
-        if bound and bound.notes:
-            self.plan.notes.extend(Conflict(path, message) for message in bound.notes(current))
         if not merged and (text is None or created):
             if text is not None:
                 self.change(REMOVE, path, reason="merge")
@@ -882,13 +938,10 @@ class InstallPlanner(Planner):
         new = text if text is not None and merged == current else dump_object(merged)
         if new != text:
             self.change(WRITE, path, new, "merge")
-        if bound is None and not grants:
+        if item is None and not grants:
+            self.plan.transfers += self.pass_creation(path, held, merged, transfers)
             return
-        entry: dict = {"created": created}
-        entry |= {"grants": grants} if grants else {}
-        if bound and bound.owned:
-            entry["installed"] = bound.owned(current, merged)
-        self.recorded["merges"][str(path)] = entry
+        self.recorded["merges"][str(path)] = {"created": created, **({"grants": grants} if grants else {})}
 
     def place_grants(
         self, data: dict, path: Path, held: list[dict], wanted: list[Grant], *, file_created: bool
@@ -1002,38 +1055,20 @@ def plan(spec: InstallSpec, record: dict, key: tuple, *, extra: dict | None = No
         record = adopted_record(record, key, adopt)
     planner = InstallPlanner(spec, record, key)
     planner.files()
-    planner.stale_files()
     planner.merges()
     planner.edits()
+    planner.stale_files()
     result = planner.finish(extra)
     if result.conflicts and not any(result.entry[section] for section in (*SECTIONS, "dirs")):
         result.entry = None
     result.adopted = adopt if present else None
+    removed = [change.path for change in result.changes if change.kind == REMOVE]
+    result.prune = [name for name in planner.entry.get("dirs", []) if any(Path(name) in p.parents for p in removed)]
     return result
-
-
-UNKNOWN_REVERSAL = "the current adapter no longer knows how to remove its change; edit it by hand"
 
 
 class UninstallPlanner(Planner):
     """Plan the reversal of a record entry."""
-
-    def files(self) -> None:
-        """Plan removal of every recorded file another entry does not own; edited ones and symlinks conflict."""
-        for name, recorded in self.entry.get("files", {}).items():
-            path = Path(name)
-            if self.kept_link(path, f"{SYMLINK}; {RESOLVE_HINT}"):
-                continue
-            try:
-                current = read_text(path)
-            except ValueError as exc:
-                self.conflict(path, str(exc), "files")
-                continue
-            if current is not None and digest(current) == recorded:
-                if location(path) not in self.needed:
-                    self.change(REMOVE, path, reason="file")
-            elif current is not None:
-                self.conflict(path, f"edited since install; kept; {RESOLVE_HINT}", "files")
 
     def merges(self) -> None:
         """Plan the reversal of every recorded merge and grant; a file reversing empties is removed if created."""
@@ -1041,54 +1076,29 @@ class UninstallPlanner(Planner):
         for name, held in self.entry.get("merges", {}).items():
             path = Path(name)
             item = items.get(path)
-            if item is None and not held.get("grants"):
+            if item is None and not self.reversible(path):
                 self.conflict(path, UNKNOWN_REVERSAL, "merges")
                 continue
             try:
                 text = read_text(path)
                 current = parse_object(path, text)
-                bound = bound_merge(item, held, current) if item else None
-                restored, transfers = self.unmerged(bound, path, held, current)
+                restored, transfers = self.unmerged(item, path, held, current)
             except ValueError as exc:
                 self.conflict(path, str(exc), "merges")
                 continue
             if text is None:
                 continue
             self.plan.transfers += transfers + self.pass_creation(path, held, restored, transfers)
-            if bound and bound.notes:
-                self.plan.notes.extend(Conflict(path, message) for message in bound.notes(current))
             if not restored and held["created"]:
                 self.change(REMOVE, path, reason="merges")
             elif restored != current:
                 self.change(WRITE, path, dump_object(restored), "merges")
 
-    def pass_creation(
-        self, path: Path, held: dict, restored: dict | str, transfers: Iterable[Transfer] = (), section: str = "merges"
-    ) -> list[Transfer]:
-        """Pass the creation of a file that outlives this entry's reversal to another entry that changed it.
+    def unmerged(self, item: JsonMerge | None, path: Path, held: dict, current: dict) -> tuple[dict, list[Transfer]]:
+        """Reverse one file's merge, retired entries and grants.
 
         Args:
-            path: The changed file.
-            held: The entry's record of the file.
-            restored: The object or text after the reversal; empty when nothing outlives it.
-            transfers: The ownership the reversal already passes.
-            section: The ownership section holding the file's record.
-
-        Returns:
-            One transfer of the file's creation alone (no list element), or none when this entry did
-            not create the file, the reversal empties it, a transfer already carries it or no other
-            entry changed the file.
-        """
-        if not held["created"] or not restored or any(transfer.file_created for transfer in transfers):
-            return []
-        heir = next((other for other, entry in self.others if str(path) in entry.get(section, {})), None)
-        return [] if heir is None else [Transfer(heir, str(path), (), "", 0, file_created=True)]
-
-    def unmerged(self, bound: JsonMerge | None, path: Path, held: dict, current: dict) -> tuple[dict, list[Transfer]]:
-        """Reverse one file's merge and grants.
-
-        Args:
-            bound: The merge bound to its recorded values, or None when only grants changed the file.
+            item: The file's merge as currently rendered, or None when it has none.
             path: The JSON file.
             held: The entry's record of the file.
             current: The object on disk.
@@ -1098,7 +1108,8 @@ class UninstallPlanner(Planner):
 
         A container of a granted list with the wrong type raises ValueError from `grant_list`.
         """
-        restored = bound.unmerge(copy.deepcopy(current)) if bound else copy.deepcopy(current)
+        restored = item.unmerge(copy.deepcopy(current)) if item else copy.deepcopy(current)
+        self.withdraw(restored, path, held)
         retired = [self.retire(restored, path, grant, file_created=held["created"]) for grant in held.get("grants", [])]
         return restored, [transfer for transfer in retired if transfer]
 
@@ -1128,21 +1139,22 @@ class UninstallPlanner(Planner):
                 self.change(WRITE, path, restored, "edits")
 
 
-def plan_uninstall(spec: InstallSpec, record: dict, key: tuple) -> Plan:
+def plan_uninstall(spec: InstallSpec, record: dict, key: tuple, *, after: Plan | None = None) -> Plan:
     """Reverse a record entry; conflicted parts stay in a residual entry for a later run.
 
     Args:
         spec: The spec as currently rendered, which knows how to reverse merges and edits.
         record: The installation record as loaded.
         key: The entry's installation record key.
+        after: A plan applied before this one, whose changes count as made; None for none.
 
     Returns:
         The plan; its entry is None when nothing is left, and the recorded directories are pruned.
     """
     planner = UninstallPlanner(spec, record, key)
-    planner.files()
     planner.merges()
     planner.edits()
+    planner.remove_files(planner.entry.get("files", {}), "file", after=after)
     result = planner.finish(None)
     if not any(result.entry[section] for section in SECTIONS):
         result.entry = None
@@ -1225,11 +1237,8 @@ def prune_dirs(dirs: list[str]) -> None:
 def claimed_merge(held: dict, new: dict) -> dict:
     """Combine a recorded merge with the planned one for the claim made before applying.
 
-    The recorded `created` and `installed` win, so an interruption never forgets the true origin;
-    grants the plan adds are claimed, as is an element the plan re-adds. Newly
-    planned `installed` values are added to `pending`, so the values on disk are owned whether
-    or not the write happened (`bound_merge` picks the matching set); a first claim records no
-    `installed` values, so values that were never written are not taken for removed ones.
+    What is recorded wins, so an interruption never forgets the true origin; grants the plan adds are
+    claimed, as is an element the plan re-adds.
 
     Args:
         held: The merge as recorded.
@@ -1243,14 +1252,7 @@ def claimed_merge(held: dict, new: dict) -> dict:
         element = (tuple(grant["keys"]), grant["value"])
         if element not in grants or (grant["added"] and not grants[element]["added"]):
             grants[element] = grant
-    claim = {**new, **held}
-    if "installed" in new and "installed" not in held:
-        claim["installed"] = {}
-    pending = held.get(PENDING, [])
-    if "installed" in new and new["installed"] not in [claim["installed"], *pending]:
-        claim[PENDING] = [*pending, new["installed"]]
-    claim |= {"grants": list(grants.values())} if grants else {}
-    return claim
+    return {**new, **held, **({"grants": list(grants.values())} if grants else {})}
 
 
 def claim(plan: Plan, home: Path) -> None:
@@ -1357,7 +1359,7 @@ def share_digests(record: dict, key: tuple, files: dict[str, str]) -> bool:
 
 
 def record_entry(plan: Plan, home: Path, created: list[str]) -> None:
-    """Write the plan's entry with every created or shared directory, or drop it, and pass on ownership.
+    """Write the plan's entry with every remaining created or shared directory, or drop it, and pass on ownership.
 
     Args:
         plan: The applied plan.
@@ -1368,7 +1370,7 @@ def record_entry(plan: Plan, home: Path, created: list[str]) -> None:
     entry, shared = None, False
     if plan.entry is not None:
         dirs = set(plan.entry["dirs"]) | set(created) | shared_dirs(record, plan.key, plan.entry)
-        entry = {**plan.entry, "dirs": sorted(dirs)}
+        entry = {**plan.entry, "dirs": sorted(name for name in dirs if Path(name).is_dir())}
         shared = share_digests(record, plan.key, entry["files"])
     if installation.find(record, plan.key) == entry and not plan.transfers and not shared and plan.adopted is None:
         return
@@ -1384,7 +1386,9 @@ def apply(plan: Plan, home: Path) -> None:
     """Apply a plan and record its entry (never call this for dry runs); conflicts were already left out of it.
 
     New merge, grant and edit ownership is recorded before the first change, so an interrupted
-    apply leaves every change it made revocable. The caller holds the home's directory lock.
+    apply leaves every change it made revocable. Directories are pruned before the entry is recorded, which
+    then no longer lists them, and after it, since the last entry's removal deletes the record itself. The
+    caller holds the home's directory lock.
 
     Args:
         plan: The plan.
@@ -1396,6 +1400,7 @@ def apply(plan: Plan, home: Path) -> None:
     created: list[str] = []
     for change in plan.changes:
         created += apply_change(change)
+    prune_dirs(plan.prune)
     record_entry(plan, home, created)
     prune_dirs(plan.prune)
 
@@ -1417,6 +1422,26 @@ def helper_key(name: str, runtime: str, profile: Path, workspace: Path | None = 
     """
     identity = {"name": name, "runtime": runtime, "profile": str(profile)}
     return installation.entry_key(installation.HELPERS, {**identity, "workspace": workspace and str(workspace)})
+
+
+def retired_key(spec: InstallSpec, record: dict, runtime: str, profile: Path) -> tuple | None:
+    """Find what the plugin helper a spec retires still owns in a profile.
+
+    `plan_uninstall(spec.retired_helper, record, key)` plans its removal from the record alone.
+
+    Args:
+        spec: The spec of the install that reverses the helper's changes.
+        record: The installation record as loaded.
+        runtime: The runtime the helper changed.
+        profile: The resolved runtime profile directory.
+
+    Returns:
+        The helper's record key, or None when the spec retires no helper or the record has no such entry.
+    """
+    if spec.retired_helper is None:
+        return None
+    key = helper_key(spec.retired_helper.runtime, runtime, profile)
+    return key if installation.find(record, key) is not None else None
 
 
 def helper_plan(command: str, spec: InstallSpec, record: dict, key: tuple) -> Plan:
@@ -1535,12 +1560,11 @@ def file_problems(spec: InstallSpec, entry: dict, taken: set[str]) -> list[str]:
     return problems
 
 
-def change_problems(spec: InstallSpec, entry: dict) -> list[str]:
+def change_problems(spec: InstallSpec) -> list[str]:
     """Report merges, grants and edits that are not in place.
 
     Args:
         spec: The spec as currently rendered.
-        entry: The install's record entry, holding the values merges are bound to.
 
     Returns:
         One message per problem, including unreadable files.
@@ -1549,8 +1573,7 @@ def change_problems(spec: InstallSpec, entry: dict) -> list[str]:
     for item in spec.json_merges:
         try:
             current = parse_object(item.path, read_text(item.path))
-            bound = bound_merge(item, entry.get("merges", {}).get(str(item.path), {}), current)
-            present = bound.merge(copy.deepcopy(current)) == current
+            present = item.merge(copy.deepcopy(current)) == current
         except ValueError as exc:
             problems.append(str(exc))
             continue
@@ -1620,6 +1643,6 @@ def doctor(spec: InstallSpec, record: dict, key: tuple, kit: Path, python: Path)
         return ["not installed"]
     return (
         file_problems(spec, entry, owned_elsewhere(record, key))
-        + change_problems(spec, entry)
+        + change_problems(spec)
         + hook_problems(spec, kit, python)
     )

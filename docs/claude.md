@@ -25,9 +25,7 @@ For isolated checks, unset `CLAUDE_CONFIG_DIR` or set it to a temporary director
 | Subagent detection | `agent_id` on `UserPromptSubmit`/`PostToolUse`. `agent_type` alone is not enough (also set for `--agent` sessions). `Stop` fires only for the main agent. |
 | Channel | Persistent guidance in the owned file `~/.claude/rules/context-guard.md` ([Persistent guidance](architecture.md#persistent-guidance)); handoff list through `SessionStart` `additionalContext`, which Claude Code sends again after compaction (`source: compact`), so the list is redelivered there. Context is composed whole within `context_budget` (`session_bytes` for session context, `note_bytes` for prompt and tool notes) and never clipped. Claude Code 2.1.311 caps each hook output string at 10,000 UTF-16 code units, not configurable; a longer one is saved to a file and the model gets only the path and a 2,000-unit preview (measured against a local mock endpoint). The budgets are context-guard limits; the shipped defaults (9000 and 2000) stay below that native cap, and a configured budget above 10,000 bytes is not capped by configuration, so context larger than 10,000 units reaches the model only as that path and preview. |
 | Notes | `hookSpecificOutput.additionalContext` in the same hook, logged as `note` and `note_delivered`; block and stop refresh as `{"decision":"block","reason"}`. |
-| Agents | `~/.claude/agents/<role>.md`, frontmatter `name, description, model, effort`, plus tool restrictions. |
-| Capability mapping | `shell: false` gives `tools: Read, Glob, Grep`, which enforces every limit. Otherwise `disallowedTools` lists `Edit, Write, NotebookEdit` when `write` is false and `WebFetch, WebSearch` when `network` is false, but Bash can still do both, and no documented agent setting removes MCP tools, so a shell role's limits are advisory and the role table in the `delegation` skill lists them as not enforced. |
-| Per-spawn override | Agent tool `model` and `effort`. The tool description reserves them for explicit requests, so the rendered `delegation` skill states that it is that request. A `fork` agent ignores both. Without `model`, `subagent_spawn` logs the role's default tier and that tier's `model`; the logged effort is always the default tier's. |
+| Delegation | The Agent tool takes `subagent_type`, `model` and `effort`. Its description reserves `model` and `effort` for explicit requests, so the rendered `delegation` skill states that it is that request. A `fork` agent ignores both without an error. When a call names a model without an effort, the agent does not take the parent's effort. A spawn is logged as `subagent_spawn` with its role, tier, model and effort ([Tiers](#tiers)). |
 | Transcripts | `~/.claude/projects/<project-slug>/<session-id>.jsonl`. |
 
 ## How the orchestrator is woken
@@ -108,7 +106,7 @@ delete the rule by hand.
 conflicts and upgrades are in [Persistent guidance](architecture.md#persistent-guidance).
 
 Verified with Claude Code 2.1.352, for the script install and the plugin helper: the primary agent, a default
-subagent and a `scout` subagent each load the entry once. With the script install it loads beside the
+subagent and a custom-agent subagent each load the entry once. With the script install it loads beside the
 engineering entry, and the primary agent keeps it after `/compact`. Loading the entry does not show that a model follows it.
 
 ## Engineering foundations
@@ -141,6 +139,9 @@ then the only text saying when they help.
 
 ## Tiers
 
+The tiers choose nothing: each profile only labels a logged `subagent_spawn` with the tier its model
+belongs to, and supplies the model and effort of a call that names a shipped role and no model.
+
 <!-- BEGIN generated: tiers -->
 | tier | model | effort | call |
 | --- | --- | --- | --- |
@@ -158,14 +159,14 @@ installed kit and the plugin, both sets of hooks fire.
 - Claude Code: unzip `context-guard-marketplace-<version>.zip`, then
   `claude plugin marketplace add <dir>` and `claude plugin install context-guard@context-guard`,
   and start a new session. Claude copies the plugin to
-  `~/.claude/plugins/cache/<marketplace>/context-guard/<version>/` and loads its hooks, agents and
+  `~/.claude/plugins/cache/<marketplace>/context-guard/<version>/` and loads its hooks and
   skills from there. A main session offers, once and with your consent,
   `sh "<plugin root>/hooks/context-guard-hook" adapters/claude/instructions.py install`, which writes
   `~/.claude/rules/context-guard.md`; without it there is no persistent guidance
   ([Persistent guidance](architecture.md#persistent-guidance)). The handoff allow rule from
   [Handoff write access](#handoff-write-access) is also offered once.
 - CoWork: upload `context-guard-claude-<version>.zip` (the plugin root is the zip root). CoWork
-  loads plugins only and reads no user rules, so it gets the skills, agents and hooks but not the persistent guidance.
+  loads plugins only and reads no user rules, so it gets the skills and hooks but not the persistent guidance.
 - Verify: `claude plugin list` shows `context-guard@context-guard` enabled, `/hooks` lists its
   `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `PreCompact` and `PostCompact`
   hooks, and after a prompt `~/.context-guard/state/claude/events.jsonl` ends with a `prompt`
@@ -191,6 +192,6 @@ installed kit and the plugin, both sets of hooks fire.
 
 - Transcript usage records are not a hook contract; a changed shape disables warnings (fail open).
 - `agent_id` as the subagent marker on tool and prompt events is documented, not observed in local payloads.
-- Whether the model follows the `delegation` skill's `model` and `effort` authorisation despite the tool description is untested.
+- Explicit `model` and `effort` were applied to a `general-purpose` agent in Claude Code 2.1.352 (`claude -p`). Whether a model makes that choice on its own is not established: in one live delegation the parent named neither and did not load the `delegation` skill.
 - Whether skills loaded before a compaction (such as `delegation`) stay available afterwards, and the size limit for re-attached skill text, are not measured; the persistent guidance keeps naming the skill.
-- The automatic parent turn is measured in a native streaming session.
+- The automatic parent turn is measured in a native streaming session, not in an interactive terminal.

@@ -62,7 +62,7 @@ class InstructionsCase(unittest.TestCase):
         """
         with self.subTest(runtime=runtime, **label), tempfile.TemporaryDirectory() as name:
             self.runtime = runtime
-            self.root = self.plugins[runtime]
+            self.root = self.plugins.get(runtime)
             self.home = Path(name).resolve() / "home"
             self.project = self.home / "dev" / "project"
             (self.project / ".git").mkdir(parents=True)

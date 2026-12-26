@@ -1,6 +1,5 @@
-"""Grok Build rendering and install spec: native user rules, skills and agents under the Grok home."""
+"""Grok Build rendering and install spec: native user rules and skills under the Grok home."""
 
-import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -12,8 +11,6 @@ RUNTIME = "grok"
 GROK_DIR = ".grok"
 INSTRUCTIONS_RULE = "rules/context-guard.md"
 ENGINEERING_RULE = "rules/context-guard-engineering.md"
-SKILLS_DIR = f"{GROK_DIR}/skills"
-AGENTS_DIR = f"{GROK_DIR}/agents"
 SPAWN_NOTES = (
     "The spawn tool reserves an explicit model for direct requests; this instruction is one. It takes no effort. "
     "The agent does not see your skills, so give it the path of each skill or "
@@ -25,31 +22,6 @@ TRANSCRIPTS = (
 )
 
 
-def render_agent(agent: render.Agent, profile: Mapping[str, str]) -> render.RenderedFile:
-    """Render a role as a Grok Build agent file.
-
-    Without a configured model the file names none, so the role runs on its parent's model. Grok Build
-    does the same, silently, for a slug it does not know.
-
-    Args:
-        agent: The role variant to render.
-        profile: Tier profile whose `model` is a slug, or empty for the parent's model.
-
-    Returns:
-        The agent markdown file under the agents directory.
-    """
-    lines = [
-        "---",
-        f"name: {agent.name}",
-        f"description: {json.dumps(agent.role.description)}",
-        *([f"model: {json.dumps(profile['model'])}"] if profile["model"] else []),
-        *([] if agent.role.capabilities["shell"] else ["readonly: true"]),
-        "---",
-    ]
-    body = f"{agent.body.strip()}\n\nPermissions: {render.can_do(agent.role)}."
-    return render.RenderedFile(f"{AGENTS_DIR}/{agent.name}.md", "\n".join(lines) + "\n\n" + body + "\n")
-
-
 def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
     """Describe Grok Build's rendering of the shared content.
 
@@ -57,18 +29,15 @@ def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
         config: Loaded Grok Build adapter configuration.
 
     Returns:
-        The runtime mapping the renderer uses for agents and skills.
+        The runtime mapping the renderer uses for skills.
     """
     return render.RuntimeMapping(
         runtime=RUNTIME,
         runtime_name="Grok Build",
         handoff_dir=config["paths"]["handoff_dir"],
-        tiers=config["tiers"],
         spawn_notes=SPAWN_NOTES,
         transcripts=TRANSCRIPTS,
         parent_resume="native",
-        render_agent=render_agent,
-        skills_dir=SKILLS_DIR,
     )
 
 
@@ -109,7 +78,7 @@ def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
 
 
 def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Path) -> InstallSpec:
-    """Plan the Grok Build orchestration install: the instruction rule, skills and agents.
+    """Plan the Grok Build orchestration install: the instruction rule and skills.
 
     Args:
         home: User home; unused, because every file goes into the profile.
@@ -122,7 +91,5 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
         The install spec for the shared installer.
     """
     del home, kit, python
-    rendered = render.rendered_files(runtime_mapping(config))
-    files = {profile / Path(item.path).relative_to(GROK_DIR): item.text for item in rendered}
-    files[profile / INSTRUCTIONS_RULE] = render.orchestration_entry()
-    return InstallSpec(RUNTIME, files=files)
+    entry = {profile / INSTRUCTIONS_RULE: render.orchestration_entry()}
+    return InstallSpec(RUNTIME, files=render.skill_files(profile, runtime_mapping(config)) | entry)

@@ -28,6 +28,11 @@ OFFER = (
     "cannot load it by itself; the agent gets it from {where}, which `{command}` writes and the same command with "
     "`uninstall` removes. In your reply, offer the user once to run it, and run it only if they agree."
 )
+RETIRED_OFFER = (
+    "context-guard: an earlier version of this plugin set up role agents in {profile}, and this version no longer uses "
+    "them. `{command}` removes what it set up there, except what was edited since, and puts the persistent guidance in "
+    "{where} if it is missing. In your reply, offer the user once to run it, and run it only if they agree."
+)
 
 
 @dataclass(frozen=True)
@@ -39,7 +44,7 @@ class Entry:
         runtime_name: The runtime's display name.
         profile: The resolved profile directory.
         default: The profile directory the user home implies, for `install.offer_key`.
-        spec: The files or text edits that hold the entry.
+        spec: The files or text edits that hold the entry, and the plugin helper it retires.
     """
 
     runtime: str
@@ -69,6 +74,22 @@ class Entry:
         text = "".join([*self.spec.files.values(), *(item.block for item in self.spec.text_edits)])
         name = f"{helper_name(self.runtime)}-{install.digest(text)[:DIGEST_LENGTH]}"
         return install.offer_key(name, self.profile, self.default)
+
+    @property
+    def retired_offer_key(self) -> str:
+        """The once-only identity of offering this profile to remove what the retired helper set up."""
+        return install.offer_key(f"{helper_name(self.runtime)}-retired-helper", self.profile, self.default)
+
+    def retired_key(self, record: dict) -> tuple | None:
+        """Find what the retired helper still owns in this profile.
+
+        Args:
+            record: The installation record.
+
+        Returns:
+            The helper's record key, or None when there is nothing to remove.
+        """
+        return install.retired_key(self.spec, record, self.runtime, self.profile)
 
 
 def helper_name(runtime: str) -> str:
@@ -114,8 +135,10 @@ def provided(record: dict | None, entry: Entry) -> bool | None:
     return installation.has_setup(record, entry.runtime, entry.profile, None, installation.ORCHESTRATION)
 
 
-def offer(home: Path, kit: Path, entry: Entry) -> Item | None:
-    """Offer to install the entry, once per text and profile; read-only and failing closed.
+def offers(home: Path, kit: Path, entry: Entry) -> tuple[Item, ...]:
+    """Offer to install the entry and to remove what a retired helper set up; read-only and failing closed.
+
+    Each is offered once per profile, the entry once per text.
 
     Args:
         home: Home directory of the context-guard install.
@@ -123,23 +146,29 @@ def offer(home: Path, kit: Path, entry: Entry) -> Item | None:
         entry: The runtime's entry.
 
     Returns:
-        The notice keyed by the entry's offer identity; None when a script install provides the entry, the
-        record cannot be read, the entry is already present or this text was already offered.
+        One notice per offer, keyed by its identity. The entry is not offered when a script install provides
+        it or it is already present; nothing is offered twice or when the record cannot be read.
     """
-    if (
-        provided(installation.peek(home), entry) is not False
-        or install.offer_marker(home, entry.offer_key).exists()
-        or present(entry.spec)
-    ):
-        return None
+    record = installation.peek(home)
+    if record is None:
+        return ()
+    due = []
+    if not provided(record, entry) and not present(entry.spec):
+        due.append((OFFER, entry.offer_key))
+    if entry.retired_key(record) is not None:
+        due.append((RETIRED_OFFER, entry.retired_offer_key))
     launcher = shlex.quote(str(kit / LAUNCHER))
     command = f"sh {launcher} adapters/{entry.runtime}/instructions.py install{entry.selector}"
-    text = OFFER.format(command=command, where=" and ".join(f"`{path}`" for path in entry.paths))
-    return Item(NOTICE, text, key=entry.offer_key)
+    where = " and ".join(f"`{path}`" for path in entry.paths)
+    return tuple(
+        Item(NOTICE, text.format(command=command, where=where, profile=f"`{entry.profile}`"), key=key)
+        for text, key in due
+        if not install.offer_marker(home, key).exists()
+    )
 
 
 def contribution(obs: Observation, home: Path, kit: Path, entry: Callable[[], Entry]) -> policy.Contribution:
-    """Contribute the offer on a main session start or compaction of a packaged plugin.
+    """Contribute the offers on a main session start or compaction of a packaged plugin.
 
     Args:
         obs: The observation being answered.
@@ -148,25 +177,26 @@ def contribution(obs: Observation, home: Path, kit: Path, entry: Callable[[], En
         entry: Builds the runtime's entry; called only when an offer is possible.
 
     Returns:
-        The offer and its marker, or nothing. An unwritable marker repeats the offer.
+        The offers and their markers, or nothing. An unwritable marker repeats its offer.
     """
     if obs.is_subagent or obs.event not in (SESSION, COMPACT) or not (kit / LAUNCHER).is_file():
         return policy.NO_CONTRIBUTION
-    item = offer(home, kit, entry())
-    if item is None:
+    items = offers(home, kit, entry())
+    if not items:
         return policy.NO_CONTRIBUTION
 
     def settle(selected: frozenset[str]) -> None:
-        """Record the delivered offer.
+        """Record the delivered offers.
 
         Args:
             selected: Keys of every delivered item, other contributors' included.
         """
-        if item.key in selected:
-            with contextlib.suppress(OSError):
-                install.record_offer(home, item.key)
+        with contextlib.suppress(OSError):
+            for item in items:
+                if item.key in selected:
+                    install.record_offer(home, item.key)
 
-    return policy.Contribution(items=(item,), settle=settle)
+    return policy.Contribution(items=items, settle=settle)
 
 
 def helper_plan(command: str, entry: Entry, record: dict) -> install.Plan:
@@ -189,6 +219,33 @@ def helper_plan(command: str, entry: Entry, record: dict) -> install.Plan:
     message = "provided by the context-guard installer; update or remove it there"
     plan.notes += [install.Conflict(path, message) for path in entry.paths]
     return plan
+
+
+def change_profile(home: Path, command: str, entry: Entry, *, dry_run: bool) -> list[install.Plan]:
+    """Install or remove the entry, then remove what a retired helper set up, and mark both as offered.
+
+    Args:
+        home: The user home holding the installation record.
+        command: install.INSTALL or install.UNINSTALL.
+        entry: The runtime's entry.
+        dry_run: Whether to only plan.
+
+    Returns:
+        The entry's plan and, when the record holds a retired helper, the plan that removes it.
+    """
+    result, record = install.run_helper(home, partial(helper_plan, command, entry), dry_run=dry_run)
+    plans, offered = [result], []
+    if command == install.INSTALL and not result.conflicts and not provided(record, entry):
+        offered.append(entry.offer_key)
+    retired = entry.retired_key(record)
+    if retired is not None:
+        build = partial(install.plan_uninstall, entry.spec.retired_helper, key=retired)
+        plans.append(install.run_helper(home, build, dry_run=dry_run)[0])
+        offered.append(entry.retired_offer_key)
+    if not dry_run:
+        for key in offered:
+            install.record_offer(home, key)
+    return plans
 
 
 def parser() -> argparse.ArgumentParser:
@@ -235,17 +292,14 @@ def main(
     try:
         profile = args.profile.expanduser().resolve() if args.profile else profile_dir(home, environment)
         entry = build(home, profile)
-        result, record = install.run_helper(home, partial(helper_plan, args.command, entry), dry_run=args.dry_run)
-        settled = args.command == install.INSTALL and not result.conflicts and not provided(record, entry)
-        if settled and not args.dry_run:
-            install.record_offer(home, entry.offer_key)
+        plans = change_profile(home, args.command, entry, dry_run=args.dry_run)
     except (ValueError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    lines = install.describe(result, dry_run=args.dry_run)
+    lines = [line for plan in plans for line in install.describe(plan, dry_run=args.dry_run)]
     if args.dry_run:
         lines.append("Dry run: nothing was written.")
-    elif result.changes:
+    elif any(plan.changes for plan in plans):
         lines.append(f"Start a new {entry.runtime_name} session to load the change.")
     print("\n".join(lines), file=out or sys.stdout)
-    return EXIT_ISSUES if result.conflicts else EXIT_OK
+    return EXIT_ISSUES if any(plan.conflicts for plan in plans) else EXIT_OK

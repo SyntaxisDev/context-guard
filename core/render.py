@@ -2,7 +2,7 @@
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -25,13 +25,6 @@ RUNTIME_SLOTS = frozenset(
         "subagent_delivery",
     }
 )
-CAPABILITY_LABELS = {
-    "shell": "shell",
-    "write": "edit files",
-    "network": "network",
-    "mcp": "MCP tools",
-    "git_push": "git push / PRs",
-}
 ParentResume = Literal["native", "adapter", "none"]
 PARENT_RESUMES = frozenset({"native", "adapter", "none"})
 
@@ -60,62 +53,24 @@ class Role:
 
 
 @dataclass(frozen=True)
-class Agent:
-    """One native agent definition: a role, or a named variant of it.
-
-    Attributes:
-        name: Native agent name.
-        role: The role the agent implements.
-        tier: Tier the agent runs on.
-        context: Variant context size label, or None for the runtime default.
-        body: Rendered role body.
-    """
-
-    name: str
-    role: Role
-    tier: str
-    context: str | None
-    body: str
-
-
-@dataclass(frozen=True)
-class RenderedFile:
-    """One rendered native file.
-
-    Attributes:
-        path: Path relative to the user home.
-        text: Complete file contents.
-    """
-
-    path: str
-    text: str
-
-
-@dataclass(frozen=True)
 class RuntimeMapping:
-    """Runtime slots and native rendering hooks; every path is relative to the user home.
+    """What one runtime fills into the shared content.
 
     Attributes:
         runtime: Runtime id used in errors and manifests.
         runtime_name: Display name filled into the content.
         handoff_dir: Handoff directory shown in the content.
-        tiers: Each tier name mapped to its native model profile.
         spawn_notes: What this runtime's delegation tool needs to be told, empty for nothing.
         transcripts: Where the runtime keeps past chats, as shown in the content.
         parent_resume: How completed background work resumes an idle parent.
-        render_agent: Render one agent with its tier's native profile.
-        skills_dir: Directory the skills are rendered into.
     """
 
     runtime: str
     runtime_name: str
     handoff_dir: str
-    tiers: Mapping[str, Mapping[str, str]]
     spawn_notes: str
     transcripts: str
     parent_resume: ParentResume
-    render_agent: Callable[[Agent, Mapping[str, str]], RenderedFile]
-    skills_dir: str
 
 
 def render(template: str, values: Mapping[str, str]) -> str:
@@ -210,22 +165,6 @@ def load_roles(content: Path = CONTENT_DIR) -> dict[str, Role]:
     data = read_roles_file(content)
     capabilities, tiers = data.get("capabilities") or [], data.get("tiers") or []
     return {name: parse_role(name, spec, capabilities, tiers) for name, spec in data["roles"].items()}
-
-
-def can_do(role: Role) -> str:
-    """Describe what a role may do for the role table.
-
-    Args:
-        role: The role.
-
-    Returns:
-        A short phrase listing granted capabilities.
-    """
-    granted = [label for key, label in CAPABILITY_LABELS.items() if role.capabilities.get(key)]
-    if not granted:
-        return "read and search only"
-    text = "read, " + ", ".join(granted)
-    return text if role.capabilities.get("write") else text + "; no edits (evidence only under /tmp)"
 
 
 def subagent_delivery(mapping: RuntimeMapping) -> str:
@@ -351,10 +290,23 @@ def engineering_block(kit: Path, content: Path = CONTENT_DIR) -> str:
     return f"{ENGINEERING_BEGIN}\n{render_engineering(kit, content)}{ENGINEERING_END}\n"
 
 
-def engineering_skills(profile: Path, content: Path = CONTENT_DIR) -> dict[Path, str]:
-    """Lay out the engineering component's skills in a runtime profile, exactly as shipped.
+def skill_files(profile: Path, mapping: RuntimeMapping) -> dict[Path, str]:
+    """Lay out every rendered skill in a runtime profile.
 
     Every supported runtime discovers user skills in `<profile>/skills/<name>/SKILL.md`.
+
+    Args:
+        profile: The runtime profile directory.
+        mapping: The runtime mapping.
+
+    Returns:
+        Native skill file paths mapped to their text, sorted by name.
+    """
+    return {profile / "skills" / name / "SKILL.md": text for name, text in render_skills(mapping).items()}
+
+
+def engineering_skills(profile: Path, content: Path = CONTENT_DIR) -> dict[Path, str]:
+    """Lay out the engineering component's skills in a runtime profile, exactly as shipped.
 
     Args:
         profile: The runtime profile directory.
@@ -381,58 +333,3 @@ def render_skills(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> dict[
     return {
         path.parent.name: render(read_text(path), values) for path in sorted((content / "skills").glob("*/SKILL.md"))
     }
-
-
-def agents(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> list[Agent]:
-    """List role agents and declared variants with rendered bodies.
-
-    Args:
-        mapping: The runtime mapping.
-        content: The content directory.
-
-    Returns:
-        One agent per role on its default tier, then one per variant.
-
-    Raises:
-        RenderError: A variant names an unknown role, a tier the role does not allow, or no name.
-    """
-    roles, values = load_roles(content), slot_values(mapping, content)
-    bodies = {name: render(read_text(content / "roles" / f"{name}.md"), values) for name in roles}
-    found = [Agent(name, role, role.default_tier, None, bodies[name]) for name, role in roles.items()]
-    for variant in read_roles_file(content).get("variants") or []:
-        role = roles.get(variant.get("role")) if isinstance(variant, dict) else None
-        if role is None or variant.get("tier") not in role.allowed_tiers or not variant.get("name"):
-            msg = f"invalid variant {variant!r}"
-            raise RenderError(msg)
-        found.append(Agent(variant["name"], role, variant["tier"], variant.get("context"), bodies[role.name]))
-    return found
-
-
-def render_agents(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> list[RenderedFile]:
-    """Render every agent into the runtime's native agent file.
-
-    Args:
-        mapping: The runtime mapping.
-        content: The content directory.
-
-    Returns:
-        One native file per agent.
-    """
-    return [mapping.render_agent(agent, mapping.tiers[agent.tier]) for agent in agents(mapping, content)]
-
-
-def rendered_files(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> list[RenderedFile]:
-    """Render the skills and agents for one runtime, ready for the installer.
-
-    Args:
-        mapping: The runtime mapping.
-        content: The content directory.
-
-    Returns:
-        The skills, then the agents.
-    """
-    files = [
-        RenderedFile(f"{mapping.skills_dir}/{name}/SKILL.md", text)
-        for name, text in render_skills(mapping, content).items()
-    ]
-    return files + render_agents(mapping, content)
