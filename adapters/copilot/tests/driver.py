@@ -33,7 +33,6 @@ class Driver(Operations):
         "spawn": "postToolUse-task-root",
         "leaf": "postToolUse-bash-subagent",
         "leaf_start": "subagentStart-plugin-child",
-        "leaf_stop": "subagentStop-plugin-child",
         "compact": "userPromptSubmitted-root",
         "precompact": "preCompact-manual",
         "shell_write": "postToolUse-bash-root",
@@ -65,28 +64,28 @@ class Driver(Operations):
 
         Args:
             action: Shared semantic action.
-            **overrides: Explicit native field overrides, plus semantic role/path.
+            **overrides: Explicit native field overrides, plus semantic agent/path.
 
         Returns:
             Native payload retaining the recorded event's shape.
         """
         fields = dict(overrides)
-        role = fields.pop("role", "scout")
+        agent = fields.pop("agent", "worker")
         path = fields.pop("path", str(self.home / ".context-guard/handoffs/task.md"))
         data = harness.payload(
             self.runtime, self.fixtures[action], self.home, self.project, sessionId=self.session, cwd=str(self.project)
         )
         if "transcriptPath" in data or action == "leaf":
             data["transcriptPath"] = str(self.transcript)
-        if action in {"leaf", "leaf_stop", "leaf_start"}:
-            data.update(agentId=self.agent, agentType=role, parentAgentId=self.session)
+        if action in {"leaf", "leaf_start"}:
+            data.update(agentId=self.agent, agentType=agent, parentAgentId=self.session)
             if action == "leaf":
                 data["sessionId"] = self.agent
         else:
             for field in ("agentId", "agentType", "parentAgentId"):
                 data.pop(field, None)
         if action == "spawn":
-            data["toolArgs"] = {**data["toolArgs"], "agent_type": role, "prompt": "inspect"}
+            data["toolArgs"] = {**data["toolArgs"], "agent_type": agent, "prompt": "inspect"}
         elif action == "shell_write":
             data["toolArgs"] = {"command": f"printf x > '{path}'"}
         elif action == "write":
@@ -124,7 +123,7 @@ class Driver(Operations):
                 raise AssertionError(msg)
             harness.append_transcript(self.transcript, record)
         if action == "leaf":
-            self.fire("leaf_start", role=overrides.get("role", "scout"))
+            self.fire("leaf_start", agent=overrides.get("agent", "worker"))
         return super().fire(action, **overrides)
 
     def tokens(self, count: int, *, leaf: bool = False) -> None:
@@ -198,17 +197,6 @@ class Driver(Operations):
         data = json.loads(path.read_text())
         return set(data.get("locations", {}).get(str(self.project.resolve()), {}).get("allowed_directories", []))
 
-    def role_models(self) -> dict[str, str]:
-        """Read model declarations from the prefixed `context-guard-<role>.agent.md` agent files.
-
-        Returns:
-            Installed role names mapped to their declared native model.
-        """
-        return {
-            name.removesuffix(".agent").removeprefix("context-guard-"): model
-            for name, model in super().role_models().items()
-        }
-
     def wake(self) -> dict:
         """Replay measured native ACP lifecycle evidence without starting a host.
 
@@ -217,17 +205,6 @@ class Driver(Operations):
             from captured native journal events and actual model-output chunks.
         """
         return native_lifecycle.observed_wake(harness.read_fixture(self.runtime, "lifecycle/idle-parent-wake"))
-
-    def silence(self) -> Outcome:
-        """Deliver a once-only notice from recorded child activity under a controlled clock.
-
-        Returns:
-            The parent's actual native tool response after the child goes silent.
-        """
-        self.now = 100.0
-        self.fire("leaf_start", role="investigator")
-        self.now += 601
-        return self.fire("tool")
 
     def runner_contract(self) -> dict[str, bool]:
         """Exercise the runner with account-selection reads confined to a temporary home.

@@ -1,4 +1,4 @@
-"""Codex install spec: agent TOML, config.toml registrations and hooks.json merge."""
+"""Codex install spec: skills, the config.toml and AGENTS.md edits and the hooks.json merge."""
 
 import json
 import tempfile
@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from adapters.codex import hooks, mapping
-from core import config as config_mod, install, installation, render
+from core import config as config_mod, install, installation, registrations, render
 from core.install_spec import InstallSpec
 
 ENGINEERING_SKILLS = ["design", "investigation", "review", "verification"]
@@ -63,140 +63,19 @@ class SpecCase(unittest.TestCase):
 
 
 class FileTests(SpecCase):
-    """Rendered agent TOML files and skills, all inside the Codex home."""
-
-    def test_agents_are_valid_toml_with_tier_models_and_capabilities(self) -> None:
-        agents = {
-            path.stem: tomllib.loads(text)
-            for path, text in self.spec.files.items()
-            if path.parent == self.codex / "agents"
-        }
-        self.assertEqual(set(agents), {"scout", "investigator", "reviewer", "implementer", "runner"})
-        self.assertEqual(
-            (agents["scout"]["model"], agents["scout"]["model_reasoning_effort"]),
-            ("gpt-6-luna", "low"),
-        )
-        self.assertEqual(agents["reviewer"]["model_reasoning_effort"], "high")
-        self.assertEqual(agents["scout"]["features"], {"shell_tool": False})
-        self.assertTrue(all("features" not in agents[name] for name in agents if name != "scout"))
-        self.assertIn(
-            "Do not modify project files",
-            agents["investigator"]["developer_instructions"],
-        )
-        self.assertNotIn("Role limits", agents["runner"]["developer_instructions"])
-        delegation = self.spec.files[self.codex / "skills" / "delegation" / "SKILL.md"]
-        self.assertIn(
-            "| `scout` | read and search only | edit files, network, MCP tools, git push / PRs |",
-            delegation,
-        )
-        self.assertTrue(all(agent["name"] == name and agent["description"] for name, agent in agents.items()))
-        self.assertTrue(all("sandbox_mode" not in agent for agent in agents.values()))
+    """Rendered skills, all inside the Codex home."""
 
     def test_skills_render_and_nothing_targets_another_runtime(self) -> None:
         skills = {path.parent.name for path in self.spec.files if path.parent.parent == self.codex / "skills"}
         self.assertEqual(skills, {"delegation", "handoff", "install-context-guard"})
         self.assertTrue(all("{{" not in text for text in self.spec.files.values()))
+        self.assertIn(mapping.SPAWN_NOTES, self.spec.files[self.codex / "skills" / "delegation" / "SKILL.md"])
         paths = [
             *self.spec.files,
             *(merge.path for merge in self.spec.json_merges),
             *(edit.path for edit in self.spec.text_edits),
         ]
         self.assertTrue(all(path.is_relative_to(self.codex) for path in paths))
-
-
-class ConfigTomlTests(SpecCase):
-    """The config.toml registration edit keeps user settings and reverses exactly."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.registrations = self.spec.text_edits[0]
-
-    def test_apply_registers_roles_and_preserves_user_settings(self) -> None:
-        applied = self.registrations.apply(USER_CONFIG)
-        parsed = tomllib.loads(applied)
-        self.assertTrue(applied.startswith(USER_CONFIG))
-        self.assertEqual(parsed["agents"]["max_threads"], 4)
-        self.assertEqual(parsed["mcp_servers"]["docs"]["command"], "docs-mcp")
-        self.assertEqual(
-            parsed["agents"]["scout"]["config_file"],
-            str(self.codex / "agents/scout.toml"),
-        )
-        self.assertEqual(self.registrations.apply(applied), applied)
-        self.assertEqual(self.registrations.revert(applied), USER_CONFIG)
-        self.assertEqual(self.registrations.revert(USER_CONFIG), USER_CONFIG)
-        self.assertEqual(self.registrations.revert(self.registrations.apply("")), "")
-
-    def test_file_without_final_newline_keeps_none_and_reverts_exactly(self) -> None:
-        original = USER_CONFIG.rstrip("\n")
-        applied = self.registrations.apply(original)
-        self.assertTrue(applied.startswith(original + "\n\n"))
-        self.assertFalse(applied.endswith("\n"))
-        self.assertEqual(
-            tomllib.loads(applied)["agents"]["scout"]["config_file"],
-            str(self.codex / "agents/scout.toml"),
-        )
-        self.assertEqual(self.registrations.apply(applied), applied)
-        self.assertEqual(self.registrations.revert(applied), original)
-
-    def test_crlf_config_install_reinstall_and_uninstall_preserve_user_bytes(self) -> None:
-        path = self.registrations.path
-        path.parent.mkdir(parents=True)
-        original = USER_CONFIG.replace("\n", "\r\n").encode()
-        path.write_bytes(original)
-        spec = InstallSpec(mapping.RUNTIME, text_edits=[self.registrations])
-        first = self.plan(spec)
-        self.assertFalse(first.conflicts)
-        install.apply(first, self.home)
-        installed = install.read_text(path)
-        path.write_bytes(installed.replace("\r\n", "\n").replace("\n", "\r\n").encode())
-        again = self.plan(spec)
-        self.assertFalse(again.conflicts)
-        self.assertFalse(again.changes)
-        removal = self.uninstall(spec)
-        self.assertFalse(removal.conflicts)
-        self.assertEqual(path.read_bytes(), original)
-
-    def test_apply_keeps_user_edits_made_after_install(self) -> None:
-        applied = self.registrations.apply(USER_CONFIG) + '\n[profiles.fast]\nmodel = "gpt-6-luna"\n'
-        reapplied = self.registrations.apply(applied)
-        self.assertEqual(reapplied, applied)
-        self.assertEqual(
-            tomllib.loads(self.registrations.revert(reapplied))["profiles"]["fast"]["model"],
-            "gpt-6-luna",
-        )
-
-    def test_conflicts_raise_without_a_result(self) -> None:
-        with self.assertRaisesRegex(ValueError, r"\[agents.scout\]"):
-            self.registrations.apply(USER_CONFIG + '\n[agents.scout]\ndescription = "mine"\n')
-        with self.assertRaisesRegex(ValueError, "not valid TOML"):
-            self.registrations.apply("model = \n")
-        edited = self.registrations.apply(USER_CONFIG).replace('description = "Mechanical', 'description = "Mine')
-        with self.assertRaisesRegex(ValueError, r"(?s)was edited.*\+description = \"Mine"):
-            self.registrations.revert(edited)
-
-    def test_tables_codex_writes_inside_the_section_move_after_it(self) -> None:
-        trust = (
-            '\n[projects."/work"]\ntrust_level = "trusted"\n\n[hooks.state]\n\n'
-            '[hooks.state."/x/hooks.json:stop:0:0"]\ntrusted_hash = "sha256:ab"\n'
-        )
-        installed = self.registrations.apply(USER_CONFIG)
-        rewritten = installed.replace(mapping.SECTION_END, trust.lstrip("\n") + mapping.SECTION_END)
-        reapplied = self.registrations.apply(rewritten)
-        self.assertEqual(tomllib.loads(reapplied), tomllib.loads(rewritten))
-        self.assertTrue(reapplied.startswith(installed))
-        self.assertEqual(self.registrations.apply(reapplied), reapplied)
-        reverted = self.registrations.revert(rewritten)
-        self.assertNotIn("context-guard", reverted)
-        self.assertEqual(tomllib.loads(reverted), tomllib.loads(USER_CONFIG + trust))
-
-    def test_crlf_foreign_table_inside_agents_section_survives_uninstall(self) -> None:
-        installed = self.registrations.apply(USER_CONFIG).replace("\n", "\r\n")
-        foreign = '\r\n[profiles.extra]\r\nmodel = "x"\r\n'
-        rewritten = installed.replace(mapping.SECTION_END, foreign + mapping.SECTION_END)
-        reverted = self.registrations.revert(rewritten)
-        self.assertNotIn(mapping.SECTION_BEGIN, reverted)
-        self.assertIn('[profiles.extra]\r\nmodel = "x"', reverted)
-        self.assertEqual(tomllib.loads(reverted)["profiles"]["extra"]["model"], "x")
 
 
 class HandoffAccessTests(SpecCase):
@@ -216,12 +95,11 @@ class HandoffAccessTests(SpecCase):
         self.assertEqual(self.edit.revert(applied), original)
         return applied
 
-    def test_without_the_table_a_marked_block_is_added_before_the_agents_section(self) -> None:
+    def test_without_the_table_a_marked_block_is_added(self) -> None:
         for original in ("", USER_CONFIG, USER_CONFIG.rstrip("\n")):
             with self.subTest(original=original[:20]):
                 applied = self.assert_round_trip(original)
                 self.assertEqual(self.roots(applied), [self.root])
-                self.assertLess(applied.index(mapping.ACCESS_END), applied.index(mapping.SECTION_BEGIN))
                 self.assertEqual(self.edit.notice(applied), "")
 
     def test_a_table_without_writable_roots_gets_one_owned_line(self) -> None:
@@ -257,7 +135,7 @@ class HandoffAccessTests(SpecCase):
                 self.assertNotIn("handoff access", applied)
                 self.assertIn(self.root, self.edit.notice(applied))
 
-    def test_foreign_shape_is_a_note_not_a_conflict_and_the_agents_still_register(self) -> None:
+    def test_foreign_shape_is_a_note_not_a_conflict(self) -> None:
         config = self.codex / "config.toml"
         config.parent.mkdir(parents=True)
         config.write_text('[sandbox_workspace_write]\nwritable_roots = ["/srv"]\n')
@@ -265,7 +143,16 @@ class HandoffAccessTests(SpecCase):
         self.assertEqual(plan.conflicts, [])
         self.assertEqual([note.path for note in plan.notes], [config])
         self.assertIn(f"[codex] note: {config}: ", "\n".join(install.describe(plan, dry_run=True)))
-        self.assertIn(mapping.SECTION_BEGIN, next(c.text for c in plan.changes if c.path == config))
+        self.assertNotIn(config, [change.path for change in plan.changes])
+
+    def test_registrations_of_an_earlier_version_leave_with_either_command(self) -> None:
+        table = f'[agents.scout]\ndescription = "x"\nconfig_file = "{self.codex / "agents" / "scout.toml"}"\n'
+        section = f"{registrations.BEGIN}\n{table}{registrations.END}\n"
+        installed = self.edit.apply(USER_CONFIG)
+        for text in (f"{USER_CONFIG}\n{section}", f"{installed}\n{section}"):
+            with self.subTest(text=text[-200:]):
+                self.assertEqual(self.edit.apply(text), installed)
+                self.assertEqual(self.edit.revert(text), USER_CONFIG)
 
     def test_an_edited_block_or_line_is_kept_and_reported_on_uninstall(self) -> None:
         for original in ("", "[sandbox_workspace_write]\n"):
@@ -369,39 +256,6 @@ class HooksJsonTests(SpecCase):
         backup = {"type": "command", "command": f"{self.python} {script}.bak Stop"}
         user = {"hooks": {"Stop": [{"hooks": [backup]}]}}
         self.assertEqual(self.merge.unmerge(self.merge.merge(user)), user)
-
-
-def toml_agent(name: str, description: str, instructions: str) -> str:
-    """Render a Codex agent TOML file as an older kit wrote it.
-
-    Args:
-        name: The agent name.
-        description: The agent description.
-        instructions: The developer instructions body.
-
-    Returns:
-        The agent file text.
-    """
-    return (
-        f"name = {json.dumps(name)}\ndescription = {json.dumps(description)}\n"
-        f'model = "gpt-5"\nmodel_reasoning_effort = "low"\n'
-        f"developer_instructions = {json.dumps(instructions)}\n"
-    )
-
-
-class UnrecordedAgentTests(SpecCase):
-    """Install keeps an unrecorded agent that differs from the rendering as a conflict."""
-
-    def test_outdated_or_foreign_unrecorded_agents_stay_conflicts(self) -> None:
-        roles = render.load_roles()
-        agents = self.codex / "agents"
-        agents.mkdir(parents=True)
-        old = toml_agent("runner", roles["runner"].description, "Old instructions.")
-        (agents / "runner.toml").write_text(old)
-        (agents / "reviewer.toml").write_text(toml_agent("reviewer", "My own reviewer.", "Review like I do."))
-        plan = self.plan(self.spec)
-        self.assertEqual(sorted(c.path for c in plan.conflicts), [agents / "reviewer.toml", agents / "runner.toml"])
-        self.assertEqual((agents / "runner.toml").read_text(), old)
 
 
 class EngineeringTests(SpecCase):

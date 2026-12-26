@@ -65,7 +65,7 @@ def registers_hooks(runtime: str) -> bool:
         runtime: The runtime name.
 
     Returns:
-        False for an adapter that installs only native instructions, skills and roles.
+        False for an adapter that installs only native instructions and skills.
     """
     return discover()[runtime].hooks is not None
 
@@ -242,7 +242,7 @@ def runtime_config(ctx: Context, runtime: str) -> dict:
 def runtime_spec(ctx: Context, runtime: str, profile: Path, component: str) -> InstallSpec:
     """Render one component's install spec for a runtime profile through the adapter mapping.
 
-    Orchestration renders `install_spec` (hooks, policy, roles, skills); engineering renders
+    Orchestration renders `install_spec` (hooks, policy, skills); engineering renders
     `engineering_spec` (the instruction entry that references the kit's engineering foundations, and the
     engineering skills).
 
@@ -306,37 +306,41 @@ def report(ctx: Context, plans: list[install.Plan], *, dry_run: bool) -> bool:
     return any(plan.conflicts for plan in plans)
 
 
-def install_plans(ctx: Context, record: dict, targets: list[Target]) -> list[install.Plan]:
-    """Plan the kit install and every target install.
+def kit_install(ctx: Context, record: dict) -> install.Plan:
+    """Plan the kit install.
 
     Args:
         ctx: The command context.
         record: The installation record as loaded.
-        targets: The targets to install, each rendered into its own profile.
 
     Returns:
-        The kit plan first, then one plan per target.
+        The plan.
     """
     extra = {"source": str(ctx.source), **build_info.identify(ctx.source)}
-    plans = [install.plan(kit_spec(ctx), record, installation.KIT_KEY, extra=extra)]
-    return plans + [target_install(ctx, target)(record) for target in targets]
+    return install.plan(kit_spec(ctx), record, installation.KIT_KEY, extra=extra)
 
 
-def target_install(ctx: Context, target: Target) -> Callable[[dict], install.Plan]:
-    """Build the planner of one target's install.
+def target_install(ctx: Context, record: dict, target: Target) -> list[Callable[[dict], install.Plan]]:
+    """Build the planners of one target's install.
 
     Args:
         ctx: The command context.
+        record: The installation record as loaded.
         target: The target to install.
 
     Returns:
-        A function planning the install against a given installation record.
+        A function planning the install against a given installation record and, when the record holds a
+        plugin helper the target retires, one planning that helper's removal.
     """
     spec = runtime_spec(ctx, target.runtime, target.profile, target.component)
     adopt = None
     if target.component == installation.ORCHESTRATION:
         adopt = install.helper_key(instructions.helper_name(target.runtime), target.runtime, target.profile)
-    return lambda record: install.plan(spec, record, target.key, adopt=adopt)
+    planners = [lambda current: install.plan(spec, current, target.key, adopt=adopt)]
+    retired = install.retired_key(spec, record, target.runtime, target.profile)
+    if retired is not None:
+        planners.append(lambda current: install.plan_uninstall(spec.retired_helper, current, retired))
+    return planners
 
 
 def apply_in_turn(
@@ -393,7 +397,8 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
             "uninstall them first with the version that installed them"
         )
         raise CliError(msg)
-    plans = install_plans(ctx, record, targets)
+    planners = [build for target in targets for build in target_install(ctx, record, target)]
+    plans = [kit_install(ctx, record), *(build(record) for build in planners)]
     conflicts = report(ctx, plans, dry_run=dry_run)
     if require_clean and conflicts:
         return EXIT_ISSUES
@@ -404,7 +409,7 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
         return EXIT_ISSUES if conflicts else EXIT_OK
     install.apply(plans[0], ctx.home)
     python = kit.create_kit_venv(ctx.kit, base, ctx.toolchain) if base else kit.venv_python(ctx.kit)
-    conflicts = apply_in_turn(ctx, [target_install(ctx, target) for target in targets], plans) or conflicts
+    conflicts = apply_in_turn(ctx, planners, plans) or conflicts
     names = ", ".join(dict.fromkeys(target.runtime for target in targets))
     if any(target.component == installation.ORCHESTRATION and registers_hooks(target.runtime) for target in targets):
         ctx.say(

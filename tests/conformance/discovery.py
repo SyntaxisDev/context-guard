@@ -90,10 +90,9 @@ def validate_adapter(adapter: Adapter) -> None:
         if not callable(getattr(module.Driver, method, None)):
             msg = f"Missing driver operation: {adapter.name}/{method}"
             raise ValueError(msg)  # noqa: TRY004
-    for feature, method in ((Feature.SILENT_SUBAGENT_NOTE, "silence"), (Feature.BACKGROUND_RESULT_WAKE, "wake")):
-        if feature not in adapter.gaps and getattr(module.Driver, method) is getattr(Operations, method):
-            msg = f"Unimplemented driver operation for supported capability: {adapter.name}/{method}"
-            raise ValueError(msg)
+    if Feature.BACKGROUND_RESULT_WAKE not in adapter.gaps and module.Driver.wake is Operations.wake:
+        msg = f"Unimplemented driver operation for supported capability: {adapter.name}/wake"
+        raise ValueError(msg)
     validate_decoder(Path(module.__file__))
     if problems := decoder_import_problems(Path(module.__file__)):
         msg = f"Decoder dependency imports production hooks/mapping: {problems}"

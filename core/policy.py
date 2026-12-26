@@ -1,4 +1,4 @@
-"""Context policy: dynamic tiers, once-per-tier notes, resend pass, leaf mode and refreshes.
+"""Context policy: dynamic tiers, once-per-tier notes, resend pass and refreshes.
 
 decide() is pure apart from reading the handoff store for session listings;
 evaluate() adds the locked session state, budgeted composition, the native response and the
@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from core import compose, config as config_mod, events, handoffs, installation, kit, render, state as state_mod
+from core import compose, config as config_mod, events, handoffs, installation, kit, state as state_mod
 from core.observation import (
     BLOCK,
     COMPACT,
@@ -30,14 +30,6 @@ from core.observation import (
 
 TIERS = ("note", "firm", "block")
 RANK = {None: 0, "note": 1, "firm": 2, "block": 3}
-BUDGET_MESSAGE = (
-    "[context-guard] Your live context is ~{tokens}k tokens, past your ~{budget}k subagent budget. "
-    "Checkpoint now: write what is done, what is left and any processes or files you started to "
-    "your progress file. If you have produced nothing yet (no edit, no finding), keep working "
-    "until you have. Once you have, report what is done and what is left, and say explicitly if "
-    "the remaining work cannot be split into smaller tasks. Then stop, unless finishing is only "
-    "a few steps away."
-)
 NO_FALSE_CLAIM = "Never say the handoff is updated unless you wrote it in this turn."
 SAVED_TARGET = "the handoff file {path} (keep this saved path; never start a second file for this task)"
 FIRST_SAVE_TARGET = (
@@ -84,14 +76,12 @@ class Context:
         handoff_dir: The handoff store.
         home: Home directory that `~` stands for.
         now: Current time in epoch seconds; None reads the clock.
-        content: Shipped content directory holding roles.json.
     """
 
     config: dict
     handoff_dir: Path
     home: Path
     now: float | None = None
-    content: Path = render.CONTENT_DIR
 
     def time(self) -> float:
         """Return the current time.
@@ -259,7 +249,7 @@ def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
     if tool is None:
         return []
     if tool.action == SPAWN:
-        detail = {key: tool.detail.get(key) for key in ("role", "tier", "model", "effort")}
+        detail = {key: value for key, value in tool.detail.items() if value}
         return [events.record("subagent_spawn", obs, detail=detail)]
     if tool.action not in (READ, WRITE) or not handoffs.in_store(tool.path, ctx.handoff_dir, ctx.home):
         return []
@@ -275,58 +265,6 @@ def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
     if acknowledged is not None:
         state["handoff_at"] = acknowledged
     return [events.record("handoff_written", obs, detail={"path": tool.path})]
-
-
-def role_budget(config: dict, role: str | None, content: Path) -> int:
-    """A role's optional roles.json `budget_tokens`, else `subagent_budget.tokens`.
-
-    Args:
-        config: Loaded configuration with `subagent_budget.tokens`.
-        role: The subagent's role, or None.
-        content: Shipped content directory holding roles.json.
-
-    Returns:
-        The role's positive budget, or the configured default when it has none or roles are unreadable.
-    """
-    fallback = config["subagent_budget"]["tokens"]
-    if not role:
-        return fallback
-    try:
-        spec = render.read_roles_file(content)["roles"].get(role)
-    except render.RenderError:
-        return fallback
-    value = spec.get("budget_tokens") if isinstance(spec, dict) else None
-    return value if type(value) is int and value > 0 else fallback
-
-
-def leaf(obs: Observation, state: dict, ctx: Context) -> Decision:
-    """Subagents only ever get the one advisory budget message.
-
-    Args:
-        obs: A subagent observation.
-        state: Session state; records that the budget message was sent.
-        ctx: Policy inputs.
-
-    Returns:
-        A note with the budget message the first time a prompt or tool reading reaches the budget,
-        else a pass.
-    """
-    if (
-        obs.event not in (PROMPT, TOOL)
-        or not ctx.config["subagent_budget"]["enabled"]
-        or obs.tokens is None
-        or state.get("budget_sent")
-    ):
-        return Decision(PASS)
-    budget = role_budget(ctx.config, obs.role, ctx.content)
-    if obs.tokens < budget:
-        return Decision(PASS)
-    state["budget_sent"] = True
-    return Decision(
-        NOTE,
-        BUDGET_MESSAGE.format(tokens=k(obs.tokens), budget=k(budget)),
-        events=[events.record("subagent_budget", obs, detail={"role": obs.role, "budget": budget})],
-    )
 
 
 def kit_notice(ctx: Context) -> str | None:
@@ -567,6 +505,8 @@ def rearmed(obs: Observation, state: dict, ctx: Context) -> bool:
 def decide(obs: Observation, state: dict, ctx: Context) -> Decision:
     """Mutate the session state and return the decision for one observation.
 
+    A subagent's observation only records its tool events: it gets no notes, blocks or session context.
+
     Args:
         obs: The observation.
         state: Session state, updated in place.
@@ -580,7 +520,7 @@ def decide(obs: Observation, state: dict, ctx: Context) -> Decision:
         state.pop("blocked_prompt", None)
     logged = tool_events(obs, state, ctx) if obs.event == TOOL else []
     if obs.is_subagent:
-        decision = leaf(obs, state, ctx)
+        decision = Decision(PASS)
     elif obs.event in (SESSION, COMPACT):
         decision = session_context(obs, ctx)
     elif obs.event == PROMPT:

@@ -85,17 +85,16 @@ class ConformanceStructureTests(unittest.TestCase):
             validate_fixtures(adapter, actions)
 
     def test_supported_capability_cannot_inherit_a_gap_operation(self) -> None:
-        for feature, method in ((Feature.SILENT_SUBAGENT_NOTE, "silence"), (Feature.BACKGROUND_RESULT_WAKE, "wake")):
-            for adapter in discover().values():
-                if feature in adapter.gaps:
-                    continue
-                module = importlib.import_module(f"adapters.{adapter.name}.tests.driver")
-                with (
-                    self.subTest(runtime=adapter.name, method=method),
-                    mock.patch.object(module.Driver, method, getattr(Operations, method)),
-                    self.assertRaisesRegex(ValueError, "Unimplemented driver operation"),
-                ):
-                    validate({adapter.name: adapter})
+        for adapter in discover().values():
+            if Feature.BACKGROUND_RESULT_WAKE in adapter.gaps:
+                continue
+            module = importlib.import_module(f"adapters.{adapter.name}.tests.driver")
+            with (
+                self.subTest(runtime=adapter.name),
+                mock.patch.object(module.Driver, "wake", Operations.wake),
+                self.assertRaisesRegex(ValueError, "Unimplemented driver operation"),
+            ):
+                validate({adapter.name: adapter})
 
     def test_missing_named_fixture_fails_even_when_registered_events_are_covered(self) -> None:
         adapter = next(iter(discover().values()))

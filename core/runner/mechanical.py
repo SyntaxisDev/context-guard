@@ -432,7 +432,7 @@ class Runner:
         Args:
             path: The job record inside this runner's directory.
             complete_plan: Called as `complete_plan(model, prompt, timeout)`; returns the plan or None.
-            model: The planning model; empty means the provider's cheap tier.
+            model: The planning model; empty means the provider's default model.
 
         Returns:
             0 when every command succeeded; 1 when the job was not claimed, failed or timed out.

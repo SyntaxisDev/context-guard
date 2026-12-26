@@ -16,11 +16,8 @@ class Feature(Enum):
     TOOL_WARNING = "tool_warning"
     HANDOFF_REFRESH = "handoff_refresh"
     COMPACTION_RECOVERY = "compaction_recovery"
-    SUBAGENT_BUDGET = "subagent_budget"
-    SILENT_SUBAGENT_NOTE = "silent_subagent_note"
     BACKGROUND_RESULT_WAKE = "background_result_wake"
     HANDOFF_ACCESS = "handoff_access"
-    ROLES = "roles"
     RUNNER = "runner"
 
 
@@ -40,7 +37,6 @@ HOOK_FEATURES = frozenset(Feature) - {
     Feature.PERSISTENT_GUIDANCE,
     Feature.BACKGROUND_RESULT_WAKE,
     Feature.HANDOFF_ACCESS,
-    Feature.ROLES,
 }
 """Capabilities only hooks can provide; an adapter without hooks must declare each one as a gap."""
 

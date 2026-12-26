@@ -252,18 +252,17 @@ def source_home(home: Path | None, environ: Mapping[str, str]) -> Path | None:
         return None
 
 
-def provider(config: dict, home: Path | None = None) -> Provider:
-    """Build the Copilot provider at the cheap tier's reasoning effort.
+def provider(_config: dict, home: Path | None = None) -> Provider:
+    """Build the Copilot provider at low reasoning effort.
 
     Args:
-        config: The merged configuration.
+        _config: The merged configuration.
         home: The user home whose Copilot home supplies the account selection; None for the current user's.
 
     Returns:
         The provider.
     """
-    effort = config["tiers"]["cheap"]["effort"]
-    return Provider(EXECUTABLE, partial(command, effort, source_home(home, os.environ)), answer)
+    return Provider(EXECUTABLE, partial(command, "low", source_home(home, os.environ)), answer)
 
 
 def services(home: Path) -> service.Services:
@@ -273,6 +272,6 @@ def services(home: Path) -> service.Services:
         home: The home directory that config, state and handoff paths resolve against.
 
     Returns:
-        The services bound to the Copilot provider and the cheap tier's `model`.
+        The services bound to the Copilot provider and its default model.
     """
-    return service.build(RUNTIME, home, ADAPTER_DIR, partial(provider, home=home), "model")
+    return service.build(RUNTIME, home, ADAPTER_DIR, partial(provider, home=home), "gpt-6-luna")

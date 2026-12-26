@@ -1,10 +1,8 @@
-"""Generated doc tables are current and entry-point link targets exist."""
+"""Entry-point link targets exist."""
 
 import re
 import unittest
 from pathlib import Path
-
-from scripts import gen_docs
 
 ROOT = Path(__file__).resolve().parent.parent
 # Inline destinations (optionally <...>-wrapped and titled) and reference definitions.
@@ -13,12 +11,7 @@ EXTERNAL = ("http://", "https://", "mailto:")
 
 
 class DocsTests(unittest.TestCase):
-    """Generated tables are current and relative link targets in AGENTS.md and README.md exist."""
-
-    def test_generated_tier_tables_are_current(self) -> None:
-        for runtime in gen_docs.RUNTIMES:
-            with self.subTest(runtime=runtime):
-                self.assertFalse(gen_docs.stale(runtime), "run scripts/gen_docs.py")
+    """Relative link targets in AGENTS.md and README.md exist."""
 
     def test_relative_link_targets_in_entry_points_exist(self) -> None:
         for name in ("AGENTS.md", "README.md"):

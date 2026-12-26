@@ -14,7 +14,7 @@ from core.tail import tail_lines
 
 USAGE_RECORD = "session.usage_record"
 COMPACTION_RECORD = "session.compaction_complete"
-ROOT_INTERACTION = "conversation-agent"
+INTERACTION = "conversation-agent"
 SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 STATE_DIR = "session-state"
 EVENTS_FILE = "events.jsonl"
@@ -84,20 +84,18 @@ def parse(line: bytes) -> dict | None:
     return record if isinstance(record, dict) else None
 
 
-def usage_from(data: object, *, child: bool = False) -> Usage | None:
+def usage_from(data: object) -> Usage | None:
     """Read live usage from a usage record's `data`.
 
     Args:
         data: Untrusted `data` value of a `session.usage_record`.
-        child: Whether the record belongs to a child agent.
 
     Returns:
-        The usage of the requested interaction; None when counts are missing or malformed or the call
+        The usage of the main conversation; None when counts are missing or malformed or the call
         belongs to another interaction type.
     """
     usage = data.get("usage") if isinstance(data, dict) else None
-    interaction = "conversation-subagent" if child else ROOT_INTERACTION
-    if not isinstance(usage, dict) or usage.get("interactionType") != interaction:
+    if not isinstance(usage, dict) or usage.get("interactionType") != INTERACTION:
         return None
     tokens = count(usage.get("inputTokens"))
     if tokens is None:
@@ -108,13 +106,12 @@ def usage_from(data: object, *, child: bool = False) -> Usage | None:
     )
 
 
-def latest_usage(path: Path | None, tail_bytes: int, agent_id: str | None = None) -> Usage | None:
-    """Estimate live context from the latest usage record for one native agent.
+def latest_usage(path: Path | None, tail_bytes: int) -> Usage | None:
+    """Estimate live context from the latest usage record of the main agent.
 
     Args:
         path: The event log, or None.
         tail_bytes: How many trailing bytes of the log to scan.
-        agent_id: Exact native child identity; None selects root records.
 
     Returns:
         The latest usage, or None when the log is unusable, no usage record is in the tail, a
@@ -131,12 +128,12 @@ def latest_usage(path: Path | None, tail_bytes: int, agent_id: str | None = None
         record = parse(line)
         if record is None:
             continue
-        if record.get("agentId") != agent_id:
+        if record.get("agentId") is not None:
             continue
         if applied_compaction(record):
             return None
         if record.get("type") == USAGE_RECORD:
-            return usage_from(record.get("data"), child=agent_id is not None)
+            return usage_from(record.get("data"))
     return None
 
 

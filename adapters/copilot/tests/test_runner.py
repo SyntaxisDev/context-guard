@@ -36,7 +36,7 @@ class RunnerTestCase(unittest.TestCase):
         self.scratch = self.base / "scratch"
         self.scratch.mkdir()
         self.config = hooks.load_config(self.base, environ={})
-        self.model = self.config["tiers"]["cheap"]["model"]
+        self.model = "gpt-6-luna"
 
     def call(self, prompt: str = "classify", schema: dict | None = None, effort: str = "low") -> Invocation:
         return runner.command(effort, self.source, "/bin/copilot", self.model, prompt, self.scratch, schema)
@@ -169,7 +169,7 @@ class ProviderTests(RunnerTestCase):
         ):
             self.assertIsNone(complete(provider, self.model, "classify", 10.0))
 
-    def test_services_use_the_cheap_tier_model(self) -> None:
+    def test_services_use_the_cheap_model(self) -> None:
         self.assertEqual(runner.services(self.base).cheap_model, self.model)
 
 

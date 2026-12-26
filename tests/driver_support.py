@@ -25,6 +25,13 @@ GUIDANCE_FILES = {
     "grok": ".grok/rules/context-guard.md",
 }
 """The file under the home that each runtime loads into every session."""
+RUNNER_MODELS = {
+    "claude": "claude-haiku-5-5",
+    "codex": "gpt-6-luna",
+    "copilot": "gpt-6-luna",
+    "genie": "gpt-5.6-luna",
+}
+"""The model that each runtime's runner pins."""
 
 
 @dataclass(frozen=True)
@@ -125,10 +132,6 @@ class DriverProtocol(Protocol):
         """Plan an install without mutating native files."""
         ...
 
-    def installed_roles(self) -> list[Path]:
-        """Inspect installed native role paths."""
-        ...
-
     def installed_skills(self) -> list[Path]:
         """Inspect installed skill bodies."""
         ...
@@ -145,16 +148,8 @@ class DriverProtocol(Protocol):
         """Extract effective native writable directory grants."""
         ...
 
-    def role_models(self) -> dict[str, str]:
-        """Parse each installed role's configured model."""
-        ...
-
     def persistent_guidance(self) -> str:
         """Read the installed file from which the runtime natively loads the persistent guidance."""
-        ...
-
-    def silence(self) -> Outcome:
-        """Exercise controlled native background activity and silence delivery."""
         ...
 
     def wake(self) -> dict:
@@ -255,7 +250,6 @@ class Operations:
         self.call = "call-conformance"
         self.transcript = home / f"{self.native_dir}/sessions/rollout-2026-10-18T09-00-00-{session}.jsonl"
         self.commands: dict[str, str] | None = None
-        self.now: float | None = None
 
     def hooks_path(self) -> str:
         """Locate the adapter's hook entry point.
@@ -341,8 +335,6 @@ class Operations:
         data = self.payload(action, **overrides)
         event = self.event_name(action, data)
         command = self.commands[event] if self.commands is not None else harness.source_hook(self.runtime, event)
-        if self.now is not None:
-            command = self.timed_command(event)
         run = harness.run_hook(command, data, self.home, self.project)
         if run.returncode != 0 or run.stderr:
             msg = f"{self.runtime}/{event}: exit={run.returncode}, stderr={run.stderr!r}"
@@ -355,25 +347,6 @@ class Operations:
         if problems:
             raise AssertionError(problems)
         return self.decode(raw)
-
-    def timed_command(self, event: str) -> list[str]:
-        """Run a real hook with only its native activity clock controlled.
-
-        Args:
-            event: Native hook event name.
-
-        Returns:
-            The observed native result.
-        """
-        script = (
-            "import runpy,sys; from unittest.mock import patch; "
-            f"sys.path.insert(0,{str(harness.ROOT)!r}); "
-            f"sys.argv=['hooks.py',{event!r}]; "
-            f"p=patch('adapters.{self.runtime}.subagents.clock',return_value={self.now!r}); "
-            "p.start(); "
-            f"runpy.run_path({self.hooks_path()!r},run_name='__main__')"
-        )
-        return [sys.executable, "-c", script]
 
     def events(self) -> list[dict]:
         """Read the adapter's observed event log without changing policy state.
@@ -483,14 +456,6 @@ class Operations:
         """
         return self.cli("install", "--dry-run")
 
-    def installed_roles(self) -> list[Path]:
-        """Find installed native role files.
-
-        Returns:
-            The observed native result.
-        """
-        return sorted((self.home / f"{self.native_dir}/agents").glob("*"))
-
     def installed_skills(self) -> list[Path]:
         """Find installed shared skill bodies.
 
@@ -593,24 +558,8 @@ class Operations:
 
     def introduce_drift(self) -> None:
         """Change an installed kit file so doctor must report drift."""
-        path = self.installed_roles()[0]
+        path = self.installed_skills()[0]
         path.write_text(path.read_text() + "\nUnmanaged drift.\n")
-
-    def role_models(self) -> dict[str, str]:
-        """Parse each installed role's native model declaration.
-
-        Returns:
-            The observed native result.
-        """
-        found = {}
-        for path in self.installed_roles():
-            if path.suffix == ".toml":
-                found[path.stem] = tomllib.loads(path.read_text())["model"]
-            else:
-                for line in path.read_text().splitlines():
-                    if line.startswith("model:"):
-                        found[path.stem] = line.partition(":")[2].strip().strip('"')
-        return found
 
     def persistent_guidance(self) -> str:
         """Read the installed native instruction file that holds the persistent guidance.
@@ -687,8 +636,7 @@ class Operations:
         """
         hooks = importlib.import_module(f"adapters.{self.runtime}.hooks")
         runner = importlib.import_module(f"adapters.{self.runtime}.runner")
-        shipped = json.loads((harness.ROOT / "adapters" / self.runtime / "config.json").read_text())
-        expected_model = shipped["tiers"]["cheap"].get("model") or shipped["tiers"]["cheap"]["call"]
+        expected_model = RUNNER_MODELS[self.runtime]
         calls: list[list[str]] = []
         executions: list[list[str]] = []
         staged: list[Path] = []
@@ -755,15 +703,6 @@ class Operations:
             and invalid[3]["status"] == "failed"
             and len(invalid[3].get("commands", [])) == 0,
         }
-
-    def silence(self) -> Outcome:
-        """Reject invocation when the runtime declares no silence-note implementation.
-
-        Raises:
-            NotImplementedError: When a gap scenario is incorrectly executed.
-        """
-        msg = "silence notes have no implementation for this declared capability gap"
-        raise NotImplementedError(msg)
 
     def wake(self) -> dict:
         """Reject invocation when the runtime has no idle-parent wake mechanism.

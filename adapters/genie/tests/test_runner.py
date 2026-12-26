@@ -47,9 +47,9 @@ class UnavailableProviderTests(unittest.TestCase):
             self.assertIsNone(services.ask("", "classify this", 5))
             self.assertIsNone(services.plan("", "plan this", 5))
 
-    def test_services_use_the_cheap_tier_and_this_adapters_worker(self) -> None:
+    def test_services_use_the_cheap_model_and_this_adapters_worker(self) -> None:
         services = runner.services(self.home)
-        self.assertEqual(services.cheap_model, self.config["tiers"]["cheap"]["model"])
+        self.assertEqual(services.cheap_model, "gpt-5.6-luna")
         self.assertEqual(services.worker_argv[1], str(Path(hooks.__file__).resolve()))
 
 

@@ -6,7 +6,7 @@ adapter's provider plans, mechanical.execute_plan validates the whole plan (fail
 and then executes it in a detached worker. A job is staged inside the hook and released by
 confirm_staged only after the hook's blocking response is out. The classifier is asked only when tokens reach
 the note threshold, inside the hook deadline. Reports reach the chat through the handoff
-store's pending/ directory. An empty model setting means the adapter's cheap tier.
+store's pending/ directory. An empty model setting means the adapter's default model.
 """
 
 import re
@@ -25,7 +25,7 @@ SKIP_PREFIXES = ("!", handoffs.BOOKKEEPING_PREFIX)
 CALIBRATION_REPLY = re.compile(r"calibration\s+(apply|auto|keep)", re.IGNORECASE)
 WORKER, CALIBRATE, DRY_RUN = "--worker", "--calibrate", "--dry-run"
 WORKER_ARGC = 2
-MECHANICAL_NOTE = "This request is mechanical; delegate it to the runner role at the cheap tier."
+MECHANICAL_NOTE = "This request is mechanical; delegate it to a subagent on a small model."
 NEW_TASK_NOTE = "This appears to be a new task; consider a fresh chat after updating the handoff."
 SCHEDULE_RESERVE_SECONDS = deadline.POLICY_RESERVE_SECONDS
 
@@ -172,7 +172,7 @@ class Services:
         """Ask a model for a free-text answer.
 
         Args:
-            model: The model to call; empty means the cheap tier.
+            model: The model to call; empty means the default model.
             prompt: The full prompt text.
             timeout: The longest the call may take, in seconds.
 
@@ -185,7 +185,7 @@ class Services:
         """Ask a model for a command plan matching `mechanical.PLAN_SCHEMA`.
 
         Args:
-            model: The model to call; empty means the cheap tier.
+            model: The model to call; empty means the default model.
             prompt: The full planning prompt.
             timeout: The longest the call may take, in seconds.
 
@@ -292,16 +292,16 @@ class Services:
 
 
 def build(
-    runtime: str, home: Path, adapter_dir: Path, provider: Callable[[dict], provider_mod.Provider], model_key: str
+    runtime: str, home: Path, adapter_dir: Path, provider: Callable[[dict], provider_mod.Provider], model: str
 ) -> Services:
-    """Build an adapter's services from its config layers, provider, cheap tier and hooks.py worker.
+    """Build an adapter's services from its config layers, provider, default model and hooks.py worker.
 
     Args:
         runtime: The runtime name.
         home: The home directory that config, state and handoff paths resolve against.
         adapter_dir: The adapter directory holding `config.json` and `hooks.py`.
         provider: Builds the runtime's provider from the merged configuration.
-        model_key: The key of the model name in the cheap tier's profile.
+        model: The model used when a setting names none.
 
     Returns:
         The runtime's services.
@@ -313,7 +313,7 @@ def build(
         home,
         runtime,
         provider(config),
-        config["tiers"]["cheap"][model_key],
+        model,
         [sys.executable, str(adapter_dir / "hooks.py")],
     )
 

@@ -1,6 +1,8 @@
 """Hook deadlines and bounded child process groups."""
 
 import contextlib
+import functools
+import importlib
 import os
 import signal
 import subprocess
@@ -8,10 +10,15 @@ import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
 
-from core import deadline, processes
+from adapters.registry import discover
+from core import deadline, processes, state
+from tests.driver_support import load_driver
+
+HOOKED = tuple(name for name, adapter in discover().items() if adapter.hooks)
 
 
 class AlarmTests(unittest.TestCase):
@@ -170,6 +177,50 @@ class AlarmTests(unittest.TestCase):
             self.assertEqual(len(calls), 2)
             time.sleep(0.35)
             self.assertFalse(marker.exists())
+
+
+class StateLockTests(unittest.TestCase):
+    """A session's state lock held by another process cannot stall a hook or lose its warning."""
+
+    def test_contended_state_lock_times_out_and_the_warning_arrives_on_the_next_tool(self) -> None:
+        for runtime in HOOKED:
+            with self.subTest(runtime=runtime), tempfile.TemporaryDirectory() as directory:
+                home = Path(directory).resolve()
+                driver = load_driver(runtime, home, home, f"lock-{runtime}")
+                driver.tokens(200_000)
+                payload = driver.payload("tool")
+                run = importlib.import_module(f"adapters.{runtime}.hooks").run
+                hook = functools.partial(run, driver.event_name("tool", payload), payload, home, {})
+                with self.held_lock(home / ".context-guard/state" / runtime, runtime, driver.session):
+                    started = time.monotonic()
+                    self.assertEqual(deadline.run_within(hook, {}, seconds=0.6), {})
+                    self.assertLess(time.monotonic() - started, 1.5)
+                self.assertIn("Context check", driver.fire("tool").text)
+
+    @contextlib.contextmanager
+    def held_lock(self, directory: Path, runtime: str, session: str) -> Iterator[None]:
+        """Hold a session's state lock in another process while the block runs.
+
+        Args:
+            directory: The runtime's state directory.
+            runtime: Runtime that owns the session.
+            session: Session whose lock is held.
+
+        Yields:
+            Nothing, once the other process has the lock.
+        """
+        directory.mkdir(parents=True)
+        lock = directory / f"{state.session_key(runtime, session)}.lock"
+        script = (
+            "import fcntl,sys,time; f=open(sys.argv[1],'a'); "
+            "fcntl.flock(f,fcntl.LOCK_EX); print('locked',flush=True); time.sleep(10)"
+        )
+        with subprocess.Popen([sys.executable, "-c", script, str(lock)], stdout=subprocess.PIPE, text=True) as holder:
+            try:
+                self.assertEqual(holder.stdout.readline().strip(), "locked")
+                yield
+            finally:
+                holder.terminate()
 
 
 if __name__ == "__main__":

@@ -127,7 +127,7 @@ class InstallCommandTests(CliCase):
         self.assertTrue(kit.venv_python(kit.kit_dir(self.home)).exists())
         target = self.target("grok", self.home / ".grok-home")
         self.assertIsNotNone(self.target("grok", self.home / ".grok-home", installation.ENGINEERING))
-        self.assertIn(str(self.home / ".grok-home" / "agents" / "scout.md"), target["files"])
+        self.assertIn(str(self.home / ".grok-home" / "agents" / "worker.md"), target["files"])
         self.assertIn(str(kit.kit_dir(self.home) / "cli.py"), self.record()["kit"]["files"])
         before = snapshot(self.home)
         code, out, _ = self.run_cli("install", "--runtime", "grok")
@@ -138,7 +138,7 @@ class InstallCommandTests(CliCase):
 
     def test_a_user_edited_owned_file_is_refused_on_install_and_uninstall_until_resolved_by_hand(self) -> None:
         self.run_cli("install", "--runtime", "grok")
-        agent = self.home / ".grok-home" / "agents" / "scout.md"
+        agent = self.home / ".grok-home" / "agents" / "worker.md"
         agent.write_bytes(b"mine\r\n")
         for command in ("install", "uninstall"):
             with self.subTest(command=command):
@@ -149,7 +149,7 @@ class InstallCommandTests(CliCase):
         self.assertTrue(installation.targets(self.record(), "grok"))
         agent.unlink()
         self.assertEqual(self.run_cli("install", "--runtime", "grok")[0], cli.EXIT_OK)
-        self.assertEqual(agent.read_text(), "scout\n")
+        self.assertEqual(agent.read_text(), "worker\n")
 
     def test_a_file_edited_after_the_report_is_kept_reported_and_keeps_the_kit(self) -> None:
         self.run_cli("install", "--runtime", "grok")
@@ -223,12 +223,12 @@ class ConfigCommandTests(CliCase):
     def test_set_writes_the_shared_scope_and_the_runtime_scope(self) -> None:
         self.assertEqual(self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)[0], cli.EXIT_OK)
         code, _, _ = self.run_cli(
-            "config", "set", "tiers.standard.model", "my-model", "--runtime", "grok", source=cli.ROOT
+            "config", "set", "paths.handoff_dir", "/handoffs", "--runtime", "grok", source=cli.ROOT
         )
         self.assertEqual(code, cli.EXIT_OK)
         self.assertEqual(
             self.user_config(),
-            {"events": {"max_lines": 10}, "runtimes": {"grok": {"tiers": {"standard": {"model": "my-model"}}}}},
+            {"events": {"max_lines": 10}, "runtimes": {"grok": {"paths": {"handoff_dir": "/handoffs"}}}},
         )
 
     def test_invalid_settings_are_rejected_and_write_nothing(self) -> None:
@@ -237,7 +237,6 @@ class ConfigCommandTests(CliCase):
             (("events.max_line", "10"), "unknown setting"),
             (("custom.flag", "true"), "unknown setting"),
             (("context_budget.note_bytes", "999"), "must be at least"),
-            (("tiers.standard", "{}"), "is a section"),
             (("transcript.tail_bytes", "5", "--runtime", "grok"), "unknown setting"),
         )
         for argv, message in cases:
@@ -250,7 +249,7 @@ class ConfigCommandTests(CliCase):
 
     def test_origins_follow_the_precedence_layers(self) -> None:
         self.assertEqual(self.origin("events.max_lines"), "default")
-        self.assertEqual(self.origin("tiers.standard.model"), "adapter")
+        self.assertEqual(self.origin("transcript.tail_bytes", "claude"), "adapter")
         self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)
         self.assertEqual(self.origin("events.max_lines"), "user")
         self.assertEqual(self.origin("events.max_lines", "claude"), "user")
@@ -266,11 +265,11 @@ class ConfigCommandTests(CliCase):
             self.assertIn("events.max_lines=30  # env CONTEXT_GUARD_EVENTS_MAX_LINES\n", listed)
 
     def test_get_prints_the_bare_value_and_list_prints_every_setting(self) -> None:
-        self.run_cli("config", "set", "tiers.standard.model", "my-model", "--runtime", "grok", source=cli.ROOT)
-        _, out, _ = self.run_cli("config", "get", "tiers.standard.model", "--runtime", "grok", source=cli.ROOT)
-        self.assertEqual(out, "my-model\n")
+        self.run_cli("config", "set", "paths.handoff_dir", "/handoffs", "--runtime", "grok", source=cli.ROOT)
+        _, out, _ = self.run_cli("config", "get", "paths.handoff_dir", "--runtime", "grok", source=cli.ROOT)
+        self.assertEqual(out, "/handoffs\n")
         _, listed, _ = self.run_cli("config", "list", "--runtime", "grok", source=cli.ROOT)
-        self.assertIn('tiers.standard.model="my-model"  # user runtimes.grok\n', listed)
+        self.assertIn('paths.handoff_dir="/handoffs"  # user runtimes.grok\n', listed)
         self.assertIn("events.enabled=true  # default\n", listed)
         for name in ("events", "events.nothing"):
             with self.subTest(name=name):
@@ -662,7 +661,7 @@ class RecordLifecycleTests(CliCase):
         (self.source / "content" / "policy.md").write_text("policy two")
         self.commit_source("two")
         for profile in (self.default, self.alt):
-            (profile / "agents" / "scout.md").unlink()
+            (profile / "agents" / "worker.md").unlink()
         elsewhere = self.home.parent / "elsewhere" / ".grok-home"
         offline = mock.patch.object(releases, "published_tag", side_effect=AssertionError("network used"))
         with offline, mock.patch.dict(os.environ, {"FAKE_GROK_HOME": str(elsewhere)}):
@@ -672,7 +671,7 @@ class RecordLifecycleTests(CliCase):
             code, _, err = self.run_cli("update", "--apply")
         self.assertEqual((code, err), (cli.EXIT_OK, ""))
         for profile in (self.default, self.alt):
-            self.assertEqual((profile / "agents" / "scout.md").read_text(), "scout\n")
+            self.assertEqual((profile / "agents" / "worker.md").read_text(), "worker\n")
             for component in cli.COMPONENTS:
                 self.assertIsNotNone(self.target("grok", profile, component))
         self.assertFalse(elsewhere.parent.exists())

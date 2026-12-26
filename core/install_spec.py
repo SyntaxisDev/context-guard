@@ -13,31 +13,27 @@ class JsonMerge:
         path: The JSON file to change.
         merge: Return the object with the kit's entries in place; must be idempotent.
         unmerge: Return the object with only the kit's entries removed.
-        owned: Optional callback recording per-entry values from the objects before and
-            after the merge; None when the merge does not track individual entries.
-        notes: Optional callback describing edited owned entries in the current object; they
-            are kept as the user's and reported without failing the run.
-        binder: Optional callback building the merge from the values `owned` last recorded for
-            this entry; None when `merge` and `unmerge` do not depend on them.
     """
 
     path: Path
     merge: Callable[[dict], dict]
     unmerge: Callable[[dict], dict]
-    owned: Callable[[dict, dict], dict] | None = None
-    notes: Callable[[dict], list[str]] | None = None
-    binder: Callable[[dict], JsonMerge] | None = None
 
-    def bind(self, installed: dict) -> JsonMerge:
-        """Resolve the merge against the values recorded for this install entry.
 
-        Args:
-            installed: The values `owned` recorded at the last install; empty when none.
+@dataclass(frozen=True)
+class OwnedEntries:
+    """Entries of one JSON object that an earlier version wrote and recorded, and this version removes.
 
-        Returns:
-            The merge built by `binder`, or this merge when it has none.
-        """
-        return self if self.binder is None else self.binder(installed)
+    The record holds each entry's name and value. An entry that still has a recorded value is removed; one
+    with another value was edited since and is kept and reported.
+
+    Attributes:
+        path: The JSON object file the user also owns.
+        keys: The object keys leading to the object that holds the entries.
+    """
+
+    path: Path
+    keys: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -96,6 +92,9 @@ class InstallSpec:
         json_merges: Changes to shared JSON files.
         text_edits: Changes to shared text files.
         grants: Elements added to shared JSON lists.
+        retired: Recorded entries of shared JSON objects to remove.
+        retired_helper: The plugin helper of an earlier version whose recorded changes this install reverses,
+            labelled with the helper's name; None when there is none.
     """
 
     runtime: str
@@ -103,3 +102,5 @@ class InstallSpec:
     json_merges: list[JsonMerge] = field(default_factory=list)
     text_edits: list[TextEdit] = field(default_factory=list)
     grants: list[Grant] = field(default_factory=list)
+    retired: list[OwnedEntries] = field(default_factory=list)
+    retired_helper: InstallSpec | None = None

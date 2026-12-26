@@ -18,10 +18,9 @@ class ProviderTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name)
-        self.config = hooks.load_config(self.home, environ={})
 
     def test_argv_runs_claude_print_without_tools(self) -> None:
-        model = self.config["tiers"]["cheap"]["model"]
+        model = "any-model"
         call = runner.command("/bin/claude", model, "classify this", self.home, None)
         argv = call.argv
         self.assertEqual(argv[:4], ["/bin/claude", "--print", "--model", model])
@@ -39,9 +38,9 @@ class ProviderTests(unittest.TestCase):
         for stdout in ("not json", json.dumps({"result": "x", "is_error": True}), "[]"):
             self.assertIsNone(answer(stdout, self.home))
 
-    def test_services_use_the_cheap_tier_and_this_adapters_worker(self) -> None:
+    def test_services_use_the_cheap_model_and_this_adapters_worker(self) -> None:
         services = runner.services(self.home)
-        self.assertEqual(services.cheap_model, self.config["tiers"]["cheap"]["model"])
+        self.assertEqual(services.cheap_model, "claude-haiku-5-5")
         self.assertEqual(services.worker_argv[1], str(Path(hooks.__file__).resolve()))
 
 

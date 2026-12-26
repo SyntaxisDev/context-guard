@@ -61,6 +61,6 @@ def services(home: Path) -> service.Services:
         home: The home directory that config, state and handoff paths resolve against.
 
     Returns:
-        The services bound to the unavailable provider and the cheap tier's `model`.
+        The services bound to the unavailable provider and its default model.
     """
-    return service.build(RUNTIME, home, ADAPTER_DIR, provider, "model")
+    return service.build(RUNTIME, home, ADAPTER_DIR, provider, "gpt-5.6-luna")

@@ -22,21 +22,20 @@ class ProviderTests(unittest.TestCase):
         self.home = Path(temporary.name)
         self.config = config_mod.load_config(config_mod.sources_for("codex", self.home, hooks.ADAPTER_CONFIG), {})
 
-    def test_argv_runs_codex_exec_read_only_on_the_cheap_tier(self) -> None:
-        cheap = self.config["tiers"]["cheap"]
+    def test_argv_runs_codex_exec_read_only_at_low_effort(self) -> None:
         provider = runner.provider(self.config)
-        call = provider.command("/bin/codex", cheap["model"], "classify this", self.home, None)
+        call = provider.command("/bin/codex", "any-model", "classify this", self.home, None)
         argv = call.argv
         self.assertEqual(argv[:2], ["/bin/codex", "exec"])
         self.assertEqual(argv[argv.index("--sandbox") + 1], "read-only")
-        self.assertEqual(argv[argv.index("--model") + 1], cheap["model"])
+        self.assertEqual(argv[argv.index("--model") + 1], "any-model")
         settings = [argv[i + 1] for i, arg in enumerate(argv) if arg == "-c"]
-        self.assertIn(f'model_reasoning_effort="{cheap["effort"]}"', settings)
+        self.assertIn('model_reasoning_effort="low"', settings)
         self.assertIn("features.shell_tool=false", settings)
         self.assertIn("features.hooks=false", settings)
         self.assertNotIn("--output-schema", argv)
         self.assertEqual((argv[-1], call.input), ("-", "classify this"))
-        planned = provider.command("/bin/codex", cheap["model"], "plan", self.home, {"type": "object"})
+        planned = provider.command("/bin/codex", "any-model", "plan", self.home, {"type": "object"})
         schema = Path(planned.argv[planned.argv.index("--output-schema") + 1])
         self.assertEqual(json.loads(schema.read_text()), {"type": "object"})
 
@@ -48,9 +47,9 @@ class ProviderTests(unittest.TestCase):
         self.assertIsNone(runner.answer(message + "\n" + tool, self.home))
         self.assertIsNone(runner.answer("not json", self.home))
 
-    def test_services_use_the_cheap_tier_and_this_adapters_worker(self) -> None:
+    def test_services_use_the_cheap_model_and_this_adapters_worker(self) -> None:
         services = runner.services(self.home)
-        self.assertEqual(services.cheap_model, self.config["tiers"]["cheap"]["model"])
+        self.assertEqual(services.cheap_model, "gpt-6-luna")
         self.assertEqual(services.worker_argv[1], str(Path(hooks.__file__).resolve()))
 
 

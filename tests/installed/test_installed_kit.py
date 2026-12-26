@@ -213,14 +213,13 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(version, "True")
         expected = {
             "codex": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"},
-            "genie": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"},
+            "genie": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"},
             "copilot": {
                 "sessionStart",
                 "userPromptSubmitted",
                 "agentStop",
                 "postToolUse",
                 "subagentStart",
-                "subagentStop",
             },
             "claude": {
                 "SessionStart",
@@ -229,7 +228,6 @@ class InstallTests(unittest.TestCase):
                 "Stop",
                 "PreCompact",
                 "PostCompact",
-                "SubagentStop",
             },
         }
         for runtime, events in expected.items():

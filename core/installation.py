@@ -8,9 +8,9 @@ plugin helper integration identified by `(name, runtime, profile, workspace)`; `
 for profile-wide helpers. Every entry (and the kit section) records the ownership the installer needs:
 
 - `files`: owned file paths mapped to the sha256 of what was written;
-- `merges`: per shared JSON file, whether the install created it, the
-  list elements it grants (`grants`) and, where needed, the values it last wrote (`installed`)
-  plus those an interrupted update was writing (`pending`);
+- `merges`: per shared JSON file, whether the install created it and the list elements it grants
+  (`grants`). Entries of earlier versions can also hold the object entries they wrote (`installed`) or
+  were interrupted writing (`pending`), which `install_spec.OwnedEntries` retires;
 - `edits`: per shared text file, whether the install created it;
 - `dirs`: directories the install created, pruned when empty on removal.
 
@@ -107,7 +107,7 @@ def valid_merge(entry: object) -> bool:
 
     Returns:
         True when `created` is a boolean and the optional `grants`, `installed` and
-        `pending` (a list of `installed` values an interrupted update was writing) are valid.
+        `pending` (a list of objects shaped like `installed`) are valid.
     """
     if not isinstance(entry, dict) or not isinstance(entry.get("created"), bool):
         return False

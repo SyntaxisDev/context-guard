@@ -27,7 +27,6 @@ class Driver(Operations):
         "shell_write": "PostToolUse-exec",
         "leaf": "PostToolUse-subagent-exec",
         "read": "PostToolUse-exec",
-        "leaf_stop": "SubagentStop-subagent",
     }
 
     def payload(self, action: str, **overrides: object) -> dict:
@@ -41,7 +40,7 @@ class Driver(Operations):
             The observed native result.
         """
         fields = dict(overrides)
-        role = fields.pop("role", "scout")
+        agent = fields.pop("agent", "worker")
         path = fields.pop("path", str(self.home / ".context-guard/handoffs/recorded-fixture-task-0123456789abcdef.md"))
         data = harness.payload(
             self.runtime,
@@ -56,15 +55,15 @@ class Driver(Operations):
         if action in {"tool", "leaf"}:
             data.update(tool_name="exec_command", tool_input={"cmd": "true"})
         elif action == "spawn":
-            data.update(tool_name="spawn_agent", tool_input={"agent_type": role, "fork_turns": "none"})
+            data.update(tool_name="spawn_agent", tool_input={"agent_type": agent, "fork_turns": "none"})
         elif action == "write":
             patch = f"*** Begin Patch\n*** Add File: {path}\n+# Task\n*** End Patch\n"
             data.update(tool_name="apply_patch", tool_input={"command": patch})
         elif action in {"shell_write", "read"}:
             command = f"printf x > '{path}'" if action == "shell_write" else f"cat '{path}'"
             data.update(tool_name="exec_command", tool_input={"cmd": command, "workdir": str(self.project)})
-        if action in {"leaf", "leaf_stop"}:
-            data.update(agent_id=self.agent, agent_type=role)
+        if action == "leaf":
+            data.update(agent_id=self.agent, agent_type=agent)
         if action == "stop":
             data.update(stop_hook_active=False)
         if action == "prompt":
@@ -99,18 +98,6 @@ class Driver(Operations):
         text = context or raw.get("reason", "")
         channel = "additionalContext" if context else "reason" if raw.get("reason") else "none"
         return Outcome(raw, text, raw.get("decision") == "block", channel)
-
-    def silence(self) -> Outcome:
-        """Advance observed child activity until a root hook delivers a silence notice.
-
-        Returns:
-            The independently decoded root response.
-        """
-        self.now = 1_800_000_000.0
-        self.tokens(1_000, leaf=True)
-        self.fire("leaf", role="investigator")
-        self.now += 12 * 60
-        return self.fire("tool")
 
     def instruction_references(self) -> set[Path]:
         """Read the global AGENTS.md that Genie loads for root and child sessions.

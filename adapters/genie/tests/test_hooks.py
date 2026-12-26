@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from adapters.genie import hooks, rollout
-from core import policy, state
+from core import state
 from core.runner.provider import INTERNAL_ENV
 from tests import harness
 
@@ -232,67 +232,32 @@ class TelemetryTests(HookCase):
 
 
 class LeafTests(HookCase):
-    """Subagent threads get their role budget instead of the orchestrator tiers."""
+    """Subagent threads get none of the main conversation's guidance."""
 
     def setUp(self) -> None:
         super().setUp()
         self.write_rollout(self.rollout, 250000)
-        self.agent_rollout = self.sessions / f"rollout-2026-10-18T09-01-24-{AGENT}.jsonl"
-
-    def test_budget_note_once_from_the_subagent_rollout(self) -> None:
-        self.write_rollout(self.agent_rollout, 50000)
-        self.assertEqual(self.event("PostToolUse", agent_id=AGENT, agent_type="scout", tool_name="Bash"), {})
-        self.write_rollout(self.agent_rollout, 90000)
-        text = self.context(
-            self.event("PostToolUse", agent_id=AGENT, agent_type="scout", tool_name="Bash"), "PostToolUse"
-        )
-        self.assertEqual(text, policy.BUDGET_MESSAGE.format(tokens=90, budget=60))
-        self.assertEqual(self.event("PostToolUse", agent_id=AGENT, tool_name="Bash"), {})
-        self.assertTrue((self.state_dir / f"{state.session_key('genie', AGENT)}.json").exists())
-        self.assertEqual(
-            [record["session"] for record in self.logged() if record["event"] == "subagent_budget"], [AGENT]
-        )
 
     def test_parent_tokens_and_state_stay_with_the_parent(self) -> None:
         self.assertEqual(self.event("UserPromptSubmit", agent_id=AGENT, prompt="go"), {})
         self.assertEqual(self.event("PostToolUse", agent_id=AGENT, tool_name="Bash"), {})
         self.assertEqual(self.event("UserPromptSubmit", prompt="parent prompt")["decision"], "block")
 
-    def test_subagent_rollout_is_found_in_the_next_day_directory(self) -> None:
-        parent = self.sessions / "2026" / "10" / "18" / self.rollout.name
-        child = self.sessions / "2026" / "10" / "19" / f"rollout-2026-10-19T00-01-24-{AGENT}.jsonl"
-        for path, tokens in ((parent, 250000), (child, 90000)):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            self.write_rollout(path, tokens)
-        response = self.event("PostToolUse", agent_id=AGENT, tool_name="Bash", transcript_path=str(parent))
-        self.assertEqual(self.context(response, "PostToolUse"), policy.BUDGET_MESSAGE.format(tokens=90, budget=80))
-
 
 class EventLogTests(HookCase):
     """Spawn and handoff read/write events are logged."""
 
-    def test_spawn_records_role_tier_model_and_effort(self) -> None:
-        self.event(
-            "PostToolUse",
-            tool_name="spawn_agent",
-            tool_input={
-                "task_name": "find",
-                "agent_type": "reviewer",
-                "model": "gpt-5.6-sol",
-                "reasoning_effort": "high",
-                "fork_turns": "none",
-            },
-        )
-        self.event("PostToolUse", tool_name="collaborationspawn_agent", tool_input={"model": "gpt-5.6-luna"})
-        self.event("PostToolUse", tool_name="spawn_agent", tool_input={"agent_type": "scout", "fork_turns": "none"})
+    def test_spawn_records_what_the_call_states(self) -> None:
+        stated = {"agent_type": "explorer", "model": "gpt-5.6-sol", "reasoning_effort": "high"}
+        for tool, data in (
+            ("spawn_agent", {"task_name": "find", "fork_turns": "none", **stated}),
+            ("collaborationspawn_agent", {"model": "gpt-5.6-luna"}),
+            ("spawn_agent", {"task_name": "find", "agent_type": "", "model": 3}),
+        ):
+            self.event("PostToolUse", tool_name=tool, tool_input=data)
         spawns = [record["detail"] for record in self.logged() if record["event"] == "subagent_spawn"]
         self.assertEqual(
-            spawns,
-            [
-                {"role": "reviewer", "tier": "deep", "model": "gpt-5.6-sol", "effort": "high"},
-                {"role": None, "tier": "cheap", "model": "gpt-5.6-luna", "effort": None},
-                {"role": "scout", "tier": "cheap", "model": "gpt-5.6-luna", "effort": "low"},
-            ],
+            spawns, [{"agent": "explorer", "model": "gpt-5.6-sol", "effort": "high"}, {"model": "gpt-5.6-luna"}, {}]
         )
 
     def test_relative_shell_writes_resolve_against_the_workdir(self) -> None:

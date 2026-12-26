@@ -48,7 +48,7 @@ class ToolUse:
         name: The runtime's tool name.
         action: One of TOOL_ACTIONS.
         path: The file read or written, if any.
-        detail: Spawn details: role, tier, model and effort.
+        detail: What the runtime states about a spawn: the agent type, model and effort, None when unstated.
 
     Raises:
         ValueError: When `action` is not one of TOOL_ACTIONS.
@@ -77,7 +77,6 @@ class Observation:
         window: The model's context window in tokens, or None when unknown.
         model: Model name, if reported.
         is_subagent: True when the event comes from a subagent.
-        role: The subagent's role, if known.
         compacted: True when the runtime reports the context was compacted.
         rearm_on_usage: Whether falling usage alone may reset warning tiers.
         cwd: Working directory of the session, or empty when unknown.
@@ -95,7 +94,6 @@ class Observation:
     window: int | None = None
     model: str | None = None
     is_subagent: bool = False
-    role: str | None = None
     compacted: bool = False
     rearm_on_usage: bool = True
     cwd: str = ""

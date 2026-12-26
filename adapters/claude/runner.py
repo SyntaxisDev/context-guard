@@ -56,6 +56,6 @@ def services(home: Path) -> service.Services:
         home: The home directory that config, state and handoff paths resolve against.
 
     Returns:
-        The services bound to the Claude Code provider and the cheap tier's `model`.
+        The services bound to the Claude Code provider and its default model.
     """
-    return service.build(RUNTIME, home, ADAPTER_DIR, lambda _config: PROVIDER, "model")
+    return service.build(RUNTIME, home, ADAPTER_DIR, lambda _config: PROVIDER, "claude-haiku-5-5")

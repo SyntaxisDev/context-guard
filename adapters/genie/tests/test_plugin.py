@@ -1,9 +1,8 @@
-"""Genie plugin package: layout, hook commands, offers at SessionStart and the agents command."""
+"""Genie plugin package: layout, hook commands, offers at SessionStart and the handoff access command."""
 
 import io
 import json
 import os
-import re
 import shlex
 import sys
 import tempfile
@@ -13,13 +12,12 @@ import unittest
 from pathlib import Path
 
 import cli
-from adapters.genie import access, agents, hooks, mapping, plugin
+from adapters.genie import access, hooks, mapping, plugin
 from core import compose, install, installation, kit, package, render
 from tests import harness
 
 ROOT = Path(__file__).resolve().parents[3]
-AGENTS_COMMAND = re.compile(r"`(sh \"[^`\"]+\" adapters/genie/agents\.py install)`")
-AGENTS_MARK = "adapters/genie/agents.py install"
+ACCESS_MARK = "adapters/genie/access.py install"
 
 
 def run_cli(*argv: str) -> tuple[int, str]:
@@ -33,21 +31,6 @@ def run_cli(*argv: str) -> tuple[int, str]:
     """
     out = io.StringIO()
     return cli.main(list(argv), out=out), out.getvalue()
-
-
-def snapshot(directory: Path) -> dict[str, bytes | None]:
-    """Record every path under a directory.
-
-    Args:
-        directory: The directory to record.
-
-    Returns:
-        Each relative path mapped to its bytes, or None for a directory.
-    """
-    return {
-        str(path.relative_to(directory)): None if path.is_dir() else path.read_bytes()
-        for path in sorted(directory.rglob("*"))
-    }
 
 
 def owning_nothing(**identity: object) -> dict:
@@ -187,17 +170,14 @@ class LayoutTests(PluginTestCase):
         installed = spec.json_merges[0].merge({})["hooks"]
         self.assertEqual(without_commands(packaged), without_commands(installed))
 
-    def test_package_ships_skills_with_role_briefs_but_no_agents_or_policy(self) -> None:
+    def test_package_ships_skills_and_helpers_but_no_agents_or_policy(self) -> None:
         root = self.build()
         self.assertEqual({p.name for p in (root / plugin.SKILLS_DIR).iterdir()}, {"delegation", "handoff"})
-        self.assertEqual(
-            sorted(p.name for p in (root / plugin.SKILLS_DIR / "delegation" / "roles").iterdir()),
-            sorted(f"{role}.md" for role in render.load_roles()),
-        )
-        for directory in ("agents", "policy", "roles"):
+        self.assertEqual([path.name for path in (root / plugin.SKILLS_DIR / "delegation").iterdir()], ["SKILL.md"])
+        for directory in ("agents", "policy"):
             with self.subTest(directory=directory):
                 self.assertFalse((root / directory).exists())
-        for helper in ("agents.py", "access.py", "instructions.py"):
+        for helper in ("access.py", "instructions.py"):
             with self.subTest(helper=helper):
                 self.assertTrue((root / "adapters" / "genie" / helper).is_file())
 
@@ -208,20 +188,6 @@ class LayoutTests(PluginTestCase):
         for path in rendered:
             with self.subTest(path=str(path.relative_to(root))):
                 self.assertIsNone(render.TOKEN.search(path.read_text()))
-
-    def test_the_delegation_skill_covers_homes_with_and_without_the_named_agents(self) -> None:
-        skill = (self.build() / plugin.SKILLS_DIR / "delegation" / "SKILL.md").read_text()
-        self.assertIn("`agent_type`", skill)
-        self.assertIn("omit `agent_type`", skill)
-        self.assertIn("`roles/<role>.md`", skill)
-        self.assertIn("| `scout` | read and search only | shell, edit files", skill)
-        self.assertNotIn(plugin.ROOT_TOKEN, skill)
-
-    def test_role_briefs_hold_every_denied_capability(self) -> None:
-        brief = (self.build() / plugin.ROLES_DIR / "scout.md").read_text()
-        for limit in plugin.ROLELESS_LIMITS.values():
-            with self.subTest(limit=limit):
-                self.assertIn(f"- {limit}", brief)
 
 
 class PackagedSessionCase(PluginTestCase):
@@ -251,25 +217,7 @@ class PackagedSessionCase(PluginTestCase):
 
 
 class SessionStartTests(PackagedSessionCase):
-    """The packaged SessionStart hook offers the named agents once, after the dynamic context."""
-
-    def test_the_offered_command_installs_the_agents(self) -> None:
-        [command] = AGENTS_COMMAND.findall(self.session_context())
-        self.assertEqual(shlex.split(command)[:2], ["sh", f"{self.root}/{package.LAUNCHER}"])
-        result = harness.run_hook(command, "", self.home, self.project, self.env)
-        self.assertEqual(result.returncode, agents.EXIT_OK, result.stderr)
-        self.assertEqual(
-            sorted(p.name for p in (self.genie_home / "agents").iterdir()),
-            sorted(f"{role}.toml" for role in render.load_roles()),
-        )
-
-    def test_without_agents_the_first_main_session_offers_them_once_and_records_the_offer(self) -> None:
-        marker = install.offer_marker(
-            self.home, hooks.offer_identity(self.home, self.genie_home, mapping.PLUGIN_AGENTS)
-        )
-        self.assertIn(AGENTS_MARK, self.session_context())
-        self.assertTrue(marker.is_file())
-        self.assertNotIn(AGENTS_MARK, self.session_context())
+    """The packaged SessionStart hook makes its offers after the dynamic context, when they fit."""
 
     def seed_handoffs(self, count: int, title: str = "Task") -> None:
         (self.project / ".git").mkdir(exist_ok=True)
@@ -284,26 +232,17 @@ class SessionStartTests(PackagedSessionCase):
             stamp = time.time() - count + index
             os.utime(path, (stamp, stamp))
 
-    def test_offers_follow_the_listing_and_every_variant_fits_the_session_capacity(self) -> None:
+    def test_offers_follow_the_listing_and_fit_the_session_capacity(self) -> None:
         capacity = hooks.load_config(self.home, {})["context_budget"]["session_bytes"]
         self.seed_handoffs(1, "Listed")
-        unset = self.session_context()
-        self.assertLessEqual(len(unset.encode()), capacity)
-        self.assertIn("Listed 0", unset)
-        self.assertLess(unset.find("Listed 0"), unset.find(AGENTS_MARK))
-        self.assertLess(unset.find(AGENTS_MARK), unset.find("adapters/genie/access.py install"))
-        [command] = AGENTS_COMMAND.findall(unset)
-        result = harness.run_hook(command, "", self.home, self.project, self.env)
-        self.assertEqual(result.returncode, agents.EXIT_OK, result.stderr)
-        named = self.session_context()
-        self.assertLessEqual(len(named.encode()), capacity)
+        context = self.session_context()
+        self.assertLessEqual(len(context.encode()), capacity)
+        self.assertIn("Listed 0", context)
+        self.assertLess(context.find("Listed 0"), context.find(ACCESS_MARK))
 
     def test_offers_that_do_not_fit_are_not_recorded_and_arrive_when_they_do(self) -> None:
         self.seed_handoffs(80)
-        markers = [
-            install.offer_marker(self.home, hooks.offer_identity(self.home, self.genie_home, name))
-            for name in (mapping.PLUGIN_AGENTS, mapping.PLUGIN_ACCESS)
-        ]
+        offers = install.offer_marker(self.home, "any").parent
         # Listing every seeded handoff overfills the minimum capacity, whatever the temporary path length.
         config = self.home / ".context-guard" / "config.json"
         budget = {"session_bytes": compose.MIN_SESSION_BYTES}
@@ -312,45 +251,19 @@ class SessionStartTests(PackagedSessionCase):
         self.assertLessEqual(len(crowded.encode()), compose.MIN_SESSION_BYTES)
         self.assertIn("Task 79", crowded)
         self.assertNotIn("Task 0 ", crowded)
-        self.assertNotIn(AGENTS_MARK, crowded)
-        self.assertFalse(any(marker.exists() for marker in markers))
+        self.assertNotIn(ACCESS_MARK, crowded)
+        self.assertEqual(list(offers.glob("*")), [])
         config.unlink()
         self.seed_handoffs(1)
-        self.assertIn(AGENTS_MARK, self.session_context())
-        self.assertTrue(all(marker.exists() for marker in markers))
-
-    def test_an_offer_marker_recorded_setup_or_unreadable_record_suppresses_the_offer(self) -> None:
-        record = installation.record_path(self.home)
-        marker = install.offer_marker(
-            self.home, hooks.offer_identity(self.home, self.genie_home, mapping.PLUGIN_AGENTS)
-        )
-        cases = {
-            "marker": (marker, ""),
-            "script target with orchestration": (record, record_text(targets=(target(self.genie_home),))),
-            "agents helper": (record, record_text(helpers=(helper(mapping.PLUGIN_AGENTS, self.genie_home),))),
-            "unreadable record": (record, "{"),
-        }
-        for name, (path, text) in cases.items():
-            with self.subTest(case=name):
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(text)
-                try:
-                    self.assertNotIn(AGENTS_MARK, self.session_context())
-                finally:
-                    path.unlink()
-                    marker.unlink(missing_ok=True)
+        self.assertIn(ACCESS_MARK, self.session_context())
+        self.assertEqual(len(list(offers.iterdir())), 2)
 
     def test_setup_recorded_for_another_genie_home_keeps_the_offer(self) -> None:
         other = self.home / mapping.GENIE_DIR
         record = installation.record_path(self.home)
         record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text(record_text(targets=(target(other),), helpers=(helper(mapping.PLUGIN_AGENTS, other),)))
-        self.assertIn(AGENTS_MARK, self.session_context())
-
-    def test_installed_agents_get_no_offer(self) -> None:
-        environ = {"GENIE_HOME": str(self.genie_home)}
-        self.assertEqual(agents.main(["install", "--home", str(self.home)], environ, io.StringIO()), agents.EXIT_OK)
-        self.assertNotIn(AGENTS_MARK, self.session_context())
+        record.write_text(record_text(targets=(target(other),), helpers=(helper(mapping.PLUGIN_ACCESS, other),)))
+        self.assertIn(ACCESS_MARK, self.session_context())
 
 
 class HandoffAccessTests(PackagedSessionCase):
@@ -359,13 +272,13 @@ class HandoffAccessTests(PackagedSessionCase):
     def setUp(self) -> None:
         super().setUp()
         self.marker = install.offer_marker(
-            self.home, hooks.offer_identity(self.home, self.genie_home, mapping.PLUGIN_ACCESS)
+            self.home, install.offer_key(mapping.PLUGIN_ACCESS, self.genie_home, self.home / mapping.GENIE_DIR)
         )
         self.config_toml = self.genie_home / "config.toml"
         self.root_dir = self.home / ".context-guard" / "handoffs"
 
     def offered(self) -> bool:
-        return "adapters/genie/access.py install" in self.session_context()
+        return ACCESS_MARK in self.session_context()
 
     def access_cli(self, *argv: str) -> tuple[int, str]:
         out = io.StringIO()
@@ -418,75 +331,6 @@ class HandoffAccessTests(PackagedSessionCase):
         self.assertEqual(code, access.EXIT_OK)
         self.assertIn(f"note: {self.config_toml}: ", text)
         self.assertEqual(self.config_toml.read_text(), original)
-
-
-class AgentsCommandTests(PluginTestCase):
-    """adapters/genie/agents.py writes only the role TOMLs, as the installer renders them, and reverses cleanly."""
-
-    def setUp(self) -> None:
-        super().setUp()
-        self.agents = self.home / mapping.AGENTS_DIR
-        self.agents.mkdir(parents=True)
-        (self.agents / "mine.toml").write_text('name = "mine"\n')
-        (self.home / mapping.GENIE_DIR / "config.toml").write_text('model = "mine"\n')
-
-    def agents_cli(self, *argv: str) -> tuple[int, str]:
-        out = io.StringIO()
-        return agents.main([*argv, "--home", str(self.home)], {}, out), out.getvalue()
-
-    def test_install_renders_the_installer_agent_files_and_uninstall_restores_the_home(self) -> None:
-        before = snapshot(self.home)
-        self.assertEqual(self.agents_cli("install")[0], agents.EXIT_OK)
-        config = hooks.load_config(self.home, environ={})
-        spec = mapping.install_spec(
-            self.home, self.base / "kit", self.base / "python", config, mapping.profile_dir(self.home, {})
-        )
-        expected = {path: text for path, text in spec.files.items() if path.parent == self.agents}
-        self.assertEqual(len(expected), len(render.load_roles()))
-        for path, text in expected.items():
-            with self.subTest(path=path.name):
-                self.assertEqual(path.read_text(), text)
-        self.assertEqual((self.home / mapping.GENIE_DIR / "config.toml").read_text(), 'model = "mine"\n')
-        self.assertEqual(self.agents_cli("uninstall")[0], agents.EXIT_OK)
-        marker = install.offer_marker(self.home, mapping.PLUGIN_AGENTS)
-        offers = {str(p.relative_to(self.home)): None for p in marker.parents if p.is_relative_to(self.home)}
-        offers.pop(".")
-        self.assertEqual(snapshot(self.home), {**before, **offers, str(marker.relative_to(self.home)): b""})
-
-    def test_install_records_the_offer_so_it_is_never_made(self) -> None:
-        self.assertEqual(self.agents_cli("install")[0], agents.EXIT_OK)
-        self.assertTrue(install.offer_marker(self.home, mapping.PLUGIN_AGENTS).is_file())
-
-    def test_dry_run_writes_nothing(self) -> None:
-        before = snapshot(self.home)
-        code, text = self.agents_cli("install", "--dry-run")
-        self.assertEqual(code, agents.EXIT_OK)
-        self.assertIn("would write", text)
-        self.assertEqual(snapshot(self.home), before)
-
-    def test_user_edited_agent_is_kept_and_reported(self) -> None:
-        self.agents_cli("install")
-        edited = self.agents / "scout.toml"
-        edited.write_text(edited.read_text() + "# mine\n")
-        code, text = self.agents_cli("uninstall")
-        self.assertEqual(code, agents.EXIT_ISSUES)
-        self.assertIn(f"conflict: {edited}", text)
-        self.assertTrue(edited.read_text().endswith("# mine\n"))
-        self.assertEqual(sorted(p.name for p in self.agents.iterdir()), ["mine.toml", "scout.toml"])
-
-    def test_foreign_file_with_a_role_name_is_not_replaced(self) -> None:
-        foreign = self.agents / "scout.toml"
-        foreign.write_text('name = "scout"\ndescription = "my own"\n')
-        code, text = self.agents_cli("install")
-        self.assertEqual(code, agents.EXIT_ISSUES)
-        self.assertIn(f"conflict: {foreign}", text)
-        self.assertEqual(foreign.read_text(), 'name = "scout"\ndescription = "my own"\n')
-
-    def test_genie_home_environment_selects_the_agents_directory(self) -> None:
-        code = agents.main(["install", "--home", str(self.home)], {"GENIE_HOME": str(self.genie_home)}, io.StringIO())
-        self.assertEqual(code, agents.EXIT_OK)
-        self.assertTrue((self.genie_home / "agents" / "scout.toml").is_file())
-        self.assertFalse((self.agents / "scout.toml").exists())
 
 
 if __name__ == "__main__":

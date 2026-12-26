@@ -98,16 +98,16 @@ def answer(stdout: str, scratch: Path) -> str | None:
         return None
 
 
-def provider(config: dict) -> Provider:
-    """Build the Codex provider at the cheap tier's reasoning effort.
+def provider(_config: dict) -> Provider:
+    """Build the Codex provider at low reasoning effort.
 
     Args:
-        config: The merged configuration.
+        _config: The merged configuration.
 
     Returns:
         The provider.
     """
-    return Provider(EXECUTABLE, partial(command, config["tiers"]["cheap"]["effort"]), answer)
+    return Provider(EXECUTABLE, partial(command, "low"), answer)
 
 
 def services(home: Path) -> service.Services:
@@ -117,6 +117,6 @@ def services(home: Path) -> service.Services:
         home: The home directory that config, state and handoff paths resolve against.
 
     Returns:
-        The services bound to the Codex provider and the cheap tier's `model`.
+        The services bound to the Codex provider and its default model.
     """
-    return service.build(RUNTIME, home, ADAPTER_DIR, provider, "model")
+    return service.build(RUNTIME, home, ADAPTER_DIR, provider, "gpt-6-luna")
