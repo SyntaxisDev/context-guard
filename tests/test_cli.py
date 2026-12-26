@@ -581,8 +581,7 @@ class RecordLifecycleTests(CliCase):
                 self.assertEqual(code, cli.EXIT_ERROR)
                 self.assertIn(str(path), err)
                 self.assertEqual(path.read_bytes(), b"{not json")
-                # update --apply takes its update lock before it reads the record.
-                self.assertEqual(snapshot(self.home, (".context-guard/release-sources",)), before)
+                self.assertEqual(snapshot(self.home), before)
 
     def test_a_recorded_runtime_this_version_dropped_is_refused_before_the_kit_changes(self) -> None:
         self.run_cli("install", "--runtime", "grok")

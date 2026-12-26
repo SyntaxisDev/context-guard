@@ -174,7 +174,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     args = parser.parse_args(argv)
     environment = os.environ if environ is None else environ
     try:
-        home = directory(args.home)
+        home = install.locate(directory(args.home))
         config = hooks.load_config(home, environment)
         root = directory(mapping.profile_dir(home, environment))
         workspace = directory(args.workspace)

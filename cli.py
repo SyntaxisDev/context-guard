@@ -20,7 +20,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import ModuleType
 from typing import TextIO
@@ -1511,6 +1511,8 @@ def dispatch(ctx: Context, runtimes: tuple[str, ...], args: argparse.Namespace) 
         The command's exit code.
     """
     check_flags(args)
+    if args.command not in {"package", "config"}:
+        ctx = replace(ctx, home=install.locate(ctx.home))
     if args.command == "update":
         return update_apply(ctx) if args.apply and not args.dry_run else update_check(ctx)
     if args.command == "package":

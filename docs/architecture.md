@@ -375,6 +375,27 @@ with a message naming the file, and they write nothing to it. `doctor` and `stat
 way. Hooks read it leniently and fail open: an unreadable record suppresses setup offers, kit
 notices and auto update.
 
+### Home and profile identity
+
+Every command that uses the record (`install`, `uninstall`, `update`, `doctor`, `status` and the plugin
+helpers) first identifies the installation, in `install.locate`. A preview and a real run make the same check.
+
+One home can be named by several paths: through a symlink, as `/tmp` and `/private/tmp`, or with `..`. They are
+one installation. Owned files, hook commands and grants keep the spelling they were written with, so a command
+uses the home as spelled in the kit's recorded paths, whichever spelling `--home` gives. The first install
+decides it.
+
+A command exits 2, names the path and changes nothing when:
+
+- `~/.context-guard` or the selected profile is behind a symlink that leads nowhere;
+- a profile in the record is reached through a symlink. Recorded profiles are resolved paths, so the symlink appeared
+  after the install and may lead to another installation. To move a profile behind a link, uninstall, create the
+  link, then install;
+- the kit was recorded under a path that no longer leads to this home, for example because the home moved.
+
+A profile or `~/.context-guard` that already was a link to an existing directory when context-guard was installed is
+followed.
+
 ### Components and targets
 
 There are two components. `orchestration` is hooks, the orchestration entry, skills and handoff access.
@@ -436,8 +457,8 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
    symlink that leads out of both the home and the runtime profile, or nowhere: nothing is written, created or
    removed through it, because what it leads to may belong to another install and what a dangling link stood for
    is unknown. (The `AGENTS.md` block is never written through any link, as above.) The conflict names the link and its target; the user removes the link or replaces it with a file or
-   directory, then reruns. A link that stays inside is followed, and `~/.context-guard` and the profile may
-   themselves be links. When `~/.context-guard/kit` or its venv is behind such a link, the script install or uninstall changes
+   directory, then reruns. A link that stays inside is followed; for links at `~/.context-guard` and the profile themselves, see
+   [Home and profile identity](#home-and-profile-identity). When `~/.context-guard/kit` or its venv is behind such a link, the script install or uninstall changes
    nothing and exits 2. Conflicts are never overridden: the
    user edits or removes the path, then reruns. Nothing is backed up, because the only user
    files an install rewrites are shared JSON and text files, and the merges and marked sections it

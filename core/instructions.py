@@ -324,7 +324,9 @@ def main(
     environment = os.environ if environ is None else environ
     home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(kit, environment)
     try:
-        profile = args.profile.expanduser().resolve() if args.profile else profile_dir(home, environment)
+        home = install.locate(home)
+        chosen = args.profile and install.profile_directory(args.profile.expanduser())
+        profile = chosen or profile_dir(home, environment)
         entry = build(home, profile)
         plans = change_profile(home, args.command, entry, dry_run=args.dry_run)
     except (ValueError, OSError) as exc:

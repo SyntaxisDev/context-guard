@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
 
-from core import config as config_mod, deadline, hookfile, instructions, render
+from core import config as config_mod, deadline, hookfile, install, instructions, render
 from core.install_spec import Grant, InstallSpec
 
 RUNTIME = "claude"
@@ -87,7 +87,8 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
         The absolute, resolved profile directory: CLAUDE_CONFIG_DIR, else `<home>/.claude`.
 
     Raises:
-        ValueError: CLAUDE_CONFIG_DIR names a relative path.
+        ValueError: CLAUDE_CONFIG_DIR names a relative path; `install.profile_directory` also raises it, for a
+            symlink that leads nowhere.
     """
     environment = os.environ if environ is None else environ
     value = environment.get(CLAUDE_CONFIG_ENV, "")
@@ -95,7 +96,7 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
     if not root.is_absolute():
         msg = f"{CLAUDE_CONFIG_ENV} must be absolute or start with ~/"
         raise ValueError(msg)
-    return root.resolve()
+    return install.profile_directory(root)
 
 
 def runtime_mapping(config: Mapping) -> render.RuntimeMapping:

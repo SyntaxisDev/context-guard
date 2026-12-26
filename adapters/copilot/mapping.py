@@ -5,7 +5,7 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-from core import instructions, render
+from core import install, instructions, render
 from core.deadline import HOOK_TIMEOUT_SECONDS
 from core.hookfile import hook_command
 from core.install_spec import InstallSpec, OwnedEntries
@@ -138,13 +138,14 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
         The absolute, resolved `$COPILOT_HOME` when set, otherwise `<home>/.copilot`.
 
     Raises:
-        ValueError: COPILOT_HOME is set to a relative path.
+        ValueError: COPILOT_HOME is set to a relative path; `install.profile_directory` also raises it, for a
+            symlink that leads nowhere.
     """
     configured = (os.environ if environ is None else environ).get(COPILOT_HOME_ENV) or ""
     if configured and not Path(configured).is_absolute():
         msg = "COPILOT_HOME must be an absolute path"
         raise ValueError(msg)
-    return (Path(configured) if configured else home / COPILOT_DIR).resolve()
+    return install.profile_directory(Path(configured) if configured else home / COPILOT_DIR)
 
 
 def hook_file_text(python: Path, script: Path) -> str:

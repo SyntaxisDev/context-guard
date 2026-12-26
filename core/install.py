@@ -34,7 +34,7 @@ from functools import partial
 from pathlib import Path
 
 from core import installation
-from core.config import kit_root
+from core.config import installed_kit, kit_root
 from core.install_spec import Grant, InstallSpec, JsonMerge, TextEdit
 from core.state import directory_lock
 
@@ -49,6 +49,16 @@ RESOLVE_HINT = "edit or remove it by hand, then rerun"
 SYMLINK = "is a symlink; kept"
 LINKED = (
     "{link} is a symlink to {target}, {where}; kept; remove the link or replace it with a file or directory, then rerun"
+)
+MOVED_PROFILE = (
+    "context-guard is installed in {profile}, but {link} is now a symlink to {target}; nothing was changed. Put the "
+    "original directory back in place of the link, then rerun. To use the link, uninstall before you create it and "
+    "install again afterwards"
+)
+MOVED_HOME = (
+    "{record} describes an installation in {recorded}, which does not lead to {home}; nothing was changed. Make "
+    "{recorded} lead to {home} again, then rerun. If the home moved for good, delete that file and the {kit} directory "
+    "beside it, then install again"
 )
 SHARED_LINK = (
     "is a symlink to {target}; kept, because that file may also serve a runtime you did not select. Add the section "
@@ -380,6 +390,64 @@ def link_problem(path: Path, roots: Iterable[Path] = ()) -> str | None:
     return None
 
 
+def profile_directory(path: Path) -> Path:
+    """Resolve a selected runtime profile directory, which may be a symlink or not exist yet.
+
+    Args:
+        path: The directory as the user or the environment names it.
+
+    Returns:
+        The absolute, resolved directory.
+
+    Raises:
+        ValueError: A symlink on the path leads nowhere, so what it stood for is unknown.
+    """
+    path = path.absolute()
+    problem = link_problem(path)
+    if problem is not None:
+        raise ValueError(problem)
+    return path.resolve()
+
+
+def locate(home: Path) -> Path:
+    """Identify the installation a command is about to act on, before it plans or changes anything.
+
+    One home can be spelled in several ways (a symlink, `..`), while owned files, hook commands and grants are
+    matched by the spelling they were written with. Recorded profiles are resolved paths, so a symlink on one
+    appeared after the install.
+
+    Args:
+        home: The absolute home directory the command names.
+
+    Returns:
+        The home as spelled when its kit was installed, or `home` itself when no kit is recorded.
+
+    Raises:
+        installation.RecordError: Context-guard's directory is behind a symlink that leads nowhere, a recorded
+            profile is reached through a symlink, or the kit was recorded under a path that no longer leads to
+            this home. `installation.load` raises it too, for an unusable record.
+    """
+    problem = link_problem(kit_root(home))
+    if problem is not None:
+        raise installation.RecordError(problem)
+    record = installation.load(home)
+    for key, _ in installation.others(record, installation.KIT_KEY):
+        profile = Path(installation.identity(key)["profile"])
+        link = next((path for path in (*reversed(profile.parents), profile) if path.is_symlink()), None)
+        if link is not None:
+            raise installation.RecordError(MOVED_PROFILE.format(profile=profile, link=link, target=link.resolve()))
+    files = record.get(installation.KIT, {}).get("files", {})
+    kits = (parent for name in files for parent in Path(name).parents if installed_kit(parent))
+    kit = next(kits, None)
+    if kit is None or kit.parent.parent == home:
+        return home
+    recorded = kit.parent.parent
+    if recorded.resolve() != home.resolve():
+        msg = MOVED_HOME.format(record=installation.record_path(home), recorded=recorded, home=home, kit=kit.name)
+        raise installation.RecordError(msg)
+    return recorded
+
+
 def read_text(path: Path) -> str | None:
     """Read a file the installer may change.
 
@@ -602,7 +670,7 @@ class Planner:
     Attributes:
         spec: The spec being installed or reversed.
         key: The entry's installation record key.
-        roots: Where the home, context-guard's directory and the entry's runtime profile really are.
+        roots: Where the home and context-guard's directory really are, and the entry's resolved profile.
         entry: A copy of the entry as recorded; empty when there is none.
         others: Copies of every other record entry, by key.
         taken: The files other entries own.
@@ -614,7 +682,7 @@ class Planner:
     def __init__(self, spec: InstallSpec, record: dict, key: tuple, home: Path) -> None:
         self.spec, self.key = spec, key
         profile = installation.identity(key).get("profile")
-        self.roots = [path.resolve() for path in (home, kit_root(home), *([Path(profile)] if profile else []))]
+        self.roots = [home.resolve(), kit_root(home).resolve(), *([Path(profile)] if profile else [])]
         self.entry = copy.deepcopy(installation.find(record, key) or {})
         self.others = [(other, copy.deepcopy(entry)) for other, entry in installation.others(record, key)]
         self.taken = owned_elsewhere(record, key)

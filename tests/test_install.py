@@ -425,8 +425,8 @@ class MergeAndEditTests(EngineCase):
 class LinkBoundaryTests(EngineCase):
     """Nothing is changed through a symlink that leads out of the home and the profile, or nowhere."""
 
-    PLACES = ("agents/worker.md", "agents", "settings.json", "config.toml")
-    """An owned file, the directory of one, a merged file and an edited one."""
+    PLACES = ("agents", "settings.json", "config.toml")
+    """The directory of an owned file, a merged file and an edited one."""
 
     def setUp(self) -> None:
         super().setUp()

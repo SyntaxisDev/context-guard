@@ -74,6 +74,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     environment = os.environ if environ is None else environ
     home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(KIT, environment)
     try:
+        home = install.locate(home)
         profile = mapping.profile_dir(home, environment)
         spec = access_spec(home, hooks.load_config(home, environment), profile)
         key = install.helper_key(HELPER, mapping.RUNTIME, profile)

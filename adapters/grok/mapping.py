@@ -4,7 +4,7 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
-from core import render
+from core import install, render
 from core.install_spec import InstallSpec
 
 RUNTIME = "grok"
@@ -52,7 +52,8 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
         The absolute, resolved directory: GROK_HOME, else `<home>/.grok`.
 
     Raises:
-        ValueError: GROK_HOME names a relative path.
+        ValueError: GROK_HOME names a relative path; `install.profile_directory` also raises it, for a
+            symlink that leads nowhere.
     """
     environment = os.environ if environ is None else environ
     value = environment.get("GROK_HOME", "")
@@ -60,7 +61,7 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
     if not root.is_absolute():
         msg = "GROK_HOME must be absolute or start with ~/"
         raise ValueError(msg)
-    return root.resolve()
+    return install.profile_directory(root)
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
