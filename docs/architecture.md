@@ -378,18 +378,34 @@ notices and auto update.
 Every command that uses the record (`install`, `uninstall`, `update`, `doctor`, `status` and the plugin
 helpers) first identifies the installation, in `install.locate`. A preview and a real run make the same check.
 
-One home can be named by several paths: through a symlink, as `/tmp` and `/private/tmp`, or with `..`. They are
-one installation. Owned files, hook commands and grants keep the spelling they were written with, so a command
+One home can be named by several paths: through a symlink, as `/tmp` and `/private/tmp`, with `..`, or in another
+letter case where the file system ignores case. They are one installation when they lead to the same directory on
+disk. Owned files, hook commands and grants keep the spelling they were written with, so a command
 uses the home as spelled in the kit's recorded paths, whichever spelling `--home` gives. The first install
 decides it.
+
+Two states are not matched across spellings:
+
+- Without a kit, as when only plugin helpers ran, no home spelling is recorded. A Codex or Genie handoff access edit
+  written under another spelling is indistinguishable from one the user edited, so it is left alone and uninstall
+  reports it and exits 1. A helper run in another letter case does not find the recorded profile and changes nothing.
+  Uninstall with the spelling used to install.
+- Version 0.6.0 could install runtimes into one home under different spellings. This is unsupported: the kit's spelling
+  is used for all of them, so an upgrade or uninstall can leave the old hook commands of the others behind.
 
 A command exits 2, names the path and changes nothing when:
 
 - `~/.context-guard` or the selected profile is behind a symlink that leads nowhere;
 - a profile in the record is reached through a symlink. Recorded profiles are resolved paths, so the symlink appeared
-  after the install and may lead to another installation. To move a profile behind a link, uninstall, create the
-  link, then install;
-- the kit was recorded under a path that no longer leads to this home, for example because the home moved.
+  after the install and may lead to another installation. Put the original directory back in place of the link; if it
+  was deleted, remove the link, then uninstall. To move a profile behind a link, uninstall, create the link, then
+  install;
+- the kit was recorded under a path that does not lead to this home. If the home moved, move it back, uninstall, move
+  it again, then install; a link from the old path is not enough, because recorded profiles would be behind it. If
+  `~/.context-guard` was replaced by a link to another installation's, put the original directory back.
+
+Do not delete the record or the kit by hand in these states: uninstall needs them, and through a link they may belong
+to another installation.
 
 A profile or `~/.context-guard` that already was a link to an existing directory when context-guard was installed is
 followed.

@@ -51,14 +51,15 @@ LINKED = (
     "{link} is a symlink to {target}, {where}; kept; remove the link or replace it with a file or directory, then rerun"
 )
 MOVED_PROFILE = (
-    "context-guard is installed in {profile}, but {link} is now a symlink to {target}; nothing was changed. Put the "
-    "original directory back in place of the link, then rerun. To use the link, uninstall before you create it and "
-    "install again afterwards"
+    "context-guard is installed in {profile}, but {link} is now a symlink to {target}; nothing was changed. Remove the "
+    "link and put the original directory back, then rerun. If that directory was deleted, remove the link, then "
+    "uninstall. To use a link there, uninstall before you create it, then install"
 )
 MOVED_HOME = (
-    "{record} describes an installation in {recorded}, which does not lead to {home}; nothing was changed. Make "
-    "{recorded} lead to {home} again, then rerun. If the home moved for good, delete that file and the {kit} directory "
-    "beside it, then install again"
+    "{record} describes an installation in {recorded}, which is not {home}; nothing was changed. If the home moved, "
+    "move it back so that the recorded path leads to it, uninstall there, move it again, then install. If the recorded "
+    "path was a link to this home, restore the link, then rerun. If {directory} was replaced by a link, put the "
+    "original directory back, then rerun"
 )
 SHARED_LINK = (
     "is a symlink to {target}; kept, because that file may also serve a runtime you did not select. Add the section "
@@ -442,8 +443,9 @@ def locate(home: Path) -> Path:
     if kit is None or kit.parent.parent == home:
         return home
     recorded = kit.parent.parent
-    if recorded.resolve() != home.resolve():
-        msg = MOVED_HOME.format(record=installation.record_path(home), recorded=recorded, home=home, kit=kit.name)
+    if not (recorded.exists() and recorded.samefile(home)):
+        record_path = installation.record_path(home)
+        msg = MOVED_HOME.format(record=record_path, recorded=recorded, home=home, directory=record_path.parent)
         raise installation.RecordError(msg)
     return recorded
 
