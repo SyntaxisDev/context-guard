@@ -15,7 +15,7 @@ Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content sourc
 Purpose, current capabilities and intended direction are in [docs/direction.md](docs/direction.md).
 See [docs/architecture.md](docs/architecture.md) and the runtime pages
 [Grok Build](docs/grok.md), [Codex](docs/codex.md), [Genie](docs/genie.md),
-[Claude Code](docs/claude.md), [Copilot CLI](docs/copilot.md).
+[Claude Code](docs/claude-code.md), [Copilot CLI](docs/copilot.md).
 The [conformance guide](docs/conformance.md) explains registry discovery, adapter-owned drivers,
 structural validation and behavioral checks. The [feature registry](docs/feature-registry.md)
 defines declared support separately from executable conformance results.
@@ -80,7 +80,7 @@ also lets the agent write handoffs without an approval prompt: the handoff direc
 directory) goes into Codex and Genie's sandbox `writable_roots` or a Claude Code `Edit` allow rule. Opt out
 with `config set handoff_access.enabled false`, then reinstall; details in
 [docs/codex.md](docs/codex.md#handoff-write-access), [docs/genie.md](docs/genie.md#handoff-write-access) and
-[docs/claude.md](docs/claude.md#handoff-write-access). Grok Build's approval mode decides handoff writes;
+[docs/claude-code.md](docs/claude-code.md#handoff-write-access). Grok Build's approval mode decides handoff writes;
 [docs/grok.md](docs/grok.md#handoff-writes) has the rule that allows them. Grok Build also imports Claude
 Code's configuration by default, which duplicates the guidance when both are installed
 ([how to turn it off](docs/grok.md#claude-code-imports)).
@@ -122,7 +122,7 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/<runtime>/instructions.py i
   gets skills and hooks but no persistent guidance). Claude Code: unzip the
   combined marketplace zip, then
   `claude plugin marketplace add <dir>` and `claude plugin install context-guard@context-guard`.
-  Verification, updates and removal: [docs/claude.md](docs/claude.md#plugin).
+  Verification, updates and removal: [docs/claude-code.md](docs/claude-code.md#plugin).
 - Codex: unzip the combined marketplace zip, then `codex plugin marketplace add <dir>` and
   `codex plugin add context-guard@context-guard`; trust the hooks with `/hooks`. For the persistent
   guidance, run the command above, and for handoff writes without sandbox approval the access command
