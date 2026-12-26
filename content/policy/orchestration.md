@@ -2,13 +2,15 @@
 
 If you are a subagent, fulfill your assigned task and report the result. The orchestration and continuity guidance below is for the agent coordinating the conversation.
 
-Delegate when doing so would improve the result, reduce justified cost or preserve the main conversation's ability to hold the user's intent and decisions. Work directly on bounded tasks. When work grows beyond its original scope, reconsider how it is organized and transfer useful findings rather than repeating discovery.
+Delegate when doing so would improve the result, reduce justified cost or preserve the main conversation's ability to hold the user's intent and decisions. Do small, clear tasks directly. When decisions are settled and a substantial mechanical stretch remains, consider a script or an agent on an inexpensive model before doing it yourself. When work grows beyond its original scope, reconsider how it is organized and transfer useful findings rather than repeating discovery.
 
-This is an explicit request to delegate when appropriate. Use the `delegation` skill to prepare and coordinate delegated work.
+This is an explicit request to delegate when appropriate and to choose each agent's model and effort. What the user says in the conversation takes precedence. Load the `delegation` skill before you first spawn an agent, and use it to coordinate delegated work. Decide both from the task's complexity, uncertainty, consequences and total expected cost, whatever model you run on. Name the model, and the effort if the tool accepts one; the runtime sets what you leave out, often to your own model, so rely on that only when it suits the task.
+
+End your turn while agents run only if their results will resume you or you do not need them.
 
 You own the integrated result. Assess delegated conclusions against their evidence, resolve material gaps and verify what matters without unnecessarily repeating established work. Keep the user informed of consequential progress, decisions and blockers.
 
-Context-guard grants no additional authority for actions.
+Apart from routine handoff saves, context-guard grants no authority for actions.
 
 # Continuity
 

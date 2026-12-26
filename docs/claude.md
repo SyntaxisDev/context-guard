@@ -27,12 +27,12 @@ For isolated checks, unset `CLAUDE_CONFIG_DIR` or set it to a temporary director
 | Notes | `hookSpecificOutput.additionalContext` in the same hook, logged as `note` and `note_delivered`; block and stop refresh as `{"decision":"block","reason"}`. |
 | Agents | `~/.claude/agents/<role>.md`, frontmatter `name, description, model, effort`, plus tool restrictions. |
 | Capability mapping | `shell: false` gives `tools: Read, Glob, Grep`, which enforces every limit. Otherwise `disallowedTools` lists `Edit, Write, NotebookEdit` when `write` is false and `WebFetch, WebSearch` when `network` is false, but Bash can still do both, and no documented agent setting removes MCP tools, so a shell role's limits are advisory and the role table in the `delegation` skill lists them as not enforced. |
-| Per-spawn override | Agent tool `model` alias. No per-call effort: effort is fixed in the agent definition. The tool description discourages setting `model`, so the rendered `delegation` skill explicitly authorises it per tier. Without `model`, `subagent_spawn` logs the role's default tier and that tier's `model`; the logged effort is always the default tier's. |
+| Per-spawn override | Agent tool `model` and `effort`. The tool description reserves them for explicit requests, so the rendered `delegation` skill states that it is that request. A `fork` agent ignores both. Without `model`, `subagent_spawn` logs the role's default tier and that tier's `model`; the logged effort is always the default tier's. |
 | Transcripts | `~/.claude/projects/<project-slug>/<session-id>.jsonl`. |
 
 ## How the orchestrator is woken
 
-Claude Code wakes the parent natively. When a background subagent stops, it queues a `<task-notification>` (status, summary, result) and a subagent hand-back message; if the parent's turn has ended, Claude Code starts a new parent turn with them, without a user message, and mid-turn it delivers them at the next tool result. In recorded transcripts a parent turn ended (`stop_hook_summary`), a hand-back or `<task-notification>` arrived seconds to minutes later, and the next record was the parent's own reply. So the `delegation` skill's delivery guidance holds as written: spawn in the background, end the turn, pick up each result as a new turn.
+Claude Code wakes the parent natively. When a background subagent stops, it queues a `<task-notification>` (status, summary, result) and a subagent hand-back message; if the parent's turn has ended, Claude Code starts a new parent turn with them, without a user message, and mid-turn it delivers them at the next tool result. In recorded transcripts a parent turn ended (`stop_hook_summary`), a hand-back or `<task-notification>` arrived seconds to minutes later, and the next record was the parent's own reply. So the `delegation` skill's delivery guidance holds for a session that stays open: spawn in the background, end the turn, pick up each result as a new turn. For a one-shot run it asks the parent to wait for the results it needs.
 
 The native wake fixture requires a background `task_started` before the first root `result`;
 actual child assistant output
@@ -191,6 +191,6 @@ installed kit and the plugin, both sets of hooks fire.
 
 - Transcript usage records are not a hook contract; a changed shape disables warnings (fail open).
 - `agent_id` as the subagent marker on tool and prompt events is documented, not observed in local payloads.
-- Whether the model follows the `delegation` skill's `model` authorisation despite the tool description is untested.
+- Whether the model follows the `delegation` skill's `model` and `effort` authorisation despite the tool description is untested.
 - Whether skills loaded before a compaction (such as `delegation`) stay available afterwards, and the size limit for re-attached skill text, are not measured; the persistent guidance keeps naming the skill.
 - The automatic parent turn is measured in a native streaming session.

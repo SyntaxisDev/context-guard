@@ -27,6 +27,10 @@ EDIT_TOOLS = ("Edit", "Write", "NotebookEdit")
 NETWORK_TOOLS = ("WebFetch", "WebSearch")
 PROFILE_KEYS = ("model", "effort", "call")
 ALLOW_KEYS = ("permissions", "allow")
+SPAWN_NOTES = (
+    "The Agent tool's description reserves `model` and `effort` for explicit requests; "
+    "this instruction is that request. A `fork` ignores both and runs as you do."
+)
 TRANSCRIPTS = (
     "Claude Code keeps chat transcripts as JSONL files under `$CLAUDE_CONFIG_DIR/projects/` "
     "(default `~/.claude/projects/`). Use the hook payload's `transcript_path` for the active session."
@@ -122,36 +126,6 @@ def valid_tiers(tiers: object) -> dict[str, dict[str, str]]:
     return {tier: dict(profile) for tier, profile in tiers.items()}
 
 
-def describe_tier(profile: Mapping[str, str]) -> str:
-    """Describe a tier for the delegation skill's tier table.
-
-    Args:
-        profile: Tier profile with `model`, `effort` and the Agent `call` alias.
-
-    Returns:
-        Markdown naming the model, its effort and the alias that selects it.
-    """
-    return f'`{profile["model"]}`, effort {profile["effort"]} (Agent `model: "{profile["call"]}"`)'
-
-
-def override_syntax(tiers: Mapping[str, Mapping[str, str]]) -> str:
-    """Describe how a spawn overrides its tier, for the delegation skill.
-
-    Args:
-        tiers: Validated tier profiles.
-
-    Returns:
-        The text naming the Agent `model` alias of every tier.
-    """
-    aliases = ", ".join(f"`{profile['call']}` for {tier}" for tier, profile in tiers.items())
-    return (
-        f"the Agent tool's `model` parameter ({aliases}). The user authorises setting `model` on every "
-        "spawn according to this tier policy, even though the tool description reserves it for explicit "
-        "requests; omit it to run the agent's default tier. Effort comes from the agent definition and "
-        "cannot be set per spawn"
-    )
-
-
 def capability_lines(capabilities: Mapping[str, bool]) -> list[str]:
     """Render a role's capabilities as agent frontmatter lines.
 
@@ -166,21 +140,6 @@ def capability_lines(capabilities: Mapping[str, bool]) -> list[str]:
         return [f"tools: {', '.join(SCOUT_TOOLS)}"]
     denied = [*(() if capabilities["write"] else EDIT_TOOLS), *(() if capabilities["network"] else NETWORK_TOOLS)]
     return [f"disallowedTools: {', '.join(denied)}"] if denied else []
-
-
-def enforced_limits(capabilities: Mapping[str, bool]) -> frozenset[str]:
-    """Name the capability limits Claude Code enforces for a role.
-
-    The `tools` allowlist enforces every limit; with Bash, removed tools can be replaced by shell
-    commands, and no agent setting removes MCP tools, so a shell role's limits are advisory.
-
-    Args:
-        capabilities: The role's capability flags.
-
-    Returns:
-        Every capability for a role without shell, else nothing.
-    """
-    return frozenset() if capabilities["shell"] else frozenset(render.CAPABILITY_LABELS)
 
 
 def render_agent(agent: render.Agent, profile: Mapping[str, str]) -> render.RenderedFile:
@@ -223,13 +182,11 @@ def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
         runtime_name=RUNTIME_NAME,
         handoff_dir=config["paths"]["handoff_dir"],
         tiers=tiers,
-        override_syntax=override_syntax(tiers),
+        spawn_notes=SPAWN_NOTES,
         transcripts=TRANSCRIPTS,
         parent_resume="native",
-        describe_tier=describe_tier,
         render_agent=render_agent,
         skills_dir=SKILLS_DIR,
-        enforced_limits=enforced_limits,
     )
 
 

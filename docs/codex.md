@@ -23,7 +23,7 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 | Notes                | UserPromptSubmit/PostToolUse `additionalContext` in the same hook, logged as `note` and `note_delivered`; block `{"decision":"block","reason","systemMessage"}`; Stop refresh as `decision: block` (continue).                                                                                                                                                                                                                                 |
 | Agents               | `~/.codex/agents/<role>.toml`, registered in a kit-owned `[agents.<role>]` section of `config.toml` (parsed with `tomllib`). Codex rewrites `config.toml` itself and inserts new tables (hook trust, projects, tui) before the trailing END marker, so install and uninstall move any table other than the kit's `[agents.<role>]` to just after the section. An edited kit table or an existing agent name outside the section is a conflict. |
 | Capability limits    | Role TOML ignores `sandbox_mode`, approval, network and MCP; subagents inherit the parent turn. Only `features.shell_tool = false` is real (set when `shell` is false). `write`, `network`, `mcp`, `git_push` are advisory lines in `developer_instructions` and listed as not enforced in the `delegation` skill's role table.                                                                                                                            |
-| Per-spawn override   | `spawn_agent` `model` and `reasoning_effort`; the `delegation` skill asks for `agent_type` and `fork_turns: "none"`. A spawn without `model` runs the role file, which pins the role's default tier, and is logged as `subagent_spawn` with that tier and its `model`/`effort` (a different `reasoning_effort` alone is matched to its tier).                                                                                                             |
+| Per-spawn override   | `spawn_agent` `model` and `reasoning_effort`; the `delegation` skill asks for `fork_turns: "none"`. A spawn without `model` runs the role file, which pins the role's default tier, and is logged as `subagent_spawn` with that tier and its `model`/`effort` (a different `reasoning_effort` alone is matched to its tier).                                                                                                             |
 | Shell handoff access | Shell tools resolve relative handoff paths against the call's `workdir`, else the payload `cwd`.                                                                                                                                                                                                                                                                                                                                               |
 | Transcripts          | `~/.codex/sessions/<yyyy>/<mm>/<dd>/`.                                                                                                                                                                                                                                                                                                                                                                                                         |
 
@@ -31,7 +31,7 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 
 Codex starts no root turn when a background subagent's final answer reaches an idle root (the
 native `wake_on_agent_messages` feature is still under development and off by default), while
-the `delegation` skill tells the orchestrator to end its turn instead of polling. context-guard closes the
+the `delegation` skill tells the orchestrator of an open session to end its turn instead of polling. context-guard closes the
 gap with the `SubagentStop` hook, which runs in the child and carries the root rollout as
 `transcript_path`, the root thread as `session_id` and the child thread as `agent_id`:
 
@@ -180,7 +180,7 @@ installed kit and the plugin, both sets of hooks fire.
 | `.codex-plugin/plugin.json`            | `name`, `version`, `description`, `skills: "./skills/"`, `hooks: "./hooks/hooks.json"`, `interface` (`displayName`, `shortDescription`, `developerName`, `category`). No `.claude-plugin/` or root `plugin.json`: Codex reads those too and would mix formats.                                           |
 | `hooks/hooks.json`                     | The installer's handler groups (same events, timeout and `additionalContextLimit`), each `sh "${PLUGIN_ROOT}/hooks/context-guard-hook" adapters/codex/hooks.py <event>`. Codex sets `PLUGIN_ROOT` in the hook environment.                                                                               |
 | `skills/<name>/SKILL.md`               | Rendered like the installer's; Codex names them `context-guard:<skill>`. `install-context-guard` is not shipped.                                                                                                                                                                                         |
-| `skills/delegation/roles/<role>.md`    | Role brief for a home without the named role agents: the role body plus an advisory line for every denied capability, shell included. The `delegation` skill spawns Codex's default agent with the role's tier `model` and `reasoning_effort` and starts the message with the brief. |
+| `skills/delegation/roles/<role>.md`    | Role brief for a home without the named role agents: the role body plus an advisory line for every denied capability, shell included. The `delegation` skill does not name it. |
 | `core/`, `content/`, `adapters/codex/` | Vendored code.                                                                                                                                                                                                                                                                                           |
 
 `.agents/plugins/marketplace.json` (with `--marketplace`) lists the plugin as
@@ -197,8 +197,7 @@ installed kit and the plugin, both sets of hooks fire.
 2. Start Codex and trust the hooks in `/hooks`. Plugin hooks run only after this review, and a
    plugin update that changes the hooks needs a new one. context-guard never writes hook trust.
 3. Optional, for the named subagents: run the agents command below, then start a new session.
-   Without them the `delegation` skill spawns Codex's default agent per role, and the first
-   session offers this command once.
+   The first session offers this command once.
 4. Persistent guidance: a main session offers
    `sh "<plugin root>/hooks/context-guard-hook" adapters/codex/instructions.py install` once, with
    your consent; accept it, or run it yourself, to load the entry

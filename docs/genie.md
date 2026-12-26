@@ -114,7 +114,7 @@ with `scripts/plugin_live.sh uninstall --only genie`.
 | `.codex-plugin/plugin.json` | Genie plugin metadata, skills path, author and interface fields. Hooks are discovered from root `hooks.json`; the current Genie validator rejects a top-level `hooks` field. |
 | `hooks.json` | The four handler groups, each running `adapters/genie/hooks.py` through the packaged launcher. |
 | `skills/<name>/SKILL.md` | Rendered `delegation` and `handoff` skills; `install-context-guard` is omitted. |
-| `skills/delegation/roles/<role>.md` | Runtime-neutral role body plus advisory capability limits, for a home without the named role agents: the `delegation` skill spawns Genie's default agent with the brief. |
+| `skills/delegation/roles/<role>.md` | Runtime-neutral role body plus advisory capability limits, for a home without the named role agents. The `delegation` skill does not name it. |
 | `core/`, `content/`, `adapters/genie/` | Vendored implementation; tests and caches are excluded. |
 
 The plugin id is `context-guard-genie`, not `context-guard`: Genie shares Codex's listing path
@@ -160,9 +160,8 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/genie/agents.py install   #
 ```
 
 The command writes only role TOMLs under `$GENIE_HOME/agents`, records a `genie-agents` helper entry,
-preserves edited or foreign files, and supports `--dry-run` and `--home`. Without it,
-the `delegation` skill provides the same responsibilities and tiers through the default
-agent; the first main session offers the command once, as in Codex. Verify a prompt creates `~/.context-guard/state/genie/events.jsonl` and `/hooks` shows the
+preserves edited or foreign files, and supports `--dry-run` and `--home`. The first main session
+offers the command once, as in Codex. Verify a prompt creates `~/.context-guard/state/genie/events.jsonl` and `/hooks` shows the
 four trusted handlers.
 
 ## Unsupported

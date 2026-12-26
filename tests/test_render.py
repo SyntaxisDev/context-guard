@@ -20,9 +20,6 @@ from core.render import Agent, RenderedFile, RenderError, RuntimeMapping
 
 
 def fake_mapping(name: str, parent_resume: render.ParentResume = "native") -> RuntimeMapping:
-    def describe(profile: Mapping[str, str]) -> str:
-        return f"`{profile['model']}`"
-
     def agent_file(agent: Agent, profile: Mapping[str, str]) -> RenderedFile:
         header = f"name: {agent.name}\nmodel: {profile['model']}\nshell: {agent.role.capabilities['shell']}\n"
         return RenderedFile(f".{name}/agents/{agent.name}.md", header + "\n" + agent.body)
@@ -32,10 +29,9 @@ def fake_mapping(name: str, parent_resume: render.ParentResume = "native") -> Ru
         runtime_name=f"Runtime-{name}",
         handoff_dir=f"/stores/{name}/handoffs",
         tiers={tier: {"model": f"{name}-{tier}-model"} for tier in ("cheap", "standard", "deep")},
-        override_syntax=f"the `{name}` spawn argument",
+        spawn_notes=f"Pass `{name}` to the spawn tool.",
         transcripts=f"{name} keeps transcripts somewhere.",
         parent_resume=parent_resume,
-        describe_tier=describe,
         render_agent=agent_file,
         skills_dir=f".{name}/skills",
     )
@@ -94,53 +90,22 @@ class ParityTests(unittest.TestCase):
                     for other in others:
                         self.assertNotIn(other, file.text.lower())
 
-    def test_the_delegation_skill_has_role_defaults_tiers_and_the_override(self) -> None:
-        skill = render.render_skills(MAPPINGS[0])["delegation"]
-        self.assertIn(MAPPINGS[0].override_syntax, skill)
-        rows = {
-            line.split("|")[1].strip(" `"): [cell.strip() for cell in line.strip("|\n").split("|")]
-            for line in skill.splitlines()
-            if line.startswith("| `")
-        }
-        for name, role in render.load_roles().items():
-            with self.subTest(role=name):
-                self.assertEqual(rows[name][0].strip("`"), name)
-                self.assertEqual(
-                    rows[name][-2:],
-                    [f"{role.default_tier} (`alpha-{role.default_tier}-model`)", ", ".join(role.allowed_tiers)],
-                )
-        self.assertIn("| deep | `alpha-deep-model` |", skill)
-
-    def test_skills_name_agents_as_the_installation_route_does(self) -> None:
-        prefixed = render.render_skills(replace(MAPPINGS[0], agent_prefix="kit:"))["delegation"]
-        plain = render.render_skills(MAPPINGS[0])["delegation"]
-        for name in render.load_roles():
-            with self.subTest(role=name):
-                self.assertIn(f"`{name}`", plain)
-                self.assertIn(f"`kit:{name}`", prefixed)
-                self.assertNotIn(f"`{name}`", prefixed)
-
-    def test_role_table_lists_only_limits_the_runtime_does_not_enforce(self) -> None:
-        enforcing = replace(
-            MAPPINGS[0], enforced_limits=lambda caps: frozenset() if caps["shell"] else frozenset({"shell", "write"})
-        )
-        skill = render.render_skills(enforcing)["delegation"]
-        self.assertIn(
-            "| `scout` | read and search only | network, MCP tools, git push / PRs "
-            "| cheap (`alpha-cheap-model`) | cheap |",
-            skill,
-        )
-        self.assertIn(
-            "| `reviewer` | read, shell, network; no edits (evidence only under /tmp) "
-            "| edit files, MCP tools, git push / PRs |",
-            skill,
-        )
+    def test_spawn_notes_reach_the_delegation_skill_or_leave_no_gap(self) -> None:
+        noted = render.render_skills(MAPPINGS[0])["delegation"]
+        self.assertEqual(noted.count(MAPPINGS[0].spawn_notes), 1)
+        silent = render.render_skills(replace(MAPPINGS[0], spawn_notes=""))["delegation"]
+        self.assertEqual(silent, noted.replace(MAPPINGS[0].spawn_notes + "\n\n", ""))
+        self.assertNotIn("\n\n\n", silent)
 
     def test_parent_resume_capability_controls_completion_delivery(self) -> None:
         wake = render.render_skills(fake_mapping("wake", parent_resume="adapter"))["delegation"]
         no_wake = render.render_skills(fake_mapping("idle", parent_resume="none"))["delegation"]
+        native = render.render_skills(fake_mapping("native", parent_resume="native"))["delegation"]
         self.assertIn("end your turn", wake)
-        self.assertIn("context-guard wakes an idle parent", wake)
+        self.assertIn("context-guard starts a new turn when an agent finishes", wake)
+        self.assertNotIn("context-guard starts a new turn", native)
+        for text in (wake, native):
+            self.assertIn("use the runtime's blocking wait for the results you need before ending it", text)
         self.assertIn("keep the parent turn active", no_wake)
         self.assertIn("one long `wait_agent` or equivalent event wait", no_wake)
         self.assertIn("Fire-and-forget work may run in the background", no_wake)
@@ -208,13 +173,8 @@ class ShippedContentTests(unittest.TestCase):
                 self.assertFalse([path for path, text in packaged.items() if entry in text])
                 self.assertFalse([path for path in packaged if path.startswith("policy/")])
             if name in ("codex", "genie"):
-                skill = packaged["skills/delegation/SKILL.md"]
-                self.assertIn("omit `agent_type`", skill)
-                self.assertIn("`roles/<role>.md`", skill)
                 briefs = {f"skills/delegation/roles/{role}.md" for role in render.load_roles()}
                 self.assertEqual({path for path in packaged if "/roles/" in path}, briefs)
-            if name in ("claude", "copilot"):
-                self.assertIn("| `context-guard:scout` |", packaged["skills/delegation/SKILL.md"])
 
     def test_shipped_skill_sizes_and_named_references_hold_on_every_runtime(self) -> None:
         for name, mapping, packaged in self.variants():
@@ -262,12 +222,6 @@ class FailureTests(unittest.TestCase):
         with self.assertRaisesRegex(RenderError, "unfilled tokens: missing"):
             render.render("Hello {{ runtime_name }} and {{missing}}", {"runtime_name": "x"})
         self.assertEqual(render.render("{{a}}", {"a": "{{b}}"}), "{{b}}")
-
-    def test_missing_tier_profile_raises(self) -> None:
-        mapping = fake_mapping("alpha")
-        broken = RuntimeMapping(**{**mapping.__dict__, "tiers": {"cheap": {"model": "m"}}})
-        with self.assertRaisesRegex(RenderError, "no native profile"):
-            render.render_skills(broken)
 
     def test_unknown_parent_resume_capability_raises(self) -> None:
         mapping = fake_mapping("alpha")

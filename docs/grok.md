@@ -40,8 +40,7 @@ Grok Build plugin cannot carry rules, so it would deliver roles without the pers
 ## Roles
 
 A role without a shell (`scout`) gets `readonly: true`, which makes Grok Build refuse its edits and
-shell commands. The other roles need a shell, so their remaining limits are instructions; the `delegation`
-skill lists the limits Grok Build does not enforce.
+shell commands. The other roles need a shell, so their remaining limits are instructions.
 
 Tiers have no model by default, and roles run on the parent's model. To give a tier its own model, set
 one that your Grok Build account offers and reinstall:
