@@ -45,7 +45,7 @@ class SpecCase(unittest.TestCase):
         Returns:
             The install plan.
         """
-        return install.plan(spec, installation.load(self.home), self.key)
+        return install.plan(spec, installation.load(self.home), self.key, self.home)
 
     def install(self, spec: InstallSpec) -> None:
         """Plan and apply an install of the spec as the target."""
@@ -57,7 +57,7 @@ class SpecCase(unittest.TestCase):
         Returns:
             The install plan.
         """
-        plan = install.plan_uninstall(spec, installation.load(self.home), self.key)
+        plan = install.plan_uninstall(spec, installation.load(self.home), self.key, self.home)
         install.apply(plan, self.home)
         return plan
 

@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
         profile = mapping.profile_dir(home, environment)
         spec = access_spec(home, hooks.load_config(home, environment), profile)
         key = install.helper_key(HELPER, mapping.RUNTIME, profile)
-        build = partial(install.helper_plan, args.command, spec, key=key)
+        build = partial(install.helper_plan, args.command, spec, key=key, home=home)
         result, _ = install.run_helper(home, build, dry_run=args.dry_run)
         if not args.dry_run and args.command == install.INSTALL:
             install.record_offer(home, install.offer_key(HELPER, profile, home / mapping.GENIE_DIR))

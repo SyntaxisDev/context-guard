@@ -44,6 +44,7 @@ class Entry:
         runtime_name: The runtime's display name.
         profile: The resolved profile directory.
         default: The profile directory the user home implies, for `install.offer_key`.
+        variable: The environment variable that selects the profile for the installer.
         spec: The files or text edits that hold the entry, and the plugin helper it retires.
     """
 
@@ -51,6 +52,7 @@ class Entry:
     runtime_name: str
     profile: Path
     default: Path
+    variable: str
     spec: InstallSpec
 
     @property
@@ -217,10 +219,14 @@ def script_agents(home: Path, entry: Entry, record: dict) -> list[install.Confli
     names += [Path(name).name for name, merge in target.get("merges", {}).items() if merge.get("installed")]
     if not names:
         return []
+    command = (
+        f"{entry.variable}={shlex.quote(str(entry.profile))} uv run --python 3.14 python cli.py install --runtime "
+        f"{entry.runtime} --component {installation.ORCHESTRATION} --home {shlex.quote(str(home))}"
+    )
     message = (
         f"the context-guard installer still owns role agents of an earlier version here ({', '.join(names)}); left to "
-        f"it: update it with `{kit_mod.update_command(home, kit_mod.kit_dir(home))}`, or run `cli.py install --runtime "
-        f"{entry.runtime}` from a checkout of this version"
+        f"it: update it with `{kit_mod.update_command(home, kit_mod.kit_dir(home))}`, or run `{command}` from a "
+        "checkout of this version"
     )
     return [install.Conflict(entry.profile, message)]
 
@@ -241,7 +247,7 @@ def helper_plan(home: Path, command: str, entry: Entry, record: dict) -> install
     """
     key = install.helper_key(helper_name(entry.runtime), entry.runtime, entry.profile)
     if not provided(record, entry):
-        return install.helper_plan(command, replace(entry.spec, runtime=key[1]), record, key)
+        return install.helper_plan(command, replace(entry.spec, runtime=key[1]), record, key, home)
     plan = install.Plan(key, helper_name(entry.runtime), entry=installation.find(record, key))
     message = "provided by the context-guard installer; update or remove it there"
     plan.notes += [install.Conflict(path, message) for path in entry.paths]
@@ -267,7 +273,7 @@ def change_profile(home: Path, command: str, entry: Entry, *, dry_run: bool) -> 
         offered.append(entry.offer_key)
     retired = entry.retired_key(record)
     if retired is not None:
-        build = partial(install.plan_uninstall, entry.spec.retired_helper, key=retired)
+        build = partial(install.plan_uninstall, entry.spec.retired_helper, key=retired, home=home)
         plans.append(install.run_helper(home, build, dry_run=dry_run)[0])
         offered.append(entry.retired_offer_key)
     if not dry_run:

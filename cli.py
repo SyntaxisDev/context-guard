@@ -290,6 +290,23 @@ def kit_spec(ctx: Context) -> InstallSpec:
     return kit.kit_spec(ctx.kit, ctx.source)
 
 
+def require_own_kit(ctx: Context) -> None:
+    """Refuse to change an install whose kit is reached through a symlink that leads elsewhere.
+
+    Its venv and hook commands would go through the link too, so no part of the command can proceed.
+
+    Args:
+        ctx: The command context.
+
+    Raises:
+        CliError: A symlink at the kit or its venv leads nowhere, or out of the home and context-guard's directory.
+    """
+    roots = (ctx.home.resolve(), config.kit_root(ctx.home).resolve())
+    problem = install.link_problem(kit.venv_dir(ctx.kit), roots)
+    if problem is not None:
+        raise CliError(problem)
+
+
 def report(ctx: Context, plans: list[install.Plan], *, dry_run: bool) -> bool:
     """Print every plan.
 
@@ -317,7 +334,7 @@ def kit_install(ctx: Context, record: dict) -> install.Plan:
         The plan.
     """
     extra = {"source": str(ctx.source), **build_info.identify(ctx.source)}
-    return install.plan(kit_spec(ctx), record, installation.KIT_KEY, extra=extra)
+    return install.plan(kit_spec(ctx), record, installation.KIT_KEY, ctx.home, extra=extra)
 
 
 def target_install(ctx: Context, record: dict, target: Target) -> list[Callable[[dict], install.Plan]]:
@@ -336,11 +353,13 @@ def target_install(ctx: Context, record: dict, target: Target) -> list[Callable[
     adopt = None
     if target.component == installation.ORCHESTRATION:
         adopt = install.helper_key(instructions.helper_name(target.runtime), target.runtime, target.profile)
-    planners = [lambda current: install.plan(spec, current, target.key, adopt=adopt)]
+    planners = [lambda current: install.plan(spec, current, target.key, ctx.home, adopt=adopt)]
     retired = install.retired_key(spec, record, target.runtime, target.profile)
     if retired is not None:
         planners.append(
-            lambda current: install.plan_uninstall(spec.retired_helper, current, retired, after=planners[0](current))
+            lambda current: install.plan_uninstall(
+                spec.retired_helper, current, retired, ctx.home, after=planners[0](current)
+            )
         )
     return planners
 
@@ -392,6 +411,7 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
         CliError: A recorded target's runtime is unknown to this installer, so replacing the shared
             kit would remove the hook code that target still runs.
     """
+    require_own_kit(ctx)
     unknown = sorted({target.runtime for target in recorded_targets(record)} - set(RUNTIMES))
     if unknown:
         msg = (
@@ -483,7 +503,7 @@ def kit_removal(ctx: Context, record: dict) -> install.Plan | None:
     """
     if installation.find(record, installation.KIT_KEY) is None:
         return None
-    plan = install.plan_uninstall(InstallSpec(kit.KIT_RUNTIME), record, installation.KIT_KEY)
+    plan = install.plan_uninstall(InstallSpec(kit.KIT_RUNTIME), record, installation.KIT_KEY, ctx.home)
     venv = kit.venv_dir(ctx.kit)
     if venv.exists() or venv.is_symlink():
         plan.changes.append(install.Change(install.REMOVE_TREE, venv, reason="venv"))
@@ -548,7 +568,7 @@ def target_uninstall(ctx: Context, target: Target) -> Callable[[dict], install.P
     spec = runtime_spec(ctx, target.runtime, target.profile, target.component)
 
     def build(record: dict) -> install.Plan:
-        plan = install.plan_uninstall(spec, record, target.key)
+        plan = install.plan_uninstall(spec, record, target.key, ctx.home)
         entry = installation.find(record, target.key)
         if entry is not None:
             retire_state(ctx, record, entry, plan)
@@ -575,6 +595,7 @@ def uninstall_plans(
         One plan per installed target, then the kit plan when the kit goes too; and the planners
         that rebuild those plans in the same order for `apply_in_turn`.
     """
+    require_own_kit(ctx)
     planners = []
     for runtime in runtimes:
         profile = selected_profile(ctx, runtime)

@@ -200,6 +200,33 @@ class InstallCommandTests(CliCase):
         self.assertEqual(snapshot(self.home), {})
 
 
+class LinkedKitTests(CliCase):
+    """A kit reached through a stray symlink stops the command before it changes anything."""
+
+    def test_nothing_changes_until_the_link_is_replaced(self) -> None:
+        self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
+        installed, elsewhere = kit.kit_dir(self.home), self.home.parent / "elsewhere"
+        for command in ("install", "uninstall"):
+            for dangling in (False, True):
+                with self.subTest(command=command, dangling=dangling):
+                    installed.rename(elsewhere)
+                    installed.symlink_to(self.home.parent / "absent" if dangling else elsewhere)
+                    before = snapshot(self.home.parent)
+                    code, _, err = self.run_cli(command, "--runtime", "codex")
+                    self.assertEqual((code, snapshot(self.home.parent)), (cli.EXIT_ERROR, before))
+                    self.assertIn(f"{installed} is a symlink to ", err)
+                    installed.unlink()
+                    elsewhere.rename(installed)
+            self.assertEqual(self.run_cli(command, "--runtime", "codex")[0], cli.EXIT_OK)
+
+    def test_a_linked_context_guard_directory_is_followed(self) -> None:
+        elsewhere = self.home.parent / "elsewhere"
+        elsewhere.mkdir()
+        (self.home / ".context-guard").symlink_to(elsewhere)
+        for command in ("install", "uninstall"):
+            self.assertEqual(self.run_cli(command, "--runtime", "codex")[0], cli.EXIT_OK)
+
+
 class ConfigCommandTests(CliCase):
     """`config list|get|set|unset`: scopes, validation, origins and the single remaining `--set`."""
 

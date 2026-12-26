@@ -1,6 +1,10 @@
 """Agents an earlier version installed leave with an update; edited ones and the user's own stay."""
 
+import io
 import json
+import os
+import re
+import shlex
 import tomllib
 import unittest
 from pathlib import Path
@@ -10,6 +14,7 @@ import cli
 from core import install, installation, kit, registrations
 from tests import harness
 from tests.driver_support import GUIDANCE_FILES
+from tests.test_cli import TOOLCHAIN
 from tests.test_install import snapshot
 from tests.test_instructions import BLOCK_RUNTIMES, InstructionsCase
 
@@ -18,6 +23,13 @@ HELPERS = {"codex": "codex-agents", "genie": "genie-agents", "copilot": "copilot
 OURS = ("reviewer", "scout")
 MINE = "mine"
 COPILOT = "copilot"
+PROFILE_ENV = {
+    "claude": "CLAUDE_CONFIG_DIR",
+    "codex": "CODEX_HOME",
+    "copilot": "COPILOT_HOME",
+    "genie": "GENIE_HOME",
+}
+"""The environment variable that selects each runtime's profile."""
 
 
 class RetiredAgentsCase(InstructionsCase):
@@ -218,9 +230,27 @@ class ScriptInstallTests(RetiredAgentsCase):
                         code, text = self.helper(command)
                         self.assertEqual((code, snapshot(self.home)), (cli.EXIT_ISSUES, before))
                         self.assertIn(f"`{kit.update_command(self.home, kit.kit_dir(self.home))}`", text)
-                        self.assertIn(f"`cli.py install --runtime {runtime}`", text)
                     self.assertEqual(self.script("install"), cli.EXIT_OK)
                     self.assertEqual(self.helper(install.INSTALL)[0], cli.EXIT_OK)
+
+    def test_the_printed_command_updates_the_profile_and_home_the_helper_ran_for(self) -> None:
+        for runtime in harness.HOOK_RUNTIMES:
+            with self.case(runtime):
+                chosen = self.home / "my profile"
+                selected = {PROFILE_ENV[runtime]: str(chosen)}
+                self.enterContext(mock.patch.object(type(self), "profile", chosen))
+                with mock.patch.dict(self.env, selected), mock.patch.dict(os.environ, selected):
+                    self.script("install")
+                    self.leave_files(self.key, edited=False)
+                    _, text = self.helper(install.INSTALL)
+                [printed] = re.findall(r"or run `(.*)` from a checkout", text)
+                assignment, *command = shlex.split(printed)
+                self.assertEqual(command[:6], ["uv", "run", "--python", "3.14", "python", "cli.py"])
+                name, _, value = assignment.partition("=")
+                with mock.patch.dict(os.environ, {name: value}):
+                    code = cli.main(command[6:], toolchain=TOOLCHAIN, source=harness.ROOT, out=io.StringIO())
+                self.assertEqual((code, self.files_left()), (cli.EXIT_OK, [MINE]))
+                self.assertFalse((self.home / GUIDANCE_FILES[runtime]).exists())
 
 
 SCRIPT_INSTALL, SCRIPT_UNINSTALL = "script install", "script uninstall"
@@ -240,8 +270,8 @@ SURVIVORS = {
 """Text added to config.toml and the one registration of the reviewer's file that is the user's, by what they did."""
 
 
-class RegisteredAgentsTests(RetiredAgentsCase):
-    """On Codex and Genie an agent file stays exactly as long as config.toml names it."""
+class RegisteredAgentsCase(RetiredAgentsCase):
+    """Homes where config.toml registers the agents an earlier version recorded."""
 
     @property
     def config(self) -> Path:
@@ -292,6 +322,77 @@ class RegisteredAgentsTests(RetiredAgentsCase):
         text = self.config.read_text()
         self.config.write_text(text[: text.index(f"[agents.{name}]")])
         tomllib.loads(self.config.read_text())
+
+
+class LinkedAgentsTests(RegisteredAgentsCase):
+    """Agents reached through a symlink that leads out of the home, or nowhere, stay with what names them."""
+
+    def outside(self) -> Path:
+        """Return an empty directory beside the case's home."""
+        path = self.home.parent / "outside"
+        path.mkdir()
+        return path
+
+    def test_agents_stay_while_a_stray_link_replaces_config_toml(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
+                for dangling in (False, True):
+                    with self.case(runtime, command=command, dangling=dangling):
+                        self.script("install")
+                        self.leave_agents(SECTION, helper=False)
+                        saved, target = self.config.read_text(), self.outside() / "config.toml"
+                        self.config.rename(target)
+                        if dangling:
+                            target.unlink()
+                        self.config.symlink_to(target)
+                        before = snapshot(target.parent)
+                        self.assertEqual(self.run_command(command), cli.EXIT_ISSUES)
+                        self.assertIn(f"{self.config} is a symlink to {target}, ", self.printed)
+                        self.assertEqual((self.files_left(), snapshot(target.parent)), (sorted(OURS), before))
+                        self.config.unlink()
+                        self.config.write_text(saved)
+                        self.assertEqual(self.run_command(command), cli.EXIT_OK)
+                        self.assertEqual((self.registered(), self.files_left()), ({}, []))
+
+    def test_the_plugins_helper_keeps_agents_while_config_toml_leads_nowhere(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            for command in (HELPER_INSTALL, HELPER_UNINSTALL):
+                with self.case(runtime, command=command):
+                    self.leave_agents("", helper=True)
+                    self.config.unlink()
+                    self.config.symlink_to(self.home / "absent.toml")
+                    self.assertEqual(self.run_command(command), cli.EXIT_ISSUES)
+                    self.assertEqual(self.files_left(), sorted(OURS))
+                    self.config.unlink()
+                    self.assertEqual(self.run_command(command), cli.EXIT_OK)
+                    self.assertEqual(self.files_left(), [])
+
+    def test_agents_in_a_directory_of_another_install_stay(self) -> None:
+        commands = (
+            (SCRIPT_INSTALL, False),
+            (SCRIPT_UNINSTALL, False),
+            (HELPER_INSTALL, True),
+            (HELPER_UNINSTALL, True),
+        )
+        for runtime in BLOCK_RUNTIMES:
+            for command, helper in commands:
+                with self.case(runtime, command=command):
+                    if not helper:
+                        self.script("install")
+                    self.leave_agents("" if helper else SECTION, helper=helper)
+                    agents, target = self.profile / "agents", self.outside() / "agents"
+                    agents.rename(target)
+                    agents.symlink_to(target)
+                    before = snapshot(target)
+                    self.assertEqual(self.run_command(command), cli.EXIT_ISSUES)
+                    self.assertEqual((agents.readlink(), snapshot(target)), (target, before))
+                    agents.unlink()
+                    self.assertEqual(self.run_command(command), cli.EXIT_OK)
+                    self.assertEqual((self.registered(), snapshot(target)), ({}, before))
+
+
+class RegisteredAgentsTests(RegisteredAgentsCase):
+    """On Codex and Genie an agent file stays exactly as long as config.toml names it."""
 
     def test_a_registration_of_the_users_keeps_its_file_until_it_is_resolved(self) -> None:
         for runtime in BLOCK_RUNTIMES:

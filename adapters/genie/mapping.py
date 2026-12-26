@@ -440,7 +440,9 @@ def instructions_entry(home: Path, profile: Path) -> instructions.Entry:
     Returns:
         The entry.
     """
-    return instructions.Entry(RUNTIME, RUNTIME_NAME, profile, home / GENIE_DIR, instructions_spec(profile))
+    return instructions.Entry(
+        RUNTIME, RUNTIME_NAME, profile, home / GENIE_DIR, GENIE_HOME_ENV, instructions_spec(profile)
+    )
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:

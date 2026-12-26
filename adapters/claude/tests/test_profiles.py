@@ -143,9 +143,9 @@ class ProfileTests(unittest.TestCase):
         spec = mapping.install_spec(self.home, self.home / "kit", Path("/python"), self.config, profile)
         key, record = self.target_key(profile), installation.load(self.home)
         if command == install.INSTALL:
-            result = install.plan(spec, record, key)
+            result = install.plan(spec, record, key, self.home)
         else:
-            result = install.plan_uninstall(spec, record, key)
+            result = install.plan_uninstall(spec, record, key, self.home)
         install.apply(result, self.home)
 
     def test_the_shared_allow_rule_stays_until_its_last_owner_and_a_user_rule_survives_both(self) -> None:

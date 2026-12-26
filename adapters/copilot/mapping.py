@@ -85,7 +85,7 @@ def instructions_entry(home: Path, profile: Path) -> instructions.Entry:
         The entry.
     """
     spec = InstallSpec(runtime=RUNTIME, files=instruction_files(profile), retired_helper=retired_helper(profile))
-    return instructions.Entry(RUNTIME, RUNTIME_NAME, profile, home / COPILOT_DIR, spec)
+    return instructions.Entry(RUNTIME, RUNTIME_NAME, profile, home / COPILOT_DIR, COPILOT_HOME_ENV, spec)
 
 
 def agent_preferences(profile: Path) -> OwnedEntries:

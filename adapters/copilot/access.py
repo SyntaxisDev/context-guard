@@ -68,20 +68,21 @@ def access_spec(command: str, home: Path, root: Path, workspace: Path, config: d
     return InstallSpec(HELPER, grants=[Grant(root / PERMISSIONS_FILE, keys, grant)])
 
 
-def plan(spec: InstallSpec, record: dict, key: tuple) -> install.Plan:
+def plan(spec: InstallSpec, record: dict, key: tuple, home: Path) -> install.Plan:
     """Plan the access change against this workspace's record entry without writing anything.
 
     Args:
         spec: The spec from `access_spec`.
         record: The installation record as loaded.
         key: This workspace's helper key.
+        home: The user home the record belongs to.
 
     Returns:
         An install plan, or a retirement plan when the spec wants no grant.
     """
     if spec.grants:
-        return install.plan(spec, record, key)
-    return install.plan_uninstall(spec, record, key)
+        return install.plan(spec, record, key, home)
+    return install.plan_uninstall(spec, record, key, home)
 
 
 def owned_grant_present(record: dict, key: tuple) -> bool:
@@ -183,7 +184,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
 
         def build(record: dict) -> install.Plan:
             before["present"] = owned_grant_present(record, key)
-            return plan(spec, record, key)
+            return plan(spec, record, key, home)
 
         result, record = install.run_helper(home, build, dry_run=args.dry_run)
     except (ValueError, OSError) as exc:

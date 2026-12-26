@@ -10,6 +10,7 @@ from core.install_spec import Grant, InstallSpec
 
 RUNTIME = "claude"
 RUNTIME_NAME = "Claude Code"
+CLAUDE_CONFIG_ENV = "CLAUDE_CONFIG_DIR"
 CLAUDE_DIR = ".claude"
 INSTRUCTIONS_RULE = "rules/context-guard.md"
 ENGINEERING_RULE = "rules/context-guard-engineering.md"
@@ -53,7 +54,7 @@ def instructions_entry(home: Path, profile: Path) -> instructions.Entry:
         The entry.
     """
     spec = InstallSpec(runtime=RUNTIME, files=instruction_files(profile))
-    return instructions.Entry(RUNTIME, RUNTIME_NAME, profile, home / CLAUDE_DIR, spec)
+    return instructions.Entry(RUNTIME, RUNTIME_NAME, profile, home / CLAUDE_DIR, CLAUDE_CONFIG_ENV, spec)
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
@@ -89,10 +90,10 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
         ValueError: CLAUDE_CONFIG_DIR names a relative path.
     """
     environment = os.environ if environ is None else environ
-    value = environment.get("CLAUDE_CONFIG_DIR", "")
+    value = environment.get(CLAUDE_CONFIG_ENV, "")
     root = home / CLAUDE_DIR if not value else home / value[2:] if value.startswith("~/") else Path(value)
     if not root.is_absolute():
-        msg = "CLAUDE_CONFIG_DIR must be absolute or start with ~/"
+        msg = f"{CLAUDE_CONFIG_ENV} must be absolute or start with ~/"
         raise ValueError(msg)
     return root.resolve()
 

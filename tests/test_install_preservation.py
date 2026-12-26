@@ -41,9 +41,9 @@ class PreservationTests(unittest.TestCase):
         """
         record = installation.load(self.home)
         if uninstall:
-            plan = install.plan_uninstall(self.spec, record, self.key)
+            plan = install.plan_uninstall(self.spec, record, self.key, self.home)
         else:
-            plan = install.plan(self.spec, record, self.key)
+            plan = install.plan(self.spec, record, self.key, self.home)
         self.assertFalse(plan.conflicts)
         install.apply(plan, self.home)
 
