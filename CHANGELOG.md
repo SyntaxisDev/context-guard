@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.0](https://github.com/SyntaxisDev/context-guard/compare/v0.5.0...v0.6.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **orchestration:** hooks no longer inject the orchestration policy at session start, and packages no longer ship a policy file. Plugin users run the offered instructions command to get persistent guidance.
+
+### Features
+
+* **orchestration:** deliver persistent guidance through one native instruction entry ([#67](https://github.com/SyntaxisDev/context-guard/issues/67)) ([5cdfdba](https://github.com/SyntaxisDev/context-guard/commit/5cdfdba327c01970bc280cef4646ff3dc0f29f3f))
+
 ## [0.5.0](https://github.com/SyntaxisDev/context-guard/compare/v0.4.0...v0.5.0) (2026-12-25)
 
 
