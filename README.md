@@ -7,9 +7,11 @@ Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content sourc
   except on Grok Build, which gives hooks no context size.
 - Keeps handoff files so a new chat can resume a task.
 - Installs role-based subagents (scout, investigator, reviewer, implementer, runner) with model tiers.
-- Keeps default-tier models and essential routing in compact policy; the shipped `delegation`
-  skill covers briefs, overrides, parallel ownership and recovery, while `handoff` covers saves and resumes.
-- Keeps the orchestrator responsible for explaining the combined result, verification and remaining steps.
+- Delivers short persistent orchestration and continuity guidance through each runtime's native instructions;
+  the `delegation` skill covers roles, models, briefs, overrides and recovery, while `handoff` covers saves
+  and resumes. Hooks add only dynamic context.
+
+![context-guard architecture: one content source and core, thin adapters, native files and hooks for five runtimes](docs/architecture.svg)
 
 Purpose, current capabilities and intended direction are in [docs/direction.md](docs/direction.md).
 See [docs/architecture.md](docs/architecture.md) and the runtime pages
@@ -42,8 +44,8 @@ another home, for testing), `--component orchestration|engineering` (install and
 component by default; see below), `--dry-run`. Settings are changed with `config set` ([Configuration](#configuration)), not at install time.
 Exit codes: 0 ok, 1 conflicts, doctor problems or (doctor) nothing installed, 2 the command could not run.
 
-Components install and uninstall independently. `orchestration` is hooks, policy, roles, skills and
-handoff access; on Grok Build it is policy, roles and skills. `engineering` is the engineering foundations (good code, good testing, good
+Components install and uninstall independently. `orchestration` is hooks, the persistent orchestration entry, roles, skills and
+handoff access; on Grok Build it is the entry, roles and skills. `engineering` is the engineering foundations (good code, good testing, good
 documentation, project foundations): the kit's `content/engineering/` files plus one native
 instruction entry per runtime that tells agents to read them in full (on Claude Code, also an allow
 rule to read them). It also installs four on-demand skills, `investigation`, `design`, `verification`
@@ -107,23 +109,34 @@ zip `context-guard-<runtime>-<version>.zip` (plugin at the zip root), one combin
 `context-guard-marketplace-<version>.zip` (each packaged runtime's listing plus `plugins/<runtime>/`), and
 `SHA256SUMS`.
 
-- Claude CoWork: upload the Claude plugin zip (CoWork loads plugins only). Claude Code: unzip the
+A plugin cannot carry instructions, so a main session offers, once and with your consent, the command that
+installs the persistent guidance; without it there is none
+([details](docs/architecture.md#persistent-guidance)). The offer waits for a later session when the context
+budget has no room for it. To install without waiting, run this from any directory, with `claude`, `codex`,
+`genie` or `copilot` as `<runtime>`; `uninstall` removes it:
+
+```sh
+sh "<plugin root>/hooks/context-guard-hook" adapters/<runtime>/instructions.py install
+```
+
+- Claude CoWork: upload the Claude plugin zip (CoWork loads plugins only and reads no user rules, so it
+  gets skills, agents and hooks but no persistent guidance). Claude Code: unzip the
   combined marketplace zip, then
   `claude plugin marketplace add <dir>` and `claude plugin install context-guard@context-guard`.
   Verification, updates and removal: [docs/claude.md](docs/claude.md#plugin).
 - Codex: unzip the combined marketplace zip, then `codex plugin marketplace add <dir>` and
-  `codex plugin add context-guard@context-guard`; trust the hooks with `/hooks`. For the named
-  subagents, run the agents command, and for handoff writes without sandbox approval the access
-  command (the first session offers each once); plugin root, verification, updates and removal:
+  `codex plugin add context-guard@context-guard`; trust the hooks with `/hooks`. For the persistent
+  guidance, run the command above, for the named subagents the agents command, and for handoff
+  writes without sandbox approval the access command (a main session offers each once); plugin root, verification, updates and removal:
   [docs/codex.md](docs/codex.md#installing-the-plugin).
 - Genie: unzip the combined marketplace zip, then `genie plugin marketplace add <dir>` and
-  `genie plugin add context-guard-genie@context-guard`; trust the hooks. The first session offers the
-  optional named-agent and handoff-access commands. From a checkout,
+  `genie plugin add context-guard-genie@context-guard`; trust the hooks. A main session offers the
+  persistent-guidance command and the optional named-agent and handoff-access commands once each. From a checkout,
   `scripts/plugin_live.sh install --only genie` packages and installs the plugin and named agents
   automatically. Full behavior and the idle-parent wake gap:
   [docs/genie.md](docs/genie.md#plugin).
 - Copilot CLI: unzip the combined marketplace zip, then `copilot plugin marketplace add <dir>` and
-  `copilot plugin install context-guard@context-guard`. Packaged role preferences and the plugin
+  `copilot plugin install context-guard@context-guard`; a main session offers the command above once. Packaged role preferences and the plugin
   layout: [docs/copilot.md](docs/copilot.md#plugin-package).
 
 To build the same packages from a checkout, with settings baked in through `--set section.key=value` (the only command that takes `--set`; the values go into
@@ -191,6 +204,7 @@ Gap links explain the reason and kind; universal guarantees cannot be opted out.
 
 | Capability | claude | codex | copilot | genie | grok |
 | --- | --- | --- | --- | --- | --- |
+| `persistent_guidance` | supported | supported | supported | supported | supported |
 | `session_context` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-session-or-prompt-context) |
 | `prompt_warning` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
 | `prompt_block` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |

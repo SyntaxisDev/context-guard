@@ -24,8 +24,8 @@ class PolicyFixture(unittest.TestCase):
         self.state = {}
         self.now = 1_000_000.0
 
-    def ctx(self, **changes: str) -> policy.Context:
-        return policy.Context(self.config, self.store, self.home, changes.get("policy_text", ""), self.now)
+    def ctx(self) -> policy.Context:
+        return policy.Context(self.config, self.store, self.home, self.now)
 
     def observe(
         self,
@@ -185,16 +185,13 @@ class TierTests(PolicyFixture):
 
 
 class LeafTests(PolicyFixture):
-    """Subagents get one budget message instead of the policy, listing and tier notes."""
+    """Subagents get one budget message instead of the listing and tier notes."""
 
-    def test_subagents_get_no_policy_listing_or_tier_notes(self) -> None:
+    def test_subagents_get_no_listing_or_tier_notes(self) -> None:
         self.store.mkdir(parents=True)
         (self.store / "task-0123456789abcdef.md").write_text("# Task\nStatus: open\n")
         session = self.observe("session", is_subagent=True, cwd=str(self.home))
-        self.assertEqual(
-            policy.decide(session, self.state, self.ctx(policy_text="POLICY")).kind,
-            "pass",
-        )
+        self.assertEqual(policy.decide(session, self.state, self.ctx()).kind, "pass")
         self.assertEqual(self.prompt("go", 79_999, is_subagent=True).kind, "pass")
         self.assertEqual(
             policy.decide(self.observe("stop", 300_000, is_subagent=True), self.state, self.ctx()).kind,
@@ -234,10 +231,21 @@ class LeafTests(PolicyFixture):
             self.assertEqual(policy.role_budget(self.config, role, content), 80_000)
         self.assertEqual(policy.role_budget(self.config, "runner", self.home / "missing"), 80_000)
 
-    def test_main_session_gets_policy_and_listing(self) -> None:
-        session = self.observe("session", cwd=str(self.home))
-        decision = policy.decide(session, self.state, self.ctx(policy_text="POLICY"))
-        self.assertEqual((decision.kind, decision.message), ("context", "POLICY"))
+    def test_main_session_gets_the_listing_and_nothing_when_there_is_none(self) -> None:
+        for event in ("session", "compact"):
+            with self.subTest(event=event):
+                workspace = self.home / "project"
+                (workspace / ".git").mkdir(parents=True, exist_ok=True)
+                session = self.observe(event, cwd=str(workspace))
+                self.store.mkdir(parents=True, exist_ok=True)
+                handoff = self.store / "task-0123456789abcdef.md"
+                handoff.unlink(missing_ok=True)
+                self.assertEqual(policy.decide(session, self.state, self.ctx()).kind, "pass")
+                handoff.write_text(f"# Task\nStatus: open\nWorkspace: {workspace}\n")
+                decision = policy.decide(session, self.state, self.ctx())
+                self.assertEqual((decision.kind, decision.message), ("context", ""))
+                (listing,) = decision.groups
+                self.assertEqual(len(listing.entries), 1)
 
 
 class HandoffNamingTests(PolicyFixture):
@@ -529,8 +537,13 @@ class EventTests(PolicyFixture):
         obs = self.observe("session", cwd=str(self.home))
         delivery = policy.Delivery(lambda decision: {"text": decision.message}, lambda _response: True)
         text = "P" * (self.config["context_budget"]["session_bytes"] + 1)
+        mandatory = policy.Contribution(mandatory=(text,))
         decision, _ = policy.evaluate(
-            obs, self.config, self.home, text, delivery=delivery, contribute=lambda _o, _s: self.contribution(calls)
+            obs,
+            self.config,
+            self.home,
+            delivery=delivery,
+            contribute=lambda _o, _s: policy.joined(mandatory, self.contribution(calls)),
         )
         self.assertEqual(decision.message, text)
         self.assertEqual(calls, ["mark:[]", "settle:[]:saved=True"])

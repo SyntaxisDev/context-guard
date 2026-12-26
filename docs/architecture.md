@@ -8,11 +8,13 @@ Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 content/   policy, roles.json + role bodies, skills, defaults.json   (what users receive)
            engineering/ principles, project foundations, skills/      (installed by the engineering component)
 core/      config, observation, policy, compose, handoffs, state, events,     (runtime-neutral logic)
-           render, install, install_spec, kit, package, deadline, processes, runner/
+           render, install, install_spec, instructions, kit, package, deadline, processes, runner/
 adapters/<runtime>/  hooks.py, mapping.py, config.json, runner.py, tests/
            (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py)
 cli.py     install | uninstall | doctor | status | package
 ```
+
+![context-guard architecture](architecture.svg)
 
 Data flows `content -> core.render -> adapter mapping -> native files`, and
 `native hook payload -> adapter observe -> core.policy -> Decision -> adapter respond`.
@@ -24,7 +26,7 @@ declaration, a mapping and a config, and it installs only native files ([grok.md
 
 Every feature has a declared disposition in every registered adapter. Where a runtime has no native mechanism,
 its adapter supplies the closest equivalent, or `docs/<runtime>.md` states the gap and why.
-Shared policy text holds for every runtime; runtime-specific wording comes from mapping placeholders.
+Shared guidance text holds for every runtime; runtime-specific wording comes from mapping placeholders.
 
 ## Adapter contract
 
@@ -35,7 +37,7 @@ an adapter without hooks has:
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `observe(payload) -> Observation`                                | native payload to `Observation` (tokens, window, model, `is_subagent`, `compacted`, cwd, prompt, `ToolUse`). `ValueError` means fail open. |
 | `respond(decision) -> payload`                                   | `Decision` to the runtime's response shape; any error means pass.                                                                          |
-| `mapping.runtime_mapping`/render                                 | tier profiles, override syntax, native permissions, channel, parent-resume capability, skills dir.                                         |
+| `mapping.runtime_mapping`/render                                 | tier profiles, override syntax, native permissions, parent-resume capability, skills dir.                                            |
 | `mapping.install_spec(home, kit, python, config) -> InstallSpec` | kit-owned files, JSON merges (hook events and matchers, `deadline.HOOK_TIMEOUT_SECONDS`), text edits, kit signatures.                      |
 | `config.json`                                                    | tiers plus runtime-specific telemetry and hook settings.                                                                                   |
 | `runner.py`                                                      | provider for the optional runner.                                                                                                          |
@@ -80,26 +82,23 @@ unknown tokens fail open.
   pattern (`source: unwritten`). Otherwise the stop hook asks for an update when tokens grew by `refresh_tokens`
   since the last write or refresh request and `min_seconds` passed since that request
   (`source: refresh`), so an ignored refresh is not repeated without growth.
-- **Leaf mode** (`is_subagent`): no policy text, handoff list, notes or refresh. Once at the
+- **Leaf mode** (`is_subagent`): no handoff list, notes or refresh. Once at the
   subagent's budget one advisory note (never a block): checkpoint to the progress file (done, left, processes
   started); with nothing produced yet (no edit, no finding) keep working, otherwise report
   what is done and what is left, say explicitly if the remainder cannot be split, then stop
   unless finishing is a few steps away. The budget is the role's optional `budget_tokens` in `roles.json` when the adapter
-  knows the role (`Observation.role`: the native `agent_type`), else `subagent_budget.tokens` (80k). The policy text tells the parent
+  knows the role (`Observation.role`: the native `agent_type`), else `subagent_budget.tokens` (80k). The `delegation` skill tells the parent
   how to continue: re-spawn from the summary, step up a tier or variant, split, or finish it,
   and to treat budget stops and crashes as internal (never surfaced to the user, never a reason
   for a new chat). Before re-spawning a dead subagent the parent lists what it left running or
   locked and names it do-not-touch in the new brief. Role bodies ask every subagent to list
   external side effects first in its progress file.
-- **Result synthesis.** The shared orchestrator policy makes the parent responsible for a
-  self-contained explanation after substantial work or an agreed milestone: the outcome,
-  important decisions and reasons, verification and limitations, and remaining actions.
-  Progress updates and subagent reports do not replace this explanation. The rule specifies
-  information to convey, leaving personality, tone, structure and detail to the agent and task.
+- **Result synthesis.** The orchestration entry makes the parent responsible for the integrated
+  result and for keeping the user informed of consequential progress, decisions and blockers.
 
 | event                | decisions         | meaning                                                     |
 | -------------------- | ----------------- | ----------------------------------------------------------- |
-| `session`, `compact` | pass, context     | inject policy and handoff list                              |
+| `session`, `compact` | pass, context     | handoff list, pending reports, notices and offers           |
 | `prompt`             | pass, note, block | note for the model; block stops the prompt                  |
 | `tool`               | pass, note        | context after a tool call (notes up to `firm`, leaf budget) |
 | `stop`               | pass, context     | bookkeeping follow-up                                       |
@@ -114,7 +113,7 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
   other prompt and tool notes. Both sit below each runtime's known per-output cap (the native
   limits and their evidence are in each runtime doc). Separators count.
 - **Selection.** Reserved text always appears: mandatory
-  text (policy, the tier or refresh note, routing labels, an adapter recovery header) and each
+  text (the tier or refresh note, routing labels, an adapter recovery header) and each
   group's header, trailer and worst-case fallback line. Optional items fill the rest by priority
   `pending > recovery > handoff > notices and offers`; an item that does not fit whole is
   skipped and lower priorities still try. A group's entries (reports, handoffs) are kept as a
@@ -137,14 +136,8 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
   passes it to the model, and whether the model acts on it, is outside this guarantee (see
   [Verification](#verification)). A crash after the save may repeat an item.
 - **Configuration.** `context_budget.session_bytes` (9000) and `note_bytes` (2000). The minimums
-  are `compose.MIN_SESSION_BYTES` (policy ceiling 5000 plus a 1500-byte reserve for lists) and
-  `MIN_NOTE_BYTES` (1000). `cli.py config set` and `package --set` reject a lower value; a lower user or environment
-  value at load is ignored in favour of the shipped one. Rendering and packaging a policy raise
-  when it exceeds the 5000-byte ceiling or leaves less than the reserve in `session_bytes`.
-  Text that hooks expand at runtime is validated as expanded with a worst case: the Codex and
-  Genie role-less policy names `${PLUGIN_ROOT}`, so packaging checks it with a 160-byte root
-  (`plugin.ROOT_ALLOWANCE_BYTES`; real plugin cache roots are about 60–120 bytes). A longer root
-  still keeps the policy complete; an excess over the capacity is logged as `context_overflow`.
+  are `compose.MIN_SESSION_BYTES` (1500) and `MIN_NOTE_BYTES` (1000). `cli.py config set` and `package --set` reject a lower value; a lower user or environment
+  value at load is ignored in favour of the shipped one.
   Every shipped `SKILL.md` stays within 8000 bytes, where Codex truncates skill prompts.
 
 ## Handoffs
@@ -193,12 +186,11 @@ other paths sharing a basename never match. Pending report lookup stays keyed by
 | runner       | yes   | yes   | yes     | yes | yes      | cheap    | cheap, standard       |
 
 A role says what a subagent may do; a tier (`cheap|standard|deep`) says what it runs on.
-Adapter `config.json` maps tiers to native model profiles. The compact always-loaded policy
-includes role capabilities, advisory limits and each role's default-tier model, plus triggers
-for the `delegation` skill. That skill holds tier details, per-spawn override syntax, briefs,
-decomposition and recovery; the orchestrator prefers role defaults and splits bounded work
-before stepping up. The full handoff procedure lives in the `handoff` skill; context-check
-and pending-report procedures arrive in their respective hook notes. `write: false` roles may write
+Adapter `config.json` maps tiers to native model profiles. The `delegation` skill holds the role
+table (capabilities, advisory limits and each role's default-tier model), per-spawn override
+syntax, delivery rules, briefs, decomposition and recovery; the orchestrator prefers role
+defaults and splits bounded work before stepping up. The handoff procedure lives in the
+`handoff` skill; context-check and pending-report procedures arrive in their respective hook notes. `write: false` roles may write
 evidence only under `/tmp`. Capabilities map to native permissions only where the runtime
 can enforce them (see each runtime doc); the rest is stated in the agent text, and the role
 table has a column of the limits this runtime does not enforce (the adapter's
@@ -211,25 +203,63 @@ may end its turn and handle each result in a new turn. With `none`, required del
 the parent active through one long event wait; only fire-and-forget work may outlive the turn,
 with delayed delivery stated explicitly.
 
-## Delivery channels
+## Persistent guidance
 
-| runtime     | policy                                              | handoff list and notes                                    |
-| ----------- | --------------------------------------------------- | --------------------------------------------------------- |
-| Grok Build  | `~/.grok/rules/context-guard.md`                    | none ([gaps](grok.md#gaps))                               |
-| Codex       | SessionStart additionalContext                      | SessionStart (also `source: compact`)                     |
-| Genie       | SessionStart additionalContext                      | SessionStart (also `source: compact`)                     |
-| Claude      | `~/.claude/rules/context-guard.md`                  | SessionStart additionalContext                            |
-| Copilot CLI | `sessionStart` additionalContext                    | `sessionStart` additionalContext (ranked handoffs)        |
+One entry, `content/policy/orchestration.md`, carries the orchestration and continuity guidance. It has no
+runtime slots and is delivered only through each runtime's native instructions; hooks inject no static
+guidance on any path. The procedure lives in the `delegation` and `handoff` skills, and hooks deliver only
+dynamic context within `context_budget`: ranked handoffs, pending reports, warnings, notices and offers.
+Offers are low-priority keyed items that come after handoffs and are recorded only when delivered.
 
-Every channel receives the composer's output within `context_budget`; setup offers are
-low-priority keyed items that come after handoffs and are recorded only when delivered.
+| runtime | location |
+| --- | --- |
+| Claude Code, Grok Build | owned file `rules/context-guard.md` |
+| Copilot CLI | owned file `instructions/context-guard.instructions.md` (`applyTo: "**"`) |
+| Codex, Genie | second marked block in the global `AGENTS.md`, independent of the engineering block |
 
-User `CLAUDE.md` and project `AGENTS.md` files are never edited; the engineering component adds one marked block to the Codex and Genie profile `AGENTS.md` ([Install engine](#install-engine)). Skills (`delegation`, `handoff`,
-`install-context-guard`) and agents are native files owned through the installation record
-([Install engine](#install-engine)).
+- **Script install.** The entry is part of the `orchestration` component's target and follows the install
+  engine's rules for owned files and marked blocks ([Install engine](#install-engine)).
+- **Plugin.** A plugin cannot carry instructions, so a main session offers once, with the user's
+  consent, `adapters/<runtime>/instructions.py install|uninstall [--home] [--profile] [--dry-run]`, run
+  through the packaged launcher (`sh "<plugin root>/hooks/context-guard-hook" ...`) and recorded as the helper
+  `<runtime>-instructions`. For a profile other than the default the offered command names it with `--profile`,
+  so it changes that profile even in a shell without the variable that selected it. The offer is keyed to a
+  digest of the entry, so changed text is offered once again. No offer is made while a script install provides
+  the entry, the record is unreadable, or the current entry is already in place. Until the user accepts, there is no persistent
+  guidance: the hooks do not stand in for it.
+- **One owner.** While a script install records the orchestration component for a profile, the helper
+  leaves the entry to it and says so. A script install adopts an entry the helper wrote, so
+  one entry owns it and removing the script install removes it once. After that, a plugin user
+  runs the helper again; the offer was already made, so none is repeated for the same text.
+  Uninstalling the helper removes only what it recorded.
+- **Conflicts.** An owned file or block the user edited is kept and reported (exit 1); nothing is replaced.
+  `doctor` checks the entry of a script install. It lists plugin helpers without checking what they wrote. A
+  symlinked `AGENTS.md` is never written through or replaced, because its target may be shared with runtimes the
+  user did not select (for example `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` linked to one file), which
+  would duplicate the guidance and let one runtime's removal break another's. A link whose target already holds
+  the current block is not a conflict: the install does not claim it and uninstall leaves it. Otherwise the
+  message names the target and prints the block: the user adds it there, or replaces the link with a file, and
+  reruns. An agent does either only with the user's agreement. On Codex and Genie an `AGENTS.override.md` in the
+  profile replaces `AGENTS.md`, so an install, and `doctor` for a script install, note that neither block is
+  loaded while it exists. A conflict never falls back to a hook.
+- **Upgrading a plugin from 0.5.0.** The session hook no longer delivers the policy, and the persistent
+  guidance is absent until the user accepts the offer.
+- **Rolling a plugin back to 0.5.0 or earlier.** Run the helper with `uninstall` first. Those releases inject
+  their policy through the session hook and cannot remove the native entry, so both would load.
+- **Rolling a script install back to 0.5.0 or earlier.** For Codex and Genie, first run the current installer's
+  `cli.py uninstall --runtime <runtime> --component orchestration`, then install the older version. An older
+  installer leaves the block in `AGENTS.md` and drops its record, so its own policy and the block would both load
+  and its uninstall would not remove the block. The other runtimes need no extra step.
+- **Upgrading Codex or Genie from before 0.5.0.** Older records do not hold the text of the engineering block, so
+  one that differs from the current text cannot be told from an edited one. It is kept and reported: remove the
+  block by hand and rerun `install`. The 0.5.0 block has the current text and upgrades in place.
+- **Claude CoWork** reads no user rules, so it gets the skills, agents and hooks only.
+- **Evidence.** Delivery to a runtime's primary and delegated agents and behavioural compliance are
+  separate. Each runtime page lists what was observed.
 
-The Claude plugin package (`cli.py package`) is the other delivery path: its policy is a packaged
-file that `hooks.py` adds to SessionStart context, and it does not ship `install-context-guard`.
+User `CLAUDE.md` and project `AGENTS.md` files are never edited; the engineering component adds a marked
+block to the Codex and Genie profile `AGENTS.md` ([Install engine](#install-engine)). Skills (`delegation`,
+`handoff`, `install-context-guard`) and agents are native files owned through the installation record.
 Formats, layout and CoWork limits are in [distribution.md](distribution.md).
 
 ### Build identity
@@ -297,10 +327,7 @@ Precedence is unchanged. `--set` is accepted only by `package`.
 
 `context_budget` (`session_bytes` 9000, `note_bytes` 2000) is the UTF-8 byte capacity of composed
 model-facing context; minimums and below-minimum behaviour are in
-[Context composition](#context-composition). Claude Code, Codex, Genie and Copilot inject the
-policy into session context, so their install checks it against the portability ceiling and the
-`session_bytes` reserve (`render.injected_policy`). Grok Build receives the policy only as a
-rule file, so that check does not apply to it.
+[Context composition](#context-composition).
 
 `handoff_access.enabled` (default `true`) lets the agent write handoffs without a runtime
 approval: handoffs live in `paths.handoff_dir`, outside the workspace, where sandboxes and
@@ -365,7 +392,7 @@ notices and auto update.
 
 ### Components and targets
 
-There are two components. `orchestration` is hooks, policy, roles, skills and handoff access.
+There are two components. `orchestration` is hooks, the orchestration entry, roles, skills and handoff access.
 `engineering` is the engineering foundations: the kit's `content/engineering/` files and one
 native instruction entry that references them by absolute path and tells agents to read the
 applicable ones in full (`content/policy/engineering.md`, rendered by `core/render.py`). It adds no
@@ -402,8 +429,8 @@ default) from the selected profile. A directory context-guard created is recorde
 with a path in it, so the last of them to go prunes it once empty. Removing the last target removes
 the kit. A shared text file whose edit must not follow symlinks (the `AGENTS.md` block) is reported
 as a conflict and left alone when it is a symlink; a target that would own nothing because every part
-conflicted is not recorded. Install and update rewrite the managed block to its current rendering;
-uninstall keeps an edited block as a conflict.
+conflicted is not recorded. Install and update bring an unedited managed block to its current rendering;
+install, update and uninstall keep an edited one as a conflict.
 `doctor` and `status` report the kit and every recorded target of the selected runtimes in every
 profile, and list helpers as managed by their plugin. Updating reinstalls every recorded target
 with its recorded profile and component ([distribution.md](distribution.md#updating-script-installs-from-a-published-release)).
@@ -648,15 +675,17 @@ smoke run, `scripts/sandbox_smoke.sh`, which uses the real logins and sandboxes 
 and config wiring. Each runtime doc ends with an Unverified list of facts not yet observed.
 
 The offline suite proves response construction: every composed response stays within its
-declared capacity (or is a logged mandatory-only overflow), policy is complete, entries are
+declared capacity (or is a logged mandatory-only overflow), entries are
 whole, fallbacks are accurate and once-only state follows the commit point. It does not prove
 that a runtime delivers the response to the model or that the model follows it. Native limits
 are recorded per runtime version from live mock-endpoint runs, source and docs. Open
 cross-runtime questions:
 
-- Skill activation: the policy names the `delegation` skill for routing detail, but whether
+- Skill activation: the orchestration entry names the `delegation` skill, but whether
   each runtime's model reads a named skill when instructed has not been measured.
-- Re-delivery after compaction where it is not hook-driven (Claude skills, Copilot policy) is tracked in each runtime's Unverified list.
+- Native delivery of the persistent entry to a model is observed on Claude Code, Codex and Copilot CLI and
+  not yet on Genie and Grok Build; each runtime page has the evidence. Whether models follow the entry has
+  not been measured on any runtime.
 
 Diagnostic event appends are best effort and never wait for another event-log writer.
 Contention drops those diagnostic records so a committed hook response can still reach

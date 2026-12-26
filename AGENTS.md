@@ -21,7 +21,7 @@ they are more specific. Ruff and `tests/test_architecture.py` enforce the mechan
 
 ## Runtime parity
 
-context-guard is universal. Every feature (warnings, handoffs, delegation policy, subagent
+context-guard is universal. Every feature (warnings, handoffs, persistent guidance, delegation, subagent
 tracking and delivery of subagent results) is designed for all registered runtimes at once: shared
 behaviour in `content/` and `core/`, with an equivalent in each adapter. When a runtime lacks a
 native mechanism, build the closest equivalent in its adapter or declare the gap in
@@ -38,11 +38,11 @@ mapping placeholders.
   Role bodies are runtime-neutral responsibilities; model assignments live in adapter
   `config.json`.
 - `core/` is runtime-neutral: config, observation, policy, handoffs, state, events, render,
-  install, install_spec, kit, package, deadline, processes, and the optional `runner/`. It never imports an adapter
+  install, install_spec, instructions, kit, package, deadline, processes, and the optional `runner/`. It never imports an adapter
   and never names or discovers a runtime home, executable or database; paths come in as arguments.
 - `adapters/<runtime>/` owns `adapter.py` (declared gaps), `mapping.py` (tiers, capabilities,
-  channel, `install_spec`), `config.json` and `tests/`; `hooks.py` (payload to `Observation`,
-  `Decision` to native response) and `runner.py` where the runtime supports them; plus runtime-specific extras: Codex `rollout.py` and `tools.py`,
+  `install_spec`), `config.json` and `tests/`; `hooks.py` (payload to `Observation`,
+  `Decision` to native response) and `runner.py` where the runtime supports them; `instructions.py` (the plugin helper for the persistent entry, on runtimes with a package); plus runtime-specific extras: Codex `rollout.py` and `tools.py`,
   Claude `transcript.py` and `plugin.py` (the package spec). No dispatcher superclass; an adapter never reads another runtime's home.
 - `cli.py` is the install/uninstall/doctor/status/package entry point; `scripts/gen_docs.py`
   regenerates the tier tables in `docs/<runtime>.md`.

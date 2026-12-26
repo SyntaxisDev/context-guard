@@ -59,19 +59,13 @@ def registered_events(runtime: str) -> set[str]:
 def expected(rec: harness.Recorded, state: str = "armed") -> str:
     """The decision class a recorded payload must produce in a state.
 
-    Without telemetry only the session-start events that carry the policy speak. A recorded
-    event the runtime does not register passes.
+    Without telemetry or open handoffs nothing speaks. A recorded event the runtime does not register passes.
 
     Returns:
         pass, block, note, budget, refresh or context.
     """
     if state != "armed":
-        bare_context = {
-            ("codex", "SessionStart"),
-            ("genie", "SessionStart"),
-            ("copilot", "sessionStart"),
-        }
-        return "context" if state == "bare" and (rec.runtime, rec.event) in bare_context else "pass"
+        return "pass"
     if rec.event not in registered_events(rec.runtime):
         return "pass"
     if rec.runtime == "copilot" and rec.event in {"subagentStart", "subagentStop", "preCompact"}:

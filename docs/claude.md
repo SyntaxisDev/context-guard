@@ -23,7 +23,7 @@ For isolated checks, unset `CLAUDE_CONFIG_DIR` or set it to a temporary director
 | Telemetry | Tail of the session transcript JSONL: latest main-context assistant input usage (cache tokens included, output excluded). The window comes from `context_windows` patterns (model id to window), replaced by the learned compaction point (tokens before an auto compaction, recorded via `PreCompact`/`PostCompact`) once known. |
 | Events | `SessionStart`, `UserPromptSubmit`, `PostToolUse` (matcher `*`), `Stop`, `PreCompact`, `PostCompact`, `SubagentStop` in `~/.claude/settings.json` (merged; left as is when it already holds exactly these groups). The compact events only maintain the learned window; `SubagentStop` only ends background subagent tracking. |
 | Subagent detection | `agent_id` on `UserPromptSubmit`/`PostToolUse`. `agent_type` alone is not enough (also set for `--agent` sessions). `Stop` fires only for the main agent. |
-| Channel | Policy in `~/.claude/rules/context-guard.md` (loaded at launch, survives `/compact`); handoff list through `SessionStart` `additionalContext`, which Claude Code sends again after compaction (`source: compact`), so the list is redelivered there. Context is composed whole within `context_budget` (`session_bytes` for session context, `note_bytes` for prompt and tool notes) and never clipped. Claude Code 2.1.311 caps each hook output string at 10,000 UTF-16 code units, not configurable; a longer one is saved to a file and the model gets only the path and a 2,000-unit preview (measured against a local mock endpoint). The budgets are context-guard limits; the shipped defaults (9000 and 2000) stay below that native cap, and a configured budget above 10,000 bytes is not capped by configuration, so context larger than 10,000 units reaches the model only as that path and preview. |
+| Channel | Persistent guidance in the owned file `~/.claude/rules/context-guard.md` ([Persistent guidance](architecture.md#persistent-guidance)); handoff list through `SessionStart` `additionalContext`, which Claude Code sends again after compaction (`source: compact`), so the list is redelivered there. Context is composed whole within `context_budget` (`session_bytes` for session context, `note_bytes` for prompt and tool notes) and never clipped. Claude Code 2.1.311 caps each hook output string at 10,000 UTF-16 code units, not configurable; a longer one is saved to a file and the model gets only the path and a 2,000-unit preview (measured against a local mock endpoint). The budgets are context-guard limits; the shipped defaults (9000 and 2000) stay below that native cap, and a configured budget above 10,000 bytes is not capped by configuration, so context larger than 10,000 units reaches the model only as that path and preview. |
 | Notes | `hookSpecificOutput.additionalContext` in the same hook, logged as `note` and `note_delivered`; block and stop refresh as `{"decision":"block","reason"}`. |
 | Agents | `~/.claude/agents/<role>.md`, frontmatter `name, description, model, effort`, plus tool restrictions. |
 | Capability mapping | `shell: false` gives `tools: Read, Glob, Grep`, which enforces every limit. Otherwise `disallowedTools` lists `Edit, Write, NotebookEdit` when `write` is false and `WebFetch, WebSearch` when `network` is false, but Bash can still do both, and no documented agent setting removes MCP tools, so a shell role's limits are advisory and the policy's role table lists them as not enforced. |
@@ -104,6 +104,16 @@ To opt out, set `"handoff_access": {"enabled": false}` in `~/.context-guard/conf
 `access.py uninstall` (plugin) or rerun `cli.py install --runtime claude` (script install), or
 delete the rule by hand.
 
+## Persistent guidance
+
+`install`, or the plugin's `instructions.py` helper, writes the orchestration entry
+(`content/policy/orchestration.md`) as the owned rule `~/.claude/rules/context-guard.md`. Ownership,
+conflicts and upgrades are in [Persistent guidance](architecture.md#persistent-guidance).
+
+Verified with Claude Code 2.1.352, for the script install and the plugin helper: the primary agent, a default
+subagent and a `scout` subagent each load the entry once. With the script install it loads beside the
+engineering entry, and the primary agent keeps it after `/compact`. Loading the entry does not show that a model follows it.
+
 ## Engineering foundations
 
 `install --component engineering` writes the owned rule `~/.claude/rules/context-guard-engineering.md`,
@@ -152,10 +162,13 @@ installed kit and the plugin, both sets of hooks fire.
   `claude plugin marketplace add <dir>` and `claude plugin install context-guard@context-guard`,
   and start a new session. Claude copies the plugin to
   `~/.claude/plugins/cache/<marketplace>/context-guard/<version>/` and loads its hooks, agents and
-  skills from there. The only optional step is the handoff allow rule from
-  [Handoff write access](#handoff-write-access), which the first session offers once.
+  skills from there. A main session offers, once and with your consent,
+  `sh "<plugin root>/hooks/context-guard-hook" adapters/claude/instructions.py install`, which writes
+  `~/.claude/rules/context-guard.md`; without it there is no persistent guidance
+  ([Persistent guidance](architecture.md#persistent-guidance)). The handoff allow rule from
+  [Handoff write access](#handoff-write-access) is also offered once.
 - CoWork: upload `context-guard-claude-<version>.zip` (the plugin root is the zip root). CoWork
-  loads plugins only, so the script installer has no effect there.
+  loads plugins only and reads no user rules, so it gets the skills, agents and hooks but not the persistent guidance.
 - Verify: `claude plugin list` shows `context-guard@context-guard` enabled, `/hooks` lists its
   `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `PreCompact`, `PostCompact` and
   `SubagentStop` hooks, and after a prompt `~/.context-guard/state/claude/events.jsonl` ends with a `prompt`
@@ -172,14 +185,15 @@ installed kit and the plugin, both sets of hooks fire.
   version only, so a new commit with the same version is not installed. Roll back with
   `claude plugin marketplace remove context-guard` (this uninstalls the plugin), add the
   marketplace again at `#marketplace/v<old>` or a commit SHA, and install. Old version
-  directories stay in the plugin cache.
-- Remove: `claude plugin uninstall context-guard@context-guard` (optionally
+  directories stay in the plugin cache. Before rolling back to 0.5.0 or earlier,
+  [remove the persistent guidance](architecture.md#persistent-guidance).
+- Remove: run `sh "<plugin root>/hooks/context-guard-hook" adapters/claude/instructions.py uninstall` first, then `claude plugin uninstall context-guard@context-guard` (optionally
   `claude plugin marketplace remove context-guard`); in CoWork, remove the uploaded plugin.
 
 ## Unverified
 
 - Transcript usage records are not a hook contract; a changed shape disables warnings (fail open).
 - `agent_id` as the subagent marker on tool and prompt events is documented, not observed in local payloads.
-- Whether the model follows the policy's `model` authorisation despite the tool description is untested.
-- Whether skills loaded before a compaction (such as `delegation`) stay available afterwards, and the size limit for re-attached skill text, are not measured; the always-loaded policy keeps naming the skill.
+- Whether the model follows the `delegation` skill's `model` authorisation despite the tool description is untested.
+- Whether skills loaded before a compaction (such as `delegation`) stay available afterwards, and the size limit for re-attached skill text, are not measured; the persistent guidance keeps naming the skill.
 - The automatic parent turn is measured in a native streaming session; that `SubagentStop` fires for background subagents is documented, not observed in a live hook run.

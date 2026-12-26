@@ -11,7 +11,7 @@ context warnings, blocks and automatic handoff refreshes are not ([Gaps](#gaps))
 
 | file | component | loaded by |
 | --- | --- | --- |
-| `rules/context-guard.md` | orchestration | every session, parent and subagents |
+| `rules/context-guard.md` (the orchestration entry, [persistent guidance](architecture.md#persistent-guidance)) | orchestration | every session, parent and subagents ([limits](#evidence-and-limits)) |
 | `skills/{delegation,handoff,install-context-guard}/SKILL.md` | orchestration | the parent session |
 | `agents/{scout,investigator,reviewer,implementer,runner}.md` | orchestration | the Task tool, by `subagent_type` |
 | `rules/context-guard-engineering.md` | engineering | every session, parent and subagents |
@@ -35,13 +35,13 @@ uninstalling. Grok Build also reads agents from `~/.grok/agents` when `GROK_HOME
 directory, so agents installed in both places are both visible to that profile.
 
 `grok inspect` lists the rules, skills and agents a session would load. There is no plugin package: a
-Grok Build plugin cannot carry rules, so it would deliver roles without the policy that uses them.
+Grok Build plugin cannot carry rules, so it would deliver roles without the persistent guidance that uses them.
 
 ## Roles
 
 A role without a shell (`scout`) gets `readonly: true`, which makes Grok Build refuse its edits and
-shell commands. The other roles need a shell, so their remaining limits are instructions; the policy
-lists the limits Grok Build does not enforce.
+shell commands. The other roles need a shell, so their remaining limits are instructions; the `delegation`
+skill lists the limits Grok Build does not enforce.
 
 Tiers have no model by default, and roles run on the parent's model. To give a tier its own model, set
 one that your Grok Build account offers and reinstall:
@@ -65,7 +65,7 @@ cannot set the reasoning effort.
 
 ## Handoffs
 
-The `handoff` skill writes and resumes handoffs when you ask or when the policy calls for it. No list
+The `handoff` skill writes and resumes handoffs when you ask or when the persistent guidance calls for it. No list
 of open handoffs is delivered at session start; the skill searches the handoff directory instead.
 
 Chat transcripts, for resuming a chat without a handoff, are JSONL files at
@@ -109,7 +109,7 @@ the next request after both manual and automatic compaction, so there is nothing
 
 Output of `SessionStart`, `UserPromptSubmit`, `SubagentStart`, `PreCompact` and `PostCompact` hooks
 never reached the model in Grok Build 2.0.25, although the vendor documents it for some of them. Only `PreToolUse`, `PostToolUse`, `Stop` and `SubagentStop` can add context.
-The policy is a rule for this reason, and ranked handoffs and the optional runner, which starts at a
+The guidance is a rule for this reason, and ranked handoffs and the optional runner, which starts at a
 context threshold and reports through the prompt, are unavailable.
 
 ### Background agents
@@ -124,8 +124,8 @@ at its next prompt, so there is no silent-agent note: ask the parent to check on
 Grok Build loads Claude Code's configuration by default: `CLAUDE.md`, rules, skills, agents, hooks, MCP
 servers, enabled plugins and permission rules. With context-guard installed for both runtimes:
 
-- The policy and the engineering rule appear twice; Claude Code's copy of the policy describes Claude
-  Code's tools and models.
+- The orchestration entry and the engineering rule appear twice; the entry is the same text on both
+  runtimes, so the cost is context only.
 - Skills and agents with the same name are listed once, and the Grok Build copy wins. Roles from the
   Claude Code plugin have other names (`context-guard:reviewer`), so they are listed beside the Grok
   Build roles.
@@ -164,7 +164,7 @@ and its older guidance would load beside this one.
 The Grok Build desktop app is not a supported surface, and nothing is installed for it. According to its
 application code it reads skills from `~/.grok/skills` while Settings > Agents > Third-Party Imports is
 on, which is the default. It reads `~/.grok/rules` only behind a server-side switch that ships off, so
-expect the skills there but not the policy or the engineering rule.
+expect the skills there but not the orchestration entry or the engineering rule.
 
 ## Evidence and limits
 
@@ -188,6 +188,8 @@ context-guard) showed:
 
 These points are not established:
 
+- The orchestration entry reaching a real model or a subagent, and its presence after compaction. Rule files
+  in the same directory load in both, and `grok inspect` lists this one.
 - A completed independent review, resuming a handoff in a new session, and handoff writes in the default
   mode with a real model.
 - The tool set with other tool names that the vendor documents for some models.

@@ -5,7 +5,7 @@ guarantees that cannot be opted out. `adapters/registry.py` discovers declaratio
 `adapters/<runtime>/adapter.py`. Each declaration names hook and mapping modules by import path,
 so discovery does not load them. `hooks` is `None` for a runtime
 whose hooks cannot feed the policy. Such an adapter must declare a gap for every capability that needs
-hooks: all except `BACKGROUND_RESULT_WAKE`, `HANDOFF_ACCESS` and `ROLES`. Declarations describe current
+hooks: all except `PERSISTENT_GUIDANCE`, `BACKGROUND_RESULT_WAKE`, `HANDOFF_ACCESS` and `ROLES`. Declarations describe current
 behavior; they do not dispatch hooks. The CLI, documentation generator, recording selection and shared tests consume the
 registry. Test drivers are loaded separately by tests. Source documentation and anchors are
 validated by structural checks and documentation generation, separately from installed metadata.
@@ -17,7 +17,8 @@ A runtime directory containing `hooks.py` must also contain an adapter declarati
 
 | ID | Contract and boundary |
 | --- | --- |
-| `SESSION_CONTEXT` | Provide policy and ranked handoffs at session start. |
+| `PERSISTENT_GUIDANCE` | Deliver the orchestration and continuity entry through the runtime's native instructions ([architecture](architecture.md#persistent-guidance)). |
+| `SESSION_CONTEXT` | Provide ranked handoffs and dynamic notices at session start. |
 | `PROMPT_WARNING` | Deliver context warnings for prompts. |
 | `PROMPT_BLOCK` | Block a prompt at the configured threshold and allow a resend. |
 | `TOOL_WARNING` | Deliver tool warnings without blocking the tool. |
@@ -92,7 +93,7 @@ Every gap has a kind (`runtime_limit`, `not_applicable`, or `not_implemented`), 
 to its runtime's documentation. A missing implementation is not evidence that the runtime cannot
 support it. Codex, Claude and Copilot implement every catalogue capability through their native adapter
 mechanisms or explicit setup helpers. Genie implements silence notes but retains runtime limits for
-starting an idle parent turn and isolated model-pinned runner calls. Grok Build supports `ROLES` and the
+starting an idle parent turn and isolated model-pinned runner calls. Grok Build supports `PERSISTENT_GUIDANCE`, `ROLES` and the
 guarantees that need no hooks; its hooks receive no context size and cannot add session or prompt
 context, and it compacts, wakes the parent and gates writes by itself ([grok.md](grok.md#gaps)).
 

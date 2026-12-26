@@ -64,7 +64,6 @@ def evaluate(
     services: Callable[[], service.Services],
     respond: Callable[[Decision], dict],
     delivered: Callable[[dict], bool],
-    session_text: Callable[[], str] = str,
     contribute: Callable[[Observation, dict], policy.Contribution] | None = None,
     hold: Callable[[Decision, dict], None] | None = None,
 ) -> dict:
@@ -77,8 +76,6 @@ def evaluate(
         services: Builds the runner services; called only when routing applies.
         respond: Renders a composed decision as the native response, without side effects.
         delivered: Tells whether a native response hands the decision's message to the model.
-        session_text: Produces the policy text for session and compaction context in main sessions;
-            pure, with no offers or side effects.
         contribute: Reads the locked session state and returns the adapter's context contribution.
         hold: Changes the locked state for the composed decision, before the transaction commits; it cannot
             change the decision.
@@ -86,10 +83,8 @@ def evaluate(
     Returns:
         The native response.
     """
-    text = ""
     if obs.event in (SESSION, COMPACT) and not obs.is_subagent:
         state_mod.prune(config_mod.state_dir(config, home, obs.runtime), config["paths"]["prune_days"])
-        text = session_text()
     routing = service.route(obs, config, services)
     if routing.blocked:
         return respond(Decision(BLOCK, routing.message))
@@ -97,7 +92,6 @@ def evaluate(
         obs,
         config,
         home,
-        text,
         delivery=policy.Delivery(respond, delivered),
         routing=service.contribution(routing),
         contribute=contribute,

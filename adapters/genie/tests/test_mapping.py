@@ -86,10 +86,10 @@ class FileTests(SpecCase):
             agents["investigator"]["developer_instructions"],
         )
         self.assertNotIn("Role limits", agents["runner"]["developer_instructions"])
-        policy = mapping.policy_text(self.config)
+        delegation = self.spec.files[self.genie / "skills" / "delegation" / "SKILL.md"]
         self.assertIn(
             "| `scout` | read and search only | edit files, network, MCP tools, git push / PRs |",
-            policy,
+            delegation,
         )
         self.assertTrue(all(agent["name"] == name and agent["description"] for name, agent in agents.items()))
         self.assertTrue(all("sandbox_mode" not in agent for agent in agents.values()))

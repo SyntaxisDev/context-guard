@@ -18,6 +18,21 @@ class InstallationContracts:
         root = str(self.home / ".context-guard" / "handoffs")
         self.assertEqual(self.driver.access_grants(), {root})
 
+    def test_guidance_installed(self) -> None:
+        entry = (harness.ROOT / "content/policy/orchestration.md").read_text()
+        self.driver.seed_user_files()
+        self.assertEqual(self.driver.install().returncode, 0)
+        self.assertEqual(self.driver.persistent_guidance().count(entry), 1)
+
+    def test_guidance_not_repeated(self) -> None:
+        self.driver.handoff()
+        self.assertEqual(self.driver.install().returncode, 0)
+        text = self.driver.fire("start").text
+        self.assertTrue(text)
+        for line in self.driver.persistent_guidance().splitlines():
+            if line and not line.startswith("---"):
+                self.assertNotIn(line, text)
+
     def test_roles_installed(self) -> None:
         self.assertEqual(self.driver.install().returncode, 0)
         paths = self.driver.installed_roles()

@@ -10,14 +10,14 @@ from core.install_spec import InstallSpec
 
 RUNTIME = "grok"
 GROK_DIR = ".grok"
-POLICY_FILE = f"{GROK_DIR}/rules/context-guard.md"
+INSTRUCTIONS_RULE = "rules/context-guard.md"
 ENGINEERING_RULE = "rules/context-guard-engineering.md"
 SKILLS_DIR = f"{GROK_DIR}/skills"
 AGENTS_DIR = f"{GROK_DIR}/agents"
 INHERITED_MODEL = "the parent's model"
 OVERRIDE_SYNTAX = (
     "the Task tool: `subagent_type` names the role, whose agent file already sets its default tier's model. Pass "
-    "`model` only to step up to a tier with its own model slug in this policy; the user authorises that. A tier "
+    "`model` only to step up to a tier with its own model slug in the tier table; the user authorises that. A tier "
     f"without one runs on {INHERITED_MODEL}, so omit `model`"
 )
 TRANSCRIPTS = (
@@ -27,7 +27,7 @@ TRANSCRIPTS = (
 
 
 def describe_tier(profile: Mapping[str, str]) -> str:
-    """Describe a tier for the policy's tier table.
+    """Describe a tier for the delegation skill's tier table.
 
     Args:
         profile: Tier profile whose `model` is a slug, or empty for the parent's model.
@@ -84,7 +84,7 @@ def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
         config: Loaded Grok Build adapter configuration.
 
     Returns:
-        The runtime mapping the renderer uses for agents, skills and the policy rule.
+        The runtime mapping the renderer uses for agents and skills.
     """
     return render.RuntimeMapping(
         runtime=RUNTIME,
@@ -93,12 +93,10 @@ def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
         tiers=config["tiers"],
         override_syntax=OVERRIDE_SYNTAX,
         transcripts=TRANSCRIPTS,
-        channel="rule_file",
         parent_resume="native",
         describe_tier=describe_tier,
         render_agent=render_agent,
         skills_dir=SKILLS_DIR,
-        policy_file=POLICY_FILE,
         enforced_limits=enforced_limits,
     )
 
@@ -140,7 +138,7 @@ def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
 
 
 def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Path) -> InstallSpec:
-    """Plan the Grok Build orchestration install: the policy rule, skills and agents.
+    """Plan the Grok Build orchestration install: the instruction rule, skills and agents.
 
     Args:
         home: User home; unused, because every file goes into the profile.
@@ -154,4 +152,6 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
     """
     del home, kit, python
     rendered = render.rendered_files(runtime_mapping(config))
-    return InstallSpec(RUNTIME, files={profile / Path(item.path).relative_to(GROK_DIR): item.text for item in rendered})
+    files = {profile / Path(item.path).relative_to(GROK_DIR): item.text for item in rendered}
+    files[profile / INSTRUCTIONS_RULE] = render.orchestration_entry()
+    return InstallSpec(RUNTIME, files=files)

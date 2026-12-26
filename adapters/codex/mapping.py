@@ -1,5 +1,6 @@
 """Codex native mapping: tiers, agent TOML, skills, hooks.json and config.toml registrations."""
 
+import dataclasses
 import difflib
 import json
 import os
@@ -9,7 +10,7 @@ from collections.abc import Callable, Collection, Mapping
 from functools import partial
 from pathlib import Path
 
-from core import config as config_mod, hookfile, install, render
+from core import config as config_mod, hookfile, install, instructions, render
 from core.deadline import HOOK_TIMEOUT_SECONDS
 from core.install_spec import InstallSpec, TextEdit
 from core.render import Agent, RenderedFile, RuntimeMapping
@@ -20,6 +21,8 @@ CODEX_DIR = ".codex"
 CODEX_HOME_ENV = "CODEX_HOME"
 AGENTS_DIR = ".codex/agents"
 PLUGIN_AGENTS = "codex-agents"
+INSTRUCTIONS_FILE = "AGENTS.md"
+INSTRUCTIONS_OVERRIDE = "AGENTS.override.md"
 SKILLS_DIR = ".codex/skills"
 HOOK_SCRIPT = "adapters/codex/hooks.py"
 SESSION_START = "SessionStart"
@@ -54,7 +57,7 @@ ADVISORY_LIMITS = {
 
 
 def describe_tier(profile: Mapping[str, str]) -> str:
-    """Describe a tier for the policy's tier table.
+    """Describe a tier for the delegation skill's tier table.
 
     Args:
         profile: Tier profile with `model` and `effort`.
@@ -147,7 +150,7 @@ def runtime_mapping(config: dict) -> RuntimeMapping:
         config: Loaded Codex adapter configuration.
 
     Returns:
-        The runtime mapping; the policy reaches Codex as session context, not as a file.
+        The runtime mapping.
     """
     return RuntimeMapping(
         runtime=RUNTIME,
@@ -156,27 +159,11 @@ def runtime_mapping(config: dict) -> RuntimeMapping:
         tiers=config["tiers"],
         override_syntax=OVERRIDE_SYNTAX,
         transcripts=TRANSCRIPTS,
-        channel="session_context",
         parent_resume="adapter",
         describe_tier=describe_tier,
         render_agent=render_agent,
         skills_dir=SKILLS_DIR,
         enforced_limits=enforced_limits,
-    )
-
-
-def policy_text(config: dict) -> str:
-    """Render the Codex policy that SessionStart injects.
-
-    Args:
-        config: Loaded Codex adapter configuration.
-
-    Returns:
-        The rendered policy markdown; `render.injected_policy` raises RenderError when it exceeds
-        its ceiling or reserve.
-    """
-    return render.injected_policy(
-        render.render_policy(runtime_mapping(config)), config["context_budget"]["session_bytes"]
     )
 
 
@@ -719,8 +706,69 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
                 script,
             )
         ],
-        text_edits=[config_edit(profile / "config.toml", section, descriptions, access)],
+        text_edits=[
+            config_edit(profile / "config.toml", section, descriptions, access),
+            *instructions_spec(profile).text_edits,
+        ],
     )
+
+
+def override_notice(profile: Path, _text: str) -> str:
+    """Tell that the user's `AGENTS.override.md` keeps Codex from reading `AGENTS.md`.
+
+    Args:
+        profile: The Codex home.
+        _text: The text of `AGENTS.md`; unused.
+
+    Returns:
+        The note, or an empty string when there is no such file.
+    """
+    override = profile / INSTRUCTIONS_OVERRIDE
+    if not override.is_file():
+        return ""
+    return f"Codex reads {override} instead of this file, so this guidance is not loaded while that file exists"
+
+
+def instruction_edit(profile: Path, block: str, begin: str, end: str) -> TextEdit:
+    """Keep one marked block in the Codex home's global AGENTS.md.
+
+    Args:
+        profile: The Codex home.
+        block: The generated block.
+        begin: Opening marker line.
+        end: Closing marker line.
+
+    Returns:
+        The edit, with a note while `AGENTS.override.md` hides the file.
+    """
+    edit = install.block_edit(profile / INSTRUCTIONS_FILE, block, begin, end)
+    return dataclasses.replace(edit, notice=partial(override_notice, profile))
+
+
+def instructions_spec(profile: Path) -> InstallSpec:
+    """Plan the orchestration entry: a marked block in the Codex home's global AGENTS.md.
+
+    Args:
+        profile: The Codex home to render into, from `profile_dir`.
+
+    Returns:
+        The install spec holding only the entry.
+    """
+    edit = instruction_edit(profile, render.orchestration_block(), render.ORCHESTRATION_BEGIN, render.ORCHESTRATION_END)
+    return InstallSpec(runtime=RUNTIME, text_edits=[edit])
+
+
+def instructions_entry(home: Path, profile: Path) -> instructions.Entry:
+    """Describe a Codex home's orchestration entry for the plugin's helper and offer.
+
+    Args:
+        home: User home.
+        profile: The resolved Codex home.
+
+    Returns:
+        The entry.
+    """
+    return instructions.Entry(RUNTIME, RUNTIME_NAME, profile, home / CODEX_DIR, instructions_spec(profile))
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
@@ -736,7 +784,7 @@ def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
         The install spec for the shared installer.
     """
     block = render.engineering_block(kit)
-    edit = install.block_edit(profile / "AGENTS.md", block, render.ENGINEERING_BEGIN, render.ENGINEERING_END)
+    edit = instruction_edit(profile, block, render.ENGINEERING_BEGIN, render.ENGINEERING_END)
     return InstallSpec(runtime=RUNTIME, files=render.engineering_skills(profile), text_edits=[edit])
 
 

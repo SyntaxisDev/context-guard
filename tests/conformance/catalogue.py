@@ -3,7 +3,8 @@
 from core.features import Feature, Guarantee
 
 SCENARIOS: dict[Feature | Guarantee, tuple[str, ...]] = {
-    Feature.SESSION_CONTEXT: ("session_ranked_handoffs", "session_policy", "session_resume"),
+    Feature.PERSISTENT_GUIDANCE: ("guidance_installed",),
+    Feature.SESSION_CONTEXT: ("session_ranked_handoffs", "guidance_not_repeated", "session_resume"),
     Feature.PROMPT_WARNING: ("prompt_warning_once", "prompt_warning_below_threshold", "prompt_warning_tier_escalation"),
     Feature.PROMPT_BLOCK: ("prompt_block_resend", "handback_delivery_above_block", "quoted_handback_still_blocks"),
     Feature.TOOL_WARNING: ("tool_warning_never_blocks", "tool_warning_once"),
@@ -55,7 +56,7 @@ DRIVER_METHODS = (
     "access_config",
     "access_grants",
     "configure_access",
-    "policy_text",
+    "persistent_guidance",
     "role_models",
     "runner_contract",
     "malformed",

@@ -128,20 +128,6 @@ class Driver(Operations):
         """
         return observed_wake(harness.read_fixture("claude", "lifecycle/idle-parent-wake"))
 
-    def policy_text(self) -> str:
-        """Read the installed native policy rule that Claude loads with the session.
-
-        Returns:
-            The observed native result.
-
-        Raises:
-            AssertionError: When the native operation violates its contract.
-        """
-        result = self.install()
-        if result.returncode:
-            raise AssertionError(result.stderr)
-        return (self.home / ".claude/rules/context-guard.md").read_text()
-
     def instruction_references(self) -> set[Path]:
         """Read the user memory and every user rule Claude loads at session start.
 

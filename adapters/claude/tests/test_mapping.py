@@ -66,7 +66,7 @@ class MappingTestCase(unittest.TestCase):
 
 
 class RenderedFileTests(MappingTestCase):
-    """Rendered agents, policy rule and skills for the Claude home."""
+    """Rendered agents, instruction rule and skills for the Claude home."""
 
     def test_agent_frontmatter_maps_tiers_and_capabilities(self) -> None:
         agents_dir = self.home / ".claude" / "agents"
@@ -91,21 +91,18 @@ class RenderedFileTests(MappingTestCase):
         self.assertNotIn("tools", agents["runner"])
         self.assertTrue(all(json.loads(meta["description"]) for meta in agents.values()))
 
-    def test_policy_rule_and_skills_have_no_unfilled_tokens(self) -> None:
+    def test_instruction_rule_and_skills_have_no_unfilled_tokens(self) -> None:
         files = self.spec().files
-        policy = files[self.home / ".claude" / "rules" / "context-guard.md"]
-        self.assertFalse(policy.startswith("---"))
-        for heading in ("## Delegate heavy work", "## Watch your own context", "## Handoffs"):
-            self.assertIn(heading, policy)
+        rule = files[self.home / ".claude" / "rules" / "context-guard.md"]
+        self.assertEqual(rule, (render.CONTENT_DIR / "policy" / "orchestration.md").read_text())
         delegation = files[self.home / ".claude" / "skills" / "delegation" / "SKILL.md"]
-        self.assertIn(mapping.override_syntax(self.config["tiers"]), policy)
-        self.assertNotIn(mapping.override_syntax(self.config["tiers"]), delegation)
+        self.assertIn(mapping.override_syntax(self.config["tiers"]), delegation)
         default = mapping.describe_tier(self.config["tiers"]["cheap"])
-        self.assertIn(f"| `scout` | read and search only | none | cheap ({default}) | cheap |", policy)
+        self.assertIn(f"| `scout` | read and search only | none | cheap ({default}) | cheap |", delegation)
         self.assertIn(
             "| `reviewer` | read, shell, network; no edits (evidence only under /tmp) "
             "| edit files, MCP tools, git push / PRs |",
-            policy,
+            delegation,
         )
         for name in ("delegation", "handoff", "install-context-guard"):
             self.assertIn(self.home / ".claude" / "skills" / name / "SKILL.md", files)

@@ -9,6 +9,7 @@ from enum import Enum, unique
 class Feature(Enum):
     """Independently supportable capabilities that can have documented gaps."""
 
+    PERSISTENT_GUIDANCE = "persistent_guidance"
     SESSION_CONTEXT = "session_context"
     PROMPT_WARNING = "prompt_warning"
     PROMPT_BLOCK = "prompt_block"
@@ -35,7 +36,12 @@ class Guarantee(Enum):
     ENGINEERING = "engineering"
 
 
-HOOK_FEATURES = frozenset(Feature) - {Feature.BACKGROUND_RESULT_WAKE, Feature.HANDOFF_ACCESS, Feature.ROLES}
+HOOK_FEATURES = frozenset(Feature) - {
+    Feature.PERSISTENT_GUIDANCE,
+    Feature.BACKGROUND_RESULT_WAKE,
+    Feature.HANDOFF_ACCESS,
+    Feature.ROLES,
+}
 """Capabilities only hooks can provide; an adapter without hooks must declare each one as a gap."""
 
 HOOK_GUARANTEES = frozenset({Guarantee.HOOK_BOUNDARY, Guarantee.EVENT_LOGGING})
