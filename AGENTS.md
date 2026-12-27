@@ -26,7 +26,7 @@ and delivery of subagent results) is designed for all registered runtimes at onc
 behaviour in `content/` and `core/`, with an equivalent in each adapter. When a runtime lacks a
 native mechanism, build the closest equivalent in its adapter or declare the gap in
 `adapters/<runtime>/adapter.py` ([feature registry](docs/feature-registry.md)) with its reason in
-`docs/<runtime>.md`; never ship a feature or fix for one runtime only without that decision.
+`docs/<runtime>.md` (`docs/claude-code.md` for Claude Code); never ship a feature or fix for one runtime only without that decision.
 Shared policy text must hold for every runtime; runtime-specific wording goes through adapter
 mapping placeholders.
 

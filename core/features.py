@@ -76,9 +76,20 @@ class Adapter:
         hooks: Import path of the runtime hook module, or None when the adapter registers no hooks.
         mapping: Import path of the runtime installation and rendering module.
         gaps: Unsupported capabilities with reasons and documentation.
+        page: Repository path of the runtime's documentation page; empty means `docs/<name>.md`.
     """
 
     name: str
     hooks: str | None
     mapping: str
     gaps: Mapping[Feature, Gap]
+    page: str = ""
+
+    @property
+    def documentation(self) -> str:
+        """Name the runtime's documentation page.
+
+        Returns:
+            The repository path of the page.
+        """
+        return self.page or f"docs/{self.name}.md"

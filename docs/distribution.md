@@ -24,10 +24,10 @@ because the runtime cannot load them from a plugin: the orchestration and contin
 packaged runtime (`adapters/<rt>/instructions.py`, offered once with consent; see
 [Persistent guidance](architecture.md#persistent-guidance)) and handoff write access for Codex,
 Genie and Claude Code (`adapters/<rt>/access.py`, see [codex.md](codex.md#handoff-write-access),
-[genie.md](genie.md#handoff-write-access) and [claude.md](claude.md#handoff-write-access)). Each
+[genie.md](genie.md#handoff-write-access) and [claude-code.md](claude-code.md#handoff-write-access)). Each
 keeps its own helper entry in the installation record and reverses cleanly; helpers never keep the
 script kit installed. Install, verification, update and removal
-steps per runtime are on the runtime pages ([claude.md](claude.md#plugin) for Claude).
+steps per runtime are on the runtime pages ([claude-code.md](claude-code.md#plugin) for Claude).
 
 ## Package command
 

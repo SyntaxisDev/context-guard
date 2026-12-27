@@ -11,20 +11,20 @@ from core.features import HOOK_FEATURES, Adapter, Feature, Gap, GapKind
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def validate_documentation(runtime: str, link: str) -> None:
+def validate_documentation(adapter: Adapter, link: str) -> None:
     """Validate a gap link against its runtime document and heading anchors.
 
     Args:
-        runtime: The declaring runtime name.
+        adapter: The declaring adapter.
         link: Repository-relative documentation link with a heading fragment.
 
     Raises:
         ValueError: The target document or anchor does not exist.
     """
     path, separator, anchor = link.partition("#")
-    target = ROOT / "docs" / f"{runtime}.md"
-    if path != f"docs/{runtime}.md" or not separator or not anchor or not target.is_file():
-        msg = f"Invalid documentation link for {runtime}: {link}"
+    target = ROOT / adapter.documentation
+    if path != adapter.documentation or not separator or not anchor or not target.is_file():
+        msg = f"Invalid documentation link for {adapter.name}: {link}"
         raise ValueError(msg)
     text = target.read_text()
     headings = re.findall(r"^#{1,6} (.+?) *#* *$", text, re.MULTILINE)
@@ -37,7 +37,7 @@ def validate_documentation(runtime: str, link: str) -> None:
         counts[base] = count + 1
     anchors.update(re.findall(r'<a\s+(?:id|name)=["\']([^"\']+)["\']', text))
     if anchor not in anchors:
-        msg = f"Missing documentation anchor for {runtime}: {link}"
+        msg = f"Missing documentation anchor for {adapter.name}: {link}"
         raise ValueError(msg)
 
 
@@ -93,11 +93,11 @@ def validate_adapter_documentation(adapter: Adapter) -> None:
     Raises:
         ValueError: A runtime document or declared gap anchor is missing.
     """
-    if not (ROOT / "docs" / f"{adapter.name}.md").is_file():
-        msg = f"Missing runtime documentation: docs/{adapter.name}.md"
+    if not (ROOT / adapter.documentation).is_file():
+        msg = f"Missing runtime documentation: {adapter.documentation}"
         raise ValueError(msg)
     for gap in adapter.gaps.values():
-        validate_documentation(adapter.name, gap.documentation)
+        validate_documentation(adapter, gap.documentation)
 
 
 def discover() -> dict[str, Adapter]:
