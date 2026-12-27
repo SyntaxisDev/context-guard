@@ -35,7 +35,8 @@ ACCESS_BLOCK = install.marked_section(ACCESS_BEGIN, ACCESS_END)
 ACCESS_COMMENT = "# context-guard handoff access"
 SANDBOX_HEADER = re.compile(r"^[ \t]*\[[ \t]*" + SANDBOX_TABLE + r"[ \t]*\][ \t]*(?:#[^\r\n]*)?(?=\r?$)", re.MULTILINE)
 RUNTIME_NOTES = (
-    "- The orchestration entry is the user's standing request to choose `model` and `reasoning_effort` for "
+    "- When your instructions include the orchestration entry, it is the user's standing request to choose "
+    "`model` and `reasoning_effort` for "
     "delegated work.\n"
     '- Pass `fork_turns: "none"` to start an agent from your brief, and whenever you set its model or effort. '
     "The default copies the conversation.\n"
