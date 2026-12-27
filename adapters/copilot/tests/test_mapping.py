@@ -23,9 +23,6 @@ class RoleTests(unittest.TestCase):
         self.config = hooks.load_config(self.home, environ={})
         self.runtime = mapping.runtime_mapping(self.config)
 
-    def test_idle_parents_resume_natively(self) -> None:
-        self.assertEqual(self.runtime.parent_resume, "native")
-
     def test_only_a_role_without_shell_or_write_gets_a_tools_allowlist(self) -> None:
         files = {Path(item.path).name: item.text for item in render.render_agents(self.runtime)}
         self.assertIn('tools: ["view", "glob", "grep"]', files["context-guard-scout.agent.md"])

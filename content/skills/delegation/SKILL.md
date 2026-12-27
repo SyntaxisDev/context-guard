@@ -1,81 +1,59 @@
 ---
 name: delegation
-description: Use before spawning an agent, when decisions are settled and substantial mechanical work remains, when research would flood the conversation, when work needs independent review, and when an agent returns, fails or stops early. Covers the brief, model and effort, integration and cleanup.
+description: Judgment for collaborating with other agents. Use when work ahead would crowd the conversation, independent perspectives or parallel exploration would help, work grows, or substantial settled execution remains; and when organizing, briefing or integrating delegated work.
 ---
 
 # Delegation
 
-Delegation pays when a task produces a useful outcome at a lower total cost than doing it yourself, or protects the context you need for the user's intent, decisions and synthesis. Count the whole cost, including the brief, startup, retries, integration and verification. Do small, clear tasks directly.
+The coordinating conversation holds the user's intent, decisions and the shape of the whole. Another agent can give one part its full attention or approach it without your assumptions.
 
-## Shape the task
+## See what collaboration would bring
 
-Give an agent one coherent task with an outcome you can use: a question answered with evidence, a change that works and is validated, an assessment with consequences. Split where the parts are independently useful and have clear interfaces, not by activity or file count. Keep together work that depends on the same understanding.
+Consider what another agent could contribute and whether that contribution is worth the handover.
 
-Investigation can be a task of its own when it has a question and a point at which it is answered. Separate it from implementation when its result could change what should be done. When the outcome is already understood, one agent can investigate, change and validate.
+- **Room.** Move extensive discovery out of the coordinating conversation when what matters here is the conclusion and its evidence.
+- **Independence.** You cannot look at your own reasoning for the first time. Someone who has not followed it can. For important judgments, a different model or an independent method can reveal shared blind spots.
+- **Breadth.** Two approaches developed seriously can teach more than imagining both. Explore where the result could change your understanding or decision.
+- **Execution.** Once decisions are settled, entrust substantial, checkable work to an agent that can carry them out from a brief. Use a script when it can reliably do the work.
 
-## Hand over settled work
+Keep work that relies on the evolving conversation or is quicker to do than to hand over.
 
-Once the decisions are made, much of what remains is execution: applying an agreed change across files, running and watching checks, collecting data. It seldom needs a strong model, and its output fills your context at every later step. Look for this point. If a script or a single command can do the work reliably, use that. Otherwise give it to an inexpensive model when it is:
+## Give a whole responsibility
 
-- **Settled:** the brief can say what to do, including for expected exceptions. Make open choices first.
-- **Checkable:** a test, a diff or a count would reveal a wrong result, for much less than doing the work.
-- **Large enough:** the saving exceeds the cost of handing it over. Group small related steps into one agent.
+Divide work around meaningful outcomes. Keep together work that depends on the same understanding. If parts turn on a shared decision, settle it first or give them to one agent. Concurrent work needs boundaries that allow each contribution to proceed without interfering with the others.
 
-Let the agent resolve routine, reversible choices within the brief. Ask it to stop and report when a choice would change scope, authority, an agreed interface or cost materially. If the work keeps raising such choices, settle them yourself or use a more capable model.
+Describe the outcome and leave the method to the agent unless the method is already decided. Choose the question with care: asked whether a fix is correct, an agent will seldom say that it belongs somewhere else. Ask about the problem as well as the fix when that distinction matters.
 
-## Write the brief
+## Share what you know
 
-The agent usually sees only the brief and its standing instructions, so make it usable without this conversation:
+An agent may arrive without this conversation. Give it what it needs to make progress:
 
-- **Outcome:** what must be true at the end, why, and how it will be judged.
-- **State:** repository, branch or worktree, what is already done, and the findings and decisions to build on, with their reasons and with paths to the evidence. Separate what is established from what is suspected.
-- **Boundaries:** what is out of scope and what other agents are changing.
-- **Authority:** the actions this task may take, such as edits, installs, commits, pushes, external messages and spending, and whether it may start agents of its own. Pass on only what the user authorized. State consequential limits.
-- **Guidance:** the skills or documents the task needs, by name and path. The agent may not find them itself.
-- **Result:** what to return, including evidence, checks run with their outcomes, side effects, and what remains uncertain or undone. Ask for large material as files with a summary.
+- the purpose and intended outcome, in the user's words where they matter;
+- what is established and what is suspected, with references to evidence;
+- what has been decided and why, and what remains for the agent to decide;
+- its responsibility, authorized actions and relevant constraints;
+- what a good result looks like and what to bring back.
 
-Leave out credentials, unrelated history and instructions the agent already receives. State the goal and constraints rather than each step.
+For a clear task, a few sentences may suffice. When seeking an independent judgment, give the purpose, criteria and material while withholding your conclusion.
 
-A limit in a brief is an instruction; only the runtime's sandbox, permissions and tool restrictions enforce one, and an agent usually inherits yours. Where crossing a limit would be serious, use an enforced boundary if the runtime offers one, such as a restricted agent type, or keep that step yourself. A separate worktree prevents colliding edits; it does not restrict access.
+## Choose the capability the work needs
 
-## Choose the agent, model and effort
+Match model and reasoning effort to the task's complexity, uncertainty and consequences, and how well its result can be checked. Well-specified work can go to a smaller, faster model; demanding judgment may benefit from a stronger one. Choose from the available options deliberately rather than simply carrying over your own settings.
 
-Use the runtime's ordinary agent unless a built-in type fits the task better. Read the spawn tool's description for the types, models and effort levels available now.
+When a result falls short, find out what was missing. A stronger model does not make up for something the brief left out.
 
-This skill explicitly asks you to choose the model and effort for each task. The user's own instructions take precedence. Decide from the task, whatever model you run on:
+## Stay in the work
 
-- **Complexity and uncertainty:** how much the agent must work out beyond the brief.
-- **Consequences:** what an error would cost, and whether your checks would reveal it.
-- **Total expected cost:** the run plus likely retries and corrections.
+While agents work, advance the whole through useful independent work. If new information or a change in the user's request affects an assignment, redirect it or stop the affected work. Continue with the same agent when its accumulated understanding helps; start fresh when an unanchored view or a different responsibility would help.
 
-Settled, checkable work suits a light model; subtle judgment whose errors are hard to notice needs a strong one, even when yours is lighter. Raise effort for difficult reasoning, not for long routine work.
+## Make one result of it
 
-Name the model, and the effort if the tool accepts one. The runtime sets what you leave out, often to your own model or a built-in type's default; rely on that only when it suits the task. Never guess a model name.
+Read contributions for what they change in your understanding. A report tells you what an agent concluded; its evidence tells you how far to rely on it. Examine the evidence that the outcome rests on, especially where consequences are significant or hard to undo. Build on sound work.
 
-{{spawn_notes}}
+When contributions disagree, find out whether they saw different things or answered different questions. Several findings may have one cause worth addressing instead. An agent that stopped early may still have left useful work.
 
-## Run and receive
+Bring the contributions together, check the combined outcome and settle the decisions that remain. Give the user a coherent account of the result, its evidence and what remains open.
 
-{{subagent_delivery}}
+## In {{runtime_name}}
 
-Agents that change files at the same time need separate worktrees or files that do not overlap, with shared interfaces and the integration order agreed first. A new worktree may lack uncommitted changes the task needs. Do not redo a task while its agent is working on it. If you cannot delegate, do the work yourself, and mention it only if it affects the result.
-
-For long or costly work, ask the agent to keep a progress file outside the repository with what is done, decided and left, and the side effects to track, such as processes, jobs and temporary resources.
-
-## When an agent stops early, fails or needs redirecting
-
-Read its report, progress file and changes before deciding. Check whether it is still running and what it left behind: processes, jobs, locks, partial edits. Then choose what costs least: continue the same agent when the runtime supports it and its context is still useful, start a fresh one from the recorded state, reshape the task, or finish it yourself. Retry a transient failure when that is safe; otherwise change what caused it first, such as the brief, the access or the model.
-
-If the user changes or withdraws the request, first redirect or stop the affected agents, and report what they had already done. Otherwise do not interrupt a working agent: its work may be lost.
-
-## Integrate
-
-You own the integrated result; the agent owns the evidence for what it reports. A claim of success is a claim: compare it with the evidence and the intended outcome, and look at the actual change where that matters.
-
-Build on established findings instead of repeating them. Repeat work only when the claim is important, the evidence is thin or conflicts, or the agent could share your mistaken assumption. A reviewer is most useful when it gets the work and its contract without your conclusion.
-
-Resolve conflicts between results and validate the combined whole, since parts that pass alone can fail together. Tell the user what was achieved, how it was checked and what remains open.
-
-## Finish
-
-Delegated work leaves branches, worktrees, pull requests, processes and temporary files. Once their content is integrated or deliberately abandoned, remove those this task created and you are authorized to remove, after checking that nothing useful is lost and nobody else depends on them. Report what you leave and why.
+{{runtime_notes}}

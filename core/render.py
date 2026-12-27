@@ -5,7 +5,6 @@ import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 CONTENT_DIR = Path(__file__).resolve().parent.parent / "content"
 TOKEN = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
@@ -19,10 +18,9 @@ RUNTIME_SLOTS = frozenset(
     {
         "runtime_name",
         "handoff_dir",
-        "spawn_notes",
+        "runtime_notes",
         "transcripts",
         "handoff_rules",
-        "subagent_delivery",
     }
 )
 CAPABILITY_LABELS = {
@@ -32,8 +30,6 @@ CAPABILITY_LABELS = {
     "mcp": "MCP tools",
     "git_push": "git push / PRs",
 }
-ParentResume = Literal["native", "adapter", "none"]
-PARENT_RESUMES = frozenset({"native", "adapter", "none"})
 
 
 class RenderError(ValueError):
@@ -100,9 +96,8 @@ class RuntimeMapping:
         runtime_name: Display name filled into the content.
         handoff_dir: Handoff directory shown in the content.
         tiers: Each tier name mapped to its native model profile.
-        spawn_notes: What this runtime's delegation tool needs to be told, empty for nothing.
+        runtime_notes: The runtime's notes for the delegation skill, as bullets.
         transcripts: Where the runtime keeps past chats, as shown in the content.
-        parent_resume: How completed background work resumes an idle parent.
         render_agent: Render one agent with its tier's native profile.
         skills_dir: Directory the skills are rendered into.
     """
@@ -111,9 +106,8 @@ class RuntimeMapping:
     runtime_name: str
     handoff_dir: str
     tiers: Mapping[str, Mapping[str, str]]
-    spawn_notes: str
+    runtime_notes: str
     transcripts: str
-    parent_resume: ParentResume
     render_agent: Callable[[Agent, Mapping[str, str]], RenderedFile]
     skills_dir: str
 
@@ -228,39 +222,6 @@ def can_do(role: Role) -> str:
     return text if role.capabilities.get("write") else text + "; no edits (evidence only under /tmp)"
 
 
-def subagent_delivery(mapping: RuntimeMapping) -> str:
-    """Render completion-delivery guidance from the runtime's parent-resume capability.
-
-    Args:
-        mapping: The runtime mapping.
-
-    Returns:
-        Instructions for spawning and receiving delegated work.
-
-    Raises:
-        RenderError: The mapping declares an unknown parent-resume capability.
-    """
-    if mapping.parent_resume not in PARENT_RESUMES:
-        msg = f"{mapping.runtime}: unknown parent resume capability {mapping.parent_resume!r}"
-        raise RenderError(msg)
-    if mapping.parent_resume == "none":
-        return (
-            "Spawn independent agents together. If their results are required, keep the parent turn active; "
-            "after useful local work use one long `wait_agent` or equivalent event wait. Do not end the turn "
-            "or poll. Fire-and-forget work may run in the background; tell the user delivery waits for their "
-            "next turn because idle parents cannot be resumed. Use foreground only for a short lookup whose "
-            "answer your next step needs."
-        )
-    waker = "context-guard" if mapping.parent_resume == "adapter" else mapping.runtime_name
-    return (
-        "Spawn independent agents together in the background when supported; use foreground only for a short "
-        "lookup needed by your next step. Continue work that does not overlap with theirs. In a session that "
-        f"stays open, {waker} starts a new turn when an agent finishes: tell the user what is running, end your "
-        "turn, and pick up each result then. If the session ends with your turn, as in a one-shot command, or you "
-        "cannot tell, use the runtime's blocking wait for the results you need before ending it. Do not poll."
-    )
-
-
 def slot_values(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> dict[str, str]:
     """Compute the value of every runtime slot, including the rendered handoff rules.
 
@@ -274,9 +235,8 @@ def slot_values(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> dict[st
     values = {
         "runtime_name": mapping.runtime_name,
         "handoff_dir": mapping.handoff_dir,
-        "spawn_notes": mapping.spawn_notes,
+        "runtime_notes": mapping.runtime_notes,
         "transcripts": mapping.transcripts,
-        "subagent_delivery": subagent_delivery(mapping),
     }
     fragment = read_text(content / "policy" / "handoff.md")
     values["handoff_rules"] = render(fragment, values).strip()

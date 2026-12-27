@@ -36,9 +36,10 @@ PLUGIN_NAME = "context-guard"
 SCRIPT_PREFIX = f"{PLUGIN_NAME}-"
 PLUGIN_PREFIX = f"{PLUGIN_NAME}:"
 READ_ONLY_TOOLS = ("view", "glob", "grep")
-SPAWN_NOTES = (
-    "Use the `general-purpose` agent type unless another fits the task better. When a background agent finishes, "
-    "fetch its result with `read_agent`."
+RUNTIME_NOTES = (
+    "- An agent starts from your brief, without this conversation.\n"
+    "- A background agent's completion starts a new turn. The notice does not contain the result; fetch it with "
+    "`read_agent`."
 )
 TRANSCRIPTS = (
     "Copilot keeps each session's event log at `$COPILOT_HOME/session-state/<session-id>/events.jsonl` "
@@ -103,9 +104,8 @@ def runtime_mapping(config: dict, agent_prefix: str = SCRIPT_PREFIX) -> render.R
         runtime_name=RUNTIME_NAME,
         handoff_dir=config["paths"]["handoff_dir"],
         tiers=config["tiers"],
-        spawn_notes=SPAWN_NOTES,
+        runtime_notes=RUNTIME_NOTES,
         transcripts=TRANSCRIPTS,
-        parent_resume="native",
         render_agent=partial(render_agent, prefix="" if agent_prefix == PLUGIN_PREFIX else agent_prefix),
         skills_dir=SKILLS_DIR,
     )

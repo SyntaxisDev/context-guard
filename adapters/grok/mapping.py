@@ -14,10 +14,12 @@ INSTRUCTIONS_RULE = "rules/context-guard.md"
 ENGINEERING_RULE = "rules/context-guard-engineering.md"
 SKILLS_DIR = f"{GROK_DIR}/skills"
 AGENTS_DIR = f"{GROK_DIR}/agents"
-SPAWN_NOTES = (
-    "The spawn tool reserves an explicit model for direct requests; this instruction is one. It takes no effort. "
-    "The agent does not see your skills, so give it the path of each skill or "
-    "document it needs."
+RUNTIME_NOTES = (
+    "- The orchestration entry is the user's standing request to choose the delegated agent's model. Follow the "
+    "spawn tool's setting requirements. There is no separate effort parameter.\n"
+    "- An agent starts from your brief without this conversation or your skills. Give it the paths of any guidance "
+    "it needs.\n"
+    "- A background agent's completion starts a new turn with its result."
 )
 TRANSCRIPTS = (
     "Grok Build keeps chat transcripts as JSONL files under "
@@ -64,9 +66,8 @@ def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
         runtime_name="Grok Build",
         handoff_dir=config["paths"]["handoff_dir"],
         tiers=config["tiers"],
-        spawn_notes=SPAWN_NOTES,
+        runtime_notes=RUNTIME_NOTES,
         transcripts=TRANSCRIPTS,
-        parent_resume="native",
         render_agent=render_agent,
         skills_dir=SKILLS_DIR,
     )

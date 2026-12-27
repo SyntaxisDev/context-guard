@@ -37,7 +37,7 @@ an adapter without hooks has:
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `observe(payload) -> Observation`                                | native payload to `Observation` (tokens, window, model, `is_subagent`, `compacted`, cwd, prompt, `ToolUse`). `ValueError` means fail open. |
 | `respond(decision) -> payload`                                   | `Decision` to the runtime's response shape; any error means pass.                                                                          |
-| `mapping.runtime_mapping`/render                                 | tier profiles, spawn notes, native permissions, parent-resume capability, skills dir.                                               |
+| `mapping.runtime_mapping`/render                                 | tier profiles, runtime notes, native permissions, skills dir.                                                                          |
 | `mapping.install_spec(home, kit, python, config) -> InstallSpec` | kit-owned files, JSON merges (hook events and matchers, `deadline.HOOK_TIMEOUT_SECONDS`), text edits, kit signatures.                      |
 | `config.json`                                                    | tiers plus runtime-specific telemetry and hook settings.                                                                                   |
 | `contribute(obs, state) -> Contribution`                         | optional adapter context for the composer: mandatory text, keyed items, `mark`, `settle`. Read only on the state.                  |
@@ -171,19 +171,16 @@ A role says what a subagent may do; a tier (`cheap|standard|deep`) says what it 
 Adapter `config.json` maps tiers to native model profiles, which the role agent files use. The
 `delegation` skill does not choose among roles or tiers: it says how to shape, brief, coordinate
 and integrate delegated work, and to choose a model and effort for each task from what the
-runtime's spawn tool offers. A mapping's `spawn_notes` adds what one runtime's spawn tool needs to
-be told beyond its own description, and may be empty. The handoff procedure lives in the
+runtime's spawn tool offers. The handoff procedure lives in the
 `handoff` skill; context-check procedures arrive in the hook notes. `write: false` roles may write
 evidence only under `/tmp`. Capabilities map to native permissions only where the runtime
 can enforce them (see each runtime doc); the rest is stated in the agent text.
 
-The mapping also declares `parent_resume`: `native` when the runtime starts a new parent turn
-after background completion, `adapter` when context-guard supplies that wake, and `none` when
-neither can. Shared rendering uses only this capability. With `native` or `adapter`, the parent
-may end its turn and handle each result in a new turn while the session stays open; in a one-shot run it
-waits for the results it needs, because the session ends with its turn. With `none`, required delegated work keeps
-the parent active through one long event wait; only fire-and-forget work may outlive the turn,
-with delayed delivery stated explicitly.
+A mapping's `runtime_notes` fills the `delegation` skill's final section with the bullets for one
+runtime: its setting requirements, how an agent starts, and what happens to a running agent and its
+result when the parent's turn ends. Each adapter's `mapping.py` owns them. They state facts and give no
+advice on waiting or ending a turn. The text is fixed at install, while settings and hook trust can change
+later, so the notes hold whatever those are.
 
 ## Persistent guidance
 

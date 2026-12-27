@@ -30,8 +30,8 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 ## How the orchestrator is woken
 
 Codex starts no root turn when a background subagent's final answer reaches an idle root (the
-native `wake_on_agent_messages` feature is still under development and off by default), while
-the `delegation` skill tells the orchestrator of an open session to end its turn instead of polling. context-guard closes the
+native `wake_on_agent_messages` feature is still under development and off by default): the
+answer waits for a later turn, and can arrive after the root's first response in it. context-guard closes the
 gap with the `SubagentStop` hook, which runs in the child and carries the root rollout as
 `transcript_path`, the root thread as `session_id` and the child thread as `agent_id`:
 
@@ -68,7 +68,9 @@ reason). A failure, such as `codex` missing from `PATH` or an app server that do
   turn when it is next opened.
 - `SubagentStop` is a new hook handler: Codex runs it only after it is approved once in `/hooks`.
 - Switch: `subagents.wake_parent` (default `true`) in `~/.context-guard/config.json` (top level
-  or `runtimes.codex`), or `CONTEXT_GUARD_SUBAGENTS_WAKE_PARENT=0`.
+  or `runtimes.codex`), or `CONTEXT_GUARD_SUBAGENTS_WAKE_PARENT=0`. The
+  `delegation` skill's runtime notes hold with the wake on, off or not yet approved, so they do not depend on
+  the switch.
 - Live check: `scripts/plugin_live.sh check --run` drives the real Codex home through a
   `codex app-server` it starts on stdio (`codex exec` exits after its turn, so no process would
   keep the root loaded). The root spawns a background subagent that sleeps 20 s and answers a

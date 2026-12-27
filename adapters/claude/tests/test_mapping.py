@@ -96,7 +96,7 @@ class RenderedFileTests(MappingTestCase):
         rule = files[self.home / ".claude" / "rules" / "context-guard.md"]
         self.assertEqual(rule, (render.CONTENT_DIR / "policy" / "orchestration.md").read_text())
         delegation = files[self.home / ".claude" / "skills" / "delegation" / "SKILL.md"]
-        self.assertIn(mapping.SPAWN_NOTES, delegation)
+        self.assertIn(mapping.RUNTIME_NOTES, delegation)
         for name in ("delegation", "handoff", "install-context-guard"):
             self.assertIn(self.home / ".claude" / "skills" / name / "SKILL.md", files)
         for path, text in files.items():

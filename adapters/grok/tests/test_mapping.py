@@ -95,7 +95,7 @@ class RenderingTests(unittest.TestCase):
             files["rules/context-guard.md"], (render.CONTENT_DIR / "policy" / "orchestration.md").read_text()
         )
         delegation = files["skills/delegation/SKILL.md"]
-        self.assertIn(mapping.SPAWN_NOTES, delegation)
+        self.assertIn(mapping.RUNTIME_NOTES, delegation)
 
     def test_relative_grok_home_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "GROK_HOME"):
