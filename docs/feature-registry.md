@@ -3,7 +3,8 @@
 `core/features.py` defines capabilities that a runtime can independently lack and universal
 guarantees that cannot be opted out. `adapters/registry.py` discovers declarations in
 `adapters/<runtime>/adapter.py`. Each declaration names hook and mapping modules by import path,
-so discovery does not load them. `hooks` is `None` for a runtime
+so discovery does not load them. `page` names the runtime's documentation page when it is not
+`docs/<runtime>.md`. `hooks` is `None` for a runtime
 whose hooks cannot feed the policy. Such an adapter must declare a gap for every capability that needs
 hooks: all except `PERSISTENT_GUIDANCE`, `BACKGROUND_RESULT_WAKE` and `HANDOFF_ACCESS`. Declarations describe current
 behavior; they do not dispatch hooks. The CLI, documentation generator, recording selection and shared tests consume the
