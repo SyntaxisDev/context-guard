@@ -220,8 +220,9 @@ Offers are low-priority keyed items that come after handoffs and are recorded on
   Copilot CLI preference stays until its entry is removed or renamed. Only a script install or uninstall changes
   registrations, because only script installs wrote them. While a script install still records role agents, the
   helper leaves them to it and exits 1, naming them and the commands that update that install in the same home and
-  profile. A plugin session offers the command once while such a record exists, because hooks never
-  change the profile.
+  profile. A plugin session offers the command once while the record holds agents of the retired plugin
+  helper, because hooks never change the profile. It does not announce agents that a script install
+  records: updating that install removes them.
 - **Upgrading a plugin from 0.5.0.** The session hook no longer delivers the policy, and the persistent
   guidance is absent until the user accepts the offer.
 - **Rolling a plugin back to 0.5.0 or earlier.** Run the helper with `uninstall` first. Those releases inject
@@ -278,7 +279,8 @@ pushes the tree `scripts/build_marketplace.py` extracts from the published asset
 `context_overflow` (bytes, capacity and omitted count when reserved text alone exceeded the
 capacity), `handoff_requested` (source `user`, `refresh` or `unwritten`), `handoff_written`, `handoff_read`,
 `subagent_spawn` (role, tier, model
-and effort, each only when the native payload states it),
+and effort: the tier is inferred, and a model or effort the call does not state comes from the role's
+configured default tier; what cannot be inferred is null),
 `subagent_wake` (Codex: outcome `sent`, `skipped` or `failed`, reason, agent, name, matched, for
 the idle-root wake after a background subagent finished; session is the root thread).
 
