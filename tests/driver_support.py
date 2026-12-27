@@ -122,10 +122,6 @@ class DriverProtocol(Protocol):
         """Plan an install without mutating native files."""
         ...
 
-    def installed_roles(self) -> list[Path]:
-        """Inspect installed native role paths."""
-        ...
-
     def installed_skills(self) -> list[Path]:
         """Inspect installed skill bodies."""
         ...
@@ -140,10 +136,6 @@ class DriverProtocol(Protocol):
 
     def access_grants(self) -> set[str]:
         """Extract effective native writable directory grants."""
-        ...
-
-    def role_models(self) -> dict[str, str]:
-        """Parse each installed role's configured model."""
         ...
 
     def persistent_guidance(self) -> str:
@@ -450,14 +442,6 @@ class Operations:
         """
         return self.cli("install", "--dry-run")
 
-    def installed_roles(self) -> list[Path]:
-        """Find installed native role files.
-
-        Returns:
-            The observed native result.
-        """
-        return sorted((self.home / f"{self.native_dir}/agents").glob("*"))
-
     def installed_skills(self) -> list[Path]:
         """Find installed shared skill bodies.
 
@@ -560,24 +544,8 @@ class Operations:
 
     def introduce_drift(self) -> None:
         """Change an installed kit file so doctor must report drift."""
-        path = self.installed_roles()[0]
+        path = self.installed_skills()[0]
         path.write_text(path.read_text() + "\nUnmanaged drift.\n")
-
-    def role_models(self) -> dict[str, str]:
-        """Parse each installed role's native model declaration.
-
-        Returns:
-            The observed native result.
-        """
-        found = {}
-        for path in self.installed_roles():
-            if path.suffix == ".toml":
-                found[path.stem] = tomllib.loads(path.read_text())["model"]
-            else:
-                for line in path.read_text().splitlines():
-                    if line.startswith("model:"):
-                        found[path.stem] = line.partition(":")[2].strip().strip('"')
-        return found
 
     def persistent_guidance(self) -> str:
         """Read the installed native instruction file that holds the persistent guidance.

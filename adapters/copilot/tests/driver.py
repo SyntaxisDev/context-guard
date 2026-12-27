@@ -195,17 +195,6 @@ class Driver(Operations):
         data = json.loads(path.read_text())
         return set(data.get("locations", {}).get(str(self.project.resolve()), {}).get("allowed_directories", []))
 
-    def role_models(self) -> dict[str, str]:
-        """Read model declarations from the prefixed `context-guard-<role>.agent.md` agent files.
-
-        Returns:
-            Installed role names mapped to their declared native model.
-        """
-        return {
-            name.removesuffix(".agent").removeprefix("context-guard-"): model
-            for name, model in super().role_models().items()
-        }
-
     def wake(self) -> dict:
         """Replay measured native ACP lifecycle evidence without starting a host.
 

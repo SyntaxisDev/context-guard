@@ -5,7 +5,7 @@ guarantees that cannot be opted out. `adapters/registry.py` discovers declaratio
 `adapters/<runtime>/adapter.py`. Each declaration names hook and mapping modules by import path,
 so discovery does not load them. `hooks` is `None` for a runtime
 whose hooks cannot feed the policy. Such an adapter must declare a gap for every capability that needs
-hooks: all except `PERSISTENT_GUIDANCE`, `BACKGROUND_RESULT_WAKE`, `HANDOFF_ACCESS` and `ROLES`. Declarations describe current
+hooks: all except `PERSISTENT_GUIDANCE`, `BACKGROUND_RESULT_WAKE` and `HANDOFF_ACCESS`. Declarations describe current
 behavior; they do not dispatch hooks. The CLI, documentation generator, recording selection and shared tests consume the
 registry. Test drivers are loaded separately by tests. Source documentation and anchors are
 validated by structural checks and documentation generation, separately from installed metadata.
@@ -26,7 +26,6 @@ A runtime directory containing `hooks.py` must also contain an adapter declarati
 | `COMPACTION_RECOVERY` | Rearm warning tiers and redeliver session context after compaction. |
 | `BACKGROUND_RESULT_WAKE` | Start an idle parent turn when a background result arrives. |
 | `HANDOFF_ACCESS` | Configure access to handoffs outside the workspace. |
-| `ROLES` | Install named delegation roles with their tier models. |
 
 Resend, unwritten handoffs, and file and shell write credit are scenarios within their respective
 contracts, not separate opt-outs. Conformance should still exercise each scenario. Prompt warning
@@ -88,8 +87,8 @@ A gap covers a whole runtime and skips its scenarios.
 Every gap has a kind (`runtime_limit`, `not_applicable`, or `not_implemented`), reason and link
 to its runtime's documentation. A missing implementation is not evidence that the runtime cannot
 support it. Codex, Claude and Copilot implement every catalogue capability through their native adapter
-mechanisms or explicit setup helpers. Genie has a runtime limit for
-starting an idle parent turn. Grok Build supports `PERSISTENT_GUIDANCE`, `ROLES` and the
+mechanisms or explicit setup helpers. Genie has a runtime limit for starting an idle parent
+turn. Grok Build supports `PERSISTENT_GUIDANCE` and the
 guarantees that need no hooks; its hooks receive no context size and cannot add session or prompt
 context, and it compacts, wakes the parent and gates writes by itself ([grok.md](grok.md#gaps)).
 
@@ -97,4 +96,5 @@ Copilot meets `HANDOFF_ACCESS` only through its explicit per-workspace helper: i
 no grant, no session offers the helper and `doctor` does not check it
 ([copilot.md](copilot.md#handoff-access)).
 
-Claude, Copilot and Grok Build wake an idle parent natively, Codex uses a waker, and Genie cannot wake one. See each runtime's documentation for details and limits.
+Claude, Copilot and Grok Build wake an idle parent natively, Codex uses a waker, and Genie cannot wake one.
+See each runtime's documentation for details and limits.

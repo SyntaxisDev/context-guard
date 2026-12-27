@@ -21,8 +21,8 @@ they are more specific. Ruff and `tests/test_architecture.py` enforce the mechan
 
 ## Runtime parity
 
-context-guard is universal. Every feature (warnings, handoffs, persistent guidance, delegation, subagent
-tracking and delivery of subagent results) is designed for all registered runtimes at once: shared
+context-guard is universal. Every feature (warnings, handoffs, persistent guidance, delegation
+and delivery of subagent results) is designed for all registered runtimes at once: shared
 behaviour in `content/` and `core/`, with an equivalent in each adapter. When a runtime lacks a
 native mechanism, build the closest equivalent in its adapter or declare the gap in
 `adapters/<runtime>/adapter.py` ([feature registry](docs/feature-registry.md)) with its reason in
@@ -32,20 +32,18 @@ mapping placeholders.
 
 ## Code ownership
 
-- `content/` is the single source of shipped text: `policy/`, `roles/` (`roles.json` plus
-  role bodies), `skills/`, `engineering/` (principles, project foundations and the engineering
-  component's `skills/`), `defaults.json`.
-  Role bodies are runtime-neutral responsibilities; model assignments live in adapter
-  `config.json`.
+- `content/` is the single source of shipped text: `policy/`, `roles/` (the names and default tiers that
+  label logged spawns), `skills/`, `engineering/`
+  (principles, project foundations and the engineering component's `skills/`), `defaults.json`.
 - `core/` is runtime-neutral: config, observation, policy, handoffs, state, events, render,
-  install, install_spec, instructions, kit, package, deadline and processes. It never imports an adapter
+  install, install_spec, installation, instructions, kit, package, deadline and processes. It never imports an adapter
   and never names or discovers a runtime home, executable or database; paths come in as arguments.
-- `adapters/<runtime>/` owns `adapter.py` (declared gaps), `mapping.py` (tiers, capabilities,
-  `install_spec`), `config.json` and `tests/`; `hooks.py` (payload to `Observation`,
-  `Decision` to native response); `instructions.py` (the plugin helper for the persistent entry, on runtimes with a package); plus runtime-specific extras: Codex `rollout.py` and `tools.py`,
+- `adapters/<runtime>/` owns `adapter.py` (declared gaps), `mapping.py` (values for shared text,
+  `install_spec`), `config.json` (tiers and runtime settings) and `tests/`; `hooks.py` (payload to `Observation`,
+  `Decision` to native response) where the runtime supports them; `instructions.py` (the plugin helper for the persistent entry, on runtimes with a package); plus runtime-specific extras: Codex `rollout.py` and `tools.py`,
   Claude `transcript.py` and `plugin.py` (the package spec). No dispatcher superclass; an adapter never reads another runtime's home.
 - `cli.py` is the install/uninstall/doctor/status/package entry point; `scripts/gen_docs.py`
-  regenerates the tier tables in `docs/<runtime>.md`.
+  regenerates the tier tables in `docs/<runtime>.md` and the declared-support table in `README.md`.
 
 ## Function scope
 
@@ -213,7 +211,7 @@ not waited on.
 ## Documentation
 
 Update `docs/`, the README and shipped content when behaviour, configuration or paths
-change; run `scripts/gen_docs.py` after editing adapter tiers. Docs stand alone, without chat
+change; run `scripts/gen_docs.py` after editing an adapter's tiers or declared gaps. Docs stand alone, without chat
 history or personal paths:
 
 - Documentation of implemented behaviour, including shipped content, states the current contract

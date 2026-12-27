@@ -207,6 +207,15 @@ class ReleaseUpdateTests(unittest.TestCase):
         self.assertEqual(managed.read_text(), "custom file\n")
         self.assertIn("update pending for grok", self.run_cli("update")[1])
 
+    def test_a_kit_linked_elsewhere_is_refused_before_its_interpreter_runs(self) -> None:
+        installed, elsewhere = kit.kit_dir(self.home), self.home.parent / "elsewhere"
+        installed.rename(elsewhere)
+        installed.symlink_to(elsewhere)
+        with patch.object(cli.subprocess, "run", side_effect=AssertionError("unexpected process")):
+            code, out = self.run_cli("update", "--apply")
+        self.assertEqual(code, cli.EXIT_ERROR)
+        self.assertIn(f"{installed} is a symlink to ", out)
+
     def test_commit_mismatch_leaves_installed_version_in_place(self) -> None:
         before = self.record()
         with patch.object(releases, "tag_commit", return_value="0" * 40):

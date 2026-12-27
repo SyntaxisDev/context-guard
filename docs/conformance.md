@@ -100,7 +100,7 @@ independently reads native configuration and requires the exact handoff-director
 
 The engineering scenarios (`engineering_installed`, `engineering_independent`) require that an
 engineering install puts exactly the shipped engineering skills, byte-identical to their source, in
-the native skills directory with no hooks or roles, and that removing either component leaves the
+the native skills directory with no hooks, and that removing either component leaves the
 other's skills in place. They establish installation and native placement, not that a runtime
 discovers the skills or that agents use them.
 
@@ -121,7 +121,7 @@ A report includes only executed cases; a selector intersection containing no cas
 
 Shared tool-warning checks require actual returned context, one delivery event and no
 repeat at the same tier. Adapter hook tests retain native telemetry, response field
-contracts and distinct lifecycle/failure variants even when they overlap these behaviors.
+contracts and distinct lifecycle and failure cases even when they overlap these behaviors.
 
 Shared prompt-block scenarios replay recognized report envelopes above the block tier,
 require the next ordinary prompt to block, and retain blocking for quoted or embedded

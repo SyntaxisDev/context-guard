@@ -1,8 +1,7 @@
 """Genie plugin: the package spec for core.package.
 
-Genie plugins ship skills and hooks but neither agents nor always-on instructions. `instructions.py` and
-`agents.py` install those with the user's consent. The packaged `delegation` skill also carries the role
-briefs.
+Genie plugins ship skills and hooks but no always-on instructions; `instructions.py` installs those with the
+user's consent.
 """
 
 from collections.abc import Mapping
@@ -20,10 +19,8 @@ MANIFEST_FILE = ".codex-plugin/plugin.json"
 MARKETPLACE_FILE = ".agents/plugins/marketplace.json"
 HOOKS_FILE = "hooks/hooks.json"
 SKILLS_DIR = "skills"
-ROLES_DIR = f"{SKILLS_DIR}/delegation/roles"
 ROOT_TOKEN = hooks.PLUGIN_ROOT_TOKEN
 UNSHIPPED_SKILLS = {"install-context-guard"}
-ROLELESS_LIMITS = {"shell": "Do not run shell commands.", **mapping.ADVISORY_LIMITS}
 
 
 def hook_command(event: str) -> str:
@@ -52,10 +49,7 @@ def hook_groups(config: Mapping) -> dict[str, list[dict]]:
 
 
 def native_files(config: Mapping) -> dict[str, str]:
-    """Render the plugin's own files: the shipped skills and the role briefs inside `delegation`.
-
-    The briefs serve homes without the named agents. Without a role file nothing is enforced, so
-    each lists every denied capability as advisory.
+    """Render the plugin's own files: the shipped skills.
 
     Args:
         config: Loaded Genie adapter configuration.
@@ -63,17 +57,11 @@ def native_files(config: Mapping) -> dict[str, str]:
     Returns:
         Text per path relative to the plugin root.
     """
-    runtime = mapping.runtime_mapping(config)
-    files = {
-        f"{ROLES_DIR}/{agent.name}.md": mapping.developer_instructions(agent, ROLELESS_LIMITS) + "\n"
-        for agent in render.agents(runtime)
-    }
-    files |= {
+    return {
         f"{SKILLS_DIR}/{name}/SKILL.md": text
-        for name, text in render.render_skills(runtime).items()
+        for name, text in render.render_skills(mapping.runtime_mapping(config)).items()
         if name not in UNSHIPPED_SKILLS
     }
-    return files
 
 
 def plugin_spec(config: Mapping) -> PluginSpec:

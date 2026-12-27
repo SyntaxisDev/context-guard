@@ -18,7 +18,6 @@ class Feature(Enum):
     COMPACTION_RECOVERY = "compaction_recovery"
     BACKGROUND_RESULT_WAKE = "background_result_wake"
     HANDOFF_ACCESS = "handoff_access"
-    ROLES = "roles"
 
 
 @unique
@@ -37,7 +36,6 @@ HOOK_FEATURES = frozenset(Feature) - {
     Feature.PERSISTENT_GUIDANCE,
     Feature.BACKGROUND_RESULT_WAKE,
     Feature.HANDOFF_ACCESS,
-    Feature.ROLES,
 }
 """Capabilities only hooks can provide; an adapter without hooks must declare each one as a gap."""
 

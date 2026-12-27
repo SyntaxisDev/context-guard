@@ -9,10 +9,11 @@ import tempfile
 import unittest
 from collections.abc import Callable
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 from core import install, installation, kit
-from core.install_spec import Grant, InstallSpec, JsonMerge, TextEdit
+from core.install_spec import Grant, InstallSpec, JsonMerge, OwnedEntries, TextEdit
 
 HOOK_KEY = "context-guard"
 ALLOW = ("permissions", "allow")
@@ -55,7 +56,7 @@ def fake_spec(home: Path, kit_root: Path, python: Path, _config: dict, runtime: 
     merge, unmerge = merge_hooks(hook_command(kit_root, python, runtime))
     return InstallSpec(
         runtime,
-        files={base / "agents" / "scout.md": "scout\n", base / "rules" / "policy.md": "policy\n"},
+        files={base / "agents" / "worker.md": "worker\n", base / "rules" / "policy.md": "policy\n"},
         json_merges=[JsonMerge(base / "settings.json", merge, unmerge)],
         text_edits=[TextEdit(base / "config.toml", append_marker, remove_marker)],
     )
@@ -121,12 +122,12 @@ class EngineCase(unittest.TestCase):
 
     def install(self, spec: InstallSpec | None = None, *, key: tuple | None = None) -> install.Plan:
         record = installation.load(self.home)
-        plan = install.plan(spec or self.spec(), record, key or self.key)
+        plan = install.plan(spec or self.spec(), record, key or self.key, self.home)
         install.apply(plan, self.home)
         return plan
 
     def uninstall(self, spec: InstallSpec | None = None, *, key: tuple | None = None) -> install.Plan:
-        plan = install.plan_uninstall(spec or self.spec(), installation.load(self.home), key or self.key)
+        plan = install.plan_uninstall(spec or self.spec(), installation.load(self.home), key or self.key, self.home)
         install.apply(plan, self.home)
         return plan
 
@@ -143,7 +144,7 @@ class PlanTests(EngineCase):
     def test_plan_writes_nothing(self) -> None:
         self.write("settings.json", '{"theme": "dark"}\n')
         before = snapshot(self.home)
-        plan = install.plan(self.spec(), installation.empty(), self.key)
+        plan = install.plan(self.spec(), installation.empty(), self.key, self.home)
         self.assertTrue(plan.changes)
         self.assertEqual(snapshot(self.home), before)
 
@@ -171,20 +172,20 @@ class PlanTests(EngineCase):
         self.assertEqual(
             (entry["runtime"], entry["profile"], entry["component"]), ("fake", str(self.base), "orchestration")
         )
-        self.assertEqual(entry["files"][str(self.base / "agents" / "scout.md")], install.digest("scout\n"))
+        self.assertEqual(entry["files"][str(self.base / "agents" / "worker.md")], install.digest("worker\n"))
         self.assertEqual(entry["merges"][str(self.base / "settings.json")], {"created": True})
         self.assertEqual(entry["edits"][str(self.base / "config.toml")], {"created": True})
 
     def test_user_edited_owned_file_is_a_conflict_showing_its_diff(self) -> None:
         self.install()
-        agent = self.write("agents/scout.md", "my scout\n")
+        agent = self.write("agents/worker.md", "my worker\n")
         plan = self.install()
         self.assertEqual([c.path for c in plan.conflicts], [agent])
-        self.assertIn("-my scout", plan.conflicts[0].message)
-        self.assertEqual(agent.read_text(), "my scout\n")
+        self.assertIn("-my worker", plan.conflicts[0].message)
+        self.assertEqual(agent.read_text(), "my worker\n")
 
     def test_unrecorded_existing_file_is_a_conflict_unless_identical(self) -> None:
-        agent = self.write("agents/scout.md", "hand written\n")
+        agent = self.write("agents/worker.md", "hand written\n")
         rule = self.write("rules/policy.md", "policy\n")
         plan = self.install()
         self.assertEqual([c.path for c in plan.conflicts], [agent])
@@ -195,10 +196,10 @@ class PlanTests(EngineCase):
         self.install()
         other = self.target_key("other")
         plan = self.install(key=other)
-        self.assertNotIn(str(self.base / "agents" / "scout.md"), self.entry(other)["files"])
+        self.assertNotIn(str(self.base / "agents" / "worker.md"), self.entry(other)["files"])
         self.assertEqual(plan.conflicts, [])
         self.uninstall(key=other)
-        self.assertEqual((self.base / "agents" / "scout.md").read_text(), "scout\n")
+        self.assertEqual((self.base / "agents" / "worker.md").read_text(), "worker\n")
 
     def shared_specs(self) -> tuple[Path, dict[tuple, InstallSpec]]:
         """Set up two profiles whose `skills/` directories are symlinks to one directory.
@@ -256,7 +257,7 @@ class PlanTests(EngineCase):
             self.install(spec, key=key)
         skill.write_text("mine\n")
         for key, spec in specs.items():
-            plan = install.plan(InstallSpec(spec.runtime), installation.load(self.home), key)
+            plan = install.plan(InstallSpec(spec.runtime), installation.load(self.home), key, self.home)
             self.assertEqual([conflict.path for conflict in plan.conflicts], list(spec.files))
 
     def test_a_symlink_to_another_entrys_file_does_not_keep_that_file(self) -> None:
@@ -272,8 +273,8 @@ class PlanTests(EngineCase):
         self.assertEqual([conflict.path for conflict in plan.conflicts], [link])
 
     def test_an_install_whose_every_part_conflicts_records_no_target(self) -> None:
-        agent = self.write("agents/scout.md", "hand written\n")
-        plan = self.install(InstallSpec("fake", files={agent: "scout\n"}))
+        agent = self.write("agents/worker.md", "hand written\n")
+        plan = self.install(InstallSpec("fake", files={agent: "worker\n"}))
         self.assertEqual([conflict.path for conflict in plan.conflicts], [agent])
         self.assertIsNone(plan.entry)
         self.assertEqual(self.entry(), {})
@@ -288,19 +289,19 @@ class PlanTests(EngineCase):
         self.install()
         self.assertTrue(settings.is_symlink())
         self.assertIn("hooks", json.loads(real.read_text()))
-        agent = self.base / "agents" / "scout.md"
+        agent = self.base / "agents" / "worker.md"
         agent.chmod(0o640)
         with agent.open() as reader:
-            self.install(self.spec(files={**self.spec().files, agent: "scout v2\n"}))
-            self.assertEqual(reader.read(), "scout\n")
-        self.assertEqual(agent.read_text(), "scout v2\n")
+            self.install(self.spec(files={**self.spec().files, agent: "worker v2\n"}))
+            self.assertEqual(reader.read(), "worker\n")
+        self.assertEqual(agent.read_text(), "worker v2\n")
         self.assertEqual(agent.stat().st_mode & 0o777, 0o640)
         self.assertFalse(list(self.home.rglob("*.tmp")))
 
     def test_a_dangling_symlink_at_an_owned_path_conflicts_and_nothing_is_created_at_its_target(self) -> None:
         self.install()
-        agent = self.base / "agents" / "scout.md"
-        outside = self.home / "elsewhere" / "scout.md"
+        agent = self.base / "agents" / "worker.md"
+        outside = self.home / "elsewhere" / "worker.md"
         agent.unlink()
         agent.symlink_to(outside)
         plan = self.install()
@@ -332,7 +333,7 @@ class PlanTests(EngineCase):
         self.record_file.write_text("{broken")
         with self.assertRaises(installation.RecordError):
             installation.load(self.home)
-        plan = install.plan(self.spec(files={self.base / "new.md": "new\n"}), installation.empty(), self.key)
+        plan = install.plan(self.spec(files={self.base / "new.md": "new\n"}), installation.empty(), self.key, self.home)
         self.assertTrue(plan.changes)
         before = snapshot(self.home)
         with self.assertRaises(installation.RecordError):
@@ -395,6 +396,24 @@ class MergeAndEditTests(EngineCase):
         self.uninstall()
         self.assertEqual(settings.read_text(), "{}\n")
 
+    def test_a_merge_and_its_reversal_keep_crlf_line_endings(self) -> None:
+        settings = self.write("settings.json", "")
+        user = b'{\r\n  "theme": "dark"\r\n}\r\n'
+        settings.write_bytes(user)
+        self.install()
+        self.assertNotIn(b"\n", settings.read_bytes().replace(b"\r\n", b""))
+        self.uninstall()
+        self.assertEqual(settings.read_bytes(), user)
+
+    def test_uninstall_empties_a_created_file_through_the_symlink_that_replaced_it(self) -> None:
+        self.install()
+        links = {name: self.base / name for name in ("settings.json", "config.toml")}
+        for name, link in links.items():
+            link.symlink_to(link.rename(self.home / name))
+        self.assertEqual(self.uninstall().conflicts, [])
+        self.assertTrue(all(link.is_symlink() for link in links.values()))
+        self.assertEqual([link.read_text() for link in links.values()], ["{}\n", ""])
+
     def test_text_edit_revert_keeps_user_text(self) -> None:
         config = self.write("config.toml", "model = 'x'\n")
         self.install()
@@ -402,21 +421,272 @@ class MergeAndEditTests(EngineCase):
         self.uninstall()
         self.assertEqual(config.read_text(), "model = 'x'\n")
 
-    def test_a_bound_merge_sees_the_values_it_recorded(self) -> None:
-        seen = []
 
-        def bound(installed: dict) -> JsonMerge:
-            seen.append(installed)
-            merge, unmerge = merge_hooks(f"model {installed.get('agent', {}).get('model', 'none')}")
-            return JsonMerge(path, merge, unmerge, owned=lambda _current, _merged: {"agent": {"model": "fast"}})
+class LinkBoundaryTests(EngineCase):
+    """Nothing is changed through a symlink that leads out of the home and the profile, or nowhere."""
 
-        path = self.base / "settings.json"
-        merge, unmerge = merge_hooks("unbound")
-        spec = InstallSpec("fake", json_merges=[JsonMerge(path, merge, unmerge, binder=bound)])
+    PLACES = ("agents", "settings.json", "config.toml")
+    """The directory of an owned file, a merged file and an edited one."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.outside = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def link(self, place: str, target: Path, *, dangling: bool = False) -> Path:
+        """Replace something installed with a symlink.
+
+        Args:
+            place: What to replace, relative to the profile.
+            target: Where it moves to and the symlink leads.
+            dangling: Whether it is removed instead, so that the symlink leads nowhere.
+
+        Returns:
+            The symlink.
+        """
+        path = self.base / place
+        path.rename(target)
+        path.symlink_to(target)
+        if dangling:
+            target.rename(self.home / "saved")
+        return path
+
+    def restore(self, link: Path, target: Path) -> None:
+        """Put back what `link` replaced, as its message says.
+
+        Args:
+            link: The symlink.
+            target: Where it leads.
+        """
+        saved = self.home / "saved"
+        link.unlink()
+        (saved if saved.exists() else target).rename(link)
+
+    def test_what_a_stray_link_covers_stays_until_the_link_is_replaced(self) -> None:
+        self.install()
+        newer = self.spec(files={path: f"{text}v2\n" for path, text in self.spec().files.items()})
+        for name, run, spec in (("install", self.install, newer), ("uninstall", self.uninstall, newer)):
+            for place in self.PLACES:
+                for dangling in (False, True):
+                    with self.subTest(command=name, place=place, dangling=dangling):
+                        self.install()
+                        target = self.outside / "target"
+                        link = self.link(place, target, dangling=dangling)
+                        before = snapshot(self.outside)
+                        for _ in range(2):
+                            plan = run(spec)
+                            self.assertTrue(plan.conflicts)
+                            self.assertTrue(all(item.path.is_relative_to(link) for item in plan.conflicts))
+                            self.assertEqual((link.readlink(), snapshot(self.outside)), (target, before))
+                        self.restore(link, target)
+                        self.assertEqual(run(spec).conflicts, [])
+                        self.assertEqual(self.uninstall(spec).conflicts, [])
+                        self.assertEqual([path for path in self.base.rglob("*") if not path.is_dir()], [])
+
+    def test_an_empty_directory_behind_a_stray_link_stays(self) -> None:
+        skill = self.base / "skills" / "review" / "SKILL.md"
+        spec = InstallSpec("fake", files={skill: "review\n"})
         self.install(spec)
+        skill.unlink()
+        self.link("skills", self.outside / "target")
+        self.uninstall(spec)
+        self.assertEqual(snapshot(self.outside), {"target": "<dir>", "target/review": "<dir>"})
+
+    def test_a_link_that_stays_inside_the_home_is_followed(self) -> None:
+        for place in ("agents", "settings.json", "config.toml"):
+            with self.subTest(place=place):
+                self.install()
+                link = self.link(place, self.home / "dotfiles")
+                self.assertEqual(self.install().conflicts, [])
+                self.assertEqual(self.uninstall().conflicts, [])
+                self.assertTrue(link.is_symlink())
+                link.unlink()
+                target = self.home / "dotfiles"
+                target.rmdir() if target.is_dir() else target.unlink()
+
+    def test_a_link_inside_a_profile_that_lies_outside_the_home_is_followed(self) -> None:
+        self.base = self.outside / "profile"
+        self.key = self.target_key("fake")
+        settings = self.base / "settings.json"
+        merge = self.spec().json_merges[0]
+        spec = InstallSpec("fake", json_merges=[JsonMerge(settings, merge.merge, merge.unmerge)])
         self.install(spec)
-        self.assertEqual(seen, [{}, {"agent": {"model": "fast"}}])
-        self.assertEqual(json.loads(path.read_text())["hooks"][HOOK_KEY], "model fast")
+        link = self.link("settings.json", self.base / "real.json")
+        self.assertEqual(self.uninstall(spec).conflicts, [])
+        self.assertEqual((link.is_symlink(), link.read_text()), (True, "{}\n"))
+
+    def test_the_outermost_stray_link_is_the_one_named(self) -> None:
+        self.install()
+        link = self.link("agents", self.outside / "target")
+        (link / "worker.md").unlink()
+        [conflict] = self.uninstall().conflicts
+        self.assertEqual(conflict.path, link / "worker.md")
+        self.assertIn(f"{link} is a symlink to {(self.outside / 'target').resolve()}, outside", conflict.message)
+
+
+class RetiredEntriesTests(EngineCase):
+    """Object entries an earlier version wrote and recorded leave with the value on record, and only then."""
+
+    KEYS = ("subagents", "agents")
+    OURS: ClassVar[dict] = {"worker": {"model": "fast"}}
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.path = self.base / "settings.json"
+        self.retiring = InstallSpec("fake", retired=[OwnedEntries(self.path, self.KEYS)])
+
+    def recorded(self, current: dict, *, created: bool = False, **held: object) -> None:
+        """Leave a file and the record an earlier version made of its changes to it.
+
+        Args:
+            current: The object on disk.
+            created: Whether the earlier version created the file.
+            **held: The recorded values, `installed` or `pending`.
+        """
+        self.write("settings.json", json.dumps(current))
+        record = installation.load(self.home)
+        merges = {str(self.path): {"created": created, **held}}
+        body = {"files": {}, "merges": merges, "edits": {}, "dirs": []}
+        installation.put(record, self.key, {**installation.identity(self.key), **body})
+        installation.save(self.home, record)
+
+    def settings(self) -> dict | None:
+        return json.loads(self.path.read_text()) if self.path.exists() else None
+
+    def commands(self) -> dict[str, Callable[[InstallSpec], install.Plan]]:
+        """Name both commands that reverse a retired change.
+
+        Returns:
+            Each command's name and the method that runs it.
+        """
+        return {"install": self.install, "uninstall": self.uninstall}
+
+    def test_a_recorded_entry_is_removed_with_the_containers_that_empties(self) -> None:
+        user = {"theme": "dark"}
+        for name, run in self.commands().items():
+            for current, left in (
+                ({**user, "subagents": {"agents": self.OURS}}, user),
+                (
+                    {"subagents": {"agents": {**self.OURS, "mine": {"model": "x"}}}},
+                    {"subagents": {"agents": {"mine": {"model": "x"}}}},
+                ),
+                ({"subagents": {"agents": self.OURS, "limit": 2}}, {"subagents": {"limit": 2}}),
+            ):
+                with self.subTest(command=name, left=left):
+                    self.recorded(current, installed=self.OURS)
+                    plan = run(self.retiring)
+                    self.assertEqual((plan.conflicts, plan.notes, self.settings()), ([], [], left))
+                    self.assertEqual(self.entry().get("merges", {}), {})
+
+    def test_an_edited_entry_is_kept_and_reported(self) -> None:
+        edited = {"subagents": {"agents": {"worker": {"model": "mine"}}}}
+        for name, run in self.commands().items():
+            with self.subTest(command=name):
+                self.recorded(edited, installed=self.OURS)
+                plan = run(self.retiring)
+                self.assertEqual((plan.notes, self.settings()), ([], edited))
+                [conflict] = plan.conflicts
+                self.assertEqual(conflict.path, self.path)
+                self.assertIn("`subagents.agents.worker` was edited", conflict.message)
+                self.assertEqual(self.entry()["merges"], {str(self.path): {"created": False, "installed": self.OURS}})
+                self.write("settings.json", "{}")
+                self.assertEqual((run(self.retiring).conflicts, self.settings()), ([], {}))
+                self.assertEqual(self.entry().get("merges", {}), {})
+
+    def test_an_interrupted_update_leaves_either_set_of_values_ours(self) -> None:
+        newer = {"worker": {"model": "newer"}, "late": {"model": "newer"}}
+        for current in (self.OURS, newer):
+            with self.subTest(current=current):
+                self.recorded({"subagents": {"agents": current}}, installed=self.OURS, pending=[newer])
+                self.install(self.retiring)
+                self.assertEqual(self.settings(), {})
+        with self.subTest("a value never written is not reported"):
+            mine = {"subagents": {"agents": {"late": {"model": "mine"}}}}
+            self.recorded(mine, installed={}, pending=[newer])
+            self.assertEqual((self.install(self.retiring).conflicts, self.settings()), ([], mine))
+
+    def test_the_file_leaves_only_when_the_earlier_version_created_it(self) -> None:
+        for created, left in ((True, None), (False, {})):
+            with self.subTest(created=created):
+                self.recorded({"subagents": {"agents": self.OURS}}, created=created, installed=self.OURS)
+                self.install(self.retiring)
+                self.assertEqual(self.settings(), left)
+
+    def test_a_symlink_the_user_put_in_place_of_a_created_file_stays(self) -> None:
+        real = self.home / "dotfiles.json"
+        for name, run in self.commands().items():
+            with self.subTest(command=name):
+                self.recorded({"subagents": {"agents": self.OURS}}, created=True, installed=self.OURS)
+                self.path.rename(real)
+                self.path.symlink_to(real)
+                self.assertEqual(run(self.retiring).conflicts, [])
+                self.assertTrue(self.path.is_symlink())
+                self.assertEqual(real.read_text(), "{}\n")
+                self.path.unlink()
+
+    def test_a_container_that_is_not_an_object_is_kept_until_it_is_restored(self) -> None:
+        ours = {"subagents": {"agents": self.OURS}}
+        for name, run in self.commands().items():
+            for current, container in (({"subagents": []}, "subagents"), ({"subagents": {"agents": "x"}}, "agents")):
+                with self.subTest(command=name, current=current):
+                    self.recorded(current, installed=self.OURS)
+                    before = self.entry()["merges"]
+                    for _ in range(2):
+                        [conflict] = run(self.retiring).conflicts
+                        self.assertRegex(conflict.message, f"{container}` is not an object; kept; restore or remove it")
+                        self.assertEqual((self.settings(), self.entry()["merges"]), (current, before))
+                    self.write("settings.json", json.dumps(ours))
+                    self.assertEqual((run(self.retiring).conflicts, self.settings()), ([], {}))
+
+    def test_an_entry_or_container_removed_by_the_user_needs_nothing(self) -> None:
+        for current in ({}, {"subagents": {}}, {"subagents": {"agents": {}}}):
+            with self.subTest(current=current):
+                self.recorded(current, installed=self.OURS)
+                plan = self.install(self.retiring)
+                self.assertEqual((plan.conflicts, plan.notes, self.settings()), ([], [], current))
+
+    def test_a_recorded_merge_nothing_declares_is_a_conflict_and_stays_recorded(self) -> None:
+        current = {"subagents": {"agents": self.OURS}}
+        for name, run in self.commands().items():
+            with self.subTest(command=name):
+                self.recorded(current, installed=self.OURS)
+                before = self.entry()["merges"]
+                plan = run(InstallSpec("fake"))
+                self.assertEqual([item.path for item in plan.conflicts], [self.path])
+                self.assertEqual((self.settings(), self.entry()["merges"]), (current, before))
+
+    def test_a_grant_beside_a_retired_entry_keeps_its_ownership(self) -> None:
+        grant = Grant(self.path, ALLOW, "Read(/handoffs/**)")
+        self.recorded({"subagents": {"agents": self.OURS}}, created=True, installed=self.OURS)
+        self.install(InstallSpec("fake", grants=[grant], retired=self.retiring.retired))
+        self.assertEqual(self.settings(), {"permissions": {"allow": ["Read(/handoffs/**)"]}})
+        [held] = self.entry()["merges"].values()
+        self.assertEqual(sorted(held), ["created", "grants"])
+        self.uninstall(InstallSpec("fake", retired=self.retiring.retired))
+        self.assertFalse(self.path.exists())
+
+
+class RetiredDirectoryTests(EngineCase):
+    """A reinstall that retires the last file of a directory it created removes the directory."""
+
+    def test_an_emptied_directory_leaves_and_one_with_user_files_stays(self) -> None:
+        for user in (False, True):
+            with self.subTest(user=user):
+                worker = self.base / "agents" / "worker.md"
+                self.install(InstallSpec("fake", files={worker: "x\n", self.base / "a.md": "a\n"}))
+                if user:
+                    self.write("agents/mine.md", "mine\n")
+                self.install(InstallSpec("fake", files={self.base / "a.md": "a\n"}))
+                self.assertFalse(worker.exists())
+                self.assertEqual(worker.parent.exists(), user)
+                self.assertEqual(str(worker.parent) in self.entry()["dirs"], user)
+
+    def test_a_directory_that_was_already_empty_is_not_touched_by_an_unrelated_retirement(self) -> None:
+        kept = self.base / "commands"
+        spec = InstallSpec("fake", files={kept / "a.md": "a\n", self.base / "agents" / "worker.md": "x\n"})
+        self.install(spec)
+        (kept / "a.md").unlink()
+        self.install(InstallSpec("fake", files={self.base / "agents" / "worker.md": "x\n"}))
+        self.assertTrue(kept.is_dir())
 
 
 class GrantTests(EngineCase):
@@ -527,7 +797,7 @@ class InterruptedApplyTests(EngineCase):
             install.apply(plan, self.home)
 
     def interrupted_install(self, spec: InstallSpec | None = None) -> None:
-        self.interrupted(install.plan(spec or self.spec(), installation.load(self.home), self.key))
+        self.interrupted(install.plan(spec or self.spec(), installation.load(self.home), self.key, self.home))
 
     def test_interrupted_apply_records_new_merges_and_edits_with_their_true_origin(self) -> None:
         self.write("settings.json", '{"theme": "dark"}')
@@ -571,7 +841,7 @@ class InterruptedApplyTests(EngineCase):
         before = self.record_file.read_bytes()
         settings = self.base / "settings.json"
         settings.write_text("{}")
-        plan = install.plan(self.spec(), installation.load(self.home), self.key)
+        plan = install.plan(self.spec(), installation.load(self.home), self.key, self.home)
         self.assertIn(settings, [change.path for change in plan.changes])
         self.interrupted(plan)
         self.assertEqual(self.record_file.read_bytes(), before)
@@ -594,7 +864,7 @@ class InterruptedApplyTests(EngineCase):
             handle.write('{"targets": [')
             raise OSError(errno.ENOSPC, "no space left on device")
 
-        plan = install.plan(self.spec(files={}), installation.load(self.home), self.key)
+        plan = install.plan(self.spec(files={}), installation.load(self.home), self.key, self.home)
         with mock.patch.object(json, "dump", side_effect=partial_dump), self.assertRaises(OSError):
             install.apply(plan, self.home)
         self.assertEqual(self.record_file.read_bytes(), before)
@@ -604,7 +874,7 @@ class InterruptedApplyTests(EngineCase):
     def test_uninstall_records_nothing_before_applying(self) -> None:
         self.install()
         before = self.record_file.read_bytes()
-        self.interrupted(install.plan_uninstall(self.spec(), installation.load(self.home), self.key))
+        self.interrupted(install.plan_uninstall(self.spec(), installation.load(self.home), self.key, self.home))
         self.assertEqual(self.record_file.read_bytes(), before)
 
 
@@ -622,7 +892,7 @@ class UninstallTests(EngineCase):
 
     def test_edited_file_survives_uninstall_in_a_residual_entry(self) -> None:
         self.install()
-        agent = self.write("agents/scout.md", "mine\n")
+        agent = self.write("agents/worker.md", "mine\n")
         plan = self.uninstall()
         self.assertEqual([c.path for c in plan.conflicts], [agent])
         self.assertEqual(agent.read_text(), "mine\n")
@@ -691,7 +961,7 @@ class KitTests(unittest.TestCase):
 
     def install(self) -> install.Plan:
         record = installation.load(self.home)
-        plan = install.plan(kit.kit_spec(self.kit, self.source), record, installation.KIT_KEY)
+        plan = install.plan(kit.kit_spec(self.kit, self.source), record, installation.KIT_KEY, self.home)
         install.apply(plan, self.home)
         return plan
 

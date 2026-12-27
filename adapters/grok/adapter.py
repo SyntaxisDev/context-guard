@@ -1,4 +1,4 @@
-"""Grok Build capability declaration: native rules, skills and roles, and no hooks."""
+"""Grok Build capability declaration: native rules and skills, and no hooks."""
 
 from core.features import Adapter, Feature, Gap, GapKind
 

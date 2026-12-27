@@ -55,7 +55,7 @@ reviews:
         nothing. Native transport: whether the runtime hands the response to the model is outside
         the offline guarantee and needs live or recorded native evidence. Flag code, tests or docs
         that let evidence for one stand in for another.
-    - path: "{cli.py,core/install*.py,core/kit.py,adapters/*/plugin.py,adapters/*/access.py,adapters/*/agents.py}"
+    - path: "{cli.py,core/install*.py,core/kit.py,adapters/*/plugin.py,adapters/*/access.py,adapters/*/instructions.py}"
       instructions: >-
         Installers preserve unrelated hooks, settings and user edits, use manifests for
         replacement and retirement, report conflicts and never replace user edits. Dry runs write nothing.

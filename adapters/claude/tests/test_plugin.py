@@ -84,14 +84,11 @@ class LayoutTests(PluginTestCase):
         self.assertEqual((self.claude_out / entry["source"]).resolve(), root)
         self.assertEqual(entry["version"], manifest["version"])
 
-    def test_package_ships_agents_and_skills_but_no_policy_tests_or_caches(self) -> None:
+    def test_package_ships_skills_but_no_agents_policy_tests_or_caches(self) -> None:
         root = self.build()
-        self.assertEqual(
-            sorted(p.name for p in (root / "agents").iterdir()),
-            sorted(f"{role}.md" for role in render.load_roles()),
-        )
         self.assertEqual({p.name for p in (root / "skills").iterdir()}, {"delegation", "handoff"})
-        self.assertFalse((root / "policy").exists())
+        for name in ("agents", "policy"):
+            self.assertFalse((root / name).exists())
         shipped = [p.relative_to(root).parts for p in root.rglob("*")]
         self.assertFalse([parts for parts in shipped if {"tests", "__pycache__", ".venv"} & set(parts)])
         self.assertFalse((root / "adapters" / "grok").exists())
@@ -139,7 +136,6 @@ class LayoutTests(PluginTestCase):
             root / plugin.MANIFEST_FILE,
             root / plugin.HOOKS_FILE,
             root / package.LAUNCHER,
-            *(root / "agents").iterdir(),
             *(root / "skills").rglob("*.md"),
         ]
         for path in rendered:
@@ -158,7 +154,7 @@ class WriteTests(PluginTestCase):
 
     def test_repackaging_replaces_the_previous_package(self) -> None:
         root = self.build()
-        stale = root / "agents" / "old.md"
+        stale = root / "skills" / "old.md"
         stale.write_text("old")
         self.build()
         self.assertFalse(stale.exists())
