@@ -1,10 +1,9 @@
 """Claude Code plugin: the package spec for core.package.
 
 Plugins cannot ship rules files, so `instructions.py` installs the persistent guidance with the user's
-consent. Plugin agents are namespaced `context-guard:<role>`, so the packaged skills name them that way.
+consent.
 """
 
-import dataclasses
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -51,7 +50,7 @@ def native_files(config: Mapping) -> dict[str, str]:
     Returns:
         Text per path relative to the plugin root.
     """
-    runtime = dataclasses.replace(mapping.runtime_mapping(config), agent_prefix=f"{NAME}:")
+    runtime = mapping.runtime_mapping(config)
     files = {
         f"skills/{name}/SKILL.md": text
         for name, text in render.render_skills(runtime).items()

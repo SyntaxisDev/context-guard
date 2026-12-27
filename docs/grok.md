@@ -40,8 +40,7 @@ Grok Build plugin cannot carry rules, so it would deliver roles without the pers
 ## Roles
 
 A role without a shell (`scout`) gets `readonly: true`, which makes Grok Build refuse its edits and
-shell commands. The other roles need a shell, so their remaining limits are instructions; the `delegation`
-skill lists the limits Grok Build does not enforce.
+shell commands. The other roles need a shell, so their remaining limits are instructions.
 
 Tiers have no model by default, and roles run on the parent's model. To give a tier its own model, set
 one that your Grok Build account offers and reinstall:
@@ -114,7 +113,8 @@ The guidance is a rule for this reason, and ranked handoffs are unavailable.
 ### Background agents
 
 When a background agent finishes, Grok Build starts a new parent turn with its result, in the terminal
-interface and in headless runs, so context-guard adds no waker. An agent that hangs never finishes and
+interface and in headless runs, so context-guard adds no waker. The vendor documents this, and
+[Evidence and limits](#evidence-and-limits) says how it was observed. An agent that hangs never finishes and
 does not wake its parent. A hook could mention it only on a later tool result, not to an idle parent or
 at its next prompt, so context-guard adds no note: ask the parent to check on it.
 

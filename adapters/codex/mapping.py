@@ -40,10 +40,15 @@ ACCESS_END = "# END context-guard handoff access"
 ACCESS_BLOCK = install.marked_section(ACCESS_BEGIN, ACCESS_END)
 ACCESS_COMMENT = "# context-guard handoff access"
 SANDBOX_HEADER = re.compile(r"^[ \t]*\[[ \t]*" + SANDBOX_TABLE + r"[ \t]*\][ \t]*(?:#[^\r\n]*)?(?=\r?$)", re.MULTILINE)
-OVERRIDE_SYNTAX = (
-    "the `spawn_agent` `model` and `reasoning_effort` arguments. Always pass the role as "
-    '`agent_type` and `fork_turns: "none"` so the subagent starts from your brief instead of '
-    "the full chat history"
+RUNTIME_NOTES = (
+    "- When your instructions include the orchestration entry, it is the user's standing request to choose "
+    "`model` and `reasoning_effort` for "
+    "delegated work.\n"
+    '- Pass `fork_turns: "none"` to start an agent from your brief, and whenever you set its model or effort. '
+    "The default copies the conversation.\n"
+    "- Results can arrive during your turn, and `wait_agent` waits for agent updates. In an open session, agents "
+    "still running when your turn ends continue, and their results arrive during a later turn, possibly after your "
+    "first response in it. `codex exec` interrupts them."
 )
 TRANSCRIPTS = (
     "Codex keeps session JSONL rollouts under `$CODEX_HOME/sessions/<yyyy>/<mm>/<dd>/` (default `~/.codex/sessions/`)."
@@ -54,18 +59,6 @@ ADVISORY_LIMITS = {
     "mcp": "Do not call MCP tools.",
     "git_push": "Do not push, and do not open or merge pull requests.",
 }
-
-
-def describe_tier(profile: Mapping[str, str]) -> str:
-    """Describe a tier for the delegation skill's tier table.
-
-    Args:
-        profile: Tier profile with `model` and `effort`.
-
-    Returns:
-        Markdown naming the model and its reasoning effort.
-    """
-    return f"`{profile['model']}` with `{profile['effort']}` reasoning"
 
 
 def toml_string(value: str) -> str:
@@ -131,18 +124,6 @@ def render_agent(agent: Agent, profile: Mapping[str, str]) -> RenderedFile:
     return RenderedFile(f"{AGENTS_DIR}/{agent.name}.toml", text)
 
 
-def enforced_limits(capabilities: Mapping[str, bool]) -> frozenset[str]:
-    """Name the capability limits Codex enforces for a role.
-
-    Args:
-        capabilities: The role's capability flags.
-
-    Returns:
-        `shell` for a role without shell, else nothing.
-    """
-    return frozenset() if capabilities["shell"] else frozenset({"shell"})
-
-
 def runtime_mapping(config: dict) -> RuntimeMapping:
     """Describe Codex's rendering of the shared content.
 
@@ -157,13 +138,10 @@ def runtime_mapping(config: dict) -> RuntimeMapping:
         runtime_name=RUNTIME_NAME,
         handoff_dir=config["paths"]["handoff_dir"],
         tiers=config["tiers"],
-        override_syntax=OVERRIDE_SYNTAX,
+        runtime_notes=RUNTIME_NOTES,
         transcripts=TRANSCRIPTS,
-        parent_resume="adapter",
-        describe_tier=describe_tier,
         render_agent=render_agent,
         skills_dir=SKILLS_DIR,
-        enforced_limits=enforced_limits,
     )
 
 

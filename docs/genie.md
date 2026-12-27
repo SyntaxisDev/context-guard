@@ -21,7 +21,7 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 | Channel | Handoff list and notices through `SessionStart` `additionalContext`; prompt and tool notes through same-hook `additionalContext`; prompt blocks include `reason` and `systemMessage`; Stop refresh uses `decision: block` to continue. A compacted session is `SessionStart` with `source: compact`. Context is composed within `context_budget` (`session_bytes` for SessionStart and compact, `note_bytes` for prompt and tool notes), below the native check at the defaults (9000 and 2000); `session_bytes` above 24,000 bytes or `note_bytes` above 10,000 is not capped by configuration and spills as described next. Setup offers come after the handoff list and are recorded only when delivered. Genie checks each handler's context against 2,500 approximate tokens (UTF-8 bytes / 4, rounded up) and spills a larger one to a temporary file, giving the model only a head and tail preview and the path; the SessionStart handler sets `additionalContextLimit` (same unit) from `hook_output.session_context_limit` (6000, about 24,000 bytes). Measured on 0.3.0 against a local mock endpoint; the behaviour matches Codex. |
 | Agents | `$GENIE_HOME/agents/<role>.toml` (else `~/.genie/agents`), registered in a kit-owned `[agents.<role>]` section of `config.toml`. User tables and settings are preserved and uninstall reverses only the owned section. |
 | Capabilities | `features.shell_tool = false` is enforced for a role without shell. Write, network, MCP and git-push restrictions are advisory because subagents inherit the parent turn's sandbox and approvals. |
-| Per-spawn override | `spawn_agent` `model` and `reasoning_effort`; named roles use `agent_type` and `fork_turns: "none"`. Plugin users without installed role agents spawn the default agent with the packaged role brief. |
+| Per-spawn override | `spawn_agent` `model` and `reasoning_effort`; named roles use `agent_type` and `fork_turns: "none"`. |
 | Tools | Direct `apply_patch`, shell tools, and Genie's namespaced `functions.exec` code mode are classified for handoff reads/writes. Namespaced `spawn_agent` calls are logged as delegation events. |
 | Transcripts | `$GENIE_HOME/sessions/<yyyy>/<mm>/<dd>/` (else `~/.genie/sessions/...`). |
 
@@ -114,7 +114,7 @@ with `scripts/plugin_live.sh uninstall --only genie`.
 | `.codex-plugin/plugin.json` | Genie plugin metadata, skills path, author and interface fields. Hooks are discovered from root `hooks.json`; the current Genie validator rejects a top-level `hooks` field. |
 | `hooks.json` | The four handler groups, each running `adapters/genie/hooks.py` through the packaged launcher. |
 | `skills/<name>/SKILL.md` | Rendered `delegation` and `handoff` skills; `install-context-guard` is omitted. |
-| `skills/delegation/roles/<role>.md` | Runtime-neutral role body plus advisory capability limits, for a home without the named role agents: the `delegation` skill spawns Genie's default agent with the brief. |
+| `skills/delegation/roles/<role>.md` | Runtime-neutral role body plus advisory capability limits, for a home without the named role agents. The `delegation` skill does not name it. |
 | `core/`, `content/`, `adapters/genie/` | Vendored implementation; tests and caches are excluded. |
 
 The plugin id is `context-guard-genie`, not `context-guard`: Genie shares Codex's listing path
@@ -160,9 +160,8 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/genie/agents.py install   #
 ```
 
 The command writes only role TOMLs under `$GENIE_HOME/agents`, records a `genie-agents` helper entry,
-preserves edited or foreign files, and supports `--dry-run` and `--home`. Without it,
-the `delegation` skill provides the same responsibilities and tiers through the default
-agent; the first main session offers the command once, as in Codex. Verify a prompt creates `~/.context-guard/state/genie/events.jsonl` and `/hooks` shows the
+preserves edited or foreign files, and supports `--dry-run` and `--home`. The first main session
+offers the command once, as in Codex. Verify a prompt creates `~/.context-guard/state/genie/events.jsonl` and `/hooks` shows the
 four trusted handlers.
 
 ## Unsupported
@@ -170,10 +169,10 @@ four trusted handlers.
 - **Idle-parent wake:** Genie 0.2.1 has no public equivalent of `codex queue --thread ...`, so
   there is no waker to start. Genie still delivers
   subagent results through its native collaboration channel while the parent is running, but
-  context-guard cannot start a new parent turn after the parent becomes idle. The `delegation` skill
-  therefore keeps the parent turn active with one long event wait while required results are
-  outstanding. Fire-and-forget work may outlive the turn only with explicit notice that delivery
-  waits for the user's next turn.
+  context-guard cannot start a new parent turn after the parent becomes idle. Observed once, with Genie
+  0.6.0 in an open session: an agent still running when the parent's turn ended continued, no parent turn
+  followed on its own, and the result entered the next user turn, after the parent's first response and
+  tool call in it.
 
 Host report prompts beginning with `[Subagent hand-back]`, `<task-notification>`, or
 `<agent-message from="…">` immediately followed by `[Subagent hand-back]` receive at
