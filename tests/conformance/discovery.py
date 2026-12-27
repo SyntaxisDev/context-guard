@@ -84,7 +84,7 @@ def validate_adapter(adapter: Adapter) -> None:
         ValueError: Required infrastructure is absent.
     """
     for gap in adapter.gaps.values():
-        validate_documentation(adapter.name, gap.documentation)
+        validate_documentation(adapter, gap.documentation)
     module = importlib.import_module(f"adapters.{adapter.name}.tests.driver")
     for method in DRIVER_METHODS:
         if not callable(getattr(module.Driver, method, None)):
@@ -99,7 +99,7 @@ def validate_adapter(adapter: Adapter) -> None:
         raise ValueError(msg)
     if adapter.hooks:
         validate_hook_driver(adapter, module.Driver)
-    if not (harness.ROOT / "docs" / f"{adapter.name}.md").is_file():
+    if not (harness.ROOT / adapter.documentation).is_file():
         msg = f"Missing runtime documentation: {adapter.name}"
         raise ValueError(msg)
 

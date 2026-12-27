@@ -33,7 +33,7 @@ class FeatureRegistryTests(unittest.TestCase):
             for feature, gap in adapter.gaps.items():
                 with self.subTest(runtime=adapter.name, feature=feature):
                     path, anchor = gap.documentation.split("#", 1)
-                    self.assertEqual(path, f"docs/{adapter.name}.md")
+                    self.assertEqual(path, adapter.documentation)
                     headings = re.findall(r"^#{1,6} (.+)$", (ROOT / path).read_text(), re.MULTILINE)
                     anchors = {re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-") for heading in headings}
                     self.assertIn(anchor, anchors)
@@ -111,7 +111,7 @@ class FeatureRegistryTests(unittest.TestCase):
             "../outside.md#anchor",
         ):
             with self.subTest(link=link), self.assertRaises(ValueError):
-                registry.validate_documentation("grok", link)
+                registry.validate_documentation(registry.discover()["grok"], link)
 
     def test_unmarked_directories_are_ignored(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -67,7 +67,7 @@ and CLI evidence does not establish desktop app behavior.
 ## Extension points
 
 `adapters/registry.py` discovers explicit `adapters/<name>/adapter.py` markers in sorted order.
-Production declarations contain import paths and capability gaps only;
+Production declarations contain import paths, capability gaps and an optional documentation page path only;
 they do not import hooks, mappings, fixtures or drivers. Source-document validation is separate,
 so the installed kit can discover adapters without shipping source docs or tests.
 
