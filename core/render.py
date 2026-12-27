@@ -8,7 +8,6 @@ from pathlib import Path
 
 CONTENT_DIR = Path(__file__).resolve().parent.parent / "content"
 TOKEN = re.compile(r"\{\{\s*([a-z_]+)\s*\}\}")
-TOKEN_PARAGRAPH = re.compile(rf"^{TOKEN.pattern}\n\n?", re.MULTILINE)
 ENGINEERING_BEGIN = "<!-- BEGIN context-guard engineering (managed by context-guard install) -->"
 ENGINEERING_END = "<!-- END context-guard engineering -->"
 ORCHESTRATION_BEGIN = "<!-- BEGIN context-guard orchestration (managed by context-guard install) -->"
@@ -70,8 +69,6 @@ class RuntimeMapping:
 def render(template: str, values: Mapping[str, str]) -> str:
     """Substitute every `{{token}}`; inserted values are not rendered again.
 
-    A paragraph holding only a token with an empty value is dropped with its blank line.
-
     Args:
         template: Text holding `{{token}}` placeholders.
         values: Token names mapped to their text.
@@ -86,8 +83,7 @@ def render(template: str, values: Mapping[str, str]) -> str:
     if missing:
         msg = "unfilled tokens: " + ", ".join(missing)
         raise RenderError(msg)
-    filled = TOKEN_PARAGRAPH.sub(lambda match: match[0] if values[match[1]] else "", template)
-    return TOKEN.sub(lambda match: values[match[1]], filled)
+    return TOKEN.sub(lambda match: values[match[1]], template)
 
 
 def read_roles_file(content: Path) -> dict:

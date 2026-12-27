@@ -37,8 +37,8 @@ SANDBOX_HEADER = re.compile(r"^[ \t]*\[[ \t]*" + SANDBOX_TABLE + r"[ \t]*\][ \t]
 RUNTIME_NOTES = (
     "- The orchestration entry is the user's standing request to choose `model` and `reasoning_effort` for "
     "delegated work.\n"
-    '- Pass `fork_turns: "none"` to start an agent from your brief. A full-history fork keeps your model and '
-    "effort.\n"
+    '- Pass `fork_turns: "none"` to start an agent from your brief, and whenever you set its model or effort. '
+    "The default copies the conversation.\n"
     "- Results can arrive during your turn, and `wait_agent` waits for agent updates. In an open session, agents "
     "still running when your turn ends continue, and their results arrive during a later turn, possibly after your "
     "first response in it. `codex exec` interrupts them."
