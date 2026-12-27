@@ -22,7 +22,8 @@ HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "PreCo
 MATCHED_EVENTS = {"PostToolUse": "*"}
 ALLOW_KEYS = ("permissions", "allow")
 RUNTIME_NOTES = (
-    "- The orchestration entry is the user's standing request to choose model and effort for delegated work. "
+    "- When your instructions include the orchestration entry, it is the user's standing request to choose "
+    "model and effort for delegated work. "
     "Follow the Agent tool's setting requirements.\n"
     "- An ordinary agent starts from your brief. A `fork` copies the conversation and keeps your model and effort.\n"
     "- A background agent's completion starts a new turn with its result. A one-shot process (`claude -p`) waits "
