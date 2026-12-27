@@ -267,19 +267,12 @@ class LeafAndEventTests(HookTestCase):
         self.usage(120_000)
         self.context(self.hook("UserPromptSubmit", agent_type="reviewer", prompt="go"), "UserPromptSubmit")
 
-    def test_agent_tool_logs_subagent_spawn(self) -> None:
-        self.hook(
-            "PostToolUse",
-            tool_name="Agent",
-            tool_input={"subagent_type": "reviewer", "model": "sonnet", "prompt": "review"},
-        )
-        self.hook("PostToolUse", tool_name="Agent", tool_input={"subagent_type": "scout", "prompt": "find"})
-        self.hook("PostToolUse", tool_name="Agent", tool_input={"subagent_type": "context-guard:scout", "prompt": "x"})
+    def test_agent_tool_logs_what_the_spawn_states(self) -> None:
+        stated = {"subagent_type": "Explore", "model": "sonnet", "effort": "high", "prompt": "find"}
+        for data in (stated, {"prompt": "find"}, {"subagent_type": "", "model": 3, "prompt": "find"}):
+            self.hook("PostToolUse", tool_name="Agent", tool_input=data)
         spawns = [entry["detail"] for entry in self.logged() if entry["event"] == "subagent_spawn"]
-        scout = {"role": "scout", "tier": "cheap", "model": "claude-haiku-5-5", "effort": "low"}
-        self.assertEqual(
-            spawns, [{"role": "reviewer", "tier": "standard", "model": "sonnet", "effort": "high"}, scout, scout]
-        )
+        self.assertEqual(spawns, [{"agent": "Explore", "model": "sonnet", "effort": "high"}, {}, {}])
 
     def test_handoff_reads_and_writes_are_logged(self) -> None:
         path = self.store / "task-0123456789abcdef.md"

@@ -48,7 +48,7 @@ class ToolUse:
         name: The runtime's tool name.
         action: One of TOOL_ACTIONS.
         path: The file read or written, if any.
-        detail: Spawn details: role, tier, model and effort.
+        detail: What the runtime states about a spawn: the agent type, model and effort, None when unstated.
 
     Raises:
         ValueError: When `action` is not one of TOOL_ACTIONS.

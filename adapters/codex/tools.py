@@ -11,7 +11,7 @@ import shlex
 from collections.abc import Mapping
 from pathlib import Path
 
-from core import handoffs, spawn
+from core import handoffs
 from core.observation import OTHER, SPAWN, WRITE, ToolUse
 
 SPAWN_TOOL = "spawn_agent"
@@ -76,57 +76,20 @@ def js_strings(pattern: re.Pattern[str], source: str) -> list[str]:
     return decoded
 
 
-def infer_tier(model: str | None, effort: str | None, tiers: Mapping[str, object]) -> str | None:
-    """Find the tier a spawn's model and effort belong to.
-
-    Args:
-        model: Spawned model, or None when unknown.
-        effort: Spawned reasoning effort, or None.
-        tiers: Tier profiles from the configuration.
-
-    Returns:
-        The tier matching model and effort, else the only tier with that model, else None.
-    """
-    if model is None:
-        return None
-    profiles = [(tier, profile) for tier, profile in tiers.items() if isinstance(profile, Mapping)]
-    exact = [tier for tier, profile in profiles if profile.get("model") == model and profile.get("effort") == effort]
-    by_model = [tier for tier, profile in profiles if profile.get("model") == model]
-    return exact[0] if exact else (by_model[0] if len(by_model) == 1 else None)
-
-
-def profile_model(profile: Mapping[str, object]) -> tuple[str | None, str | None]:
-    """Read a tier profile's model and effort.
-
-    Args:
-        profile: One tier profile from the configuration.
-
-    Returns:
-        Model and effort, each None when not text.
-    """
-    return text(profile.get("model")), text(profile.get("effort"))
-
-
-def spawn_detail(tool_input: Mapping[str, object], tiers: Mapping[str, object]) -> dict[str, str | None]:
-    """Describe a spawn_agent call by role, tier, model and effort.
-
-    Without a model the spawn runs on its role file, which pins the role's default tier.
+def spawn_detail(tool_input: Mapping[str, object]) -> dict[str, str | None]:
+    """Describe a spawn_agent call by the agent, model and effort it names.
 
     Args:
         tool_input: The spawn tool input from the payload.
-        tiers: Tier profiles from the configuration.
 
     Returns:
-        The spawn detail logged with the event; the tier is None when it cannot be inferred.
+        The spawn detail logged with the event; a value the call does not state is None.
     """
-    role = text(tool_input.get("agent_type"))
-    model, effort = text(tool_input.get("model")), text(tool_input.get("reasoning_effort"))
-    if model is None:
-        default = spawn.default_detail(role, tiers, profile_model)
-        if effort is None or effort == default["effort"]:
-            return default
-        model = default["model"]
-    return {"role": role, "tier": infer_tier(model, effort, tiers), "model": model, "effort": effort}
+    return {
+        "agent": text(tool_input.get("agent_type")),
+        "model": text(tool_input.get("model")),
+        "effort": text(tool_input.get("reasoning_effort")),
+    }
 
 
 def shell_cwd(tool_input: object, cwd: str) -> str:
@@ -180,9 +143,7 @@ def is_spawn(name: str) -> bool:
     return base in SPAWN_TOOLS or base.endswith(SPAWN_TOOL)
 
 
-def classify(
-    payload: Mapping[str, object], cwd: str, home: Path, store: Path, tiers: Mapping[str, object]
-) -> ToolUse | None:
+def classify(payload: Mapping[str, object], cwd: str, home: Path, store: Path) -> ToolUse | None:
     """Classify the tool of a PostToolUse payload.
 
     Args:
@@ -190,7 +151,6 @@ def classify(
         cwd: The session's working directory.
         home: Home directory that the store resolves against.
         store: Handoff store directory.
-        tiers: Tier profiles from the configuration.
 
     Returns:
         A spawn, a handoff read or write, or an unclassified tool use; None without a tool name.
@@ -199,7 +159,7 @@ def classify(
     if name is None:
         return None
     if is_spawn(name) and isinstance(tool_input, Mapping):
-        return ToolUse(name, SPAWN, detail=spawn_detail(tool_input, tiers))
+        return ToolUse(name, SPAWN, detail=spawn_detail(tool_input))
     if name == PATCH_TOOL:
         targets = PATCH_TARGET.findall(command_text(tool_input))
         return ToolUse(name, WRITE, handoffs.store_path(targets, cwd, home, store))

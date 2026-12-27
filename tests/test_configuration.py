@@ -32,7 +32,7 @@ class ConfigurationTests(unittest.TestCase):
 
     def test_precedence_defaults_adapter_user_runtime_section_environment(self) -> None:
         defaults = self.write("defaults.json", {"policy": {"a": 1, "b": 1, "c": 1, "d": 1, "e": 1}})
-        adapter = self.write("adapter.json", {"policy": {"b": 2, "c": 2, "d": 2, "e": 2}, "tiers": {"cheap": "x"}})
+        adapter = self.write("adapter.json", {"policy": {"b": 2, "c": 2, "d": 2, "e": 2}, "output": {"format": "x"}})
         self.write(
             "user.json",
             {
@@ -42,7 +42,7 @@ class ConfigurationTests(unittest.TestCase):
         )
         loaded = config.load_config(self.sources(defaults, adapter), {"CONTEXT_GUARD_POLICY_E": "5"})
         self.assertEqual(loaded["policy"], {"a": 1, "b": 2, "c": 3, "d": 4, "e": 5})
-        self.assertEqual(loaded["tiers"], {"cheap": "x"})
+        self.assertEqual(loaded["output"], {"format": "x"})
         self.assertNotIn("runtimes", loaded)
         other = config.load_config(self.sources(defaults, adapter, "grok"), {})
         self.assertEqual(other["policy"]["d"], 40)
@@ -133,15 +133,6 @@ class ConfigurationTests(unittest.TestCase):
             "metadata": ["kept"],
         }
         self.assertEqual(loaded, expected)
-
-    def test_new_entries_in_a_section_of_objects_must_be_objects(self) -> None:
-        defaults = self.write(
-            "defaults.json", {"tiers": {"cheap": {"call": "a"}, "deep": {"call": "b"}}, "paths": {"dir": "x"}}
-        )
-        self.write("user.json", {"tiers": {"huge": "opus", "fast": {"call": "c"}}, "paths": {"extra": 1}})
-        loaded = config.load_config(self.sources(defaults), {})
-        self.assertEqual(set(loaded["tiers"]), {"cheap", "deep", "fast"})
-        self.assertEqual(loaded["paths"], {"dir": "x", "extra": 1})
 
     def test_environment_overrides_validate_against_shipped_types(self) -> None:
         defaults = self.write(

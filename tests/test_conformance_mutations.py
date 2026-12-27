@@ -17,12 +17,12 @@ from tests.conformance import test_cases
 class ConformanceMutationTests(unittest.TestCase):
     """Temporarily break native delivery while retaining the delivery event."""
 
-    def test_missing_native_spawn_role_fails_event_contract(self) -> None:
+    def test_missing_native_spawn_agent_fails_event_contract(self) -> None:
         case = type("Mutation", (test_cases.ConformanceCase,), {"adapter": discover()["codex"]})
         original_payload = Driver.payload
 
-        def without_role(driver: Driver, action: str, **overrides: object) -> dict:
-            """Omit the native role from spawn tool arguments.
+        def without_agent(driver: Driver, action: str, **overrides: object) -> dict:
+            """Omit the named agent from spawn tool arguments.
 
             Args:
                 driver: Real native scenario driver.
@@ -33,12 +33,12 @@ class ConformanceMutationTests(unittest.TestCase):
                 The mutated native payload.
             """
             if action == "spawn":
-                overrides["role"] = None
+                overrides["agent"] = None
             return original_payload(driver, action, **overrides)
 
         baseline = unittest.TextTestRunner(stream=io.StringIO()).run(unittest.TestSuite([case("test_event_spawn")]))
         self.assertTrue(baseline.wasSuccessful(), baseline.failures + baseline.errors)
-        with mock.patch.object(Driver, "payload", without_role):
+        with mock.patch.object(Driver, "payload", without_agent):
             broken = unittest.TextTestRunner(stream=io.StringIO()).run(unittest.TestSuite([case("test_event_spawn")]))
         self.assertEqual(len(broken.failures), 1, broken.errors)
         self.assertIn("reviewer", broken.failures[0][1])

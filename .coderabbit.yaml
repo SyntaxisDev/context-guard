@@ -128,8 +128,8 @@ reviews:
       - name: "Docs follow behaviour"
         mode: "warning"
         instructions: >-
-          Fail when the PR changes behaviour, configuration, paths or adapter tiers without
-          updating the matching docs/, README.md or shipped content. Pass otherwise.
+          Fail when the PR changes behaviour, configuration or paths without updating
+          the matching docs/, README.md or shipped content. Pass otherwise.
   tools:
     ruff:
       enabled: true

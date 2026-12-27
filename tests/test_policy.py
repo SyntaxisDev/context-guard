@@ -385,21 +385,18 @@ class EventTests(PolicyFixture):
     """Logged events, persisted state and deadline-aware evaluation."""
 
     def test_spawn_and_reads_are_logged_with_schema(self) -> None:
-        spawn = ToolUse(
-            "Task",
-            "spawn",
-            detail={"role": "runner", "tier": "cheap", "model": "m", "effort": "low"},
-        )
+        requested = {"agent": "worker", "model": "m", "effort": "low"}
+        spawn = ToolUse("Task", "spawn", detail=requested)
         decision = policy.decide(self.observe("tool", 1000, 200_000, tool=spawn), self.state, self.ctx())
         [entry] = decision.events
         self.assertEqual(
             set(entry),
             {"ts", "runtime", "session", "event", "tokens", "window", "detail"},
         )
-        self.assertEqual(
-            entry["detail"],
-            {"role": "runner", "tier": "cheap", "model": "m", "effort": "low"},
-        )
+        self.assertEqual(entry["detail"], requested)
+        unstated = ToolUse("Task", "spawn", detail={"agent": "worker", "model": None})
+        [entry] = policy.decide(self.observe("tool", 1000, tool=unstated), self.state, self.ctx()).events
+        self.assertEqual(entry["detail"], {"agent": "worker"})
         outside = ToolUse("Read", "read", str(self.home / "notes.md"))
         self.assertEqual(
             policy.decide(self.observe("tool", 1000, tool=outside), self.state, self.ctx()).events,

@@ -40,7 +40,7 @@ class Driver(Operations):
             The observed native result.
         """
         fields = dict(overrides)
-        role = fields.pop("role", "scout")
+        agent = fields.pop("agent", "worker")
         path = fields.pop("path", str(self.home / ".context-guard/handoffs/recorded-fixture-task-0123456789abcdef.md"))
         data = harness.payload(
             self.runtime,
@@ -55,7 +55,7 @@ class Driver(Operations):
         if action in {"tool", "leaf"}:
             data.update(tool_name="exec_command", tool_input={"cmd": "true"})
         elif action == "spawn":
-            data.update(tool_name="spawn_agent", tool_input={"agent_type": role, "fork_turns": "none"})
+            data.update(tool_name="spawn_agent", tool_input={"agent_type": agent, "fork_turns": "none"})
         elif action == "write":
             patch = f"*** Begin Patch\n*** Add File: {path}\n+# Task\n*** End Patch\n"
             data.update(tool_name="apply_patch", tool_input={"command": patch})
@@ -63,7 +63,7 @@ class Driver(Operations):
             command = f"printf x > '{path}'" if action == "shell_write" else f"cat '{path}'"
             data.update(tool_name="exec_command", tool_input={"cmd": command, "workdir": str(self.project)})
         if action == "leaf":
-            data.update(agent_id=self.agent, agent_type=role)
+            data.update(agent_id=self.agent, agent_type=agent)
         if action == "stop":
             data.update(stop_hook_active=False)
         if action == "prompt":

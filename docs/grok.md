@@ -34,18 +34,6 @@ uninstalling.
 `grok inspect` lists the rules and skills a session would load. There is no plugin package: a
 Grok Build plugin cannot carry rules, so it could not deliver the persistent guidance.
 
-## Tiers
-
-Nothing uses these settings: Grok Build runs no hooks, so no spawn is logged.
-
-<!-- BEGIN generated: tiers -->
-| tier | model |
-| --- | --- |
-| cheap | unset |
-| standard | unset |
-| deep | unset |
-<!-- END generated: tiers -->
-
 ## Handoffs
 
 The `handoff` skill writes and resumes handoffs when you ask or when the persistent guidance calls for it. No list

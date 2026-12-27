@@ -3,8 +3,6 @@
 import importlib
 import json
 import re
-import shutil
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -159,21 +157,12 @@ class ShippedContentTests(unittest.TestCase):
 
 
 class FailureTests(unittest.TestCase):
-    """Unfilled tokens and invalid roles raise RenderError."""
+    """Unfilled tokens raise RenderError."""
 
     def test_unfilled_token_raises(self) -> None:
         with self.assertRaisesRegex(RenderError, "unfilled tokens: missing"):
             render.render("Hello {{ runtime_name }} and {{missing}}", {"runtime_name": "x"})
         self.assertEqual(render.render("{{a}}", {"a": "{{b}}"}), "{{b}}")
-
-    def test_invalid_roles_raise(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            content = Path(tmp) / "content"
-            shutil.copytree(render.CONTENT_DIR, content)
-            roles = content / "roles" / "roles.json"
-            roles.write_text(roles.read_text().replace('"default_tier": "deep"', '"default_tier": "cheap"'))
-            with self.assertRaisesRegex(RenderError, "reviewer"):
-                render.load_roles(content)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,4 @@
 {
-  "tiers": {
-    "cheap": {"model": "claude-haiku-5-5", "effort": "low", "call": "haiku"},
-    "standard": {"model": "sonnet", "effort": "medium", "call": "sonnet"},
-    "deep": {"model": "opus", "effort": "high", "call": "opus"}
-  },
   "transcript": {
     "tail_bytes": 2097152,
     "min_learned_window": 50000

@@ -87,7 +87,7 @@ class HookTests(harness.RuntimeHookCase):
 
     def test_child_session_start_receives_no_root_context(self) -> None:
         harness.seed_handoff(self.home, self.project)
-        payload = self.payload("sessionStart-new", agentId="child", parentAgentId="root", agentType="scout")
+        payload = self.payload("sessionStart-new", agentId="child", parentAgentId="root")
         self.assertEqual(self.fire("sessionStart", payload), {})
 
     def test_root_session_start_lists_handoffs_without_persistent_guidance(self) -> None:
@@ -106,12 +106,15 @@ class HookTests(harness.RuntimeHookCase):
         payload["toolArgs"] = {"command": f"printf x > '{path}'"}
         self.fire("postToolUse", payload)
         self.assertEqual(self.fire("agentStop", self.payload("agentStop-root")), {})
-        self.fire("postToolUse", self.payload("postToolUse-task-root"))
+        spawn = self.payload("postToolUse-task-root")
+        spawn["toolArgs"]["reasoning_effort"] = "high"
+        self.fire("postToolUse", spawn)
         logged = self.logged()
         self.assertIn("handoff_written", {entry["event"] for entry in logged})
         detail = next(entry["detail"] for entry in logged if entry["event"] == "subagent_spawn")
-        self.assertEqual(detail["role"], "plugin-child")
+        self.assertEqual(detail["agent"], "plugin-child")
         self.assertEqual(detail["model"], "gpt-6-luna")
+        self.assertEqual(detail["effort"], "high")
 
     def test_recorded_patch_add_and_update_credit_handoff_writes(self) -> None:
         self.usage(170000)

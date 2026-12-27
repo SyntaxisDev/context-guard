@@ -188,7 +188,7 @@ milestones and their work are tracked as GitHub milestones and issues.
    information and lifecycle events. Whether it changes agent behaviour is unproven; evaluation is
    deferred ([Engineering capabilities](#engineering-capabilities)).
 5. **Task-driven orchestration.** Delivered: delegation is driven by the task rather than fixed agent
-   identities. context-guard installs no agents and chooses no models or execution settings; the `delegation` skill guides
+   identities. context-guard ships no agents, model tiers or execution settings; the `delegation` skill guides
    the use of each runtime's own agents, models and effort levels. Whether it improves outcomes is
    unproven; evaluation is deferred ([Engineering capabilities](#engineering-capabilities)).
 6. **Continuity and lifecycle.** Handoffs, resuming work (including native transcript exports as a

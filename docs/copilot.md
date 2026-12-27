@@ -43,19 +43,6 @@ Telemetry uses a bounded tail of the native session event log. A root
 Missing or malformed telemetry fails open.
 Usage-output files use different cache accounting and are not this telemetry source.
 
-## Tiers
-
-The tiers choose nothing: each profile only labels a logged `subagent_spawn` with the tier its model
-belongs to, and supplies the model and effort of a call that names a shipped role and no model.
-
-<!-- BEGIN generated: tiers -->
-| tier | model | effort |
-| --- | --- | --- |
-| cheap | `gpt-6-luna` | `low` |
-| standard | `gpt-6-sol` | `medium` |
-| deep | `gpt-6.1-sol` | `high` |
-<!-- END generated: tiers -->
-
 ## Tool events
 
 Tool hook inputs are recorded for `view`, `task`, `skill`, root and child `bash`, and successful

@@ -246,28 +246,17 @@ class LeafTests(HookCase):
 class EventLogTests(HookCase):
     """Spawn and handoff read/write events are logged."""
 
-    def test_spawn_records_role_tier_model_and_effort(self) -> None:
-        self.event(
-            "PostToolUse",
-            tool_name="spawn_agent",
-            tool_input={
-                "task_name": "find",
-                "agent_type": "reviewer",
-                "model": "gpt-6.1-sol",
-                "reasoning_effort": "high",
-                "fork_turns": "none",
-            },
-        )
-        self.event("PostToolUse", tool_name="collaborationspawn_agent", tool_input={"model": "gpt-6-luna"})
-        self.event("PostToolUse", tool_name="spawn_agent", tool_input={"agent_type": "scout", "fork_turns": "none"})
+    def test_spawn_records_what_the_call_states(self) -> None:
+        stated = {"agent_type": "explorer", "model": "gpt-6.1-sol", "reasoning_effort": "high"}
+        for tool, data in (
+            ("spawn_agent", {"task_name": "find", "fork_turns": "none", **stated}),
+            ("collaborationspawn_agent", {"model": "gpt-6-luna"}),
+            ("spawn_agent", {"task_name": "find", "agent_type": "", "model": 3}),
+        ):
+            self.event("PostToolUse", tool_name=tool, tool_input=data)
         spawns = [record["detail"] for record in self.logged() if record["event"] == "subagent_spawn"]
         self.assertEqual(
-            spawns,
-            [
-                {"role": "reviewer", "tier": "deep", "model": "gpt-6.1-sol", "effort": "high"},
-                {"role": None, "tier": "cheap", "model": "gpt-6-luna", "effort": None},
-                {"role": "scout", "tier": "cheap", "model": "gpt-6-luna", "effort": "low"},
-            ],
+            spawns, [{"agent": "explorer", "model": "gpt-6.1-sol", "effort": "high"}, {"model": "gpt-6-luna"}, {}]
         )
 
     def test_relative_shell_writes_resolve_against_the_workdir(self) -> None:
