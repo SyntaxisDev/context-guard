@@ -69,7 +69,7 @@ class FileTests(SpecCase):
         skills = {path.parent.name for path in self.spec.files if path.parent.parent == self.genie / "skills"}
         self.assertEqual(skills, {"delegation", "handoff", "install-context-guard"})
         self.assertTrue(all("{{" not in text for text in self.spec.files.values()))
-        self.assertIn(mapping.SPAWN_NOTES, self.spec.files[self.genie / "skills" / "delegation" / "SKILL.md"])
+        self.assertIn(mapping.RUNTIME_NOTES, self.spec.files[self.genie / "skills" / "delegation" / "SKILL.md"])
         paths = [
             *self.spec.files,
             *(merge.path for merge in self.spec.json_merges),
