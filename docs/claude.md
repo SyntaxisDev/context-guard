@@ -27,7 +27,7 @@ For isolated checks, unset `CLAUDE_CONFIG_DIR` or set it to a temporary director
 | Notes | `hookSpecificOutput.additionalContext` in the same hook, logged as `note` and `note_delivered`; block and stop refresh as `{"decision":"block","reason"}`. |
 | Agents | `~/.claude/agents/<role>.md`, frontmatter `name, description, model, effort`, plus tool restrictions. |
 | Capability mapping | `shell: false` gives `tools: Read, Glob, Grep`, which enforces every limit. Otherwise `disallowedTools` lists `Edit, Write, NotebookEdit` when `write` is false and `WebFetch, WebSearch` when `network` is false, but Bash can still do both, and no documented agent setting removes MCP tools, so a shell role's limits are advisory. |
-| Per-spawn override | Agent tool `model` and `effort`. The tool description reserves them for explicit requests, so the rendered `delegation` skill states that the orchestration entry is that request. A `fork` agent ignores both. Without `model`, `subagent_spawn` logs the role's default tier and that tier's `model`; the logged effort is always the default tier's. |
+| Per-spawn override | Agent tool `model` and `effort`. The tool description reserves them for explicit requests, so the rendered `delegation` skill states that the orchestration entry, when it is loaded, is that request. A `fork` agent ignores both. Without `model`, `subagent_spawn` logs the role's default tier and that tier's `model`; the logged effort is always the default tier's. |
 | Transcripts | `~/.claude/projects/<project-slug>/<session-id>.jsonl`. |
 
 ## How the orchestrator is woken
