@@ -85,7 +85,8 @@ The guidance is a rule for this reason, and ranked handoffs are unavailable.
 ### Background agents
 
 When a background agent finishes, Grok Build starts a new parent turn with its result, in the terminal
-interface and in headless runs, so context-guard adds no waker. An agent that hangs never finishes and
+interface and in headless runs, so context-guard adds no waker. The vendor documents this, and
+[Evidence and limits](#evidence-and-limits) says how it was observed. An agent that hangs never finishes and
 does not wake its parent: ask the parent to check on it.
 
 Observed against a mock model: the spawn tool accepts a model but has no effort parameter, and drops one that is passed. A spawned agent receives

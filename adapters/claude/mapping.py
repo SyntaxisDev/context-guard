@@ -21,9 +21,14 @@ HOOK_SCRIPT = Path("adapters", RUNTIME, "hooks.py")
 HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "PreCompact", "PostCompact")
 MATCHED_EVENTS = {"PostToolUse": "*"}
 ALLOW_KEYS = ("permissions", "allow")
-SPAWN_NOTES = (
-    "The Agent tool's description reserves `model` and `effort` for explicit requests; "
-    "this instruction is that request. A `fork` ignores both and runs as you do."
+RUNTIME_NOTES = (
+    "- The orchestration entry is the user's standing request to choose model and effort for delegated work. "
+    "Follow the Agent tool's setting requirements.\n"
+    "- An ordinary agent starts from your brief. A `fork` copies the conversation and keeps your model and effort.\n"
+    "- A background agent's completion starts a new turn with its result. A one-shot process (`claude -p`) waits "
+    "only a limited time for agents still running after your last turn, then discards their unfinished work.\n"
+    "- Consider the Workflow tool when it suits the work. Suggest it to the user and obtain the opt-in the tool "
+    "requires before invoking it."
 )
 TRANSCRIPTS = (
     "Claude Code keeps chat transcripts as JSONL files under `$CLAUDE_CONFIG_DIR/projects/` "
@@ -112,9 +117,8 @@ def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
         runtime=RUNTIME,
         runtime_name=RUNTIME_NAME,
         handoff_dir=config["paths"]["handoff_dir"],
-        spawn_notes=SPAWN_NOTES,
+        runtime_notes=RUNTIME_NOTES,
         transcripts=TRANSCRIPTS,
-        parent_resume="native",
     )
 
 

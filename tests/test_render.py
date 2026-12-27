@@ -4,7 +4,6 @@ import importlib
 import json
 import re
 import unittest
-from dataclasses import replace
 from pathlib import Path
 
 from adapters.registry import discover
@@ -12,14 +11,13 @@ from core import config as config_mod, kit, render
 from core.render import RenderError, RuntimeMapping
 
 
-def fake_mapping(name: str, parent_resume: render.ParentResume = "native") -> RuntimeMapping:
+def fake_mapping(name: str) -> RuntimeMapping:
     return RuntimeMapping(
         runtime=name,
         runtime_name=f"Runtime-{name}",
         handoff_dir=f"/stores/{name}/handoffs",
-        spawn_notes=f"Pass `{name}` to the spawn tool.",
+        runtime_notes=f"- Pass `{name}` to the spawn tool.",
         transcripts=f"{name} keeps transcripts somewhere.",
-        parent_resume=parent_resume,
     )
 
 
@@ -88,41 +86,17 @@ class ParityTests(unittest.TestCase):
                     for other in others:
                         self.assertNotIn(other, text.lower())
 
-    def test_spawn_notes_reach_the_delegation_skill_or_leave_no_gap(self) -> None:
-        noted = render.render_skills(MAPPINGS[0])["delegation"]
-        self.assertEqual(noted.count(MAPPINGS[0].spawn_notes), 1)
-        silent = render.render_skills(replace(MAPPINGS[0], spawn_notes=""))["delegation"]
-        self.assertEqual(silent, noted.replace(MAPPINGS[0].spawn_notes + "\n\n", ""))
-        self.assertNotIn("\n\n\n", silent)
+    def test_runtime_notes_reach_the_delegation_skill_once(self) -> None:
+        skill = render.render_skills(MAPPINGS[0])["delegation"]
+        self.assertEqual(skill.count(MAPPINGS[0].runtime_notes), 1)
+        self.assertIn(f"## In {MAPPINGS[0].runtime_name}", skill)
 
-    def test_parent_resume_capability_controls_completion_delivery(self) -> None:
-        wake = render.render_skills(fake_mapping("wake", parent_resume="adapter"))["delegation"]
-        no_wake = render.render_skills(fake_mapping("idle", parent_resume="none"))["delegation"]
-        native = render.render_skills(fake_mapping("native", parent_resume="native"))["delegation"]
-        self.assertIn("end your turn", wake)
-        self.assertIn("context-guard starts a new turn when an agent finishes", wake)
-        self.assertNotIn("context-guard starts a new turn", native)
-        for text in (wake, native):
-            self.assertIn("use the runtime's blocking wait for the results you need before ending it", text)
-        self.assertIn("keep the parent turn active", no_wake)
-        self.assertIn("one long `wait_agent` or equivalent event wait", no_wake)
-        self.assertIn("Fire-and-forget work may run in the background", no_wake)
-        self.assertNotIn("end your turn", no_wake)
-
-    def test_every_adapter_declares_its_parent_resume_capability(self) -> None:
-        declared = {name: mapping.parent_resume for name, mapping, _ in shipped()}
-        self.assertEqual(
-            declared,
-            {"grok": "native", "codex": "adapter", "claude": "native", "genie": "none", "copilot": "native"},
-        )
+    def test_every_runtime_renders_complete_notes_for_its_own_skill(self) -> None:
         for name, mapping, _ in shipped():
             with self.subTest(runtime=name):
-                skill = render.render_skills(mapping)["delegation"]
-                kept, absent = "end your turn", "keep the parent turn active"
-                if name == "genie":
-                    kept, absent = absent, kept
-                self.assertIn(kept, skill)
-                self.assertNotIn(absent, skill)
+                self.assertTrue(mapping.runtime_notes.startswith("- "))
+                self.assertEqual(render.slot_values(mapping).keys(), render.RUNTIME_SLOTS)
+                self.assertTrue(all(value for value in render.slot_values(mapping).values()))
 
 
 class ShippedContentTests(unittest.TestCase):
@@ -134,7 +108,9 @@ class ShippedContentTests(unittest.TestCase):
         self.assertIsNone(render.TOKEN.search(entry))
         heading, gate = entry.split("\n\n")[:2]
         self.assertEqual(heading, "# Orchestration")
-        self.assertTrue(gate.startswith("If you are a subagent, fulfill your assigned task and report the result."))
+        self.assertTrue(
+            gate.startswith("If another agent gave you this task, fulfill your assignment and report the result")
+        )
 
     def test_plugins_ship_the_skills_but_no_copy_of_the_entry(self) -> None:
         entry = render.orchestration_entry()
@@ -181,17 +157,12 @@ class ShippedContentTests(unittest.TestCase):
 
 
 class FailureTests(unittest.TestCase):
-    """Unfilled tokens and unknown capabilities raise RenderError."""
+    """Unfilled tokens raise RenderError."""
 
     def test_unfilled_token_raises(self) -> None:
         with self.assertRaisesRegex(RenderError, "unfilled tokens: missing"):
             render.render("Hello {{ runtime_name }} and {{missing}}", {"runtime_name": "x"})
         self.assertEqual(render.render("{{a}}", {"a": "{{b}}"}), "{{b}}")
-
-    def test_unknown_parent_resume_capability_raises(self) -> None:
-        broken = replace(fake_mapping("alpha"), parent_resume="later")
-        with self.assertRaisesRegex(RenderError, "unknown parent resume capability"):
-            render.render_skills(broken)
 
 
 if __name__ == "__main__":

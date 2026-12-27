@@ -34,10 +34,14 @@ ACCESS_END = "# END context-guard handoff access"
 ACCESS_BLOCK = install.marked_section(ACCESS_BEGIN, ACCESS_END)
 ACCESS_COMMENT = "# context-guard handoff access"
 SANDBOX_HEADER = re.compile(r"^[ \t]*\[[ \t]*" + SANDBOX_TABLE + r"[ \t]*\][ \t]*(?:#[^\r\n]*)?(?=\r?$)", re.MULTILINE)
-SPAWN_NOTES = (
-    'Pass `fork_turns: "none"` so the agent starts from your brief instead of the full chat history. '
-    "The spawn tool reserves `model` and `reasoning_effort` for explicit requests; this instruction is one. "
-    "`codex exec` ends with your turn and stops its agents."
+RUNTIME_NOTES = (
+    "- The orchestration entry is the user's standing request to choose `model` and `reasoning_effort` for "
+    "delegated work.\n"
+    '- Pass `fork_turns: "none"` to start an agent from your brief. A full-history fork keeps your model and '
+    "effort.\n"
+    "- Results can arrive during your turn, and `wait_agent` waits for agent updates. In an open session, agents "
+    "still running when your turn ends continue, and their results arrive during a later turn, possibly after your "
+    "first response in it. `codex exec` interrupts them."
 )
 TRANSCRIPTS = (
     "Codex keeps session JSONL rollouts under `$CODEX_HOME/sessions/<yyyy>/<mm>/<dd>/` (default `~/.codex/sessions/`)."
@@ -69,9 +73,8 @@ def runtime_mapping(config: dict) -> RuntimeMapping:
         runtime=RUNTIME,
         runtime_name=RUNTIME_NAME,
         handoff_dir=config["paths"]["handoff_dir"],
-        spawn_notes=SPAWN_NOTES,
+        runtime_notes=RUNTIME_NOTES,
         transcripts=TRANSCRIPTS,
-        parent_resume="adapter",
     )
 
 
