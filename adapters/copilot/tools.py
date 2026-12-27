@@ -22,15 +22,19 @@ def text(value: object) -> str | None:
 
 
 def spawn_detail(data: dict) -> dict[str, str | None]:
-    """Describe a recorded task tool invocation by the agent and model it names.
+    """Describe a recorded task tool invocation by the agent, model and effort it names.
 
     Args:
-        data: Native tool arguments, which have no reasoning effort.
+        data: Native tool arguments.
 
     Returns:
         The spawn detail logged with the event; a value the call does not state is None.
     """
-    return {"agent": text(data.get("agent_type")), "model": text(data.get("model"))}
+    return {
+        "agent": text(data.get("agent_type")),
+        "model": text(data.get("model")),
+        "effort": text(data.get("reasoning_effort")),
+    }
 
 
 def tool_use(payload: dict, config: dict, home: Path) -> ToolUse | None:

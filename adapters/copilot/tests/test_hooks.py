@@ -106,12 +106,15 @@ class HookTests(harness.RuntimeHookCase):
         payload["toolArgs"] = {"command": f"printf x > '{path}'"}
         self.fire("postToolUse", payload)
         self.assertEqual(self.fire("agentStop", self.payload("agentStop-root")), {})
-        self.fire("postToolUse", self.payload("postToolUse-task-root"))
+        spawn = self.payload("postToolUse-task-root")
+        spawn["toolArgs"]["reasoning_effort"] = "high"
+        self.fire("postToolUse", spawn)
         logged = self.logged()
         self.assertIn("handoff_written", {entry["event"] for entry in logged})
         detail = next(entry["detail"] for entry in logged if entry["event"] == "subagent_spawn")
         self.assertEqual(detail["agent"], "plugin-child")
         self.assertEqual(detail["model"], "gpt-6-luna")
+        self.assertEqual(detail["effort"], "high")
 
     def test_recorded_patch_add_and_update_credit_handoff_writes(self) -> None:
         self.usage(170000)
