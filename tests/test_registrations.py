@@ -9,7 +9,8 @@ from unittest import mock
 from core import install, registrations
 from core.install_spec import TextEdit
 
-AGENTS_DIR = Path("/home/user/.codex/agents")
+HOME = Path("/nonexistent/home")
+AGENTS_DIR = HOME / ".codex" / "agents"
 USER = 'model = "m"\n\n[agents]\nmax_threads = 4\n\n[mcp_servers.docs]\ncommand = "docs-mcp"\n'
 TRUST = '[projects."/work"]\ntrust_level = "trusted"\n\n[hooks.state."/x/hooks.json:stop:0:0"]\ntrusted_hash = "ab"\n'
 
@@ -196,7 +197,7 @@ class ComposedEditTests(unittest.TestCase):
             apply=lambda text: text if line in text else text + line,
             revert=lambda text: text.replace(line, ""),
         )
-        combined = registrations.without_registrations(edit, AGENTS_DIR, Path("/home/user"))
+        combined = registrations.without_registrations(edit, AGENTS_DIR, HOME)
         self.assertEqual(combined.apply(f"{USER}\n{OURS}"), USER + line)
         self.assertEqual(combined.apply(USER + line), USER + line)
         self.assertEqual(combined.revert(f"{USER}{line}\n{OURS}"), USER)

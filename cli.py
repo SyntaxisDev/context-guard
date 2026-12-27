@@ -1387,6 +1387,7 @@ def update_apply(ctx: Context) -> int:
     Returns:
         The installer exit code.
     """
+    require_own_kit(ctx)
     with file_lock(update_receipt(ctx).parent / "update.lock"):
         pending = pending_update(ctx)
         if pending:
