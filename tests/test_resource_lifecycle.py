@@ -134,14 +134,17 @@ class SessionStateTests(ResourceCase):
         self.assertTrue((self.guard / "state" / "grok").is_symlink())
         self.assertEqual((target / "file").read_text(), "mine")
 
-    def test_handoff_store_inside_the_state_keeps_the_state(self) -> None:
-        handoffs = self.guard / "state" / "grok" / "handoffs"
-        self.run_cli("config", "set", "paths.handoff_dir", str(handoffs))
-        self.run_cli("install", "--runtime", "grok")
-        handoffs.mkdir(parents=True)
-        (handoffs / "task.md").write_text("notes")
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
-        self.assertEqual((handoffs / "task.md").read_text(), "notes")
+    def test_a_store_inside_the_state_keeps_the_state(self) -> None:
+        for setting in ("paths.brief_dir", "paths.handoff_dir"):
+            with self.subTest(setting=setting):
+                store = self.guard / "state" / "grok" / setting
+                self.run_cli("config", "set", setting, str(store))
+                self.run_cli("install", "--runtime", "grok")
+                store.mkdir(parents=True)
+                (store / "task.md").write_text("notes")
+                self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
+                self.assertEqual((store / "task.md").read_text(), "notes")
+                self.run_cli("config", "unset", setting)
 
     def test_conflicting_uninstall_keeps_state_and_record(self) -> None:
         self.run_cli("install", "--runtime", "grok")

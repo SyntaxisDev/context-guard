@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""context-guard install|uninstall|doctor|status|package|update|config for every supported runtime.
+"""context-guard install|uninstall|doctor|status|package|update|config|brief for every supported runtime.
 
 Exit codes: 0 success, 1 conflicts were skipped or doctor found problems, 2 the command
 could not run (bad arguments, missing adapter mapping, unreadable installation record, no usable
@@ -10,6 +10,8 @@ Hook trust is never written: review new hooks through each runtime's own control
 home; its --set values are baked into the package rather than written to the user config.
 `config list|get|set|unset` inspects and edits the user config (`<home>/.context-guard/config.json`);
 installation bookkeeping lives in the installation record and is never part of it.
+`brief create|find|show|rename|move` works with the BRIEF store and has its own arguments
+(`core.brief_command`).
 """
 
 import argparse
@@ -26,13 +28,26 @@ from types import ModuleType
 from typing import TextIO
 
 from adapters.registry import discover
-from core import build_info, config, events, install, installation, instructions, kit, package, releases, settings
+from core import (
+    brief_command,
+    build_info,
+    config,
+    events,
+    install,
+    installation,
+    instructions,
+    kit,
+    package,
+    releases,
+    settings,
+)
 from core.install_spec import InstallSpec
 from core.state import directory_lock, file_lock, read_json, write_json
 
 ROOT = Path(__file__).resolve().parent
 RUNTIMES = tuple(discover())
 COMMANDS = ("install", "uninstall", "doctor", "status", "package", "update", "config")
+BRIEF_COMMAND = "brief"
 CONFIG_OPERANDS = {"list": 0, "get": 1, "set": 2, "unset": 1}
 COMPONENTS = (installation.ORCHESTRATION, installation.ENGINEERING)
 RECOVERY_HINT = (
@@ -528,7 +543,7 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
 
     The state goes only when the plan removes an orchestration target completely, no other profile of
     the runtime keeps orchestration, no plugin helper of the runtime is recorded, and the state is a
-    real directory inside the context-guard directory that neither holds nor lies in the handoff store.
+    real directory inside the context-guard directory that neither holds nor lies in the BRIEF or handoff store.
 
     Args:
         ctx: The command context.
@@ -546,10 +561,11 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
         return
     settings = runtime_config(ctx, runtime)
     state = config.state_dir(settings, ctx.home, runtime)
-    real, handoffs = state.resolve(), config.handoff_dir(settings, ctx.home).resolve()
+    real = state.resolve()
+    stores = [path(settings, ctx.home).resolve() for path in (config.brief_dir, config.handoff_dir)]
     if state.is_symlink() or not state.is_dir() or config.kit_root(ctx.home).resolve() not in real.parents:
         return
-    if handoffs.is_relative_to(real) or real.is_relative_to(handoffs):
+    if any(store.is_relative_to(real) or real.is_relative_to(store) for store in stores):
         return
     plan.changes.append(install.Change(install.REMOVE_TREE, state, reason="session state"))
     plan.prune.append(str(state.parent))
@@ -1533,7 +1549,11 @@ def parser() -> argparse.ArgumentParser:
     Returns:
         The parser.
     """
-    result = argparse.ArgumentParser(prog="context-guard", description=__doc__.splitlines()[0])
+    result = argparse.ArgumentParser(
+        prog="context-guard",
+        description=__doc__.splitlines()[0],
+        epilog=f"`{BRIEF_COMMAND}` takes its own arguments: see `{BRIEF_COMMAND} --help`.",
+    )
     result.add_argument("command", choices=COMMANDS)
     result.add_argument(
         "operands", nargs="*", metavar="ARG", help="config: list | get NAME | set NAME VALUE | unset NAME"
@@ -1597,8 +1617,11 @@ def main(
     Returns:
         EXIT_OK, EXIT_ISSUES or EXIT_ERROR.
     """
+    words = sys.argv[1:] if argv is None else argv
+    if words[:1] == [BRIEF_COMMAND]:
+        return brief_command.main(words[1:], out)
     arguments = parser()
-    args = arguments.parse_intermixed_args(argv)
+    args = arguments.parse_intermixed_args(words)
     if args.command not in {"update", "config"} and not args.runtime and not args.release_update:
         arguments.error("the following arguments are required: --runtime")
     ctx = Context(

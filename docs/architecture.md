@@ -7,12 +7,12 @@ Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 ```text
 content/   policy, skills, defaults.json                             (what users receive)
            engineering/ principles, project foundations, skills/      (installed by the engineering component)
-core/      config, observation, policy, compose, handoffs, state, events,     (runtime-neutral logic)
-           render, install, install_spec, installation, instructions, kit, package, deadline,
-           processes
+core/      config, observation, policy, compose, briefs, brief_command, projects,     (runtime-neutral logic)
+           handoffs, state, events, render, install, install_spec, installation, instructions, kit,
+           package, deadline, processes
 adapters/<runtime>/  adapter.py, mapping.py, hooks.py, config.json, instructions.py, tests/
            (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py)
-cli.py     install | uninstall | doctor | status | package
+cli.py     install | uninstall | doctor | status | package | update | config | brief
 ```
 
 ![context-guard architecture](architecture.svg)
@@ -121,6 +121,30 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
   are `compose.MIN_SESSION_BYTES` (1500) and `MIN_NOTE_BYTES` (1000). `cli.py config set` and `package --set` reject a lower value; a lower user or environment
   value at load is ignored in favour of the shipped one.
   Every shipped `SKILL.md` stays within 8000 bytes, where Codex truncates skill prompts.
+
+## BRIEF store
+
+`core.briefs` owns a store of Markdown files, one per responsibility, and `cli.py brief` (`core.brief_command`,
+which an installed kit or plugin can also run as a script) works with it:
+
+| Command | Effect |
+| --- | --- |
+| `create TITLE [--project DIR ... \| --general] [--stdin]` | writes a new file and prints its path; `--stdin` supplies the text after the header |
+| `find [WORD ...] [--project DIR] [--state open\|concluded]` | lists matches in the whole store, most recently changed first |
+| `show REF` | prints the current path and the text |
+| `rename REF TITLE` | changes the title line |
+| `move REF (--project DIR ... \| --general)` | changes the `Project:` lines and the folder |
+
+Files are `paths.brief_dir` (`~/.context-guard/briefs`)`/<project>/brief-<12 hex digits>.md`. `<project>` is the
+directory's name and a short digest of its path, so projects of the same name stay apart; work without a project is
+in `general/`. A linked git worktree counts as its main checkout (`core.projects`), a submodule as its own project. Git does not record where the main checkout of a
+bare repository or of `git init --separate-git-dir` is, so linked worktrees of those belong to the git directory.
+
+The filename is the identity. It is generated, unused anywhere in the store, and never changes, so a reference
+(`REF`: the filename or any earlier path) still finds the file after a rename or move. Creation opens the file
+exclusively and never replaces one. Commands and direct edits can be mixed: a file without the generated name or
+header is still found, and `rename` and `move` change only the lines they own. Commands create the store's
+directories for their owner only and tighten existing ones, because the files hold the user's work.
 
 ## Handoffs
 
@@ -558,14 +582,14 @@ An uninstall plans these removals as ordinary changes, so dry runs list them:
 - **Session state.** `paths.state_dir/<runtime>/` is removed when the run removes the runtime's
   last orchestration, no other profile of the runtime keeps orchestration, no plugin helper of
   the runtime is recorded, the directory is a real directory (not a symlink) inside
-  `~/.context-guard`, and the configured handoff store neither equals, contains nor lies inside
+  `~/.context-guard`, and neither the configured BRIEF store nor the handoff store equals, contains or lies inside
   it. Otherwise it is left alone. Offer markers (`state/offers/`) are never removed. A plugin
   used without a recorded helper is invisible to the record: its state is removed with the last
   script target and recreated on demand.
 - **Kit residue.** Removing the kit entry also removes `kit-update.log`, its lock and the
   `release-sources/` update staging directory.
 
-`config.json`, its lock and `handoffs/` are never removed.
+`config.json`, its lock, `briefs/` and `handoffs/` are never removed.
 
 ### Kit
 

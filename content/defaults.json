@@ -26,6 +26,7 @@
     "min_seconds": 300
   },
   "paths": {
+    "brief_dir": "~/.context-guard/briefs",
     "handoff_dir": "~/.context-guard/handoffs",
     "state_dir": "~/.context-guard/state",
     "prune_days": 30
