@@ -111,10 +111,6 @@ To opt out, set `"brief_access": {"enabled": false}` in `~/.context-guard/config
 `access.py uninstall` (plugin) or rerun `cli.py install --runtime claude` (script install), or
 delete the rules by hand.
 
-Claude Code 2.1.352 also has a built-in `/brief`, which toggles a display mode and is offered only to some accounts. On
-an account without it, `/brief` runs this skill. Which of the two runs where both exist has not been observed; the agent
-can load the skill from its description either way.
-
 ## Persistent guidance
 
 `install`, or the plugin's `instructions.py` helper, writes the orchestration entry
