@@ -1,7 +1,8 @@
 """Claude Code hooks: `hooks.py <HookEvent>` reads the hook payload on stdin and prints the response.
 
 Payloads carrying agent_id come from subagents: they run in leaf mode, without reading usage or
-touching the parent session. The context window is the configured window of the model.
+touching the parent session. The context window is the one Claude Code last reported, else the
+configured window of the model.
 """
 
 import contextlib
@@ -223,6 +224,20 @@ def configured_window(models: tuple[str | None, ...], patterns: list[object]) ->
     return None
 
 
+def reported_window(payload: dict[str, object]) -> int | None:
+    """Read the context window Claude Code reports, from 2.1.345 on tool events but not on prompts.
+
+    Args:
+        payload: Validated hook payload.
+
+    Returns:
+        The window of the model in use, or None when it is missing or malformed.
+    """
+    reported = payload.get("context_window")
+    size = reported.get("context_window_size") if isinstance(reported, dict) else None
+    return size if type(size) is int and size > 0 else None
+
+
 def read_main(payload: dict[str, object], adapter: dict, config: dict) -> transcript.Reading:
     """Read the main session's transcript after its latest compaction.
 
@@ -283,12 +298,15 @@ def observe_main(event: str, payload: dict[str, object], config: dict, directory
         model = text(adapter.get("model"))
         compacted = adapter.pop("reset", False) is True
         models = (text(adapter.get("start_model")), model)
+        if reported := reported_window(payload):
+            adapter["window"] = reported
+        window = adapter.get("window") or configured_window(models, config["context_windows"])
     return Observation(
         RUNTIME,
         session_id,
         observed_event(event, payload),
         tokens=reading.tokens,
-        window=configured_window(models, config["context_windows"]),
+        window=window,
         model=model,
         compacted=compacted,
         cwd=payload.get("cwd") or "",

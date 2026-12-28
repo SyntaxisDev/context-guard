@@ -125,6 +125,18 @@ class PromptAndToolTests(HookTestCase):
         self.assertEqual([entry["reminder"] for entry in logged if entry["event"] == "note_delivered"], ["combined"])
         self.assertEqual(self.hook("PostToolUse", tool_name="Bash"), {})
 
+    def test_the_window_claude_code_reports_replaces_the_configured_one_and_follows_a_model_switch(self) -> None:
+        def tool(window: object) -> dict:
+            return self.hook("PostToolUse", tool_name="Read", context_window={"context_window_size": window})
+
+        self.hook("SessionStart", source="startup", model=LARGE_MODEL)
+        self.usage(150_000)
+        self.assert_reminder("growth", tool(1_000_000), "PostToolUse")
+        self.assertEqual(self.hook("UserPromptSubmit", prompt="go"), {})
+        self.assertEqual(tool("200000"), {})
+        self.usage(155_000, model="claude-haiku-4-5")
+        self.assert_reminder("compaction", tool(200_000), "PostToolUse")
+
     def test_latest_usage_counts_cache_but_not_output_or_child_records(self) -> None:
         self.usage(80_000)
         self.usage(1_000, cache_creation_input_tokens=2_000, cache_read_input_tokens=3_000)
