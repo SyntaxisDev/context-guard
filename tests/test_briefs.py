@@ -5,6 +5,8 @@ import contextlib
 import io
 import os
 import stat
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -243,6 +245,15 @@ class ReferenceTest(StoreCase):
         self.assertEqual(path.read_text(), before)
         self.assertTrue(obstacle.is_symlink())
 
+    def test_a_move_that_stopped_halfway_is_completed_by_running_it_again(self) -> None:
+        path = self.created()
+        with mock.patch.object(Path, "rename", side_effect=OSError("disk trouble")):
+            self.assertEqual(self.brief("move", path.name, "--project", str(self.other))[0], 2)
+        code, out, _ = self.brief("move", path.name, "--project", str(self.other))
+        self.assertEqual(code, 0)
+        self.assertFalse(path.exists())
+        self.assertEqual(briefs.read_brief(Path(out.strip())).projects, (str(self.other),))
+
     def test_unknown_and_ambiguous_references_are_errors(self) -> None:
         path = self.created()
         self.assertEqual(self.brief("show", "brief-missing.md")[0], 2)
@@ -277,6 +288,36 @@ class FindTest(StoreCase):
         self.assertIn(str(shared), out)
         self.assertIn(str(own), out)
         self.assertNotIn(str(own), self.brief("find", "--project", str(self.other))[1])
+
+    def test_every_project_of_a_long_header_is_read(self) -> None:
+        many = [self.home / "work" / f"{'long-name' * 20}-{index}" for index in range(30)]
+        for project in many:
+            project.mkdir()
+        options = [option for project in many for option in ("--project", str(project))]
+        path = self.created("Everywhere", *options)
+        self.assertEqual(briefs.read_brief(path).projects, tuple(map(str, many)))
+
+    def test_text_is_read_as_utf_8_in_any_locale(self) -> None:
+        path = self.created("Résumé")
+        script = Path(cli.__file__)
+        environ = {
+            **os.environ,
+            "LC_ALL": "C",
+            "PYTHONUTF8": "0",
+            "PYTHONCOERCECLOCALE": "0",
+            "PYTHONIOENCODING": "utf-8",
+        }
+        for arguments in (("find", "R\u00e9sum\u00e9"), ("show", path.name)):
+            with self.subTest(command=arguments[0]):
+                command = [sys.executable, str(script), "brief", "--home", str(self.home), *arguments]
+                result = subprocess.run(command, env=environ, capture_output=True, encoding="utf-8", check=False)
+                self.assertIn("Résumé", result.stdout, result.stderr)
+
+    def test_a_home_that_cannot_be_resolved_is_one_error_line(self) -> None:
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            code = brief_command.main(["--home", "~no-such-user-here", "find"], io.StringIO(), any_home=True)
+        self.assertEqual((code, errors.getvalue().count("\n")), (2, 1))
 
     def test_results_are_recent_first_and_say_when_they_are_cut(self) -> None:
         for index in range(brief_command.FIND_LIMIT + 2):

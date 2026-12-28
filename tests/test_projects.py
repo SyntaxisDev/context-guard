@@ -52,6 +52,13 @@ class ProjectRootTest(unittest.TestCase):
                 git(bare, "worktree", "add", "-q", str(worktree))
                 self.assertEqual(self.root(worktree), bare)
 
+    def test_a_bare_repository_named_git_stands_for_the_directory_holding_it(self) -> None:
+        project = self.home / "bare" / "app"
+        git(self.home, "clone", "-q", "--bare", str(self.main), str(project / ".git"))
+        git(project, "worktree", "add", "-q", str(project / "feature"))
+        self.assertEqual(self.root(project / "feature"), project)
+        self.assertEqual(self.root(project), project)
+
     def test_a_directory_that_points_at_the_bare_repository_inside_it_is_the_project(self) -> None:
         project = self.home / "bare" / "app"
         git(self.home, "clone", "-q", "--bare", str(self.main), str(project / ".bare"))
@@ -74,6 +81,12 @@ class ProjectRootTest(unittest.TestCase):
     def test_a_submodule_is_its_own_project(self) -> None:
         git(self.main, "submodule", "add", "-q", str(self.main), "vendored")
         self.assertEqual(self.root(self.main / "vendored"), self.main / "vendored")
+
+    def test_a_worktree_of_a_submodule_belongs_to_the_submodule(self) -> None:
+        git(self.main, "submodule", "add", "-q", "--name", "custom", str(self.main), "libs/deep")
+        worktree = self.home / "elsewhere" / "deep"
+        git(self.main / "libs" / "deep", "worktree", "add", "-q", str(worktree))
+        self.assertEqual(self.root(worktree), self.main / "libs" / "deep")
 
     def test_a_worktree_whose_main_checkout_is_gone_stands_for_itself(self) -> None:
         orphan = self.home / "orphan"

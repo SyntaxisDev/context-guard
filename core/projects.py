@@ -1,5 +1,6 @@
 """Recognize the project a directory belongs to, the same one from every git worktree of it."""
 
+import re
 from pathlib import Path
 
 from core.config import expand_path
@@ -7,6 +8,7 @@ from core.config import expand_path
 SCRATCH_DIRS = ("", "Documents", "Desktop", "Downloads")
 GIT_ENTRY = ".git"
 GITDIR_PREFIX = "gitdir:"
+RECORDED_CHECKOUT = re.compile(r"^[ \t]*worktree[ \t]*=[ \t]*(.+?)[ \t]*$", re.MULTILINE)
 
 
 def linked_git_dir(checkout: Path) -> Path | None:
@@ -44,6 +46,25 @@ def shared_git_dir(checkout: Path) -> Path | None:
         return None
 
 
+def pointing_checkout(shared: Path) -> Path | None:
+    """Find the checkout whose `.git` file names a shared git directory.
+
+    Git records that checkout only for a submodule; otherwise it is known only when it holds the directory.
+
+    Args:
+        shared: The shared git directory, resolved.
+
+    Returns:
+        The checkout, or None when neither place points back. Unreadable files raise.
+    """
+    recorded = RECORDED_CHECKOUT.search((shared / "config").read_text())
+    for candidate in (shared.parent, *([(shared / recorded[1]).resolve()] if recorded else [])):
+        named = linked_git_dir(candidate)
+        if named is not None and named.resolve() == shared:
+            return candidate
+    return None
+
+
 def main_checkout(checkout: Path) -> Path:
     """Resolve a checkout to its project's main checkout.
 
@@ -51,9 +72,9 @@ def main_checkout(checkout: Path) -> Path:
         checkout: Directory holding a `.git` entry.
 
     Returns:
-        The main checkout of a linked worktree; the shared git directory when the worktree belongs to a
-        bare repository or to a checkout with a separate git directory, whose place git does not record;
-        otherwise `checkout`.
+        The main checkout of a linked worktree, or the directory holding a bare repository named `.git`;
+        the shared git directory when the worktree belongs to another bare repository or to a checkout with
+        a separate git directory, whose place git does not record; otherwise `checkout`.
     """
     shared = shared_git_dir(checkout)
     if shared is None:
@@ -61,8 +82,7 @@ def main_checkout(checkout: Path) -> Path:
     if shared.name == GIT_ENTRY:
         return shared.parent
     try:
-        beside = linked_git_dir(shared.parent)
-        return shared.parent if beside is not None and beside.resolve() == shared else shared
+        return pointing_checkout(shared) or shared
     except OSError, UnicodeError, RuntimeError, ValueError:
         return shared
 
