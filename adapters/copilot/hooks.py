@@ -249,12 +249,13 @@ def recovery_contribution(
         identity: Newly evaluated compaction identity, or None.
 
     Returns:
-        The contribution; empty without a new compaction and on session start, which
-        `evaluate` answers as the compaction itself.
+        The contribution; empty without a new compaction, when a concurrent hook already recorded it, and on
+        session start, which `evaluate` answers as the compaction itself.
     """
-    if identity is None:
+    adapter = state.setdefault("adapter", {})
+    if identity is None or adapter.get("compaction") == identity:
         return policy.Contribution()
-    state.setdefault("adapter", {})["compaction"] = identity
+    adapter["compaction"] = identity
     if obs.event == SESSION:
         return policy.Contribution()
     ctx = policy.Context(config, config_mod.brief_dir(config, home), home)

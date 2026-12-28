@@ -102,6 +102,21 @@ class CompactionTransactionTests(harness.RuntimeHookCase):
         self.assertIn(used, self.fire()["additionalContext"])
         self.assertEqual(self.fire(), {})
 
+    def test_two_hooks_that_both_saw_a_compaction_name_the_briefs_once(self) -> None:
+        used = self.saved("In use")
+        self.complete("compaction-1")
+        evaluate, responses = hooks.evaluate, []
+
+        def overtaken(*args: object, **kwargs: object) -> dict:
+            with patch.object(hooks, "evaluate", evaluate):
+                responses.append(self.fire())
+            return evaluate(*args, **kwargs)
+
+        with patch.object(hooks, "evaluate", overtaken):
+            responses.append(self.fire())
+        self.assertIn(used, responses[0]["additionalContext"])
+        self.assertEqual(responses[1], {})
+
     def test_response_construction_error_keeps_compaction_retryable(self) -> None:
         used = self.saved("In use")
         self.complete("compaction-1")
