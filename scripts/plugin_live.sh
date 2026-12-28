@@ -457,8 +457,7 @@ cmd_checklist() {
     checklist_tool "Claude Code" \
         "/plugin lists $PLUGIN enabled" \
         "note: a long chat gets the context note once" \
-        "firm: the firm warning asks for a handoff" \
-        "block: the block tier stops the prompt; write the handoff, resend, and it goes through" \
+        "firm: the firm note asks for a handoff once, and every later prompt still goes through" \
         "handoff: the handoff skill writes ~/.context-guard/handoffs/<task>.md; a new chat reads it" \
         "subagent: a delegated task runs in a native agent on the requested model and effort" \
         "wake: a background subagent's result starts a parent turn without a user message" \

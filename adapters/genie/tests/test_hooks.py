@@ -92,7 +92,7 @@ class SessionStartTests(HookCase):
 
 
 class PromptAndToolTests(HookCase):
-    """Prompt and tool hooks note or block by rollout usage."""
+    """Prompt and tool hooks note by rollout usage and never block."""
 
     def test_note_then_silence_until_next_tier(self) -> None:
         self.write_rollout(self.rollout, 160000)
@@ -105,14 +105,6 @@ class PromptAndToolTests(HookCase):
         self.assertIn("200k", self.context(self.event("PostToolUse", tool_name="Bash"), "PostToolUse"))
         self.assertEqual([r["tier"] for r in self.logged() if r["event"] == "note"], ["note", "firm"])
         self.assertEqual([r["tier"] for r in self.logged() if r["event"] == "note_delivered"], ["note", "firm"])
-
-    def test_block_response_repeats_the_reason_as_system_message(self) -> None:
-        self.write_rollout(self.rollout, 250000)
-        blocked = self.event("UserPromptSubmit", prompt="implement feature")
-        self.assertEqual(set(blocked), {"decision", "reason", "systemMessage"})
-        self.assertEqual(blocked["decision"], "block")
-        self.assertEqual(blocked["reason"], blocked["systemMessage"])
-        self.assertIn("250k", blocked["reason"])
 
     def test_tool_notes_never_block(self) -> None:
         self.write_rollout(self.rollout, 250000)
@@ -213,7 +205,9 @@ class TelemetryTests(HookCase):
         )
         with mock.patch.dict(os.environ, {"CONTEXT_GUARD_ROLLOUT_TAIL_BYTES": "0"}):
             self.assertEqual(self.event("UserPromptSubmit", prompt="implement feature"), {})
-        self.assertEqual(self.event("UserPromptSubmit", prompt="implement feature")["decision"], "block")
+        self.assertIn(
+            "250k", self.context(self.event("UserPromptSubmit", prompt="implement feature"), "UserPromptSubmit")
+        )
 
     def test_invalid_payloads_pass(self) -> None:
         self.write_rollout(self.rollout, 250000)
@@ -240,7 +234,7 @@ class LeafTests(HookCase):
     def test_parent_tokens_and_state_stay_with_the_parent(self) -> None:
         self.assertEqual(self.event("UserPromptSubmit", agent_id=AGENT, prompt="go"), {})
         self.assertEqual(self.event("PostToolUse", agent_id=AGENT, tool_name="Bash"), {})
-        self.assertEqual(self.event("UserPromptSubmit", prompt="parent prompt")["decision"], "block")
+        self.assertIn("250k", self.context(self.event("UserPromptSubmit", prompt="parent prompt"), "UserPromptSubmit"))
 
 
 class EventLogTests(HookCase):

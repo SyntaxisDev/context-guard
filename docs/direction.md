@@ -29,7 +29,7 @@ The layers below describe responsibilities, not a directory or package structure
 
 | Layer | Responsibility | Status |
 | --- | --- | --- |
-| Context infrastructure | Context warnings and the pre-compaction block, handoffs, session context and recovery, delivery of subagent results and runtime adapters. | Implemented for the runtimes whose hooks can carry it, with gaps declared in the [feature registry](feature-registry.md); Grok Build gets handoffs through the skill only. |
+| Context infrastructure | Context warnings, handoffs, session context and recovery, delivery of subagent results and runtime adapters. | Implemented for the runtimes whose hooks can carry it, with gaps declared in the [feature registry](feature-registry.md); Grok Build gets handoffs through the skill only. |
 | Orchestration | When to delegate, task shape and briefs, choice of model and effort, isolation, recovery, and the orchestrator's ownership of integration and the final result. | Implemented as the persistent entry and the `delegation` and `handoff` skills, on top of each runtime's own agents. |
 | Engineering foundations | Principles for code, testing and documentation; project foundations; a technical debt decision framework. | Partly implemented. The code, testing and documentation principles and the project foundations are authoritative in `content/engineering/`, read by contributor guidance, and installable on their own with `install --component engineering` on every runtime (plugin-only installs do not deliver them). The technical debt framework is intended. |
 | Engineering capabilities | Reusable judgment and procedures for investigation, design, verification, review, architecture and documentation review, planning, implementation and integration, deferred work, and agent guidance review. | Partly implemented. The `investigation`, `design`, `verification` and `review` skills ship with the engineering component and are delivered by script installs on every runtime; plugin-only installs do not deliver them. The others are intended. The `delegation` skill covers how such work is handed to an agent. |
@@ -101,9 +101,8 @@ orchestration and continuity entry:
   refers to managed resources installed under `~/.context-guard`, which the agent reads when the
   guidance applies, rather than inlining all of them.
 - Skills are discovered and invoked natively.
-- Hooks deliver dynamic information and lifecycle events: context warnings and the
-  pre-compaction block, handoff listing and recovery, update notices, and delivery of
-  subagent results.
+- Hooks deliver dynamic information and lifecycle events: context warnings,
+  handoff listing and recovery, update notices, and delivery of subagent results.
 - Installation preserves user-owned files, valuable user state and security boundaries, and
   remains reversible.
 

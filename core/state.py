@@ -20,7 +20,6 @@ SCHEMA = {
     "asked_turn": int,
     "handoff_turn": int,
     "refresh_turn": int,
-    "blocked_prompt": str,
     "handoff_path": str,
     "handoff_at": int,
     "pending_handoff_tokens": int,

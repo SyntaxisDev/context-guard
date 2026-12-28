@@ -21,12 +21,10 @@ owns that one file and preserves other hook files; hook trust remains entirely w
 carries no static guidance ([Persistent guidance](#persistent-guidance)). Native
 resume payloads are recorded. Payload event names come from the registered command argument.
 
-Command-hook `userPromptSubmitted` accepts
-`additionalContext` and `decision: "block"` with a user-facing `reason`. Native headless
-sentinel and refusal probes established this on `gpt-6-luna`: a refusal ran no model turn.
-The adapter uses this single prompt hook; it does not also inject through
-`userPromptTransformed`. A refusal reason is user-visible text, not model-facing delivery.
-`agentStop` uses the same decision spelling to continue the agent with `reason` as the next
+Command-hook `userPromptSubmitted` accepts `additionalContext`; native headless sentinel
+probes established this on `gpt-6-luna`. The adapter uses this single prompt hook; it does not
+also inject through `userPromptTransformed`.
+`agentStop` returns `decision: "block"` to continue the agent with `reason` as the next
 message. The observed loop guard is `stop_hook_active`; the SDK also documents `stopHookActive`.
 
 Context size, measured on 1.0.111 against a local mock provider: `postToolUse` context from all
@@ -60,9 +58,10 @@ The next prompt/tool hook rearms warnings and redelivers the handoff list as an
 optional group composed within `session_bytes`. Setup
 offers are recorded only when delivered.
 `sessionStart` context is lost on compaction (`github/copilot-cli#5225`) and re-injection by the
-runtime is not established, which is why the adapter redelivers. Recovery survives
-an interrupted hook or refused prompt: the adapter holds a flag, not text, for the latest compaction
-only; a later compaction replaces or retires it, and a delivered `sessionStart` context supersedes it.
+runtime is not established, which is why the adapter redelivers. The compaction is recorded as
+recovered in the same state transaction that builds the response, so a failed or late hook leaves
+it for the next one. Only the latest compaction counts, and a `sessionStart` hook that answers in time
+also records it, because its own context lists the handoffs.
 Local post-compaction token estimates are not provider usage; new request records supply
 provider counts. Automatic compaction has not been forced in native testing.
 
@@ -229,8 +228,8 @@ uv run --python 3.14 python scripts/copilot_smoke.py --run --output /tmp/copilot
 
 The native command is opt-in, authenticated and spends credits. It installs only into its
 temporary sandbox, uses existing authentication and never writes trust. The smoke checks
-handoff context, warning delivery, refusal and resend behavior, and whether a denied handoff
-write leaves permissions unchanged. Interactive delivery remains unverified.
+handoff context, warning delivery, and whether a denied handoff write leaves permissions
+unchanged. Interactive delivery remains unverified.
 Without `--output`, each run creates a private temporary evidence directory. An explicit
 output must be owned by the caller, not writable by others, and have no existing sandbox or
 result file. Smoke subprocesses discard inherited `CONTEXT_GUARD_*` overrides.

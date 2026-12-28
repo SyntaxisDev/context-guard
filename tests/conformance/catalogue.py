@@ -5,8 +5,12 @@ from core.features import Feature, Guarantee
 SCENARIOS: dict[Feature | Guarantee, tuple[str, ...]] = {
     Feature.PERSISTENT_GUIDANCE: ("guidance_installed",),
     Feature.SESSION_CONTEXT: ("session_ranked_handoffs", "guidance_not_repeated", "session_resume"),
-    Feature.PROMPT_WARNING: ("prompt_warning_once", "prompt_warning_below_threshold", "prompt_warning_tier_escalation"),
-    Feature.PROMPT_BLOCK: ("prompt_block_resend", "handback_delivery_above_block", "quoted_handback_still_blocks"),
+    Feature.PROMPT_WARNING: (
+        "prompt_warning_once",
+        "prompt_warning_below_threshold",
+        "prompt_warning_tier_escalation",
+        "prompt_warning_never_blocks",
+    ),
     Feature.TOOL_WARNING: ("tool_warning_never_blocks", "tool_warning_once", "tool_warning_skips_subagents"),
     Feature.HANDOFF_REFRESH: (
         "refresh_once",

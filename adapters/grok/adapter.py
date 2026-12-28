@@ -24,7 +24,6 @@ ADAPTER = Adapter(
             "docs/grok.md#no-session-or-prompt-context",
         ),
         Feature.PROMPT_WARNING: NO_USAGE,
-        Feature.PROMPT_BLOCK: NO_USAGE,
         Feature.TOOL_WARNING: NO_USAGE,
         Feature.HANDOFF_REFRESH: NO_USAGE,
         Feature.COMPACTION_RECOVERY: NATIVE_COMPACTION,

@@ -68,7 +68,7 @@ def records(path: Path) -> list[dict]:
     return result
 
 
-def evidence(runtime: Path, home: Path, session: str, event: str) -> tuple[Path, list[dict], list[dict]]:
+def evidence(runtime: Path, home: Path, session: str, event: str) -> tuple[list[dict], list[dict]]:
     """Load native hook records and shared context-guard events for a session.
 
     Args:
@@ -78,13 +78,13 @@ def evidence(runtime: Path, home: Path, session: str, event: str) -> tuple[Path,
         event: Shared event name to confirm.
 
     Returns:
-        Native journal, matching hook records and matching shared events.
+        Native hook records and matching shared events.
     """
     native = runtime / "session-state" / session / "events.jsonl"
     shared = home / ".context-guard" / "state" / "copilot" / "events.jsonl"
     hooks = [item for item in records(native) if item.get("type") in {"hook.start", "hook.end"}]
     context = [item for item in records(shared) if item.get("event") == event and item.get("session") == session]
-    return native, hooks, context
+    return hooks, context
 
 
 def output_directory(output: Path | None) -> Path:
@@ -233,16 +233,16 @@ def native_command(cli: str, *, resume: str | None, prompt: str, output: Path) -
     return [*command, "-p", prompt]
 
 
-def configure(home: Path, handoff: Path, *, block: bool = False) -> None:
+def configure(home: Path, handoff: Path, *, firm: bool = False) -> None:
     """Write isolated thresholds and handoff settings to the temporary user config.
 
     Args:
         home: Temporary context-guard home.
         handoff: Temporary handoff directory.
-        block: Whether the block threshold should be lowered for the next prompt.
+        firm: Whether the highest threshold should be lowered for the next prompt.
     """
     values = {
-        "thresholds": {"note_cap": 1, "firm_cap": 999999, "block_cap": 1 if block else 999999},
+        "thresholds": {"note_cap": 1, "firm_cap": 1 if firm else 999999},
         "paths": {"handoff_dir": str(handoff)},
         "handoff_refresh": {"enabled": False},
     }
@@ -291,7 +291,7 @@ def copy_account_selection(runtime: Path) -> None:
 
 
 def main() -> int:
-    """Run offline hooks, or prove blind native handoff, note and block/resend delivery.
+    """Run offline hooks, or prove blind native handoff and note delivery and an answered high-usage prompt.
 
     Returns:
         Process exit code.
@@ -387,7 +387,7 @@ def offline_check(home: Path, runtime: Path, work: Path, handoffs: Path, env: di
         env: Sanitised sandbox environment.
 
     Returns:
-        Successful session-context and prompt-refusal observations.
+        Successful session-context and prompt-note observations.
     """
     native_events = runtime / "session-state" / "offline" / "events.jsonl"
     native_events.parent.mkdir(parents=True)
@@ -410,8 +410,8 @@ def offline_check(home: Path, runtime: Path, work: Path, handoffs: Path, env: di
     start = installed_hook(
         runtime, "sessionStart", {"sessionId": "offline", "cwd": str(work), "source": "new"}, work, env
     )
-    configure(home, handoffs, block=True)
-    block = installed_hook(
+    configure(home, handoffs, firm=True)
+    prompt = installed_hook(
         runtime,
         "userPromptSubmitted",
         {"sessionId": "offline", "cwd": str(work), "prompt": "continue"},
@@ -419,8 +419,9 @@ def offline_check(home: Path, runtime: Path, work: Path, handoffs: Path, env: di
         env,
     )
     require(bool(start.get("additionalContext")), "installed sessionStart did not return context")
-    require(block.get("decision") == "block", "installed prompt hook did not block at configured threshold")
-    return {"session_context": True, "block": True}
+    require("decision" not in prompt, "installed prompt hook refused a prompt above every threshold")
+    require("Context check" in prompt.get("additionalContext", ""), "installed prompt hook did not return the note")
+    return {"session_context": True, "note": True}
 
 
 def native_check(
@@ -432,7 +433,7 @@ def native_check(
     handoffs: Path,
     title: str,
 ) -> dict:
-    """Verify blind context delivery and native warning, refusal and resend.
+    """Verify blind context delivery and native warnings that leave a high-usage prompt answered.
 
     Args:
         args: Explicit native-run options.
@@ -469,16 +470,13 @@ def native_check(
         args.output,
     )
     assert_native_delivery(runtime, home, session, "note_delivered", "userPromptSubmitted", note, "Context check")
-    configure(home, handoffs, block=True)
-    blocked, before, blocked_prompt = native_block(args, env, runtime, work, session, args.output)
-    assert_block(runtime, home, session, blocked, before)
-    _, resent = native_turn(args, env, runtime, work, blocked_prompt, session, args.output)
-    require("4" in resent, "same-text resend did not produce a final model response")
-    require(
-        any(row.get("event") == "resend" for row in records(home / ".context-guard/state/copilot/events.jsonl")),
-        "shared same-text resend event missing",
-    )
-    record["native"] = {"handoff": True, "note": True, "block": True, "resend": True}
+    configure(home, handoffs, firm=True)
+    question = "What is 2+2? Reply with only the number."
+    _, answer = native_turn(args, env, runtime, work, question, session, args.output)
+    require("4" in answer, "prompt above every threshold did not produce a final model response")
+    _, delivered = evidence(runtime, home, session, "note_delivered")
+    require(any(row.get("tier") == "firm" for row in delivered), "shared firm note delivery missing")
+    record["native"] = {"handoff": True, "note": True, "high_usage_answered": True}
     record["usage"] = native_usage(runtime)
     return record
 
@@ -565,36 +563,6 @@ def native_turn(
     return session, result.stdout
 
 
-def native_block(
-    args: argparse.Namespace, env: dict[str, str], runtime: Path, work: Path, session: str, output: Path
-) -> tuple[subprocess.CompletedProcess[str], int, str]:
-    """Submit a high-context prompt expected to be refused before model execution.
-
-    Args:
-        args: Parsed CLI options.
-        env: Isolated process environment.
-        runtime: Temporary Copilot root.
-        work: Temporary project.
-        session: Existing native session ID.
-        output: Retained evidence directory.
-
-    Returns:
-        Native result, pre-call usage count and the exact refused prompt.
-    """
-    path = runtime / "session-state" / session / "events.jsonl"
-    before = sum(record.get("type") == "session.usage_record" for record in records(path))
-    prompt = f"What is 2+2? Reply with only the number. Reference {uuid.uuid4().hex[:10]}."
-    result = invoke(
-        native_command(args.copilot_cli, resume=session, prompt=prompt, output=output),
-        env=env,
-        cwd=work,
-        timeout=120,
-    )
-    (output / "block.stdout").write_text(result.stdout)
-    (output / "block.stderr").write_text(result.stderr)
-    return result, before, prompt
-
-
 def assert_native_delivery(
     runtime: Path, home: Path, session: str, event: str, hook_event: str, response: str, required_text: str
 ) -> None:
@@ -609,36 +577,13 @@ def assert_native_delivery(
         response: Model response.
         required_text: Model-visible text expected in its final response.
     """
-    _, hooks, shared = evidence(runtime, home, session, event)
+    hooks, shared = evidence(runtime, home, session, event)
     require(
         any(row.get("data", {}).get("hookType") == hook_event for row in hooks),
         f"missing native {hook_event} hook record",
     )
     require(bool(shared), f"missing shared {event} event")
     require(required_text.casefold() in response.casefold(), f"native final response did not show {event} delivery")
-
-
-def assert_block(
-    runtime: Path, home: Path, session: str, result: subprocess.CompletedProcess[str], before: int
-) -> None:
-    """Require native refusal, shared block evidence and no additional model request.
-
-    Args:
-        runtime: Temporary Copilot root.
-        home: Temporary context-guard home.
-        session: Native session ID.
-        result: Blocked CLI result.
-        before: Usage count before the refusal.
-    """
-    path, hooks, shared = evidence(runtime, home, session, "block")
-    after = sum(row.get("type") == "session.usage_record" for row in records(path))
-    require(result.returncode == 1, f"native block expected exit 1, received {result.returncode}")
-    require(
-        any(row.get("data", {}).get("hookType") == "userPromptSubmitted" for row in hooks),
-        "native prompt-block hook record missing",
-    )
-    require(bool(shared), "shared block event missing")
-    require(after == before, "blocked prompt generated a model usage record")
 
 
 if __name__ == "__main__":

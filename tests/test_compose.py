@@ -2,9 +2,8 @@
 
 import unittest
 
-from core import compose, policy
+from core import compose
 from core.compose import HANDOFF, NOTICE, RECOVERY, Group, Item
-from core.observation import BLOCK, Decision, Observation
 
 
 def more(count: int) -> str:
@@ -84,21 +83,6 @@ class ComposeTests(unittest.TestCase):
 
     def test_nothing_to_compose_is_empty(self) -> None:
         self.assertEqual(compose.compose(100, mandatory=("",)), compose.Composition())
-
-
-class ContributionTests(unittest.TestCase):
-    """Composing a decision with contributions."""
-
-    def test_block_carries_only_its_message_and_marks_nothing(self) -> None:
-        part = policy.Contribution(
-            mandatory=("MANDATORY",),
-            groups=(Group(HANDOFF, "GROUP"),),
-            items=(Item(NOTICE, "ITEM", "k"),),
-        )
-        decision = Decision(BLOCK, "refused", groups=(Group(HANDOFF, "OWN-GROUP"),))
-        result, composition = policy.composed(Observation("test", "s", "prompt"), decision, 9000, part)
-        self.assertEqual(result.message, "refused")
-        self.assertEqual(composition.selected, frozenset())
 
 
 if __name__ == "__main__":

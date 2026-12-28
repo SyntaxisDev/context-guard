@@ -3,9 +3,7 @@
     "note_fraction": 0.55,
     "note_cap": 150000,
     "firm_fraction": 0.75,
-    "firm_cap": 200000,
-    "block_fraction": 0.92,
-    "block_cap": 260000
+    "firm_cap": 200000
   },
   "handoff_list": {
     "enabled": true,

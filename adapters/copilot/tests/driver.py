@@ -215,7 +215,7 @@ class Driver(Operations):
         return markdown_references(files)
 
     def arm_recorded(self, data: dict, *, subagent: bool) -> None:
-        """Write recorded root or child usage above the configured block threshold.
+        """Write recorded root or child usage above every configured threshold.
 
         Args:
             data: Materialized recorded native hook input.

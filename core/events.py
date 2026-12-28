@@ -16,8 +16,6 @@ EVENT_NAMES = frozenset(
         "prompt",
         "note",
         "note_delivered",
-        "block",
-        "resend",
         "handoff_requested",
         "handoff_written",
         "handoff_read",

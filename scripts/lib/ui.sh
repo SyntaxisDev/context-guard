@@ -233,7 +233,7 @@ for line in lines:
         counts[(entry.get("detail") or {}).get("source") if name == "handoff_requested" else name] += 1
 names = [("note_delivered", "note delivered", "notes delivered")] if counts["note_delivered"] else [("note", "note fired", "notes fired")]
 names += [("handoff_written", "handoff written", "handoffs written"), ("refresh", "refresh", "refreshes"),
-          ("unwritten", "unwritten handoff", "unwritten handoffs"), ("block", "block", "blocks")]
+          ("unwritten", "unwritten handoff", "unwritten handoffs")]
 print(sys.argv[3].join(f"{counts[n]} {many}" if counts[n] > 1 else one for n, one, many in names if counts[n]))
 PY
 }

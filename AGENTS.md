@@ -117,7 +117,7 @@ Also spot-check with `--python 3.15`. Tests assert observable contracts or disti
 modes, not helper structure. The `tests` run covers three layers beyond unit tests:
 
 - `tests/contract/`: every recorded payload in `tests/fixtures/<runtime>/` runs through
-  `adapters/<runtime>/hooks.py` as a process (no telemetry, above the block tier, corrupted)
+  `adapters/<runtime>/hooks.py` as a process (no telemetry, above every tier, corrupted)
   and must exit 0 with one native response, empty stderr and the expected decision. Codex
   responses are checked against the hook schemas embedded in the codex binary.
 - `tests/installed/`: `cli.py install --runtime all --home <tmp>` with real interpreter

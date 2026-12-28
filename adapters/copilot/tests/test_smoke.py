@@ -60,7 +60,7 @@ class SmokeIsolationTests(unittest.TestCase):
                 output.rename(moved)
                 output.mkdir()
                 (output / "result.json").symlink_to(victim)
-                return {"block": True}
+                return {"note": True}
 
             with (
                 mock.patch.object(sys, "argv", ["copilot_smoke.py", "--dry-run", "--output", str(output)]),
@@ -94,7 +94,7 @@ class SmokeIsolationTests(unittest.TestCase):
                 self.assertNotIn("CONTEXT_GUARD_PATHS_STATE_DIR", env)
                 self.assertEqual(env["CONTEXT_GUARD_HOME"], str(output.resolve() / "sandbox/home"))
                 self.assertTrue(Path(env["COPILOT_HOME"]).is_absolute())
-                return {"block": True}
+                return {"note": True}
 
             with (
                 mock.patch.dict(os.environ, {"CONTEXT_GUARD_PATHS_STATE_DIR": "/unsafe"}),

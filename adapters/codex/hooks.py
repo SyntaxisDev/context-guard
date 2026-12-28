@@ -20,7 +20,7 @@ if str(KIT) not in sys.path:
 from adapters.codex import mapping, rollout, tools, waker
 from core import config as config_mod, hook, install, installation, instructions, policy
 from core.compose import NOTICE, Item
-from core.observation import BLOCK, COMPACT, CONTEXT, PASS, PROMPT, SESSION, STOP, TOOL, Decision, Observation
+from core.observation import COMPACT, CONTEXT, PASS, PROMPT, SESSION, STOP, TOOL, Decision, Observation
 from core.package import LAUNCHER
 
 RUNTIME = mapping.RUNTIME
@@ -216,17 +216,15 @@ def respond(decision: Decision, event_name: str) -> dict[str, object]:
         event_name: Native event being answered.
 
     Returns:
-        A prompt block, a Stop continuation (`decision: block`), additional context for
+        A Stop continuation (`decision: block`), additional context for
         context-carrying events, or `{}` when the event cannot carry the decision.
     """
     message = decision.message
     if decision.kind == PASS or not message:
         return {}
-    if decision.kind == BLOCK and event_name == PROMPT_SUBMIT:
-        return {"decision": "block", "reason": message, "systemMessage": message}
     if decision.kind == CONTEXT and event_name == STOP_EVENT:
         return {"decision": "block", "reason": message}
-    if decision.kind != BLOCK and event_name in CONTEXT_EVENTS:
+    if event_name in CONTEXT_EVENTS:
         return {"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": message}}
     return {}
 

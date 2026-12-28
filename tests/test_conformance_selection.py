@@ -187,7 +187,7 @@ class ConformanceSelectionTests(unittest.TestCase):
             """Expose assertion and execution failures within one selected scenario."""
 
             def id(self) -> str:
-                return "shared.example.prompt_block.test_handback_delivery_above_block"
+                return "shared.example.prompt_warning.test_prompt_warning_never_blocks"
 
             def runTest(self) -> None:  # noqa: N802
                 for value in ("blocked", "exception", "pass"):
@@ -215,7 +215,7 @@ class ConformanceSelectionTests(unittest.TestCase):
         self.assertEqual(report["summary"], {"PASS": 0, "FAIL": 1, "GAP": 0, "NOT IMPLEMENTED": 0})
         self.assertEqual(len(report["results"]), 1)
         record = report["results"][0]
-        self.assertEqual(record["scenario"], "handback_delivery_above_block")
+        self.assertEqual(record["scenario"], "prompt_warning_never_blocks")
         self.assertIn("prompt='blocked'", record["reason"])
         self.assertIn("prompt='exception'", record["reason"])
         self.assertIn("report was blocked", record["evidence"])
@@ -226,7 +226,7 @@ class ConformanceSelectionTests(unittest.TestCase):
             """Expose multiple successful subtests in one selected scenario."""
 
             def id(self) -> str:
-                return "shared.example.prompt_block.test_quoted_handback_still_blocks"
+                return "shared.example.prompt_warning.test_prompt_warning_never_blocks"
 
             def runTest(self) -> None:  # noqa: N802
                 for value in range(3):

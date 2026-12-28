@@ -12,7 +12,6 @@ class Feature(Enum):
     PERSISTENT_GUIDANCE = "persistent_guidance"
     SESSION_CONTEXT = "session_context"
     PROMPT_WARNING = "prompt_warning"
-    PROMPT_BLOCK = "prompt_block"
     TOOL_WARNING = "tool_warning"
     HANDOFF_REFRESH = "handoff_refresh"
     COMPACTION_RECOVERY = "compaction_recovery"

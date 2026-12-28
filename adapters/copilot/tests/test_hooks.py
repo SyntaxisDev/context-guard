@@ -83,7 +83,8 @@ class HookTests(harness.RuntimeHookCase):
         self.assertEqual(self.fire("postToolUse", tool), {})
         self.usage(270000, "child")
         self.assertEqual(self.fire("postToolUse", tool), {})
-        self.assertIn("decision", self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root")))
+        response = self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root"))
+        self.assertIn("Context check", response["additionalContext"])
 
     def test_child_session_start_receives_no_root_context(self) -> None:
         harness.seed_handoff(self.home, self.project)
@@ -158,17 +159,6 @@ class HookTests(harness.RuntimeHookCase):
         self.assertIn("Context check", self.fire("userPromptSubmitted", prompt)["additionalContext"])
         self.assertEqual(self.fire("userPromptSubmitted", prompt), {})
 
-    def test_compaction_context_survives_prompt_refusal_until_resend(self) -> None:
-        complete = copy.deepcopy(harness.read_fixture("copilot", "events-compaction-complete")["record"])
-        complete["id"] = "compaction-1"
-        harness.append_transcript(self.transcript, complete)
-        self.usage(270000)
-        prompt = self.payload("userPromptSubmitted-root")
-        self.assertEqual(self.fire("userPromptSubmitted", prompt)["decision"], "block")
-        harness.seed_handoff(self.home, self.project)
-        self.assertIn("Recorded fixture task", self.fire("userPromptSubmitted", prompt)["additionalContext"])
-        self.assertEqual(self.fire("userPromptSubmitted", prompt), {})
-
     def test_view_and_shell_reads_credit_a_handoff_read(self) -> None:
         root = self.payload("postToolUse-view-root")
         root["toolArgs"]["path"] = str(config_mod.handoff_dir(self.config, self.home) / "task.md")
@@ -191,7 +181,7 @@ class HookTests(harness.RuntimeHookCase):
         with self.assertRaisesRegex(ValueError, "absolute"):
             mapping.profile_dir(Path("/temporary"), {"COPILOT_HOME": "relative"})
 
-    def test_recovery_is_marked_before_the_policy_commit(self) -> None:
+    def test_recovery_is_recorded_before_the_policy_commit(self) -> None:
         complete = copy.deepcopy(harness.read_fixture("copilot", "events-compaction-complete")["record"])
         complete["id"] = "compaction-1"
         harness.append_transcript(self.transcript, complete)

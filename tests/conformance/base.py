@@ -8,7 +8,7 @@ from pathlib import Path
 from core.features import Adapter
 
 NOTE_TOKENS = 160_000
-BLOCK_TOKENS = 300_000
+HIGH_TOKENS = 300_000
 
 
 class ScenarioCase(unittest.TestCase):
