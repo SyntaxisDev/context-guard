@@ -1,11 +1,9 @@
 """Genie plugin: the package spec for core.package.
 
-Genie plugins ship skills and hooks but neither agents nor always-on instructions. `instructions.py` and
-`agents.py` install those with the user's consent. Until the role agents are installed, the packaged
-`delegation` skill spawns Genie's default agent with the role briefs it carries.
+Genie plugins ship skills and hooks but no always-on instructions; `instructions.py` installs those with the
+user's consent.
 """
 
-import dataclasses
 from collections.abc import Mapping
 
 from adapters.genie import hooks, mapping
@@ -21,15 +19,8 @@ MANIFEST_FILE = ".codex-plugin/plugin.json"
 MARKETPLACE_FILE = ".agents/plugins/marketplace.json"
 HOOKS_FILE = "hooks/hooks.json"
 SKILLS_DIR = "skills"
-ROLES_DIR = f"{SKILLS_DIR}/delegation/roles"
 ROOT_TOKEN = hooks.PLUGIN_ROOT_TOKEN
 UNSHIPPED_SKILLS = {"install-context-guard"}
-ROLELESS_LIMITS = {"shell": "Do not run shell commands.", **mapping.ADVISORY_LIMITS}
-DELEGATION_SYNTAX = (
-    f"{mapping.OVERRIDE_SYNTAX}. If the named role agents are not installed, omit `agent_type` so Genie's default "
-    "agent runs, pass `model` and `reasoning_effort` on every spawn (the role's default tier unless you step up), "
-    "and start the message with the role's brief from this skill's `roles/<role>.md`, then your task brief"
-)
 
 
 def hook_command(event: str) -> str:
@@ -58,10 +49,7 @@ def hook_groups(config: Mapping) -> dict[str, list[dict]]:
 
 
 def native_files(config: Mapping) -> dict[str, str]:
-    """Render the plugin's own files: the shipped skills and the role briefs inside `delegation`.
-
-    The skill serves homes with and without the named agents. Without a role file nothing is enforced, so
-    it lists every denied capability as advisory.
+    """Render the plugin's own files: the shipped skills.
 
     Args:
         config: Loaded Genie adapter configuration.
@@ -69,21 +57,11 @@ def native_files(config: Mapping) -> dict[str, str]:
     Returns:
         Text per path relative to the plugin root.
     """
-    runtime = dataclasses.replace(
-        mapping.runtime_mapping(config),
-        override_syntax=DELEGATION_SYNTAX,
-        enforced_limits=render.no_enforced_limits,
-    )
-    files = {
-        f"{ROLES_DIR}/{agent.name}.md": mapping.developer_instructions(agent, ROLELESS_LIMITS) + "\n"
-        for agent in render.agents(runtime)
-    }
-    files |= {
+    return {
         f"{SKILLS_DIR}/{name}/SKILL.md": text
-        for name, text in render.render_skills(runtime).items()
+        for name, text in render.render_skills(mapping.runtime_mapping(config)).items()
         if name not in UNSHIPPED_SKILLS
     }
-    return files
 
 
 def plugin_spec(config: Mapping) -> PluginSpec:

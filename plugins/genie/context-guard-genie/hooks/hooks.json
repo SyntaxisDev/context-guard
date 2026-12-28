@@ -44,17 +44,6 @@
           }
         ]
       }
-    ],
-    "SubagentStop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"${PLUGIN_ROOT}/hooks/context-guard-hook\" adapters/genie/hooks.py SubagentStop",
-            "timeout": 5
-          }
-        ]
-      }
     ]
   }
 }

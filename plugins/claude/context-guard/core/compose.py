@@ -10,10 +10,9 @@ runtime measures. Nothing is ever shortened, and nothing may be appended after c
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-PENDING = 0
-RECOVERY = 1
-HANDOFF = 2
-NOTICE = 3
+RECOVERY = 0
+HANDOFF = 1
+NOTICE = 2
 MIN_SESSION_BYTES = 1500
 MIN_NOTE_BYTES = 1000
 SECTION_SEPARATOR = "\n\n"
@@ -49,7 +48,7 @@ class Item:
     """One complete optional unit of context.
 
     Attributes:
-        priority: Lower values are filled first (PENDING, RECOVERY, HANDOFF, NOTICE).
+        priority: Lower values are filled first (RECOVERY, HANDOFF, NOTICE).
         text: The complete text; it is emitted whole or not at all.
         key: Opaque once-only identity owned by the contributor; None when not once-only.
     """

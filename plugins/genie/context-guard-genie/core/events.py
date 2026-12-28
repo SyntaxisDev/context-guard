@@ -22,8 +22,6 @@ EVENT_NAMES = frozenset(
         "handoff_written",
         "handoff_read",
         "subagent_spawn",
-        "subagent_budget",
-        "subagent_silent",
         "subagent_wake",
         "context_overflow",
     }

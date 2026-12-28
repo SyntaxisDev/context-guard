@@ -67,17 +67,6 @@
           }
         ]
       }
-    ],
-    "SubagentStop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/context-guard-hook\" adapters/claude/hooks.py SubagentStop",
-            "timeout": 5
-          }
-        ]
-      }
     ]
   }
 }

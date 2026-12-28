@@ -16,12 +16,8 @@ class Feature(Enum):
     TOOL_WARNING = "tool_warning"
     HANDOFF_REFRESH = "handoff_refresh"
     COMPACTION_RECOVERY = "compaction_recovery"
-    SUBAGENT_BUDGET = "subagent_budget"
-    SILENT_SUBAGENT_NOTE = "silent_subagent_note"
     BACKGROUND_RESULT_WAKE = "background_result_wake"
     HANDOFF_ACCESS = "handoff_access"
-    ROLES = "roles"
-    RUNNER = "runner"
 
 
 @unique
@@ -40,7 +36,6 @@ HOOK_FEATURES = frozenset(Feature) - {
     Feature.PERSISTENT_GUIDANCE,
     Feature.BACKGROUND_RESULT_WAKE,
     Feature.HANDOFF_ACCESS,
-    Feature.ROLES,
 }
 """Capabilities only hooks can provide; an adapter without hooks must declare each one as a gap."""
 
@@ -81,9 +76,20 @@ class Adapter:
         hooks: Import path of the runtime hook module, or None when the adapter registers no hooks.
         mapping: Import path of the runtime installation and rendering module.
         gaps: Unsupported capabilities with reasons and documentation.
+        page: Repository path of the runtime's documentation page; empty means `docs/<name>.md`.
     """
 
     name: str
     hooks: str | None
     mapping: str
     gaps: Mapping[Feature, Gap]
+    page: str = ""
+
+    @property
+    def documentation(self) -> str:
+        """Name the runtime's documentation page.
+
+        Returns:
+            The repository path of the page.
+        """
+        return self.page or f"docs/{self.name}.md"

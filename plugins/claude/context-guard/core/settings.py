@@ -1,6 +1,6 @@
 """User-facing settings: dotted names, value parsing, validation against the shipped schema and rendering.
 
-A setting is named by a dotted path (`events.max_lines`, `tiers.standard.model`). The schema is
+A setting is named by a dotted path (`events.max_lines`). The schema is
 `content/defaults.json` merged with adapter configs; validation reuses the loader's type and minimum
 rules (`core.config`), so a value is accepted exactly when the loader would honour it.
 """
@@ -74,7 +74,7 @@ def check_setting(schema: dict, path: tuple[str, ...], value: object) -> None:
 
     Args:
         schema: The known settings.
-        path: The setting's dotted parts; a new entry is allowed only as an object added to a section of objects.
+        path: The setting's dotted parts.
         value: The parsed value.
 
     Raises:
@@ -86,14 +86,6 @@ def check_setting(schema: dict, path: tuple[str, ...], value: object) -> None:
         name = ".".join(path[: depth + 1])
         if isinstance(node, dict) and key in node:
             node = node[key]
-        elif (
-            depth == len(path) - 1
-            and depth > 0
-            and isinstance(value, dict)
-            and isinstance(node, dict)
-            and config.holds_objects(node)
-        ):
-            return
         else:
             known = f"; known: {', '.join(sorted(node))}" if isinstance(node, dict) else ""
             msg = f"unknown setting {name}{known}"

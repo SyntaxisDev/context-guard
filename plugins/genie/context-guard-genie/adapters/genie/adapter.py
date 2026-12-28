@@ -12,10 +12,5 @@ ADAPTER = Adapter(
             "No public command queues a new turn on an idle parent.",
             "docs/genie.md#unsupported",
         ),
-        Feature.RUNNER: Gap(
-            GapKind.RUNTIME_LIMIT,
-            "The CLI cannot make isolated, model-pinned calls.",
-            "docs/genie.md#unsupported",
-        ),
     },
 )

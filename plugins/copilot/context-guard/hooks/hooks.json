@@ -50,16 +50,6 @@
         },
         "timeoutSec": 5
       }
-    ],
-    "subagentStop": [
-      {
-        "type": "command",
-        "bash": "sh \"$CONTEXT_GUARD_PLUGIN_ROOT/hooks/context-guard-hook\" adapters/copilot/hooks.py subagentStop",
-        "env": {
-          "CONTEXT_GUARD_PLUGIN_ROOT": "${PLUGIN_ROOT}"
-        },
-        "timeoutSec": 5
-      }
     ]
   }
 }

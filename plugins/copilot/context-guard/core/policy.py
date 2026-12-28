@@ -1,4 +1,4 @@
-"""Context policy: dynamic tiers, once-per-tier notes, resend pass, leaf mode and refreshes.
+"""Context policy: dynamic tiers, once-per-tier notes, resend pass and refreshes.
 
 decide() is pure apart from reading the handoff store for session listings;
 evaluate() adds the locked session state, budgeted composition, the native response and the
@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from core import compose, config as config_mod, events, handoffs, installation, kit, render, state as state_mod
+from core import compose, config as config_mod, events, handoffs, installation, kit, state as state_mod
 from core.observation import (
     BLOCK,
     COMPACT,
@@ -30,14 +30,6 @@ from core.observation import (
 
 TIERS = ("note", "firm", "block")
 RANK = {None: 0, "note": 1, "firm": 2, "block": 3}
-BUDGET_MESSAGE = (
-    "[context-guard] Your live context is ~{tokens}k tokens, past your ~{budget}k subagent budget. "
-    "Checkpoint now: write what is done, what is left and any processes or files you started to "
-    "your progress file. If you have produced nothing yet (no edit, no finding), keep working "
-    "until you have. Once you have, report what is done and what is left, and say explicitly if "
-    "the remaining work cannot be split into smaller tasks. Then stop, unless finishing is only "
-    "a few steps away."
-)
 NO_FALSE_CLAIM = "Never say the handoff is updated unless you wrote it in this turn."
 SAVED_TARGET = "the handoff file {path} (keep this saved path; never start a second file for this task)"
 FIRST_SAVE_TARGET = (
@@ -84,14 +76,12 @@ class Context:
         handoff_dir: The handoff store.
         home: Home directory that `~` stands for.
         now: Current time in epoch seconds; None reads the clock.
-        content: Shipped content directory holding roles.json.
     """
 
     config: dict
     handoff_dir: Path
     home: Path
     now: float | None = None
-    content: Path = render.CONTENT_DIR
 
     def time(self) -> float:
         """Return the current time.
@@ -259,7 +249,7 @@ def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
     if tool is None:
         return []
     if tool.action == SPAWN:
-        detail = {key: tool.detail.get(key) for key in ("role", "tier", "model", "effort")}
+        detail = {key: value for key, value in tool.detail.items() if value}
         return [events.record("subagent_spawn", obs, detail=detail)]
     if tool.action not in (READ, WRITE) or not handoffs.in_store(tool.path, ctx.handoff_dir, ctx.home):
         return []
@@ -275,58 +265,6 @@ def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
     if acknowledged is not None:
         state["handoff_at"] = acknowledged
     return [events.record("handoff_written", obs, detail={"path": tool.path})]
-
-
-def role_budget(config: dict, role: str | None, content: Path) -> int:
-    """A role's optional roles.json `budget_tokens`, else `subagent_budget.tokens`.
-
-    Args:
-        config: Loaded configuration with `subagent_budget.tokens`.
-        role: The subagent's role, or None.
-        content: Shipped content directory holding roles.json.
-
-    Returns:
-        The role's positive budget, or the configured default when it has none or roles are unreadable.
-    """
-    fallback = config["subagent_budget"]["tokens"]
-    if not role:
-        return fallback
-    try:
-        spec = render.read_roles_file(content)["roles"].get(role)
-    except render.RenderError:
-        return fallback
-    value = spec.get("budget_tokens") if isinstance(spec, dict) else None
-    return value if type(value) is int and value > 0 else fallback
-
-
-def leaf(obs: Observation, state: dict, ctx: Context) -> Decision:
-    """Subagents only ever get the one advisory budget message.
-
-    Args:
-        obs: A subagent observation.
-        state: Session state; records that the budget message was sent.
-        ctx: Policy inputs.
-
-    Returns:
-        A note with the budget message the first time a prompt or tool reading reaches the budget,
-        else a pass.
-    """
-    if (
-        obs.event not in (PROMPT, TOOL)
-        or not ctx.config["subagent_budget"]["enabled"]
-        or obs.tokens is None
-        or state.get("budget_sent")
-    ):
-        return Decision(PASS)
-    budget = role_budget(ctx.config, obs.role, ctx.content)
-    if obs.tokens < budget:
-        return Decision(PASS)
-    state["budget_sent"] = True
-    return Decision(
-        NOTE,
-        BUDGET_MESSAGE.format(tokens=k(obs.tokens), budget=k(budget)),
-        events=[events.record("subagent_budget", obs, detail={"role": obs.role, "budget": budget})],
-    )
 
 
 def kit_notice(ctx: Context) -> str | None:
@@ -349,9 +287,8 @@ def kit_notice(ctx: Context) -> str | None:
 def session_context(obs: Observation, ctx: Context) -> Decision:
     """Gather the parts of the context for a session start or compaction.
 
-    Pending runner reports for the workspace and the open
-    handoff listing are groups and, on session start, the kit notice is an item, as configured. The
-    parts are composed within the response's capacity by `composed`.
+    The open handoff listing is a group and, on session start, the kit notice is an item, as
+    configured. The parts are composed within the response's capacity by `composed`.
 
     Args:
         obs: A session or compact observation.
@@ -360,7 +297,7 @@ def session_context(obs: Observation, ctx: Context) -> Decision:
     Returns:
         A context decision carrying the uncomposed parts, or a pass when there is nothing to add.
     """
-    groups = [handoffs.pending_group([obs.cwd] if obs.cwd else [], ctx.handoff_dir)]
+    groups = []
     if ctx.config["handoff_list"]["enabled"]:
         groups.append(handoffs.listing_group(ctx.handoff_dir, obs.cwd, ctx.home, ctx.config["handoff_list"]["limit"]))
     notice = kit_notice(ctx) if obs.event == SESSION and ctx.config["kit_check"]["enabled"] else None
@@ -567,6 +504,8 @@ def rearmed(obs: Observation, state: dict, ctx: Context) -> bool:
 def decide(obs: Observation, state: dict, ctx: Context) -> Decision:
     """Mutate the session state and return the decision for one observation.
 
+    A subagent's observation only records its tool events: it gets no notes, blocks or session context.
+
     Args:
         obs: The observation.
         state: Session state, updated in place.
@@ -580,7 +519,7 @@ def decide(obs: Observation, state: dict, ctx: Context) -> Decision:
         state.pop("blocked_prompt", None)
     logged = tool_events(obs, state, ctx) if obs.event == TOOL else []
     if obs.is_subagent:
-        decision = leaf(obs, state, ctx)
+        decision = Decision(PASS)
     elif obs.event in (SESSION, COMPACT):
         decision = session_context(obs, ctx)
     elif obs.event == PROMPT:
@@ -657,9 +596,6 @@ def chained(first: Callable | None, second: Callable | None) -> Callable | None:
 def joined(*parts: Contribution) -> Contribution:
     """Combine contributions in order: texts and units concatenated, callbacks chained.
 
-    A response carries one pending-reports group: the first in order wins, so a routed group
-    precedes an adapter's for the same reports.
-
     Args:
         parts: Contributions in output order.
 
@@ -668,8 +604,6 @@ def joined(*parts: Contribution) -> Contribution:
     """
     result = Contribution()
     for part in parts:
-        if any(group.priority == compose.PENDING for group in result.groups):
-            part = replace(part, groups=tuple(g for g in part.groups if g.priority != compose.PENDING))  # noqa: PLW2901
         result = Contribution(
             (*result.mandatory, *part.mandatory),
             (*result.groups, *part.groups),
@@ -709,7 +643,7 @@ def composed(
         obs: The observation answered.
         decision: The decided message with its uncomposed groups and items.
         limit: Capacity in UTF-8 bytes.
-        part: The routed and adapter contributions.
+        part: The adapter contribution.
 
     Returns:
         The decision with the composed message and no uncomposed parts, and the composition.
@@ -752,13 +686,12 @@ def evaluate(
     home: Path,
     *,
     delivery: Delivery = NO_DELIVERY,
-    routing: Contribution = NO_CONTRIBUTION,
     contribute: Callable[[Observation, dict], Contribution] | None = None,
     hold: Callable[[Decision, dict], None] | None = None,
 ) -> tuple[Decision, dict]:
     """Decide, compose and answer one observation in the locked session-state transaction.
 
-    Inside the transaction: decide, gather the routed and adapter contributions, compose them
+    Inside the transaction: decide, gather the adapter's contribution, compose it
     within the response's capacity, let `hold` change the state, build the native response and, when it delivers
     context, let contributors mark what was selected. The save then commits the hook deadline, so
     a saved decision is never replaced by the pass fallback; a construction error or an expired
@@ -770,7 +703,6 @@ def evaluate(
         config: Loaded configuration.
         home: Home directory the hook acts on.
         delivery: Native response rendering; the default renders nothing and delivers nothing.
-        routing: The prompt router's contribution.
         contribute: Reads the locked state and returns the adapter's contribution.
         hold: Optional state-only callback for the composed decision, inside the transaction; the
             decision is never changed after composition.
@@ -782,7 +714,7 @@ def evaluate(
     ctx = Context(config, config_mod.handoff_dir(config, home), home)
     with state_mod.session_state(directory, obs.runtime, obs.session_id, commit=True) as state:
         decision = decide(obs, state, ctx)
-        part = joined(routing, contribute(obs, state)) if contribute is not None else routing
+        part = contribute(obs, state) if contribute is not None else NO_CONTRIBUTION
         limit = capacity(config, obs.event, recovery=part.recovery)
         decision, composition = composed(obs, decision, limit, part)
         if hold is not None:

@@ -15,9 +15,7 @@ Routine task handoff saves have standing user authorization. Save them without r
 
 If the file-writing tool refuses `~/.context-guard/handoffs` as outside the workspace, without an approval prompt or a denial, and the sandboxed shell can write there, save with a plain shell command inside the sandbox (no escalated permissions) before asking for approval. A denied approval is an enforced decision: do not retry it through another tool.
 
-When a required handoff read or write is blocked by a filesystem permission gate, request access to `~/.context-guard/handoffs` through the runtime's native approval flow, then retry after approval. This filesystem approval is separate from conversational confirmation of the task. Never silently skip a required handoff or claim an unsuccessful save succeeded. If access is denied or no approval flow is available, report the blocked operation and leave the handoff pending; do not bypass the gate or delete unsaved runner reports.
-
-On continuation check `~/.context-guard/handoffs/pending/` for this workspace's runner reports, even without a handoff. Merge request, result, verified completion and remaining work into the matching handoff; create one if needed. Process success alone does not prove completion. Save first; delete only consumed reports. If saving fails, delete nothing.
+When a required handoff read or write is blocked by a filesystem permission gate, request access to `~/.context-guard/handoffs` through the runtime's native approval flow, then retry after approval. This filesystem approval is separate from conversational confirmation of the task. Never silently skip a required handoff or claim an unsuccessful save succeeded. If access is denied or no approval flow is available, report the blocked operation and leave the handoff pending; do not bypass the gate.
 
 ## Writing a handoff
 
