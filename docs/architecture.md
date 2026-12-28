@@ -41,8 +41,7 @@ without hooks has:
 | `mapping.runtime_mapping`/render                                 | the runtime's values for shared text: names, handoff and transcript locations, runtime notes.                                                  |
 | `mapping.install_spec(home, kit, python, config) -> InstallSpec` | kit-owned files, JSON merges (hook events and matchers, `deadline.HOOK_TIMEOUT_SECONDS`), text edits, retired entries.                      |
 | `config.json`                                                    | runtime-specific telemetry, hook and subagent settings, where the runtime has any.                                                         |
-| `contribute(obs, state) -> Contribution`                         | optional adapter context for the composer: mandatory text, keyed items, `mark`, `settle`. Read only on the state.                  |
-| `hold(decision, state) -> None`                                  | optional state-only callback after composition; it cannot change the composed decision.                                                    |
+| `contribute(obs, state) -> Contribution`                         | optional adapter context for the composer: mandatory text, groups, keyed items, `settle`. It may update the locked state.                |
 
 Hook flow, all inside `deadline.run_within(..., pass)`: read stdin, load config, `observe`,
 `policy.evaluate` (the commit point, see [Context composition](#context-composition)), `respond`. Saving the session state commits the deadline: the save happens
@@ -53,17 +52,15 @@ stderr line. Adapters persist their own data under `state.adapter` / `state.lear
 
 ## Policy
 
-Tiers are `note`, `firm`, `block`: each fires at `min(fraction * window, cap)`
-(defaults 0.55/150k, 0.75/200k, 0.92/260k). When the window is unknown only the caps apply;
+Tiers are `note` and `firm`: each fires at `min(fraction * window, cap)`
+(defaults 0.55/150k and 0.75/200k). When the window is unknown only the caps apply;
 unknown tokens fail open.
 
 - **Once per tier.** State records the highest tier fired; a jump fires only the highest.
-- **Block** happens only on prompt events. The message states tokens and limit. An identical
-  (stripped) resend passes, is logged as `resend`, and is followed by silence until a higher tier.
-  Session state keeps a sha256 of the blocked prompt, never prompt text; no prompt text reaches
-  the handoff path or hook messages. A prompt a host injects to hand back a subagent's report
-  (`[Subagent hand-back]`, `<task-notification>`) is never blocked, since nobody resends it; the
-  block tier fires as firm instead, as for tool calls.
+- **Advisory only.** Both tiers add a note for the model; neither stops a prompt or a tool call,
+  however large the context. A prompt can be an automated result, notification or wake-up that
+  nobody would send again, so stopping it would lose it.
+- **Prompt text** never reaches session state, the event log, the handoff path or hook messages.
 - **Re-arm.** Compaction (`compacted` or the `compact` event), or live context back under the
   note threshold, resets fired tiers. A zero token reading is unknown telemetry and never re-arms.
 - **Pass-through prompts.** `[context-guard]` prompts pass silently; handoff requests
@@ -89,8 +86,8 @@ unknown tokens fail open.
 | event                | decisions         | meaning                                                     |
 | -------------------- | ----------------- | ----------------------------------------------------------- |
 | `session`, `compact` | pass, context     | handoff list, notices and offers           |
-| `prompt`             | pass, note, block | note for the model; block stops the prompt                  |
-| `tool`               | pass, note        | context after a tool call (notes up to `firm`)              |
+| `prompt`             | pass, note        | note for the model                                          |
+| `tool`               | pass, note        | note for the model after a tool call                        |
 | `stop`               | pass, context     | bookkeeping follow-up                                       |
 
 ## Context composition
@@ -103,7 +100,7 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
   other prompt and tool notes. Both sit below each runtime's known per-output cap (the native
   limits and their evidence are in each runtime doc). Separators count.
 - **Selection.** Reserved text always appears: mandatory
-  text (the tier or refresh note, an adapter recovery header) and each group's header, trailer and
+  text (the tier or refresh note, and any an adapter supplies) and each group's header, trailer and
   worst-case fallback line. Optional items fill the rest by priority
   `recovery > handoff > notices and offers`; an item that does not fit whole is skipped and lower
   priorities still try. A group's entries (handoffs) are kept as a contiguous ranked prefix and
@@ -112,11 +109,11 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
   optional item is selected and one `context_overflow` event records bytes, capacity and the
   omitted count.
 - **Commit point.** `policy.evaluate` runs, inside the session-state lock: decide,
-  contribute, compose, `hold`, `respond` (pure; an error raises and saves nothing), `mark`
-  (in-state markers of selected items), then the save commits the deadline. Only after the save,
+  contribute, compose, `respond` (pure; an error raises and saves nothing), then the save commits
+  the deadline, together with any state `contribute` changed. Only after the save,
   and only when the native response delivers context, `settle` (external markers such as offer
   files) and the delivery events run. Omitted keyed items stay eligible; an item is consumed
-  only when selected in a delivered response. A pass or deadline fallback consumes nothing.
+  only when selected in a delivered response. An error or deadline fallback consumes nothing.
   "Delivered" means the response was constructed and the state saved; whether the runtime
   passes it to the model, and whether the model acts on it, is outside this guarantee (see
   [Verification](#verification)). A crash after the save may repeat an item.
@@ -274,7 +271,7 @@ pushes the tree `scripts/build_marketplace.py` extracts from the published asset
 `~/.context-guard/state/<runtime>/events.jsonl`, one schema, bounded to `events.max_lines`
 (appends fail open):
 `{ts, runtime, session, event, tokens, window, tier?, detail{}}` with `event` in `prompt`,
-`note`, `note_delivered` (a note's text was handed to the model in a native response), `block`, `resend`,
+`note`, `note_delivered` (a note's text was handed to the model in a native response),
 `context_overflow` (bytes, capacity and omitted count when reserved text alone exceeded the
 capacity), `handoff_requested` (source `user`, `refresh` or `unwritten`), `handoff_written`, `handoff_read`,
 `subagent_spawn` (agent type, model

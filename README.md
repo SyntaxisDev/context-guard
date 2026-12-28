@@ -3,8 +3,8 @@
 Context warnings, task handoffs and delegation support for AI coding runtimes: Grok Build,
 Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content source; thin per-runtime adapters.
 
-- Warns once per tier as chat context grows and blocks just before compaction (identical resend continues),
-  except on Grok Build, which gives hooks no context size.
+- Notes growing chat context to the agent, once per tier, and asks it to save a handoff. Context size never
+  blocks a prompt or tool call. Grok Build gives hooks no context size, so it gets no notes.
 - Keeps handoff files so a new chat can resume a task.
 - Delivers short persistent orchestration and continuity guidance through each runtime's native instructions;
   they ask the agent to delegate when it helps and to choose each agent's model and effort, so installing
@@ -204,7 +204,6 @@ Gap links explain the reason and kind; universal guarantees cannot be opted out.
 | `persistent_guidance` | supported | supported | supported | supported | supported |
 | `session_context` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-session-or-prompt-context) |
 | `prompt_warning` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
-| `prompt_block` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
 | `tool_warning` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
 | `handoff_refresh` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
 | `compaction_recovery` | supported | supported | supported | supported | [not_applicable](docs/grok.md#native-compaction) |

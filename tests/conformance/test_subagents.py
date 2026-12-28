@@ -1,6 +1,6 @@
 """Shared subagents contracts, composed only by the scenario suite."""
 
-from tests.conformance.base import BLOCK_TOKENS
+from tests.conformance.base import HIGH_TOKENS
 
 
 class SubagentContracts:
@@ -8,8 +8,8 @@ class SubagentContracts:
 
     def test_tool_warning_skips_subagents(self) -> None:
         self.driver.handoff()
-        self.driver.tokens(BLOCK_TOKENS)
-        self.driver.tokens(BLOCK_TOKENS, leaf=True)
+        self.driver.tokens(HIGH_TOKENS)
+        self.driver.tokens(HIGH_TOKENS, leaf=True)
         outcome = self.driver.fire("leaf")
         self.assertFalse(outcome.text)
         self.assertFalse(outcome.blocked)

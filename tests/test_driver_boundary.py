@@ -114,7 +114,7 @@ class DriverBoundaryTests(unittest.TestCase):
                 path = harness.ROOT / "adapters" / runtime / "tests/driver.py"
                 self.assertEqual(decoder_import_problems(path), [])
 
-    def test_driver_runs_real_subprocess_and_decodes_native_block(self) -> None:
+    def test_driver_runs_real_subprocess_and_decodes_native_context(self) -> None:
         for runtime in HOOKED:
             with self.subTest(runtime=runtime), tempfile.TemporaryDirectory() as temporary:
                 home = Path(temporary)
@@ -123,10 +123,16 @@ class DriverBoundaryTests(unittest.TestCase):
                 driver = load_driver(runtime, home, project, "boundary-session")
                 driver.tokens(driver.window)
                 outcome = driver.fire("prompt", prompt="Implement the feature")
-                self.assertTrue(outcome.blocked)
-                self.assertIn("Context check", outcome.user_text or outcome.text)
+                self.assertFalse(outcome.blocked)
+                self.assertIn("Context check", outcome.text)
                 self.assertTrue(outcome.raw)
-                self.assertNotEqual(outcome.channel, "none")
+                self.assertEqual(outcome.channel, "additionalContext")
+
+    def test_a_native_prompt_block_decodes_as_blocked(self) -> None:
+        for runtime in ("codex", "genie", "claude"):
+            with self.subTest(runtime=runtime):
+                driver = load_driver(runtime, Path("/unused"), Path("/unused/project"), "decode")
+                self.assertTrue(driver.decode({"decision": "block", "reason": "refused"}).blocked)
 
     def test_missing_text_cannot_decode_as_delivery(self) -> None:
         for runtime in HOOKED:

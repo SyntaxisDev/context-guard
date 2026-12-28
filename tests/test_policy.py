@@ -1,9 +1,11 @@
-"""Policy contracts: dynamic tiers, once-per-tier, resend, leaf mode and refresh timing."""
+"""Policy contracts: dynamic tiers, once-per-tier, leaf mode and refresh timing."""
 
+import functools
 import json
 import tempfile
 import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 from core import compose, config, deadline, events, handoffs, hook, policy, state as state_mod
@@ -65,24 +67,24 @@ class ThresholdTests(PolicyFixture):
     def test_tiers_follow_window_fraction_below_caps(self) -> None:
         self.assertEqual(
             policy.thresholds(self.config, 200_000),
-            policy.Thresholds(110_000, 150_000, 184_000),
+            policy.Thresholds(110_000, 150_000),
         )
         self.assertEqual(
             policy.thresholds(self.config, 1_000_000),
-            policy.Thresholds(150_000, 200_000, 260_000),
+            policy.Thresholds(150_000, 200_000),
         )
 
     def test_caps_apply_when_window_is_unknown(self) -> None:
         self.assertEqual(
             policy.thresholds(self.config, None),
-            policy.Thresholds(150_000, 200_000, 260_000),
+            policy.Thresholds(150_000, 200_000),
         )
         self.assertEqual(self.prompt("a", 149_999).kind, "pass")
         self.assertEqual(self.prompt("b", 150_000).kind, "note")
 
 
 class TierTests(PolicyFixture):
-    """Main-session tiers fire once in order, block with a resend path and rearm."""
+    """Main-session tiers fire once in order, never stop a prompt and rearm."""
 
     def test_each_tier_fires_once_in_order(self) -> None:
         kinds = [
@@ -105,46 +107,29 @@ class TierTests(PolicyFixture):
                 ("pass", "note"),
                 ("note", "firm"),
                 ("pass", "firm"),
-                ("block", "block"),
-                ("pass", "block"),
+                ("pass", "firm"),
+                ("pass", "firm"),
             ],
         )
 
     def test_jumping_past_tiers_fires_only_the_highest(self) -> None:
-        self.assertEqual(self.prompt("big", 300_000).tier, "block")
+        decision = self.prompt("big", 300_000)
+        self.assertEqual((decision.kind, decision.tier), ("note", "firm"))
         self.assertEqual(self.prompt("next", 310_000).kind, "pass")
 
-    def test_block_states_tokens_limit_and_resend_instruction(self) -> None:
-        decision = self.prompt("deploy it", 190_000, 200_000)
-        self.assertEqual(decision.kind, "block")
-        self.assertIn("190k", decision.message)
-        self.assertIn("200k", decision.message)
-        self.assertEqual(self.names(decision), ["prompt", "block"])
-
-    def test_identical_resend_passes_and_silence_follows(self) -> None:
-        self.prompt("deploy it", 270_000)
-        resent = self.prompt(" deploy it ", 270_100)
-        self.assertEqual(resent.kind, "pass")
-        self.assertEqual(self.names(resent), ["prompt", "resend"])
-        self.assertEqual(self.prompt("another request", 271_000).kind, "pass")
-
-    def test_session_state_keeps_no_blocked_or_label_prompt_text(self) -> None:
-        self.prompt("Deploy the payroll service with secret flags", 270_000)
-        self.assertNotIn("payroll service", str(self.state))
-        self.assertEqual(self.prompt("Deploy the payroll service with secret flags", 270_100).kind, "pass")
-
-    def test_tool_events_note_but_never_block(self) -> None:
+    def test_a_tier_fired_by_a_tool_call_is_not_repeated_on_the_next_prompt(self) -> None:
         decision = policy.decide(self.observe("tool", 300_000), self.state, self.ctx())
         self.assertEqual((decision.kind, decision.tier), ("note", "firm"))
-        self.assertEqual(self.prompt("next", 300_000).kind, "block")
+        self.assertEqual(self.prompt("next", 300_000).kind, "pass")
 
-    def test_subagent_hand_backs_note_but_never_block(self) -> None:
-        for frame in ("[Subagent hand-back] The text below is the final report", "<task-notification>"):
-            with self.subTest(frame=frame):
-                self.state.clear()
-                decision = self.prompt(f"{frame} all findings fixed", 300_000)
+    def test_a_stored_tier_this_version_does_not_have_counts_as_none_fired(self) -> None:
+        for event in ("prompt", "tool"):
+            with self.subTest(event=event):
+                self.state = {"tier": "block", "turn": 3}
+                obs = self.observe(event, 300_000, prompt="next" if event == "prompt" else None)
+                decision = policy.decide(obs, self.state, self.ctx())
                 self.assertEqual((decision.kind, decision.tier), ("note", "firm"))
-                self.assertEqual(self.prompt("next", 300_000).kind, "block")
+                self.assertEqual(policy.decide(obs, self.state, self.ctx()).kind, "pass")
 
     def test_compaction_resets_fired_tiers(self) -> None:
         self.prompt("a", 160_000)
@@ -178,7 +163,7 @@ class TierTests(PolicyFixture):
 
     def test_prompts_that_only_mention_handoffs_still_warn(self) -> None:
         decision = self.prompt("did you receive any handoffs on this chat? or wrote any?", 300_000)
-        self.assertEqual(decision.tier, "block")
+        self.assertEqual(decision.tier, "firm")
         self.assertNotIn("handoff_requested", self.names(decision))
         self.assertIsNone(handoffs.HANDOFF_REQUEST.search("check what's the most recent handoff"))
         self.assertIsNone(handoffs.HANDOFF_REQUEST.search("is this a new chat?"))
@@ -330,7 +315,7 @@ class RefreshTests(PolicyFixture):
         self.assertEqual(self.stop(163_000).kind, "pass")
 
     def test_refresh_never_repeats_in_consecutive_turns_without_token_growth(self) -> None:
-        self.state.update(tier="block", turn=1)
+        self.state.update(tier="firm", turn=1)
         self.assertEqual(self.stop(200_000).kind, "context")
         for turn in range(2, 5):
             self.state["turn"] = turn
@@ -340,7 +325,7 @@ class RefreshTests(PolicyFixture):
         self.assertEqual(self.stop(260_000).kind, "context")
 
     def test_refresh_needs_growth_and_respects_throttle(self) -> None:
-        self.state.update(tier="block", turn=3)
+        self.state.update(tier="firm", turn=3)
         self.assertEqual(self.stop(100_000).kind, "pass")
         self.assertEqual(self.stop(200_000).kind, "context")
         self.state["turn"] = 4
@@ -350,7 +335,7 @@ class RefreshTests(PolicyFixture):
         self.assertEqual(self.stop(270_000).kind, "context")
 
     def test_handoff_write_acknowledges_refresh_and_is_logged(self) -> None:
-        self.state.update(tier="block", turn=1)
+        self.state.update(tier="firm", turn=1)
         self.stop(200_000)
         path = str(self.store / "task-0123456789abcdef.md")
         self.store.mkdir(parents=True)
@@ -367,7 +352,7 @@ class RefreshTests(PolicyFixture):
         self.assertEqual(self.stop(230_000).kind, "pass")
 
     def test_unrequested_handoff_write_counts_as_a_fresh_handoff(self) -> None:
-        self.state.update(tier="block", turn=1)
+        self.state.update(tier="firm", turn=1)
         self.store.mkdir(parents=True)
         tool = ToolUse("Write", "write", str(self.store / "task-0123456789abcdef.md"))
         policy.decide(self.observe("tool", 250_000, tool=tool), self.state, self.ctx())
@@ -375,7 +360,7 @@ class RefreshTests(PolicyFixture):
         self.assertEqual(self.stop(280_000).kind, "pass")
 
     def test_handoff_paths_expand_against_the_explicit_home(self) -> None:
-        self.state.update(tier="block", turn=1)
+        self.state.update(tier="firm", turn=1)
         tool = ToolUse("Write", "write", "~/.context-guard/handoffs/task-0123456789abcdef.md")
         written = policy.decide(self.observe("tool", 250_000, tool=tool), self.state, self.ctx())
         self.assertEqual(self.names(written), ["handoff_written"])
@@ -405,12 +390,12 @@ class EventTests(PolicyFixture):
 
     def test_evaluate_persists_state_and_appends_events(self) -> None:
         obs = self.observe("prompt", 270_000, prompt="ship")
-        self.assertEqual(policy.evaluate(obs, self.config, self.home)[0].kind, "block")
+        self.assertEqual(policy.evaluate(obs, self.config, self.home)[0].kind, "note")
         self.assertEqual(policy.evaluate(obs, self.config, self.home)[0].kind, "pass")
         log = config.state_dir(self.config, self.home, "test") / events.EVENTS_FILE
         self.assertEqual(
             [entry["event"] for entry in events.read(log)],
-            ["prompt", "block", "prompt", "resend"],
+            ["prompt", "note", "prompt"],
         )
 
     def test_saved_decision_is_delivered_even_if_the_deadline_passes_afterwards(self) -> None:
@@ -422,8 +407,8 @@ class EventTests(PolicyFixture):
             time.sleep(1.2)
             return decision
 
-        self.assertEqual(deadline.run_within(work, "fallback", seconds=1).kind, "block")
-        self.assertEqual([entry["event"] for entry in events.read(log)], ["prompt", "block"])
+        self.assertEqual(deadline.run_within(work, "fallback", seconds=1).kind, "note")
+        self.assertEqual([entry["event"] for entry in events.read(log)], ["prompt", "note"])
 
     def test_state_is_not_saved_when_too_little_time_is_left_to_respond(self) -> None:
         obs = self.observe("prompt", 270_000, prompt="ship")
@@ -435,33 +420,46 @@ class EventTests(PolicyFixture):
         )
         self.assertEqual(result, "fallback")
         self.assertEqual(list(directory.glob("*.json")), [])
-        self.assertEqual(policy.evaluate(obs, self.config, self.home)[0].kind, "block")
+        self.assertEqual(policy.evaluate(obs, self.config, self.home)[0].kind, "note")
 
-    def contribution(self, calls: list[str]) -> policy.Contribution:
-        def mark(selected: frozenset[str], state: dict) -> None:
-            calls.append(f"mark:{sorted(selected)}")
-            state.setdefault("adapter", {})["marked"] = sorted(selected)
+    def contribution(self, calls: list[str], state: dict) -> policy.Contribution:
+        state.setdefault("adapter", {})["recorded"] = True
 
         def settle(selected: frozenset[str]) -> None:
             saved = list(config.state_dir(self.config, self.home, "test").glob("*.json"))
             calls.append(f"settle:{sorted(selected)}:saved={bool(saved)}")
 
         items = (compose.Item(compose.NOTICE, "fits", "a"), compose.Item(compose.NOTICE, "x" * 5000, "b"))
-        return policy.Contribution(items=items, mark=mark, settle=settle)
+        return policy.Contribution(items=items, settle=settle)
 
-    def test_only_emitted_keys_are_marked_in_state_and_settled_after_the_save(self) -> None:
+    def test_contributed_state_is_saved_and_only_emitted_keys_settle_after_the_save(self) -> None:
         calls: list[str] = []
         obs = self.observe("tool", 1000)
         delivery = policy.Delivery(lambda decision: {"text": decision.message}, lambda response: bool(response["text"]))
         decision, response = policy.evaluate(
-            obs, self.config, self.home, delivery=delivery, contribute=lambda _obs, _state: self.contribution(calls)
+            obs,
+            self.config,
+            self.home,
+            delivery=delivery,
+            contribute=lambda _obs, state: self.contribution(calls, state),
         )
         self.assertEqual((decision.kind, response), ("note", {"text": "fits"}))
-        self.assertEqual(calls, ["mark:['a']", "settle:['a']:saved=True"])
+        self.assertEqual(calls, ["settle:['a']:saved=True"])
         [path] = config.state_dir(self.config, self.home, "test").glob("*.json")
-        self.assertEqual(json.loads(path.read_text())["adapter"]["marked"], ["a"])
+        self.assertEqual(json.loads(path.read_text())["adapter"], {"recorded": True})
 
-    def test_undelivered_failed_or_expired_responses_consume_nothing(self) -> None:
+    def test_an_undelivered_response_settles_nothing(self) -> None:
+        calls: list[str] = []
+        policy.evaluate(
+            self.observe("tool", 1000),
+            self.config,
+            self.home,
+            delivery=policy.Delivery(lambda _decision: {}, lambda _response: False),
+            contribute=lambda _obs, state: self.contribution(calls, state),
+        )
+        self.assertEqual(calls, [])
+
+    def test_failed_or_expired_responses_save_and_settle_nothing(self) -> None:
         obs = self.observe("tool", 1000)
         directory = config.state_dir(self.config, self.home, "test")
 
@@ -469,32 +467,27 @@ class EventTests(PolicyFixture):
             msg = "construction failed"
             raise ValueError(msg)
 
-        for name, delivery, seconds in (
-            ("undelivered", policy.Delivery(lambda _decision: {}, lambda _response: False), None),
-            ("respond error", policy.Delivery(failing, lambda _response: True), None),
-            ("deadline", policy.Delivery(lambda _decision: {"x": 1}, lambda _response: True), 0.01),
+        for name, respond, seconds, result in (
+            ("respond error", failing, None, {}),
+            ("deadline", lambda _decision: {"x": 1}, 0.01, "fallback"),
         ):
             with self.subTest(name):
                 calls: list[str] = []
 
-                def run(delivery: policy.Delivery = delivery, calls: list[str] = calls) -> object:
+                def run(respond: Callable = respond, calls: list[str] = calls) -> object:
                     return policy.evaluate(
                         obs,
                         self.config,
                         self.home,
-                        delivery=delivery,
-                        contribute=lambda _o, _s: self.contribution(calls),
+                        delivery=policy.Delivery(respond, lambda _response: True),
+                        contribute=lambda _obs, state: self.contribution(calls, state),
                     )
 
-                if name == "respond error":
-                    self.assertEqual(deadline.run_within(lambda: hook.guarded(KIT, run, {}, {}), "fallback"), {})
-                elif seconds is not None:
-                    self.assertEqual(deadline.run_within(run, "fallback", seconds=seconds), "fallback")
-                else:
-                    run()
-                self.assertEqual([call for call in calls if call.startswith("settle")], [])
-                for path in directory.glob("*.json"):
-                    self.assertNotIn("marked", json.loads(path.read_text()).get("adapter", {}))
+                limit = {} if seconds is None else {"seconds": seconds}
+                guarded = functools.partial(hook.guarded, KIT, run, {}, {})
+                self.assertEqual(deadline.run_within(guarded, "fallback", **limit), result)
+                self.assertEqual(calls, [])
+                self.assertEqual(list(directory.glob("*.json")), [])
 
     def test_mandatory_overflow_emits_everything_mandatory_selects_nothing_and_is_logged(self) -> None:
         calls: list[str] = []
@@ -507,10 +500,10 @@ class EventTests(PolicyFixture):
             self.config,
             self.home,
             delivery=delivery,
-            contribute=lambda _o, _s: policy.joined(mandatory, self.contribution(calls)),
+            contribute=lambda _obs, state: policy.joined(mandatory, self.contribution(calls, state)),
         )
         self.assertEqual(decision.message, text)
-        self.assertEqual(calls, ["mark:[]", "settle:[]:saved=True"])
+        self.assertEqual(calls, ["settle:[]:saved=True"])
         log = config.state_dir(self.config, self.home, "test") / events.EVENTS_FILE
         [overflow] = [entry for entry in events.read(log) if entry["event"] == "context_overflow"]
         self.assertEqual(overflow["detail"]["capacity"], self.config["context_budget"]["session_bytes"])

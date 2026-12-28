@@ -30,7 +30,6 @@ from core import (
 )
 from core.compose import NOTICE, Item
 from core.observation import (
-    BLOCK,
     COMPACT,
     PASS,
     PROMPT,
@@ -421,12 +420,12 @@ def respond(decision: Decision, event: str) -> dict[str, object]:
         event: Native event being answered.
 
     Returns:
-        `decision: block` for blocks and Stop continuations, the composed additional context
+        `decision: block` for Stop continuations, the composed additional context
         otherwise, or `{}` for a pass.
     """
     if decision.kind == PASS or not decision.message:
         return {}
-    if decision.kind == BLOCK or event == "Stop":
+    if event == "Stop":
         return {"decision": "block", "reason": decision.message}
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": decision.message}}
 

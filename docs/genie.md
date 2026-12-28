@@ -18,7 +18,7 @@ temporary home for sandbox checks. Transcript reads follow hook payload paths.
 | --- | --- |
 | Telemetry | Tail of the rollout JSONL from `transcript_path` (last `rollout.tail_bytes`, 2 MiB): latest `token_count.last_token_usage` and `model_context_window`. A later compaction record invalidates the count. Subagent observations report no token usage or context window. Missing or changed telemetry fails open. |
 | Events | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop` in `$GENIE_HOME/hooks.json` (else `~/.genie/hooks.json`). The installer merges only context-guard handlers. |
-| Channel | Handoff list and notices through `SessionStart` `additionalContext`; prompt and tool notes through same-hook `additionalContext`; prompt blocks include `reason` and `systemMessage`; Stop refresh uses `decision: block` to continue. A compacted session is `SessionStart` with `source: compact`. Context is composed within `context_budget` (`session_bytes` for SessionStart and compact, `note_bytes` for prompt and tool notes), below the native check at the defaults (9000 and 2000); `session_bytes` above 24,000 bytes or `note_bytes` above 10,000 is not capped by configuration and spills as described next. Setup offers come after the handoff list and are recorded only when delivered. Genie checks each handler's context against 2,500 approximate tokens (UTF-8 bytes / 4, rounded up) and spills a larger one to a temporary file, giving the model only a head and tail preview and the path; the SessionStart handler sets `additionalContextLimit` (same unit) from `hook_output.session_context_limit` (6000, about 24,000 bytes). Measured on 0.3.0 against a local mock endpoint; the behaviour matches Codex. |
+| Channel | Handoff list and notices through `SessionStart` `additionalContext`; prompt and tool notes through same-hook `additionalContext`; Stop refresh uses `decision: block` to continue. A compacted session is `SessionStart` with `source: compact`. Context is composed within `context_budget` (`session_bytes` for SessionStart and compact, `note_bytes` for prompt and tool notes), below the native check at the defaults (9000 and 2000); `session_bytes` above 24,000 bytes or `note_bytes` above 10,000 is not capped by configuration and spills as described next. Setup offers come after the handoff list and are recorded only when delivered. Genie checks each handler's context against 2,500 approximate tokens (UTF-8 bytes / 4, rounded up) and spills a larger one to a temporary file, giving the model only a head and tail preview and the path; the SessionStart handler sets `additionalContextLimit` (same unit) from `hook_output.session_context_limit` (6000, about 24,000 bytes). Measured on 0.3.0 against a local mock endpoint; the behaviour matches Codex. |
 | Delegation | `spawn_agent` takes `agent_type`, `model`, `reasoning_effort` and `fork_turns`; the `delegation` skill asks for `fork_turns: "none"`, because the default copies the full chat. With Genie 0.6.0, both settings were applied, an omitted effort became the named model's default rather than the parent's, and only Genie's own model names were accepted. `genie exec` stops unfinished agents when the parent's turn ends. |
 | Tools | Direct `apply_patch`, shell tools, and Genie's namespaced `functions.exec` code mode are classified for handoff reads/writes. Namespaced `spawn_agent` calls are logged as `subagent_spawn` with the agent type, model and effort the call states. |
 | Transcripts | `$GENIE_HOME/sessions/<yyyy>/<mm>/<dd>/` (else `~/.genie/sessions/...`). |
@@ -154,12 +154,6 @@ four trusted handlers.
   0.6.0 in an open session: an agent still running when the parent's turn ended continued, no parent turn
   followed on its own, and the result entered the next user turn, after the parent's first response and
   tool call in it.
-
-Host report prompts beginning with `[Subagent hand-back]`, `<task-notification>`, or
-`<agent-message from="…">` immediately followed by `[Subagent hand-back]` receive at
-most a firm warning above the context block tier. Quoted or embedded markers and
-markerless `agent-message` wrappers retain ordinary prompt classification. This is
-transport framing recognition; the hook payload supplies no authenticated sender field.
 
 ## Unverified
 

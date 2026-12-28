@@ -12,12 +12,6 @@ from core.config import expand_path
 from core.observation import READ, WRITE
 
 BOOKKEEPING_PREFIX = "[context-guard]"
-# Prompts a host injects to hand a subagent's report back (T3 Code, Claude Code). Nobody resends
-# them, so blocking one would drop the report.
-SUBAGENT_RESULT = re.compile(
-    r"^(?:\[Subagent hand-back\]|<task-notification>|"
-    r"<agent-message(?=\s+from=[\"\'])(?:\s+[\w-]+=(?:\"[^\"<>]*\"|'[^'<>]*'))*\s*>\s*\[Subagent hand-back\])"
-)
 HANDOFF_REQUEST = re.compile(
     r"^\W*hand-?off\b"
     r"|\b(?:write|save|update|create|make|prepare|refresh|do)\s+(?:(?:a|an|the|my|our|this)\s+)?hand-?off\b"

@@ -123,6 +123,5 @@ Shared tool-warning checks require actual returned context, one delivery event a
 repeat at the same tier. Adapter hook tests retain native telemetry, response field
 contracts and distinct lifecycle and failure cases even when they overlap these behaviors.
 
-Shared prompt-block scenarios replay recognized report envelopes above the block tier,
-require the next ordinary prompt to block, and retain blocking for quoted or embedded
-markers. They use the same discovered adapters and native drivers as every other scenario.
+The `prompt_warning_never_blocks` scenario sends ordinary prompts and automated ones (subagent
+reports, notifications) far above every threshold. Each response must carry the note and not block the prompt.

@@ -100,17 +100,14 @@ class SessionContextTests(HookTestCase):
 
 
 class PromptAndToolTests(HookTestCase):
-    """Prompt, tool and Stop hooks note, block or refresh by transcript usage and fail open on bad input."""
+    """Prompt, tool and Stop hooks note or refresh by transcript usage and fail open on bad input."""
 
-    def test_note_window_then_block_shape(self) -> None:
+    def test_note_names_the_window_then_a_firm_note_follows(self) -> None:
         self.usage(120_000)
         note = self.context(self.hook("UserPromptSubmit", prompt="implement feature"), "UserPromptSubmit")
         self.assertIn("200k", note)
         self.usage(190_000)
-        blocked = self.hook("UserPromptSubmit", prompt="next step")
-        self.assertEqual(set(blocked), {"decision", "reason"})
-        self.assertEqual(blocked["decision"], "block")
-        self.assertIn("190k", blocked["reason"])
+        self.assertIn("190k", self.context(self.hook("UserPromptSubmit", prompt="next step"), "UserPromptSubmit"))
 
     def test_tool_note_caps_at_firm_once(self) -> None:
         self.usage(190_000)
@@ -176,7 +173,7 @@ class PromptAndToolTests(HookTestCase):
             with self.subTest(payload=bad):
                 self.assertEqual(hooks.handle("UserPromptSubmit", bad, self.config, self.home), {})
         self.assertEqual(hooks.handle("Notification", payload, self.config, self.home), {})
-        self.assertEqual(self.hook("UserPromptSubmit", prompt="go")["decision"], "block")
+        self.assertIn("Context check", self.context(self.hook("UserPromptSubmit", prompt="go"), "UserPromptSubmit"))
 
     def test_desktop_payloads_from_an_imported_plugin_are_ignored(self) -> None:
         self.usage(10_000_000)
@@ -200,7 +197,7 @@ class PromptAndToolTests(HookTestCase):
         handle = partial(hooks.handle, "UserPromptSubmit", payload, self.config, self.home)
         self.assertEqual(handle(environ=run_by_grok), {})
         self.assertEqual(list(self.home.rglob("events.jsonl")), [])
-        self.assertEqual(handle(environ=started_from_grok_shell)["decision"], "block")
+        self.assertIn("Context check", self.context(handle(environ=started_from_grok_shell), "UserPromptSubmit"))
 
 
 class CompactionTests(HookTestCase):
@@ -253,7 +250,7 @@ class LeafAndEventTests(HookTestCase):
     def subagent(self, agent: str) -> Path:
         return self.transcript.with_suffix("") / "subagents" / f"agent-{agent}.jsonl"
 
-    def test_a_subagent_gets_nothing_while_its_parent_is_blocked(self) -> None:
+    def test_a_subagent_gets_nothing_and_its_parent_still_gets_the_note(self) -> None:
         self.usage(190_000)
         self.usage(190_000, path=self.transcript.with_suffix("") / "subagents" / "agent-a1.jsonl")
         self.handoff("open-task", "Open task")
@@ -261,7 +258,7 @@ class LeafAndEventTests(HookTestCase):
             with self.subTest(event=event):
                 response = self.hook(event, agent_id="a1", agent_type="Explore", tool_name="Read", trigger="auto")
                 self.assertEqual(response, {})
-        self.assertEqual(self.hook("UserPromptSubmit", prompt="go")["decision"], "block")
+        self.assertIn("Context check", self.context(self.hook("UserPromptSubmit", prompt="go"), "UserPromptSubmit"))
 
     def test_agent_type_without_agent_id_is_a_main_session(self) -> None:
         self.usage(120_000)

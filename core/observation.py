@@ -20,9 +20,8 @@ TOOL_ACTIONS = (READ, WRITE, SPAWN, OTHER)
 
 PASS = "pass"  # noqa: S105
 NOTE = "note"
-BLOCK = "block"
 CONTEXT = "context"
-DECISION_KINDS = (PASS, NOTE, BLOCK, CONTEXT)
+DECISION_KINDS = (PASS, NOTE, CONTEXT)
 
 
 def optional_count(name: str, value: object) -> None:
@@ -116,10 +115,10 @@ class Decision:
     """What policy asks the adapter to answer for one observation.
 
     Attributes:
-        kind: PASS, NOTE (context for the model), BLOCK (stop the prompt) or CONTEXT. CONTEXT is
+        kind: PASS, NOTE (context for the model) or CONTEXT. CONTEXT is
             session or compaction text on session and compact events, and a bookkeeping follow-up on
             stop events.
-        message: Text for the model or the user; empty for a plain pass.
+        message: Text for the model; empty for a plain pass.
         tier: The context tier that fired, if any.
         events: Complete event records to append to the event log.
         groups: Context groups still to be composed with `message`; empty once composed.

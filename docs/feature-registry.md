@@ -20,18 +20,16 @@ A runtime directory containing `hooks.py` must also contain an adapter declarati
 | --- | --- |
 | `PERSISTENT_GUIDANCE` | Deliver the orchestration and continuity entry through the runtime's native instructions ([architecture](architecture.md#persistent-guidance)). |
 | `SESSION_CONTEXT` | Provide ranked handoffs and dynamic notices at session start. |
-| `PROMPT_WARNING` | Deliver context warnings for prompts. |
-| `PROMPT_BLOCK` | Block a prompt at the configured threshold and allow a resend. |
+| `PROMPT_WARNING` | Deliver context warnings for prompts without blocking the prompt. |
 | `TOOL_WARNING` | Deliver tool warnings without blocking the tool. |
 | `HANDOFF_REFRESH` | Request handoff refreshes and credit handoff writes through file and shell tools. |
 | `COMPACTION_RECOVERY` | Rearm warning tiers and redeliver session context after compaction. |
 | `BACKGROUND_RESULT_WAKE` | Start an idle parent turn when a background result arrives. |
 | `HANDOFF_ACCESS` | Configure access to handoffs outside the workspace. |
 
-Resend, unwritten handoffs, and file and shell write credit are scenarios within their respective
-contracts, not separate opt-outs. Conformance should still exercise each scenario. Prompt warning
-and blocking remain separate because a runtime may warn without blocking. Compaction recovery
-includes both warning rearming and context redelivery.
+Unwritten handoffs and file and shell write credit are scenarios within their respective
+contracts, not separate opt-outs. Conformance should still exercise each scenario. Compaction
+recovery includes both warning rearming and context redelivery.
 
 ## Guarantees
 

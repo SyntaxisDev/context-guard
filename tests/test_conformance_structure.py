@@ -116,7 +116,7 @@ class ConformanceStructureTests(unittest.TestCase):
                     validate_decoder(path)
 
     def test_duplicate_scenario_registration_fails(self) -> None:
-        scenarios = {**SCENARIOS, Feature.PROMPT_BLOCK: ("prompt_warning_once",)}
+        scenarios = {**SCENARIOS, Feature.TOOL_WARNING: ("prompt_warning_once",)}
         with self.assertRaisesRegex(ValueError, "Duplicate shared"):
             validate_scenarios(scenarios)
 

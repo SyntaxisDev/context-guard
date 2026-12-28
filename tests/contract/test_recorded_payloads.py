@@ -1,6 +1,6 @@
 """Every recorded payload, run through adapters/<rt>/hooks.py as a process, yields a valid native response.
 
-Three states per payload: no telemetry (fail open), telemetry above the block tier with one
+Three states per payload: no telemetry (fail open), telemetry above every tier with one
 open handoff (the decision the payload must produce), and every top-level string replaced by a
 number (fail open). A payload that never ends passes within the hook deadline. Any run must exit 0
 with exactly one JSON line on stdout and nothing on stderr: the hook boundary prints a stderr line
@@ -31,13 +31,13 @@ HUNG_EVENTS = {
 ROOT_EXPECTED = {
     "sessionStart": "context",
     "SessionStart": "context",
-    "UserPromptSubmit": "block",
+    "UserPromptSubmit": "note",
     "postToolUse": "note",
     "PostToolUse": "note",
     "Stop": "refresh",
     "PreCompact": "pass",
     "PostCompact": "pass",
-    "userPromptSubmitted": "block",
+    "userPromptSubmitted": "note",
     "agentStop": "refresh",
     "subagentStart": "pass",
 }
@@ -157,7 +157,7 @@ class RecordedPayloadContractTests(unittest.TestCase):
                 if state != "armed":
                     self.assertEqual(classify(rec.event, response), expected(rec, state))
 
-    def test_recorded_payloads_reach_their_decision_above_the_block_tier(self) -> None:
+    def test_recorded_payloads_reach_their_decision_above_every_tier(self) -> None:
         for rec, state, run in self.runs:
             if state == "armed":
                 with self.subTest(runtime=rec.runtime, fixture=rec.name):

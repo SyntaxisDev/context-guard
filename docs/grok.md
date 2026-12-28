@@ -3,7 +3,7 @@
 context-guard supports the `grok` CLI through files Grok Build loads by itself: global rules and
 skills. It registers no hooks, because Grok Build gives a hook neither the context size nor a way
 to put text into a session or prompt. The guidance and the skills are therefore supported;
-context warnings, blocks and automatic handoff refreshes are not ([Gaps](#gaps)).
+context warnings and automatic handoff refreshes are not ([Gaps](#gaps)).
 
 ## Installed files
 
@@ -67,7 +67,7 @@ by default; if you use a profile that limits writes, add the directory to its `r
 ### No context measurements
 
 Hook payloads and transcripts carry no token usage, so a hook has nothing to compare with a threshold.
-Prompt and tool warnings, the prompt block and handoff refreshes are unavailable.
+Prompt and tool warnings and handoff refreshes are unavailable.
 Threshold settings have no effect for Grok Build. The vendor documents a context size for the
 status line, but that shows text to you, not to the model.
 

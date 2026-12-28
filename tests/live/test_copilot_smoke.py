@@ -17,7 +17,7 @@ class CopilotSmokeTests(unittest.TestCase):
     """The smoke requires explicit native mode and keeps offline work isolated."""
 
     def test_dry_run_installs_and_invokes_real_hooks_in_temporary_home(self) -> None:
-        """Dry-run confirms installed prompt refusal from temporary telemetry."""
+        """Dry-run confirms installed prompt note, not a refusal, from temporary telemetry."""
         with tempfile.TemporaryDirectory() as output:
             result = subprocess.run(
                 [sys.executable, str(ROOT / "scripts/copilot_smoke.py"), "--dry-run", "--output", output],
@@ -30,7 +30,7 @@ class CopilotSmokeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
             data = json.loads((Path(output) / "result.json").read_text())
             self.assertEqual(data["status"], "pass")
-            self.assertTrue(data["offline"]["block"])
+            self.assertTrue(data["offline"]["note"])
 
     def test_native_delivery_fails_without_native_hook_records(self) -> None:
         """Model text alone cannot establish installed-hook delivery."""

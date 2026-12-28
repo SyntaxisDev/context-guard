@@ -55,7 +55,7 @@ class NativeResponseTests(unittest.TestCase):
 class RecordedDriverTests(unittest.TestCase):
     """Real offline hook subprocesses consume recorded native usage events."""
 
-    def test_prompt_warning_then_refusal_uses_native_window_and_channel(self) -> None:
+    def test_prompt_warnings_use_native_window_and_channel(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             home = Path(temporary)
             project = home / "project"
@@ -67,8 +67,8 @@ class RecordedDriverTests(unittest.TestCase):
             self.assertIn("Context check", warning.text)
             self.assertFalse(warning.blocked)
             driver.tokens(driver.window)
-            refusal = driver.fire("prompt", prompt="A different task")
-            self.assertTrue(refusal.blocked)
-            self.assertEqual(refusal.text, "")
-            self.assertIn("Context check", refusal.raw["reason"])
+            firm = driver.fire("prompt", prompt="A different task")
+            self.assertFalse(firm.blocked)
+            self.assertIn("Context check", firm.text)
+            self.assertEqual(firm.channel, "additionalContext")
             self.assertIn("note_delivered", {entry["event"] for entry in driver.events()})

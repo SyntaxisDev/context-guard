@@ -62,7 +62,6 @@ def evaluate(
     respond: Callable[[Decision], dict],
     delivered: Callable[[dict], bool],
     contribute: Callable[[Observation, dict], policy.Contribution] | None = None,
-    hold: Callable[[Decision, dict], None] | None = None,
 ) -> dict:
     """Prune on session start, then decide, compose and answer in the policy transaction.
 
@@ -72,9 +71,7 @@ def evaluate(
         home: Home directory the hook acts on.
         respond: Renders a composed decision as the native response, without side effects.
         delivered: Tells whether a native response hands the decision's message to the model.
-        contribute: Reads the locked session state and returns the adapter's context contribution.
-        hold: Changes the locked state for the composed decision, before the transaction commits; it cannot
-            change the decision.
+        contribute: Returns the adapter's context contribution; it may update the locked session state.
 
     Returns:
         The native response.
@@ -87,7 +84,6 @@ def evaluate(
         home,
         delivery=policy.Delivery(respond, delivered),
         contribute=contribute,
-        hold=hold,
     )
     return response
 

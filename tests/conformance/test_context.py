@@ -1,7 +1,7 @@
 """Shared context contracts, composed only by the scenario suite."""
 
-from tests.conformance.base import BLOCK_TOKENS, NOTE_TOKENS
-from tests.handback_cases import REPORTS, USER_PROMPTS
+from tests.conformance.base import HIGH_TOKENS, NOTE_TOKENS
+from tests.handback_cases import NOTIFICATIONS, REPORTS
 
 
 class ContextContracts:
@@ -46,15 +46,17 @@ class ContextContracts:
         self.assertNotIn("Context check", outcome.text)
         self.assertNotIn("note", self.names())
 
-    def test_prompt_block_resend(self) -> None:
-        self.driver.tokens(BLOCK_TOKENS)
-        first = self.driver.fire("prompt", prompt="Implement a feature")
-        self.assertTrue(first.blocked)
-        self.assertTrue(first.user_text or first.text, "Prompt refusal must carry a visible explanation")
-        self.assertIn("block", self.names())
-        second = self.driver.fire("prompt", prompt="Implement a feature")
-        self.assertFalse(second.blocked)
-        self.assertIn("resend", self.names())
+    def test_prompt_warning_never_blocks(self) -> None:
+        for index, prompt in enumerate(("Implement a feature", *REPORTS, *NOTIFICATIONS)):
+            with self.subTest(prompt=prompt):
+                home = self.home / f"prompt-{index}"
+                home.mkdir()
+                driver = type(self.driver)(home, self.project, f"prompt-{index}")
+                driver.tokens(HIGH_TOKENS)
+                outcome = driver.fire("prompt", prompt=prompt)
+                self.assertFalse(outcome.blocked)
+                self.assertIn("Context check", outcome.text)
+                self.assertFalse(driver.fire("prompt", prompt="Continue implementing the feature.").blocked)
 
     def test_tool_warning_once(self) -> None:
         self.driver.tokens(min(NOTE_TOKENS, int(self.driver.window * 0.6)))
@@ -65,7 +67,7 @@ class ContextContracts:
         self.assertEqual(self.names().count("note_delivered"), 1)
 
     def test_tool_warning_never_blocks(self) -> None:
-        self.driver.tokens(BLOCK_TOKENS)
+        self.driver.tokens(HIGH_TOKENS)
         outcome = self.driver.fire("tool")
         self.assertTrue(outcome.text)
         self.assertFalse(outcome.blocked)
@@ -80,24 +82,3 @@ class ContextContracts:
     def test_compaction_context(self) -> None:
         path = self.driver.handoff()
         self.assertIn(path.stem, self.driver.fire("compact").text)
-
-    def test_handback_delivery_above_block(self) -> None:
-        for index, prompt in enumerate(REPORTS):
-            with self.subTest(prompt=prompt):
-                home = self.home / f"report-{index}"
-                home.mkdir()
-                driver = type(self.driver)(home, self.project, f"report-{index}")
-                driver.tokens(BLOCK_TOKENS)
-                report = driver.fire("prompt", prompt=prompt)
-                self.assertFalse(report.blocked)
-                self.assertTrue(report.text)
-                self.assertTrue(driver.fire("prompt", prompt="Continue implementing the feature.").blocked)
-
-    def test_quoted_handback_still_blocks(self) -> None:
-        for index, prompt in enumerate(USER_PROMPTS):
-            with self.subTest(prompt=prompt):
-                home = self.home / f"user-{index}"
-                home.mkdir()
-                driver = type(self.driver)(home, self.project, f"user-{index}")
-                driver.tokens(BLOCK_TOKENS)
-                self.assertTrue(driver.fire("prompt", prompt=prompt).blocked)

@@ -72,7 +72,7 @@ class EventTests(unittest.TestCase):
 
 
 class LatestUsagePromptTests(harness.RuntimeHookCase):
-    """Changed latest telemetry cannot make a prompt block on stale high usage."""
+    """Changed latest telemetry cannot make a prompt warn on stale high usage."""
 
     runtime = "copilot"
 
