@@ -52,7 +52,7 @@ when changing shared infrastructure.
 | PASS | The scenario executed and its assertions passed. |
 | FAIL | The executable scenario observed a mismatch, or failed to establish required evidence. Read its assertion and classify the cause before changing anything. |
 | GAP | A validated `runtime_limit` or `not_applicable` declaration links to the runtime documentation. A hook guarantee of an adapter without hooks is also a GAP. |
-| NOT IMPLEMENTED | Declared adapter behavior is unfinished. This keeps conformance nonzero. Missing driver, fixture or scenario infrastructure instead fails structural validation. A supported silence or wake capability cannot inherit the base driver's unimplemented action. |
+| NOT IMPLEMENTED | Declared adapter behavior is unfinished. This keeps conformance nonzero. Missing driver, fixture or scenario infrastructure instead fails structural validation. A supported wake capability cannot inherit the base driver's unimplemented action. |
 
 Guarantees never accept gap declarations. The hook guarantees (`HOOK_BOUNDARY`, `EVENT_LOGGING`) do not
 apply to an adapter that declares no hooks, and are reported as GAP rather than PASS. An emulated capability runs the same shared contract.
@@ -67,7 +67,7 @@ and CLI evidence does not establish desktop app behavior.
 ## Extension points
 
 `adapters/registry.py` discovers explicit `adapters/<name>/adapter.py` markers in sorted order.
-Production declarations contain import paths and capability gaps only;
+Production declarations contain import paths, capability gaps and an optional documentation page path only;
 they do not import hooks, mappings, fixtures or drivers. Source-document validation is separate,
 so the installed kit can discover adapters without shipping source docs or tests.
 
@@ -82,8 +82,6 @@ Drivers validate process exit status, stderr, one JSON response and the native r
 before semantic decoding. Existing schema validation reuses recorded Codex/Genie binary schemas
 and the maintained Claude native contract. A new native response family supplies its
 driver's response validator. Existing adapters can reuse `tests/driver_support.py`; it is test-only.
-
-Silence tests control native activity time without editing policy state.
 
 The temporary synthetic-package test demonstrates discovery, complete scenario generation and
 one actual hook-process scenario without editing shared scenario definitions. The delivery mutation
@@ -100,6 +98,12 @@ Copilot's handoff-access action explicitly configures a workspace grant through 
 helper; other adapters may configure access during ordinary installation. The shared scenario
 independently reads native configuration and requires the exact handoff-directory grant in either case.
 
+The engineering scenarios (`engineering_installed`, `engineering_independent`) require that an
+engineering install puts exactly the shipped engineering skills, byte-identical to their source, in
+the native skills directory with no hooks, and that removing either component leaves the
+other's skills in place. They establish installation and native placement, not that a runtime
+discovers the skills or that agents use them.
+
 ## Shared scenario organization and discovery
 
 `catalogue.SCENARIOS` is the single ordered inventory. `test_cases.ConformanceCase`
@@ -115,11 +119,9 @@ all adapters before selecting runtime, contract and scenario intersections. This
 unbound cases from executing and ensures filters cannot hide missing infrastructure.
 A report includes only executed cases; a selector intersection containing no cases fails.
 
-Shared role-budget thresholds require the exact role and budget event details, and
-shared tool-warning checks require actual returned context, one delivery event and no
+Shared tool-warning checks require actual returned context, one delivery event and no
 repeat at the same tier. Adapter hook tests retain native telemetry, response field
-contracts and distinct lifecycle/failure variants even when they overlap these behaviors.
+contracts and distinct lifecycle and failure cases even when they overlap these behaviors.
 
-Shared prompt-block scenarios replay recognized report envelopes above the block tier,
-require the next ordinary prompt to block, and retain blocking for quoted or embedded
-markers. They use the same discovered adapters and native drivers as every other scenario.
+The `prompt_warning_never_blocks` scenario sends ordinary prompts and automated ones (subagent
+reports, notifications) far above every threshold. Each response must carry the note and not block the prompt.

@@ -1,9 +1,8 @@
 """Claude Code hooks: `hooks.py <HookEvent>` reads the hook payload on stdin and prints the response.
 
-Payloads carrying agent_id come from subagents: they run in leaf mode on the subagent's own
-transcript; of the parent session they only touch its background spawn bookkeeping
-(`subagents.py`). The context window is the learned
-auto-compaction point when known, else the configured window for the model.
+Payloads carrying agent_id come from subagents: they run in leaf mode, without reading usage or
+touching the parent session. The context window is the learned auto-compaction point when known,
+else the configured window for the model.
 """
 
 import contextlib
@@ -18,11 +17,19 @@ KIT_ROOT = Path(__file__).resolve().parents[2]
 if str(KIT_ROOT) not in sys.path:
     sys.path.insert(0, str(KIT_ROOT))
 
-from adapters.claude import mapping, runner, subagents, transcript
-from core import config as config_mod, handoffs, hook, install, installation, policy, spawn, state as state_mod
+from adapters.claude import mapping, transcript
+from core import (
+    config as config_mod,
+    handoffs,
+    hook,
+    install,
+    installation,
+    instructions,
+    policy,
+    state as state_mod,
+)
 from core.compose import NOTICE, Item
 from core.observation import (
-    BLOCK,
     COMPACT,
     PASS,
     PROMPT,
@@ -41,8 +48,7 @@ from core.package import LAUNCHER
 RUNTIME = "claude"
 ADAPTER_CONFIG = Path(__file__).resolve().parent / "config.json"
 OBSERVED = {"SessionStart": SESSION, "UserPromptSubmit": PROMPT, "PostToolUse": TOOL, "Stop": STOP}
-SUBAGENT_STOP = "SubagentStop"
-BOOKKEEPING = ("PreCompact", "PostCompact", SUBAGENT_STOP)
+BOOKKEEPING = ("PreCompact", "PostCompact")
 HOOK_EVENTS = (*OBSERVED, *BOOKKEEPING)
 LEAF_EVENTS = ("UserPromptSubmit", "PostToolUse")
 COMPACT_SOURCE = "compact"
@@ -60,15 +66,12 @@ TEXT_FIELDS = (
     "trigger",
     "tool_name",
     "agent_id",
-    "agent_type",
-    "agent_transcript_path",
 )
 FOREIGN_HOST_KEYS = ("cursor_version",)
 FOREIGN_HOST_ENV = "GROK_HOOK_EVENT"
 WINDOW_ENTRY_SIZE = 2
 LEARNED_FILE = Path("learned", "windows.json")
 PLUGIN_NAME = "context-guard"
-PLUGIN_POLICY_FILE = "policy/context-guard.md"
 ACCESS_SCRIPT = "adapters/claude/access.py install"
 ACCESS_OFFER = (
     "context-guard: handoffs are written outside the project, so Claude Code asks before each handoff "
@@ -140,68 +143,20 @@ def text(value: object) -> str | None:
     return value if isinstance(value, str) and value and "\0" not in value else None
 
 
-def tier_of_model(model: str, tiers: dict) -> str | None:
-    """Find the tier an Agent `model` argument selects.
-
-    Args:
-        model: The spawn's model, an alias (`call`) or a full model id.
-        tiers: Tier profiles from the configuration.
-
-    Returns:
-        The first tier whose `call` or `model` equals it, else None.
-    """
-    return next(
-        (
-            tier
-            for tier, profile in tiers.items()
-            if isinstance(profile, dict) and model in (profile.get("call"), profile.get("model"))
-        ),
-        None,
-    )
-
-
-def role_name(value: object) -> str | None:
-    """Read a role from an agent type; plugin agents are namespaced `context-guard:<role>`.
-
-    Args:
-        value: Untrusted `subagent_type` or `agent_type` value.
-
-    Returns:
-        The agent type without the plugin prefix, or None when it is not text.
-    """
-    name = text(value)
-    return (name.removeprefix(f"{PLUGIN_NAME}:") or None) if name else None
-
-
-def profile_model(profile: dict) -> tuple[str | None, str | None]:
-    """Read a tier profile's model and effort.
-
-    Args:
-        profile: One tier profile from the configuration.
-
-    Returns:
-        Model and effort, each None when not text.
-    """
-    return text(profile.get("model")), text(profile.get("effort"))
-
-
-def spawn_detail(data: dict[str, object], tiers: dict) -> dict[str, str | None]:
-    """Describe an Agent spawn by role, tier, model and effort.
-
-    The Agent tool takes no effort: effort is the agent definition's, i.e. its default tier's.
+def spawn_detail(data: dict[str, object]) -> dict[str, str | None]:
+    """Describe an Agent spawn by the agent, model and effort it names.
 
     Args:
         data: The Agent tool input from the payload.
-        tiers: Tier profiles from the configuration.
 
     Returns:
-        The spawn detail logged with the event; the tier is None when the model matches no tier.
+        The spawn detail logged with the event; a value the call does not state is None.
     """
-    role, model = role_name(data.get("subagent_type")), text(data.get("model"))
-    default = spawn.default_detail(role, tiers, profile_model)
-    if model is None:
-        return default
-    return {"role": role, "tier": tier_of_model(model, tiers), "model": model, "effort": default["effort"]}
+    return {
+        "agent": text(data.get("subagent_type")),
+        "model": text(data.get("model")),
+        "effort": text(data.get("effort")),
+    }
 
 
 def tool_use(payload: dict[str, object], config: dict, home: Path) -> ToolUse | None:
@@ -221,7 +176,7 @@ def tool_use(payload: dict[str, object], config: dict, home: Path) -> ToolUse | 
         return None
     data = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     if name == SPAWN_TOOL:
-        return ToolUse(name, SPAWN, detail=spawn_detail(data, config["tiers"]))
+        return ToolUse(name, SPAWN, detail=spawn_detail(data))
     if name in READ_TOOLS:
         return ToolUse(name, READ, text(data.get(READ_TOOLS[name])))
     if name in WRITE_TOOLS:
@@ -404,7 +359,7 @@ def observe_main(event: str, payload: dict[str, object], config: dict, directory
 
 
 def observe_leaf(event: str, payload: dict[str, object], config: dict, home: Path) -> Observation:
-    """Observe a subagent from its own transcript, without touching session state.
+    """Observe a subagent without reading its usage or touching session state.
 
     Args:
         event: Native leaf event.
@@ -413,17 +368,13 @@ def observe_leaf(event: str, payload: dict[str, object], config: dict, home: Pat
         home: Home directory that the handoff store resolves against.
 
     Returns:
-        The subagent's observation, keyed by its agent id, with no window.
+        The subagent's observation, keyed by its agent id, with no tokens, window or model.
     """
-    reading = transcript.read(transcript.subagent_path(payload), config["transcript"]["tail_bytes"])
     return Observation(
         RUNTIME,
         payload["agent_id"],
         OBSERVED[event],
-        tokens=reading.tokens,
-        model=reading.model,
         is_subagent=True,
-        role=role_name(payload.get("agent_type")),
         cwd=payload.get("cwd") or "",
         prompt=payload.get("prompt") if event == "UserPromptSubmit" else None,
         tool=tool_use(payload, config, home) if event == "PostToolUse" else None,
@@ -469,12 +420,12 @@ def respond(decision: Decision, event: str) -> dict[str, object]:
         event: Native event being answered.
 
     Returns:
-        `decision: block` for blocks and Stop continuations, the composed additional context
+        `decision: block` for Stop continuations, the composed additional context
         otherwise, or `{}` for a pass.
     """
     if decision.kind == PASS or not decision.message:
         return {}
-    if decision.kind == BLOCK or event == "Stop":
+    if event == "Stop":
         return {"decision": "block", "reason": decision.message}
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": decision.message}}
 
@@ -561,26 +512,12 @@ def offers(obs: Observation, config: dict, home: Path, environ: Mapping[str, str
     Returns:
         The offer and its settlement, or nothing outside a plugin's session or compaction context.
     """
-    if obs.is_subagent or obs.event not in (SESSION, COMPACT) or not (KIT_ROOT / PLUGIN_POLICY_FILE).is_file():
+    if obs.is_subagent or obs.event not in (SESSION, COMPACT) or not (KIT_ROOT / LAUNCHER).is_file():
         return policy.Contribution()
     offer = access_offer(config, home, environ)
     if offer is None:
         return policy.Contribution()
     return policy.Contribution(items=(offer,), settle=lambda selected: settle_offer(home, selected))
-
-
-def plugin_policy() -> str:
-    """Read the packaged policy that a plugin puts into the session context.
-
-    Only a packaged plugin ships the rendered policy; an installed kit uses the rules file.
-
-    Returns:
-        The policy text, or an empty string outside a plugin.
-    """
-    try:
-        return (KIT_ROOT / PLUGIN_POLICY_FILE).read_text()
-    except FileNotFoundError:
-        return ""
 
 
 def observed(event: str, payload: dict[str, object], config: dict, home: Path) -> Observation | None:
@@ -597,7 +534,7 @@ def observed(event: str, payload: dict[str, object], config: dict, home: Path) -
     """
     if payload.get("agent_id"):
         return observe_leaf(event, payload, config, home) if event in LEAF_EVENTS else None
-    if not payload.get("session_id") or event == SUBAGENT_STOP:
+    if not payload.get("session_id"):
         return None
     directory = config_mod.state_dir(config, home, RUNTIME)
     if event == "PreCompact":
@@ -628,10 +565,7 @@ def handle(
     """
     if event not in HOOK_EVENTS or foreign_host(environ) or not valid_payload(payload):
         return {}
-    mapping.profile_dir(home, environ)
-    directory = config_mod.state_dir(config, home, RUNTIME)
-    data = payload.get("tool_input")
-    subagents.track(event, payload, role_name(data.get("subagent_type")) if isinstance(data, dict) else None, directory)
+    profile = mapping.profile_dir(home, environ)
     obs = observed(event, payload, config, home)
     if obs is None:
         return {}
@@ -639,12 +573,11 @@ def handle(
         obs,
         config,
         home,
-        lambda: runner.services(home),
         lambda decision: respond(decision, event),
         lambda response: "hookSpecificOutput" in response,
-        plugin_policy,
-        lambda _obs, state: policy.joined(
-            subagents.contribution(obs, state, config, directory), offers(obs, config, home, environ)
+        lambda _obs, _state: policy.joined(
+            instructions.contribution(obs, home, KIT_ROOT, lambda: mapping.instructions_entry(home, profile)),
+            offers(obs, config, home, environ),
         ),
     )
 
@@ -659,7 +592,7 @@ def run(event: str, payload: object, home: Path, environ: Mapping[str, str] | No
         environ: Environment overrides; None reads the process environment.
 
     Returns:
-        The native response, or `{}` for internal runs, foreign homes and unreadable
+        The native response, or `{}` for foreign homes and unreadable
         configuration, state or telemetry.
     """
     return hook.guarded(
@@ -669,7 +602,7 @@ def run(event: str, payload: object, home: Path, environ: Mapping[str, str] | No
 
 def main() -> None:
     """Run the hook process: argv names the event, stdin holds the payload, stdout gets one response."""
-    hook.main(KIT_ROOT, sys.argv[1:], runner.services, run)
+    hook.main(KIT_ROOT, sys.argv[1:], run)
 
 
 if __name__ == "__main__":

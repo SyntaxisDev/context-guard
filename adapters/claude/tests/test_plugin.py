@@ -84,14 +84,11 @@ class LayoutTests(PluginTestCase):
         self.assertEqual((self.claude_out / entry["source"]).resolve(), root)
         self.assertEqual(entry["version"], manifest["version"])
 
-    def test_package_ships_agents_skills_policy_and_no_tests_or_caches(self) -> None:
+    def test_package_ships_skills_but_no_agents_policy_tests_or_caches(self) -> None:
         root = self.build()
-        self.assertEqual(
-            sorted(p.name for p in (root / "agents").iterdir()),
-            sorted(f"{role}.md" for role in render.load_roles()),
-        )
         self.assertEqual({p.name for p in (root / "skills").iterdir()}, {"delegation", "handoff"})
-        self.assertTrue((root / plugin.POLICY_FILE).read_text().startswith("# Orchestrator mode"))
+        for name in ("agents", "policy"):
+            self.assertFalse((root / name).exists())
         shipped = [p.relative_to(root).parts for p in root.rglob("*")]
         self.assertFalse([parts for parts in shipped if {"tests", "__pycache__", ".venv"} & set(parts)])
         self.assertFalse((root / "adapters" / "grok").exists())
@@ -102,13 +99,6 @@ class LayoutTests(PluginTestCase):
     def test_package_has_no_top_level_bin_directory(self) -> None:
         """claude.ai rejects uploaded plugins that ship bin/ executables."""
         self.assertFalse((self.build() / "bin").exists())
-
-    def test_policy_names_agents_as_claude_namespaces_plugin_agents(self) -> None:
-        policy = (self.build() / plugin.POLICY_FILE).read_text()
-        for role in render.load_roles():
-            with self.subTest(role=role):
-                self.assertIn(f"| `context-guard:{role}` |", policy)
-                self.assertNotIn(f"`{role}`", policy)
 
     def test_every_hook_command_resolves_inside_the_package(self) -> None:
         root = self.build()
@@ -145,9 +135,7 @@ class LayoutTests(PluginTestCase):
         rendered = [
             root / plugin.MANIFEST_FILE,
             root / plugin.HOOKS_FILE,
-            root / plugin.POLICY_FILE,
             root / package.LAUNCHER,
-            *(root / "agents").iterdir(),
             *(root / "skills").rglob("*.md"),
         ]
         for path in rendered:
@@ -166,7 +154,7 @@ class WriteTests(PluginTestCase):
 
     def test_repackaging_replaces_the_previous_package(self) -> None:
         root = self.build()
-        stale = root / "agents" / "old.md"
+        stale = root / "skills" / "old.md"
         stale.write_text("old")
         self.build()
         self.assertFalse(stale.exists())
@@ -208,7 +196,7 @@ class WriteTests(PluginTestCase):
 
 
 class LauncherTests(PluginTestCase):
-    """The package launcher with an isolated PATH: silent without Python 3.14, policy first with it."""
+    """The package launcher with an isolated PATH: silent without Python 3.14, dynamic context with it."""
 
     def isolated_env(self, bin_dir: Path) -> dict:
         return {
@@ -234,7 +222,7 @@ class LauncherTests(PluginTestCase):
                 )
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
-    def test_session_start_injects_policy_ahead_of_the_handoff_listing(self) -> None:
+    def test_session_start_lists_handoffs_ahead_of_the_guidance_offer(self) -> None:
         root = self.build()
         bin_dir = self.base / "bin"
         bin_dir.mkdir()
@@ -257,9 +245,9 @@ class LauncherTests(PluginTestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertTrue(context.startswith("# Orchestrator mode"))
-        self.assertIn((root / plugin.POLICY_FILE).read_text(), context)
-        self.assertGreater(context.find("Packaged task"), context.find("## Handoffs"))
+        self.assertTrue(context.startswith("Open handoffs in "), context)
+        self.assertGreater(context.find("adapters/claude/instructions.py"), context.find("Packaged task"))
+        self.assertNotIn("# Orchestration", context)
         self.assertLessEqual(len(context.encode()), hooks.load_config(self.home, {})["context_budget"]["session_bytes"])
         self.assertTrue((self.home / ".context-guard" / "state" / "claude").is_dir())
 
@@ -281,7 +269,7 @@ class HandoffAccessTests(PluginTestCase):
         payload = {"session_id": "s1", "cwd": str(self.base), "source": "startup", "model": "claude-haiku-5-5"}
         result = self.launch(self.root, ["adapters/claude/hooks.py", "SessionStart"], payload, self.env)
         self.assertEqual((result.returncode, result.stderr), (0, ""))
-        return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
+        return json.loads(result.stdout).get("hookSpecificOutput", {}).get("additionalContext", "")
 
     def offered(self) -> bool:
         return "adapters/claude/access.py install" in self.session_context()
@@ -301,11 +289,12 @@ class HandoffAccessTests(PluginTestCase):
                 f"# Task {index} {'x' * 70}\nStatus: open\nWorkspace: {self.base}\n"
             )
         config = self.home / ".context-guard" / "config.json"
-        config.write_text(json.dumps({"context_budget": {"session_bytes": 6500}}))
+        config.write_text(json.dumps({"context_budget": {"session_bytes": 1500}, "handoff_list": {"limit": 60}}))
         crowded = self.session_context()
-        self.assertLessEqual(len(crowded.encode()), 6500)
+        self.assertLessEqual(len(crowded.encode()), 1500)
         self.assertNotIn("access.py install", crowded)
         self.assertFalse(self.marker.exists())
+        config.unlink()
         for path in store.iterdir():
             path.unlink()
         (store / "task-0123456789abcdef.md").write_text(f"# One task\nStatus: open\nWorkspace: {self.base}\n")

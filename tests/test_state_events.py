@@ -22,7 +22,7 @@ class StateTests(unittest.TestCase):
 
     def test_state_round_trips_and_drops_damaged_or_unknown_fields(self) -> None:
         with state.session_state(self.directory, "test", "s1") as current:
-            current.update(tier="note", turn=2, handoff_at=-5, unknown="x", budget_sent="yes")
+            current.update(tier="note", turn=2, handoff_at=-5, unknown="x", blocked="yes")
         with state.session_state(self.directory, "test", "s1") as current:
             self.assertEqual(current, {"tier": "note", "turn": 2})
         with state.session_state(self.directory, "test", "s2") as other:
@@ -39,7 +39,7 @@ class StateTests(unittest.TestCase):
     def test_prune_removes_only_stale_session_files(self) -> None:
         self.directory.mkdir(parents=True)
         stale_key, fresh_key = state.session_key("test", "old"), state.session_key("test", "new")
-        kept = (events.EVENTS_FILE, "install-manifest.json", "classifier_cache.json", "old.json")
+        kept = (events.EVENTS_FILE, "install-manifest.json", "learned_windows.json", "old.json")
         names = (f"{stale_key}.json", f"{stale_key}.lock", f"{fresh_key}.json", *kept)
         for name in names:
             (self.directory / name).write_text("{}")

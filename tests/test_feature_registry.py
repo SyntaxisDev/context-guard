@@ -33,7 +33,7 @@ class FeatureRegistryTests(unittest.TestCase):
             for feature, gap in adapter.gaps.items():
                 with self.subTest(runtime=adapter.name, feature=feature):
                     path, anchor = gap.documentation.split("#", 1)
-                    self.assertEqual(path, f"docs/{adapter.name}.md")
+                    self.assertEqual(path, adapter.documentation)
                     headings = re.findall(r"^#{1,6} (.+)$", (ROOT / path).read_text(), re.MULTILINE)
                     anchors = {re.sub(r"[^\w -]", "", heading.lower()).replace(" ", "-") for heading in headings}
                     self.assertIn(anchor, anchors)
@@ -107,11 +107,11 @@ class FeatureRegistryTests(unittest.TestCase):
     def test_missing_or_external_documentation_target_is_rejected(self) -> None:
         for link in (
             "docs/grok.md#missing-anchor",
-            "docs/codex.md#subagent-silence-notes",
+            "docs/codex.md#plugin",
             "../outside.md#anchor",
         ):
             with self.subTest(link=link), self.assertRaises(ValueError):
-                registry.validate_documentation("grok", link)
+                registry.validate_documentation(registry.discover()["grok"], link)
 
     def test_unmarked_directories_are_ignored(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -140,7 +140,7 @@ class FeatureRegistryTests(unittest.TestCase):
         adapter = registry.discover()["codex"]
         for guarantee in Guarantee:
             for kind in GapKind:
-                gaps = {guarantee: Gap(kind, "reason", "docs/codex.md#subagent-silence-notes")}
+                gaps = {guarantee: Gap(kind, "reason", "docs/codex.md#plugin")}
                 invalid = Adapter(adapter.name, adapter.hooks, adapter.mapping, gaps)
                 with self.subTest(guarantee=guarantee, kind=kind), self.assertRaisesRegex(ValueError, "feature gap"):
                     registry.validate_declaration(invalid, adapter.name)

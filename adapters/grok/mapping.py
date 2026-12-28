@@ -1,80 +1,28 @@
-"""Grok Build rendering and install spec: native user rules, skills and agents under the Grok home."""
+"""Grok Build rendering and install spec: native user rules and skills under the Grok home."""
 
-import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
 
-from core import render
+from core import install, render
 from core.install_spec import InstallSpec
 
 RUNTIME = "grok"
 GROK_DIR = ".grok"
-POLICY_FILE = f"{GROK_DIR}/rules/context-guard.md"
+INSTRUCTIONS_RULE = "rules/context-guard.md"
 ENGINEERING_RULE = "rules/context-guard-engineering.md"
-SKILLS_DIR = f"{GROK_DIR}/skills"
-AGENTS_DIR = f"{GROK_DIR}/agents"
-INHERITED_MODEL = "the parent's model"
-OVERRIDE_SYNTAX = (
-    "the Task tool: `subagent_type` names the role, whose agent file already sets its default tier's model. Pass "
-    "`model` only to step up to a tier with its own model slug in this policy; the user authorises that. A tier "
-    f"without one runs on {INHERITED_MODEL}, so omit `model`"
+RUNTIME_NOTES = (
+    "- When your instructions include the orchestration entry, it is the user's standing request to choose "
+    "the delegated agent's model. Follow the "
+    "spawn tool's setting requirements. There is no separate effort parameter.\n"
+    "- An agent starts from your brief without this conversation or your skills. Give it the paths of any guidance "
+    "it needs.\n"
+    "- A background agent's completion starts a new turn with its result."
 )
 TRANSCRIPTS = (
     "Grok Build keeps chat transcripts as JSONL files under "
     "`$GROK_HOME/agent-host/projects/<workspace>/agent-transcripts/` (default `~/.grok`)."
 )
-
-
-def describe_tier(profile: Mapping[str, str]) -> str:
-    """Describe a tier for the policy's tier table.
-
-    Args:
-        profile: Tier profile whose `model` is a slug, or empty for the parent's model.
-
-    Returns:
-        Markdown naming the model.
-    """
-    return f"`{profile['model']}`" if profile["model"] else INHERITED_MODEL
-
-
-def enforced_limits(capabilities: Mapping[str, bool]) -> frozenset[str]:
-    """Name the capability limits Grok Build enforces for a role.
-
-    `readonly` refuses edits and shell commands; a role with a shell can do everything else anyway.
-
-    Args:
-        capabilities: The role's capability flags.
-
-    Returns:
-        `shell` and `write` for a role without shell, else nothing.
-    """
-    return frozenset() if capabilities["shell"] else frozenset({"shell", "write"})
-
-
-def render_agent(agent: render.Agent, profile: Mapping[str, str]) -> render.RenderedFile:
-    """Render a role as a Grok Build agent file.
-
-    Without a configured model the file names none, so the role runs on its parent's model. Grok Build
-    does the same, silently, for a slug it does not know.
-
-    Args:
-        agent: The role variant to render.
-        profile: Tier profile whose `model` is a slug, or empty for the parent's model.
-
-    Returns:
-        The agent markdown file under the agents directory.
-    """
-    lines = [
-        "---",
-        f"name: {agent.name}",
-        f"description: {json.dumps(agent.role.description)}",
-        *([f"model: {json.dumps(profile['model'])}"] if profile["model"] else []),
-        *([] if agent.role.capabilities["shell"] else ["readonly: true"]),
-        "---",
-    ]
-    body = f"{agent.body.strip()}\n\nPermissions: {render.can_do(agent.role)}."
-    return render.RenderedFile(f"{AGENTS_DIR}/{agent.name}.md", "\n".join(lines) + "\n\n" + body + "\n")
 
 
 def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
@@ -84,22 +32,14 @@ def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
         config: Loaded Grok Build adapter configuration.
 
     Returns:
-        The runtime mapping the renderer uses for agents, skills and the policy rule.
+        The runtime mapping the renderer uses for skills.
     """
     return render.RuntimeMapping(
         runtime=RUNTIME,
         runtime_name="Grok Build",
         handoff_dir=config["paths"]["handoff_dir"],
-        tiers=config["tiers"],
-        override_syntax=OVERRIDE_SYNTAX,
+        runtime_notes=RUNTIME_NOTES,
         transcripts=TRANSCRIPTS,
-        channel="rule_file",
-        parent_resume="native",
-        describe_tier=describe_tier,
-        render_agent=render_agent,
-        skills_dir=SKILLS_DIR,
-        policy_file=POLICY_FILE,
-        enforced_limits=enforced_limits,
     )
 
 
@@ -114,7 +54,8 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
         The absolute, resolved directory: GROK_HOME, else `<home>/.grok`.
 
     Raises:
-        ValueError: GROK_HOME names a relative path.
+        ValueError: GROK_HOME names a relative path; `install.profile_directory` also raises it, for a
+            symlink that leads nowhere.
     """
     environment = os.environ if environ is None else environ
     value = environment.get("GROK_HOME", "")
@@ -122,11 +63,11 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
     if not root.is_absolute():
         msg = "GROK_HOME must be absolute or start with ~/"
         raise ValueError(msg)
-    return root.resolve()
+    return install.profile_directory(root)
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
-    """Plan the Grok Build engineering entry: one user rule.
+    """Plan the Grok Build engineering entry: one user rule, plus the engineering skills.
 
     Args:
         kit: Installed kit root holding the engineering foundations.
@@ -135,11 +76,12 @@ def engineering_spec(kit: Path, profile: Path) -> InstallSpec:
     Returns:
         The install spec for the shared installer.
     """
-    return InstallSpec(RUNTIME, files={profile / ENGINEERING_RULE: render.render_engineering(kit)})
+    files = {profile / ENGINEERING_RULE: render.render_engineering(kit), **render.engineering_skills(profile)}
+    return InstallSpec(RUNTIME, files=files)
 
 
 def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Path) -> InstallSpec:
-    """Plan the Grok Build orchestration install: the policy rule, skills and agents.
+    """Plan the Grok Build orchestration install: the instruction rule and skills.
 
     Args:
         home: User home; unused, because every file goes into the profile.
@@ -152,5 +94,5 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
         The install spec for the shared installer.
     """
     del home, kit, python
-    rendered = render.rendered_files(runtime_mapping(config))
-    return InstallSpec(RUNTIME, files={profile / Path(item.path).relative_to(GROK_DIR): item.text for item in rendered})
+    entry = {profile / INSTRUCTIONS_RULE: render.orchestration_entry()}
+    return InstallSpec(RUNTIME, files=render.skill_files(profile, runtime_mapping(config)) | entry)

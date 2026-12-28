@@ -213,14 +213,13 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(version, "True")
         expected = {
             "codex": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"},
-            "genie": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"},
+            "genie": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"},
             "copilot": {
                 "sessionStart",
                 "userPromptSubmitted",
                 "agentStop",
                 "postToolUse",
                 "subagentStart",
-                "subagentStop",
             },
             "claude": {
                 "SessionStart",
@@ -229,7 +228,6 @@ class InstallTests(unittest.TestCase):
                 "Stop",
                 "PreCompact",
                 "PostCompact",
-                "SubagentStop",
             },
         }
         for runtime, events in expected.items():
@@ -254,7 +252,9 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((Kit.home / ".claude/CLAUDE.md").read_text(), USER_FILES[".claude/CLAUDE.md"])
         for name in (".codex/AGENTS.md", ".genie/AGENTS.md"):
             text = (Kit.home / name).read_text()
-            self.assertTrue(text.startswith(USER_FILES[name] + "\n<!-- BEGIN context-guard engineering"), text)
+            self.assertTrue(text.startswith(USER_FILES[name] + "\n<!-- BEGIN context-guard "), text)
+            for block in COMPONENTS:
+                self.assertEqual(text.count(f"<!-- BEGIN context-guard {block} "), 1, text)
 
     def test_doctor_is_clean(self) -> None:
         targets = installation.load(Kit.home)[installation.TARGETS]
@@ -273,7 +273,7 @@ class InstallTests(unittest.TestCase):
 
 
 class CodexInstalledTests(InstalledCase):
-    """The installed Codex hooks walk note, refresh, block and resend."""
+    """The installed Codex hooks walk note, refresh and firm note."""
 
     runtime = "codex"
 
@@ -290,25 +290,23 @@ class CodexInstalledTests(InstalledCase):
     def context(self, response: dict) -> str:
         return response["hookSpecificOutput"]["additionalContext"]
 
-    def test_registered_commands_list_note_refresh_block_and_resend(self) -> None:
+    def test_registered_commands_list_note_refresh_and_firm_note(self) -> None:
         handoff = self.handoff_file()
         context = self.context(self.fire("SessionStart-startup"))
         self.assertIn(str(handoff), context)
-        self.assertIn("spawn_agent", context)
+        self.assertNotIn("# Orchestration", context)
         self.tokens(160_000)
         self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith("Context check"))
         self.assertEqual(self.fire("PostToolUse-bash", tool_input={"command": "echo done"}), {})
         self.assertTrue(self.fire("Stop-root")["reason"].startswith("[context-guard]"))
         self.tokens(250_000)
-        blocked = self.fire("UserPromptSubmit-root", prompt="Next step")
-        self.assertEqual(blocked["decision"], "block")
-        self.assertIn("250k", blocked["reason"])
+        self.assertIn("250k", self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
         self.assertEqual(self.fire("UserPromptSubmit-root", prompt="Next step"), {})
-        self.assertEqual(self.walked(), ["note", "note_delivered", "handoff_requested", "block", "resend"])
+        self.assertEqual(self.walked(), ["note", "note_delivered", "handoff_requested", "note", "note_delivered"])
 
 
 class GenieInstalledTests(InstalledCase):
-    """The installed Genie hooks walk note, refresh, block and resend."""
+    """The installed Genie hooks walk note, refresh and firm note."""
 
     runtime = "genie"
 
@@ -325,25 +323,23 @@ class GenieInstalledTests(InstalledCase):
     def context(self, response: dict) -> str:
         return response["hookSpecificOutput"]["additionalContext"]
 
-    def test_registered_commands_list_note_refresh_block_and_resend(self) -> None:
+    def test_registered_commands_list_note_refresh_and_firm_note(self) -> None:
         handoff = self.handoff_file()
         context = self.context(self.fire("SessionStart-startup"))
         self.assertIn(str(handoff), context)
-        self.assertIn("spawn_agent", context)
+        self.assertNotIn("# Orchestration", context)
         self.tokens(160_000)
         self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith("Context check"))
         self.assertEqual(self.fire("PostToolUse-exec", tool_input="text('done')"), {})
         self.assertTrue(self.fire("Stop-root")["reason"].startswith("[context-guard]"))
         self.tokens(250_000)
-        blocked = self.fire("UserPromptSubmit-root", prompt="Next step")
-        self.assertEqual(blocked["decision"], "block")
-        self.assertIn("250k", blocked["reason"])
+        self.assertIn("250k", self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
         self.assertEqual(self.fire("UserPromptSubmit-root", prompt="Next step"), {})
-        self.assertEqual(self.walked(), ["note", "note_delivered", "handoff_requested", "block", "resend"])
+        self.assertEqual(self.walked(), ["note", "note_delivered", "handoff_requested", "note", "note_delivered"])
 
 
 class ClaudeInstalledTests(InstalledCase):
-    """The installed Claude Code hooks walk note, refresh, block and resend."""
+    """The installed Claude Code hooks walk note, refresh and firm note."""
 
     runtime = "claude"
 
@@ -360,28 +356,26 @@ class ClaudeInstalledTests(InstalledCase):
     def context(self, response: dict) -> str:
         return response["hookSpecificOutput"]["additionalContext"]
 
-    def test_registered_commands_list_note_refresh_block_and_resend(self) -> None:
+    def test_registered_commands_list_note_refresh_and_firm_note(self) -> None:
         self.assertIn(str(self.handoff_file()), self.context(self.fire("SessionStart-startup")))
         self.tokens(120_000)
         self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith("Context check"))
         self.assertEqual(self.fire("PostToolUse-bash", tool_input={"command": "echo done"}), {})
         self.assertTrue(self.fire("Stop-root")["reason"].startswith("[context-guard]"))
         self.tokens(190_000)
-        blocked = self.fire("UserPromptSubmit-root", prompt="Next step")
-        self.assertEqual(blocked["decision"], "block")
-        self.assertIn("190k", blocked["reason"])
+        self.assertIn("190k", self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
         self.assertEqual(self.fire("UserPromptSubmit-root", prompt="Next step"), {})
         self.assertEqual(self.fire("PreCompact-auto"), {})
         self.assertEqual(self.fire("PostCompact-auto"), {})
-        self.assertEqual(self.walked(), ["note", "note_delivered", "handoff_requested", "block", "resend"])
+        self.assertEqual(self.walked(), ["note", "note_delivered", "handoff_requested", "note", "note_delivered"])
 
 
 class CopilotInstalledTests(InstalledCase):
-    """Exact installed Copilot commands deliver context, warn, refuse and allow a resend."""
+    """Exact installed Copilot commands deliver context and walk note, refresh and firm note."""
 
     runtime = "copilot"
 
-    def test_registered_commands_list_note_refresh_block_and_resend(self) -> None:
+    def test_registered_commands_list_note_refresh_and_firm_note(self) -> None:
         driver = load_driver(self.runtime, self.home, self.project, self.session)
         driver.commands = Kit.commands[self.runtime]
         handoff = self.handoff_file()
@@ -390,11 +384,11 @@ class CopilotInstalledTests(InstalledCase):
         self.assertIn("Context check", driver.fire("prompt", prompt="Ship it").text)
         self.assertIn("[context-guard]", driver.fire("stop").text)
         driver.tokens(265_000)
-        blocked = driver.fire("prompt", prompt="Next step")
-        self.assertTrue(blocked.blocked)
-        self.assertIn("265k", blocked.raw["reason"])
-        self.assertFalse(driver.fire("prompt", prompt="Next step").blocked)
-        self.assertEqual(self.walked(), ["note", "note_delivered", "handoff_requested", "block", "resend"])
+        firm = driver.fire("prompt", prompt="Next step")
+        self.assertFalse(firm.blocked)
+        self.assertIn("265k", firm.text)
+        self.assertEqual(driver.fire("prompt", prompt="Next step").raw, {})
+        self.assertEqual(self.walked(), ["note", "note_delivered", "handoff_requested", "note", "note_delivered"])
 
 
 class UninstallTests(unittest.TestCase):
@@ -464,6 +458,26 @@ class UninstallTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(cli(home, "uninstall", *engineering).returncode, 0)
         self.assert_restored(home, USER_FILES)
+
+    def test_a_users_own_skill_with_a_shipped_name_is_kept_reported_and_the_rest_installs(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        home = Path(temporary.name).resolve()
+        runtimes = (".claude", ".codex", ".copilot", ".genie", ".grok")
+        mine = {f"{runtime}/skills/review/SKILL.md": "---\nname: review\n---\nMy own review.\n" for runtime in runtimes}
+        seed(home, mine)
+        engineering = ("--runtime", "all", "--component", "engineering")
+        result = cli(home, "install", *engineering)
+        self.assertNotEqual(result.returncode, 0)
+        for name, text in mine.items():
+            self.assertIn(f"conflict: {home / name}", result.stdout)
+            self.assertEqual((home / name).read_text(), text)
+            siblings = {path.parent.name for path in (home / name).parent.parent.glob("*/SKILL.md")}
+            self.assertEqual(siblings, {"design", "investigation", "review", "verification"})
+        self.assertEqual(cli(home, "uninstall", *engineering).returncode, 0)
+        for name, text in mine.items():
+            self.assertEqual((home / name).read_text(), text)
+            self.assertEqual(len(list((home / name).parent.parent.glob("*/SKILL.md"))), 1)
 
     def test_install_into_an_empty_home_leaves_nothing_after_uninstall(self) -> None:
         self.assert_restored(self.install_then_uninstall({}), {})

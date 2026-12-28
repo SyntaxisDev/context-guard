@@ -8,9 +8,9 @@ plugin helper integration identified by `(name, runtime, profile, workspace)`; `
 for profile-wide helpers. Every entry (and the kit section) records the ownership the installer needs:
 
 - `files`: owned file paths mapped to the sha256 of what was written;
-- `merges`: per shared JSON file, whether the install created it, the
-  list elements it grants (`grants`) and, where needed, the values it last wrote (`installed`)
-  plus those an interrupted update was writing (`pending`);
+- `merges`: per shared JSON file, whether the install created it and the list elements it grants
+  (`grants`). Entries of earlier versions can also hold the object entries they wrote (`installed`) or
+  were interrupted writing (`pending`), which `install_spec.OwnedEntries` retires;
 - `edits`: per shared text file, whether the install created it;
 - `dirs`: directories the install created, pruned when empty on removal.
 
@@ -107,7 +107,7 @@ def valid_merge(entry: object) -> bool:
 
     Returns:
         True when `created` is a boolean and the optional `grants`, `installed` and
-        `pending` (a list of `installed` values an interrupted update was writing) are valid.
+        `pending` (a list of objects shaped like `installed`) are valid.
     """
     if not isinstance(entry, dict) or not isinstance(entry.get("created"), bool):
         return False
@@ -150,7 +150,12 @@ def valid_body(body: object) -> bool:
         and isinstance(merges, dict)
         and all(valid_merge(value) for value in merges.values())
         and isinstance(edits, dict)
-        and all(isinstance(value, dict) and isinstance(value.get("created"), bool) for value in edits.values())
+        and all(
+            isinstance(value, dict)
+            and isinstance(value.get("created"), bool)
+            and isinstance(value.get("block", ""), str)
+            for value in edits.values()
+        )
         and string_list(body.get("dirs"))
         and isinstance(body.get("installed_at", ""), str)
     )
@@ -397,14 +402,14 @@ def targets(record: dict | None, runtime: str | None = None) -> list[dict]:
     return [entry for entry in record[TARGETS] if runtime is None or entry["runtime"] == runtime]
 
 
-def has_setup(record: dict | None, runtime: str, profile: Path, helper: str, component: str) -> bool | None:
+def has_setup(record: dict | None, runtime: str, profile: Path, helper: str | None, component: str) -> bool | None:
     """Tell whether a profile already has a setup step, through a script target or a helper.
 
     Args:
         record: The record from `peek`, or None when it is unreadable.
         runtime: The runtime.
         profile: The resolved runtime profile directory.
-        helper: The helper name that provides the step.
+        helper: The helper name that provides the step, or None to consider targets only.
         component: The target component that includes the step.
 
     Returns:

@@ -1,6 +1,6 @@
 """Budgeted composition of one hook response's model context.
 
-Pure and runtime-neutral. Mandatory text (policy text, required notes) and
+Pure and runtime-neutral. Mandatory text (required notes) and
 each group's header, trailer and worst-case fallback are reserved; optional items and group
 entries then fill the remaining capacity by priority, always whole. UTF-8 bytes are the only
 budgeting unit: their count is at least the UTF-16 code units and Python characters every
@@ -10,13 +10,10 @@ runtime measures. Nothing is ever shortened, and nothing may be appended after c
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-PENDING = 0
-RECOVERY = 1
-HANDOFF = 2
-NOTICE = 3
-POLICY_CEILING = 5000
-RESERVE_BYTES = 1500
-MIN_SESSION_BYTES = POLICY_CEILING + RESERVE_BYTES
+RECOVERY = 0
+HANDOFF = 1
+NOTICE = 2
+MIN_SESSION_BYTES = 1500
 MIN_NOTE_BYTES = 1000
 SECTION_SEPARATOR = "\n\n"
 LINE_SEPARATOR = "\n"
@@ -51,7 +48,7 @@ class Item:
     """One complete optional unit of context.
 
     Attributes:
-        priority: Lower values are filled first (PENDING, RECOVERY, HANDOFF, NOTICE).
+        priority: Lower values are filled first (RECOVERY, HANDOFF, NOTICE).
         text: The complete text; it is emitted whole or not at all.
         key: Opaque once-only identity owned by the contributor; None when not once-only.
     """

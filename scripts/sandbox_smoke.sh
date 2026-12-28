@@ -20,7 +20,7 @@
 #   CLAUDE_USE_API_KEY=1  keep ANTHROPIC_API_KEY for Claude (default: unset, use the login)
 #   CLAUDE_MODEL, CODEX_MODEL, CODEX_EFFORT override the cheap defaults
 #   NO_COLOR=1      plain ASCII output even on a terminal
-# shellcheck disable=SC2329  # cleanup and claude_agents run through trap and ui_run
+# shellcheck disable=SC2329  # cleanup runs through trap
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -107,23 +107,6 @@ install_runtime() {
         "${PY[@]}" "$ROOT/cli.py" install --runtime "$1" --home "$SANDBOX"
 }
 
-claude_agents() {
-    "${PY[@]}" - "$SANDBOX/.claude/agents" "$SANDBOX/claude-agents.json" <<'PY'
-import json, pathlib, sys
-agents = {}
-for path in sorted(pathlib.Path(sys.argv[1]).glob("*.md")):
-    _, front, body = path.read_text().split("---", 2)
-    meta = {}
-    for line in front.strip().splitlines():
-        key, _, value = line.partition(":")
-        value = value.strip()
-        meta[key.strip()] = json.loads(value) if value.startswith('"') else value
-    agents[meta["name"]] = {"description": meta.get("description", ""), "prompt": body.strip(),
-                            **({"model": meta["model"]} if meta.get("model") else {})}
-pathlib.Path(sys.argv[2]).write_text(json.dumps(agents))
-PY
-}
-
 claude_auth() {
     if grep -q -e '"authentication_failed"' -e '"api_error_status": *401' "$1" 2>/dev/null; then
         echo "fail:Claude is not logged in"
@@ -134,12 +117,11 @@ claude_auth() {
 
 smoke_claude() {
     if ! present claude; then smoke_skip Claude "claude not on PATH"; return; fi
-    local kit=(--add-dir "$STORE" --settings "$SANDBOX/.claude/settings.json" --agents "$SANDBOX/claude-agents.json"
+    local kit=(--add-dir "$STORE" --settings "$SANDBOX/.claude/settings.json"
                --append-system-prompt-file "$SANDBOX/.claude/rules/context-guard.md")
     local status=ran log=$LOGS/claude-1.jsonl
     ui_start Claude "running smoke (2 prompts)" long
     install_runtime claude
-    ui_run claude_agents
     ui_model "$WORK" "$log" "${CLAUDE_AUTH[@]}" claude -p "$FIRST_PROMPT" "${CLAUDE_OPTIONS[@]}" "${kit[@]}" \
         || status="fail:claude exited $?"
     if [[ $status == ran ]]; then status=$(claude_auth "$log"); fi

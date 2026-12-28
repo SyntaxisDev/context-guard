@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 424" role="img" aria-labelledby="title desc">
+  <title id="title">context-guard architecture</title>
+  <desc id="desc">Human intent and authority directs three layers: orchestration, engineering and continuity. They rest on shared infrastructure and distribution for Claude Code, Codex, Genie, Copilot CLI and Grok Build.</desc>
+  <style>
+    text { font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; text-anchor: middle; fill: #1f2937 }
+    .name { font-size: 17px; font-weight: 600 }
+    .page { fill: #ffffff }
+    .base { fill: #64748b22; stroke: #64748b }
+    .orchestration { fill: #5187c81f; stroke: #5187c8 }
+    .engineering { fill: #4595781f; stroke: #459578 }
+    .part { fill: #45957833 }
+    .continuity { fill: #9b7ac41f; stroke: #9b7ac4 }
+    .link { stroke: #64748b }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #e5e7eb }
+      .page { fill: #0d1117 }
+    }
+  </style>
+
+  <rect class="page" width="680" height="424" rx="12"/>
+
+  <rect class="base" x="140" y="16" width="400" height="52" rx="8"/>
+  <text class="name" x="340" y="38">Human intent and authority</text>
+  <text x="340" y="57">Goals · decisions · constraints</text>
+  <path class="link" d="M340 68V84"/>
+
+  <rect class="orchestration" x="16" y="84" width="648" height="66" rx="8"/>
+  <text class="name" x="340" y="110">Orchestration</text>
+  <text x="340" y="134">Delegation · collaboration · execution</text>
+
+  <rect class="engineering" x="16" y="162" width="648" height="116" rx="8"/>
+  <text class="name" x="340" y="186">Engineering</text>
+  <rect class="part" x="28" y="198" width="150" height="30" rx="4"/>
+  <text x="103" y="218">Investigation</text>
+  <rect class="part" x="186" y="198" width="150" height="30" rx="4"/>
+  <text x="261" y="218">Design</text>
+  <rect class="part" x="344" y="198" width="150" height="30" rx="4"/>
+  <text x="419" y="218">Verification</text>
+  <rect class="part" x="502" y="198" width="150" height="30" rx="4"/>
+  <text x="577" y="218">Review</text>
+  <rect class="part" x="28" y="236" width="624" height="30" rx="4"/>
+  <text x="340" y="256">Engineering foundations</text>
+
+  <rect class="continuity" x="16" y="290" width="648" height="66" rx="8"/>
+  <text class="name" x="340" y="316">Continuity</text>
+  <text x="340" y="340">Context · handoffs · recovery</text>
+
+  <rect class="base" x="16" y="368" width="648" height="44" rx="8"/>
+  <text x="340" y="386">Shared infrastructure and distribution</text>
+  <text x="340" y="403">Claude Code · Codex · Genie · Copilot CLI · Grok Build</text>
+</svg>

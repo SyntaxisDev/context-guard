@@ -2,7 +2,6 @@
 
 import importlib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -11,12 +10,18 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
-from unittest import mock
 
-from core.runner import mechanical, service
 from tests import harness
 
 DEADLINE_LIMIT_SECONDS = 2
+GUIDANCE_FILES = {
+    "claude": ".claude/rules/context-guard.md",
+    "codex": ".codex/AGENTS.md",
+    "copilot": ".copilot/instructions/context-guard.instructions.md",
+    "genie": ".genie/AGENTS.md",
+    "grok": ".grok/rules/context-guard.md",
+}
+"""The file under the home that each runtime loads into every session."""
 
 
 @dataclass(frozen=True)
@@ -117,10 +122,6 @@ class DriverProtocol(Protocol):
         """Plan an install without mutating native files."""
         ...
 
-    def installed_roles(self) -> list[Path]:
-        """Inspect installed native role paths."""
-        ...
-
     def installed_skills(self) -> list[Path]:
         """Inspect installed skill bodies."""
         ...
@@ -137,24 +138,12 @@ class DriverProtocol(Protocol):
         """Extract effective native writable directory grants."""
         ...
 
-    def role_models(self) -> dict[str, str]:
-        """Parse each installed role's configured model."""
-        ...
-
-    def policy_text(self) -> str:
-        """Read native model-facing startup or installed policy."""
-        ...
-
-    def silence(self) -> Outcome:
-        """Exercise controlled native background activity and silence delivery."""
+    def persistent_guidance(self) -> str:
+        """Read the installed file from which the runtime natively loads the persistent guidance."""
         ...
 
     def wake(self) -> dict:
         """Return observed wake evidence and explicit lifecycle limitations."""
-        ...
-
-    def runner_contract(self) -> dict[str, bool]:
-        """Exercise native runner model pinning and service validation."""
         ...
 
     def malformed(self) -> Outcome:
@@ -247,7 +236,6 @@ class Operations:
         self.call = "call-conformance"
         self.transcript = home / f"{self.native_dir}/sessions/rollout-2026-10-18T09-00-00-{session}.jsonl"
         self.commands: dict[str, str] | None = None
-        self.now: float | None = None
 
     def hooks_path(self) -> str:
         """Locate the adapter's hook entry point.
@@ -333,8 +321,6 @@ class Operations:
         data = self.payload(action, **overrides)
         event = self.event_name(action, data)
         command = self.commands[event] if self.commands is not None else harness.source_hook(self.runtime, event)
-        if self.now is not None:
-            command = self.timed_command(event)
         run = harness.run_hook(command, data, self.home, self.project)
         if run.returncode != 0 or run.stderr:
             msg = f"{self.runtime}/{event}: exit={run.returncode}, stderr={run.stderr!r}"
@@ -347,25 +333,6 @@ class Operations:
         if problems:
             raise AssertionError(problems)
         return self.decode(raw)
-
-    def timed_command(self, event: str) -> list[str]:
-        """Run a real hook with only its native activity clock controlled.
-
-        Args:
-            event: Native hook event name.
-
-        Returns:
-            The observed native result.
-        """
-        script = (
-            "import runpy,sys; from unittest.mock import patch; "
-            f"sys.path.insert(0,{str(harness.ROOT)!r}); "
-            f"sys.argv=['hooks.py',{event!r}]; "
-            f"p=patch('adapters.{self.runtime}.subagents.clock',return_value={self.now!r}); "
-            "p.start(); "
-            f"runpy.run_path({self.hooks_path()!r},run_name='__main__')"
-        )
-        return [sys.executable, "-c", script]
 
     def events(self) -> list[dict]:
         """Read the adapter's observed event log without changing policy state.
@@ -475,14 +442,6 @@ class Operations:
         """
         return self.cli("install", "--dry-run")
 
-    def installed_roles(self) -> list[Path]:
-        """Find installed native role files.
-
-        Returns:
-            The observed native result.
-        """
-        return sorted((self.home / f"{self.native_dir}/agents").glob("*"))
-
     def installed_skills(self) -> list[Path]:
         """Find installed shared skill bodies.
 
@@ -585,32 +544,16 @@ class Operations:
 
     def introduce_drift(self) -> None:
         """Change an installed kit file so doctor must report drift."""
-        path = self.installed_roles()[0]
+        path = self.installed_skills()[0]
         path.write_text(path.read_text() + "\nUnmanaged drift.\n")
 
-    def role_models(self) -> dict[str, str]:
-        """Parse each installed role's native model declaration.
+    def persistent_guidance(self) -> str:
+        """Read the installed native instruction file that holds the persistent guidance.
 
         Returns:
-            The observed native result.
+            The file's text.
         """
-        found = {}
-        for path in self.installed_roles():
-            if path.suffix == ".toml":
-                found[path.stem] = tomllib.loads(path.read_text())["model"]
-            else:
-                for line in path.read_text().splitlines():
-                    if line.startswith("model:"):
-                        found[path.stem] = line.partition(":")[2].strip().strip('"')
-        return found
-
-    def policy_text(self) -> str:
-        """Return model-facing policy from startup or the installed native rule.
-
-        Returns:
-            The observed native result.
-        """
-        return self.fire("start").text
+        return (self.home / GUIDANCE_FILES[self.runtime]).read_text()
 
     def exception_passes(self) -> bool:
         """Inject a handler error while preserving the real native process entry.
@@ -637,125 +580,6 @@ class Operations:
             raise AssertionError(problems)
         outcome = self.decode(raw)
         return not outcome.blocked and not outcome.text and "AttributeError: boom" in run.stderr
-
-    def runner_roundtrip(self, hooks: object, runner: object, staged: list[Path], index: int) -> tuple:
-        """Send a native prompt, confirm its staged job and run its worker.
-
-        Args:
-            hooks: This adapter's real hook module.
-            runner: This adapter's real runner module.
-            staged: Worker paths captured by the fake process launcher.
-            index: The number of jobs already sent.
-
-        Returns:
-            Staged and confirmed statuses, worker exit code and job record.
-
-        Raises:
-            AssertionError: When the native response or staging is incorrect.
-        """
-        data = self.payload("prompt", prompt=f"git status and commit task {index}")
-        event = self.event_name("prompt", data)
-        raw = hooks.run(event, data, self.home)
-        if problems := self.response_problems(event, raw):
-            raise AssertionError(problems)
-        outcome = self.decode(raw)
-        if not outcome.blocked or "Mechanical runner scheduled" not in str(raw):
-            raise AssertionError(raw)
-        if len(staged) != index + 1:
-            msg = "runner did not stage a worker"
-            raise AssertionError(msg)
-        path = staged[-1]
-        staged_status = json.loads(path.read_text())["status"]
-        service.confirm_staged(raw)
-        confirmed_status = json.loads(path.read_text())["status"]
-        code = runner.services(self.home).work(["--worker", str(path)])
-        return staged_status, confirmed_status, code, json.loads(path.read_text())
-
-    def runner_contract(self) -> dict[str, bool]:
-        """Drive native prompt routing and the confirmed worker with fake transports.
-
-        Returns:
-            Observed routing, model pinning, staging, execution and rejection.
-        """
-        hooks = importlib.import_module(f"adapters.{self.runtime}.hooks")
-        runner = importlib.import_module(f"adapters.{self.runtime}.runner")
-        shipped = json.loads((harness.ROOT / "adapters" / self.runtime / "config.json").read_text())
-        expected_model = shipped["tiers"]["cheap"].get("model") or shipped["tiers"]["cheap"]["call"]
-        calls: list[list[str]] = []
-        executions: list[list[str]] = []
-        staged: list[Path] = []
-        plan = {"commands": [["git", "status"]]}
-
-        def transport(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
-            if "stdout" in kwargs:
-                executions.append(argv)
-                return subprocess.CompletedProcess(argv, 0)
-            calls.append(argv)
-            text = json.dumps(plan) if len(calls) % 2 == 0 else "MECHANICAL"
-            scratch = Path(kwargs["cwd"])
-            if self.runtime == "codex":
-                (scratch / "answer.txt").write_text(text)
-            if self.runtime == "copilot":
-                log = scratch / "copilot-home/session-state/fake/events.jsonl"
-                log.parent.mkdir(parents=True)
-                log.write_text('{"type":"session.start","data":{}}\n')
-            stdout = json.dumps({"result": text}) if self.runtime == "claude" else text
-            if self.runtime == "codex":
-                stdout = '{"item":{"type":"agent_message"}}'
-            return subprocess.CompletedProcess(argv, 0, stdout=stdout, stderr="")
-
-        def spawn(argv: list[str], **_kwargs: object) -> None:
-            staged.append(Path(argv[-1]))
-
-        environment = harness.hook_env(
-            self.home,
-            {
-                "CONTEXT_GUARD_HOME": str(self.home),
-                "COPILOT_HOME": str(self.home / ".copilot"),
-                "CONTEXT_GUARD_INTERNAL": "0",
-                "CONTEXT_GUARD_RUNNER_ENABLED": "true",
-                "CONTEXT_GUARD_RUNNER_COOLDOWN_SECONDS": "0",
-            },
-        )
-        self.tokens(int(self.window * 0.7))
-        observations = []
-        try:
-            with (
-                mock.patch.dict(os.environ, environment, clear=True),
-                mock.patch("core.runner.provider.shutil.which", side_effect=lambda name: f"/usr/bin/{name}"),
-                mock.patch("core.runner.provider.processes.run", side_effect=transport),
-                mock.patch("core.runner.mechanical.subprocess.Popen", side_effect=spawn),
-            ):
-                for index, proposed in enumerate(
-                    (
-                        {"commands": [["git", "status"]]},
-                        {"commands": [["git", "status"], ["sh", "-c", "false"]]},
-                    )
-                ):
-                    plan = proposed
-                    observations.append(self.runner_roundtrip(hooks, runner, staged, index))
-        finally:
-            mechanical.STAGED_JOBS.clear()
-        valid, invalid = observations
-        return {
-            "model_pinned": len(calls) == 2 * len(observations)
-            and all("--model" in argv and argv[argv.index("--model") + 1] == expected_model for argv in calls),
-            "routed": len(staged) == len(observations) and valid[0] == invalid[0] == "staged",
-            "confirmed": valid[1] == invalid[1] == "scheduled",
-            "executed": valid[2] == 0 and valid[3]["status"] == "done" and len(executions) == 1,
-            "invalid_command_rejected": invalid[2] == 1
-            and invalid[3]["status"] == "failed"
-            and len(invalid[3].get("commands", [])) == 0,
-        }
-
-    def silence(self) -> Outcome:
-        """Reject invocation when the runtime declares no silence-note implementation.
-
-        Raises:
-            NotImplementedError: When a gap scenario is incorrectly executed.
-        """
-        msg = "silence notes have no implementation for this declared capability gap"
-        raise NotImplementedError(msg)
 
     def wake(self) -> dict:
         """Reject invocation when the runtime has no idle-parent wake mechanism.

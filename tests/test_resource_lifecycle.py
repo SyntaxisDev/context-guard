@@ -146,7 +146,7 @@ class SessionStateTests(ResourceCase):
     def test_conflicting_uninstall_keeps_state_and_record(self) -> None:
         self.run_cli("install", "--runtime", "grok")
         self.seed_state("grok")
-        (self.default / "agents" / "scout.md").write_text("mine\n")
+        (self.default / "agents" / "worker.md").write_text("mine\n")
         self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_ISSUES)
         self.assertTrue(self.has_state("grok"))
         self.assertTrue(installation.targets(self.record(), "grok"))

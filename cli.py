@@ -20,13 +20,13 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import ModuleType
 from typing import TextIO
 
 from adapters.registry import discover
-from core import build_info, config, events, install, installation, kit, package, releases, settings
+from core import build_info, config, events, install, installation, instructions, kit, package, releases, settings
 from core.install_spec import InstallSpec
 from core.state import directory_lock, file_lock, read_json, write_json
 
@@ -65,7 +65,7 @@ def registers_hooks(runtime: str) -> bool:
         runtime: The runtime name.
 
     Returns:
-        False for an adapter that installs only native instructions, skills and roles.
+        False for an adapter that installs only native instructions and skills.
     """
     return discover()[runtime].hooks is not None
 
@@ -242,8 +242,9 @@ def runtime_config(ctx: Context, runtime: str) -> dict:
 def runtime_spec(ctx: Context, runtime: str, profile: Path, component: str) -> InstallSpec:
     """Render one component's install spec for a runtime profile through the adapter mapping.
 
-    Orchestration renders `install_spec` (hooks, policy, roles, skills); engineering renders
-    `engineering_spec` (the instruction entry that references the kit's engineering foundations).
+    Orchestration renders `install_spec` (hooks, policy, skills); engineering renders
+    `engineering_spec` (the instruction entry that references the kit's engineering foundations, and the
+    engineering skills).
 
     Args:
         ctx: The command context.
@@ -289,6 +290,23 @@ def kit_spec(ctx: Context) -> InstallSpec:
     return kit.kit_spec(ctx.kit, ctx.source)
 
 
+def require_own_kit(ctx: Context) -> None:
+    """Refuse to change an install whose kit is reached through a symlink that leads elsewhere.
+
+    Its venv and hook commands would go through the link too, so no part of the command can proceed.
+
+    Args:
+        ctx: The command context.
+
+    Raises:
+        CliError: A symlink at the kit or its venv leads nowhere, or out of the home and context-guard's directory.
+    """
+    roots = (ctx.home.resolve(), config.kit_root(ctx.home).resolve())
+    problem = install.link_problem(kit.venv_dir(ctx.kit), roots)
+    if problem is not None:
+        raise CliError(problem)
+
+
 def report(ctx: Context, plans: list[install.Plan], *, dry_run: bool) -> bool:
     """Print every plan.
 
@@ -305,34 +323,45 @@ def report(ctx: Context, plans: list[install.Plan], *, dry_run: bool) -> bool:
     return any(plan.conflicts for plan in plans)
 
 
-def install_plans(ctx: Context, record: dict, targets: list[Target]) -> list[install.Plan]:
-    """Plan the kit install and every target install.
+def kit_install(ctx: Context, record: dict) -> install.Plan:
+    """Plan the kit install.
 
     Args:
         ctx: The command context.
         record: The installation record as loaded.
-        targets: The targets to install, each rendered into its own profile.
 
     Returns:
-        The kit plan first, then one plan per target.
+        The plan.
     """
     extra = {"source": str(ctx.source), **build_info.identify(ctx.source)}
-    plans = [install.plan(kit_spec(ctx), record, installation.KIT_KEY, extra=extra)]
-    return plans + [target_install(ctx, target)(record) for target in targets]
+    return install.plan(kit_spec(ctx), record, installation.KIT_KEY, ctx.home, extra=extra)
 
 
-def target_install(ctx: Context, target: Target) -> Callable[[dict], install.Plan]:
-    """Build the planner of one target's install.
+def target_install(ctx: Context, record: dict, target: Target) -> list[Callable[[dict], install.Plan]]:
+    """Build the planners of one target's install.
 
     Args:
         ctx: The command context.
+        record: The installation record as loaded.
         target: The target to install.
 
     Returns:
-        A function planning the install against a given installation record.
+        A function planning the install against a given installation record and, when the record holds a
+        plugin helper the target retires, one planning that helper's removal.
     """
     spec = runtime_spec(ctx, target.runtime, target.profile, target.component)
-    return lambda record: install.plan(spec, record, target.key)
+    adopt = None
+    if target.component == installation.ORCHESTRATION:
+        adopt = install.helper_key(instructions.helper_name(target.runtime), target.runtime, target.profile)
+    planners = [lambda current: install.plan(spec, current, target.key, ctx.home, adopt=adopt)]
+    retired = install.retired_key(spec, record, target.runtime, target.profile)
+    if retired is not None:
+        planners.append(
+            lambda current: install.plan_uninstall(
+                spec.retired_helper, current, retired, ctx.home, after=planners[0](current)
+            )
+        )
+    return planners
 
 
 def apply_in_turn(
@@ -382,6 +411,7 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
         CliError: A recorded target's runtime is unknown to this installer, so replacing the shared
             kit would remove the hook code that target still runs.
     """
+    require_own_kit(ctx)
     unknown = sorted({target.runtime for target in recorded_targets(record)} - set(RUNTIMES))
     if unknown:
         msg = (
@@ -389,7 +419,8 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
             "uninstall them first with the version that installed them"
         )
         raise CliError(msg)
-    plans = install_plans(ctx, record, targets)
+    planners = [build for target in targets for build in target_install(ctx, record, target)]
+    plans = [kit_install(ctx, record), *(build(record) for build in planners)]
     conflicts = report(ctx, plans, dry_run=dry_run)
     if require_clean and conflicts:
         return EXIT_ISSUES
@@ -400,7 +431,7 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
         return EXIT_ISSUES if conflicts else EXIT_OK
     install.apply(plans[0], ctx.home)
     python = kit.create_kit_venv(ctx.kit, base, ctx.toolchain) if base else kit.venv_python(ctx.kit)
-    conflicts = apply_in_turn(ctx, [target_install(ctx, target) for target in targets], plans) or conflicts
+    conflicts = apply_in_turn(ctx, planners, plans) or conflicts
     names = ", ".join(dict.fromkeys(target.runtime for target in targets))
     if any(target.component == installation.ORCHESTRATION and registers_hooks(target.runtime) for target in targets):
         ctx.say(
@@ -472,7 +503,7 @@ def kit_removal(ctx: Context, record: dict) -> install.Plan | None:
     """
     if installation.find(record, installation.KIT_KEY) is None:
         return None
-    plan = install.plan_uninstall(InstallSpec(kit.KIT_RUNTIME), record, installation.KIT_KEY)
+    plan = install.plan_uninstall(InstallSpec(kit.KIT_RUNTIME), record, installation.KIT_KEY, ctx.home)
     venv = kit.venv_dir(ctx.kit)
     if venv.exists() or venv.is_symlink():
         plan.changes.append(install.Change(install.REMOVE_TREE, venv, reason="venv"))
@@ -537,7 +568,7 @@ def target_uninstall(ctx: Context, target: Target) -> Callable[[dict], install.P
     spec = runtime_spec(ctx, target.runtime, target.profile, target.component)
 
     def build(record: dict) -> install.Plan:
-        plan = install.plan_uninstall(spec, record, target.key)
+        plan = install.plan_uninstall(spec, record, target.key, ctx.home)
         entry = installation.find(record, target.key)
         if entry is not None:
             retire_state(ctx, record, entry, plan)
@@ -564,6 +595,7 @@ def uninstall_plans(
         One plan per installed target, then the kit plan when the kit goes too; and the planners
         that rebuild those plans in the same order for `apply_in_turn`.
     """
+    require_own_kit(ctx)
     planners = []
     for runtime in runtimes:
         profile = selected_profile(ctx, runtime)
@@ -679,7 +711,9 @@ def cmd_doctor(ctx: Context, runtimes: tuple[str, ...]) -> int:
     for target in installed:
         spec = runtime_spec(ctx, target.runtime, target.profile, target.component)
         problems = install.doctor(spec, record, target.key, ctx.kit, kit.venv_python(ctx.kit))
-        found[f"{target.runtime} {target.component} {target.profile}"] = problems
+        label = f"{target.runtime} {target.component} {target.profile}"
+        found[label] = problems
+        ctx.say(*(f"[{label}] note: {note}" for note in install.edit_notes(spec)))
     for label, problems in found.items():
         ctx.say(*([f"[{label}] {problem}" for problem in problems] or [f"[{label}] ok"]))
     ctx.say(*helper_lines(record, runtimes))
@@ -1353,6 +1387,7 @@ def update_apply(ctx: Context) -> int:
     Returns:
         The installer exit code.
     """
+    require_own_kit(ctx)
     with file_lock(update_receipt(ctx).parent / "update.lock"):
         pending = pending_update(ctx)
         if pending:
@@ -1477,6 +1512,8 @@ def dispatch(ctx: Context, runtimes: tuple[str, ...], args: argparse.Namespace) 
         The command's exit code.
     """
     check_flags(args)
+    if args.command not in {"package", "config"}:
+        ctx = replace(ctx, home=install.locate(ctx.home))
     if args.command == "update":
         return update_apply(ctx) if args.apply and not args.dry_run else update_check(ctx)
     if args.command == "package":

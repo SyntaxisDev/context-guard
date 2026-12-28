@@ -1,19 +1,17 @@
-"""Context policy: dynamic tiers, once-per-tier notes, resend pass, leaf mode and refreshes.
+"""Context policy: dynamic tiers, once-per-tier notes and refreshes.
 
 decide() is pure apart from reading the handoff store for session listings;
 evaluate() adds the locked session state, budgeted composition, the native response and the
 bounded event log.
 """
 
-import hashlib
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from core import compose, config as config_mod, events, handoffs, installation, kit, render, state as state_mod
+from core import compose, config as config_mod, events, handoffs, installation, kit, state as state_mod
 from core.observation import (
-    BLOCK,
     COMPACT,
     CONTEXT,
     NOTE,
@@ -28,16 +26,7 @@ from core.observation import (
     Observation,
 )
 
-TIERS = ("note", "firm", "block")
-RANK = {None: 0, "note": 1, "firm": 2, "block": 3}
-BUDGET_MESSAGE = (
-    "[context-guard] Your live context is ~{tokens}k tokens, past your ~{budget}k subagent budget. "
-    "Checkpoint now: write what is done, what is left and any processes or files you started to "
-    "your progress file. If you have produced nothing yet (no edit, no finding), keep working "
-    "until you have. Once you have, report what is done and what is left, and say explicitly if "
-    "the remaining work cannot be split into smaller tasks. Then stop, unless finishing is only "
-    "a few steps away."
-)
+TIERS = ("note", "firm")
 NO_FALSE_CLAIM = "Never say the handoff is updated unless you wrote it in this turn."
 SAVED_TARGET = "the handoff file {path} (keep this saved path; never start a second file for this task)"
 FIRST_SAVE_TARGET = (
@@ -54,12 +43,10 @@ class Thresholds:
     Attributes:
         note: Tokens for the advisory note.
         firm: Tokens for the firm note.
-        block: Tokens at which prompts are blocked.
     """
 
     note: int
     firm: int
-    block: int
 
     def reached(self, tokens: int | None) -> str | None:
         """Return the highest tier a token reading has reached.
@@ -83,17 +70,13 @@ class Context:
         config: Loaded configuration.
         handoff_dir: The handoff store.
         home: Home directory that `~` stands for.
-        policy_text: Policy text for session and compaction context.
         now: Current time in epoch seconds; None reads the clock.
-        content: Shipped content directory holding roles.json.
     """
 
     config: dict
     handoff_dir: Path
     home: Path
-    policy_text: str = ""
     now: float | None = None
-    content: Path = render.CONTENT_DIR
 
     def time(self) -> float:
         """Return the current time.
@@ -162,13 +145,12 @@ def handoff_target(path: str, *, first_save: bool) -> str:
     return FIRST_SAVE_TARGET.format(directory=Path(path).parent, suffix=suffix, fallback=fallback)
 
 
-def note_message(tier: str, tokens: int, limits: Thresholds, window: int | None, target: str) -> str:
+def note_message(tier: str, tokens: int, window: int | None, target: str) -> str:
     """Render the context note for the note or firm tier.
 
     Args:
         tier: "note" for the advisory note; any other tier renders the firm note.
         tokens: Estimated live context tokens.
-        limits: The session's tier levels; the firm note names the block level.
         window: The model's context window in tokens, or None when unknown.
         target: Where to write the handoff, from `handoff_target`.
 
@@ -183,28 +165,10 @@ def note_message(tier: str, tokens: int, limits: Thresholds, window: int | None,
             f"do not mention the handoff or its path. {NO_FALSE_CLAIM}"
         )
     return (
-        f"Context check: estimated live context {size}; the chat blocks at ~{k(limits.block)}k. Write "
+        f"Context check: estimated live context {size}. Write "
         f"{target}, now, in this same turn, with a file-writing tool (handoff skill), then answer "
         "the user and end with one short line suggesting a fresh chat, which picks the handoff up by itself; "
         f"do not name the path. {NO_FALSE_CLAIM} Chat length is never a reason to abandon the task."
-    )
-
-
-def block_message(tokens: int, limits: Thresholds, window: int | None) -> str:
-    """Render the message shown to the user when a prompt is blocked.
-
-    Args:
-        tokens: Estimated live context tokens.
-        limits: The session's tier levels; used when the window is unknown.
-        window: The model's context window in tokens, or None when unknown.
-
-    Returns:
-        The block message.
-    """
-    limit = f"the {k(window)}k context window" if window else f"the {k(limits.block)}k context limit"
-    return (
-        f"Context check: this chat is at ~{k(tokens)}k tokens, close to {limit}. "
-        "Send the same message again to continue here, or start a fresh chat: it picks up the saved handoff."
     )
 
 
@@ -261,7 +225,7 @@ def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
     if tool is None:
         return []
     if tool.action == SPAWN:
-        detail = {key: tool.detail.get(key) for key in ("role", "tier", "model", "effort")}
+        detail = {key: value for key, value in tool.detail.items() if value}
         return [events.record("subagent_spawn", obs, detail=detail)]
     if tool.action not in (READ, WRITE) or not handoffs.in_store(tool.path, ctx.handoff_dir, ctx.home):
         return []
@@ -277,58 +241,6 @@ def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
     if acknowledged is not None:
         state["handoff_at"] = acknowledged
     return [events.record("handoff_written", obs, detail={"path": tool.path})]
-
-
-def role_budget(config: dict, role: str | None, content: Path) -> int:
-    """A role's optional roles.json `budget_tokens`, else `subagent_budget.tokens`.
-
-    Args:
-        config: Loaded configuration with `subagent_budget.tokens`.
-        role: The subagent's role, or None.
-        content: Shipped content directory holding roles.json.
-
-    Returns:
-        The role's positive budget, or the configured default when it has none or roles are unreadable.
-    """
-    fallback = config["subagent_budget"]["tokens"]
-    if not role:
-        return fallback
-    try:
-        spec = render.read_roles_file(content)["roles"].get(role)
-    except render.RenderError:
-        return fallback
-    value = spec.get("budget_tokens") if isinstance(spec, dict) else None
-    return value if type(value) is int and value > 0 else fallback
-
-
-def leaf(obs: Observation, state: dict, ctx: Context) -> Decision:
-    """Subagents only ever get the one advisory budget message.
-
-    Args:
-        obs: A subagent observation.
-        state: Session state; records that the budget message was sent.
-        ctx: Policy inputs.
-
-    Returns:
-        A note with the budget message the first time a prompt or tool reading reaches the budget,
-        else a pass.
-    """
-    if (
-        obs.event not in (PROMPT, TOOL)
-        or not ctx.config["subagent_budget"]["enabled"]
-        or obs.tokens is None
-        or state.get("budget_sent")
-    ):
-        return Decision(PASS)
-    budget = role_budget(ctx.config, obs.role, ctx.content)
-    if obs.tokens < budget:
-        return Decision(PASS)
-    state["budget_sent"] = True
-    return Decision(
-        NOTE,
-        BUDGET_MESSAGE.format(tokens=k(obs.tokens), budget=k(budget)),
-        events=[events.record("subagent_budget", obs, detail={"role": obs.role, "budget": budget})],
-    )
 
 
 def kit_notice(ctx: Context) -> str | None:
@@ -351,9 +263,8 @@ def kit_notice(ctx: Context) -> str | None:
 def session_context(obs: Observation, ctx: Context) -> Decision:
     """Gather the parts of the context for a session start or compaction.
 
-    The policy text is the mandatory message; pending runner reports for the workspace and the open
-    handoff listing are groups and, on session start, the kit notice is an item, as configured. The
-    parts are composed within the response's capacity by `composed`.
+    The open handoff listing is a group and, on session start, the kit notice is an item, as
+    configured. The parts are composed within the response's capacity by `composed`.
 
     Args:
         obs: A session or compact observation.
@@ -362,59 +273,43 @@ def session_context(obs: Observation, ctx: Context) -> Decision:
     Returns:
         A context decision carrying the uncomposed parts, or a pass when there is nothing to add.
     """
-    groups = [handoffs.pending_group([obs.cwd] if obs.cwd else [], ctx.handoff_dir)]
+    groups = []
     if ctx.config["handoff_list"]["enabled"]:
         groups.append(handoffs.listing_group(ctx.handoff_dir, obs.cwd, ctx.home, ctx.config["handoff_list"]["limit"]))
     notice = kit_notice(ctx) if obs.event == SESSION and ctx.config["kit_check"]["enabled"] else None
     present = tuple(group for group in groups if group is not None)
     items = (compose.Item(compose.NOTICE, notice),) if notice else ()
-    text = ctx.policy_text.strip()
-    if not (text or present or items):
+    if not (present or items):
         return Decision(PASS)
-    return Decision(CONTEXT, text, groups=present, items=items)
+    return Decision(CONTEXT, "", groups=present, items=items)
 
 
-def prompt_digest(prompt: str) -> str:
-    """Digest a prompt so a resend can be recognised without storing its text.
-
-    Args:
-        prompt: Prompt text; surrounding whitespace is ignored.
-
-    Returns:
-        The SHA-256 hex digest.
-    """
-    return hashlib.sha256(prompt.strip().encode("utf-8", "surrogatepass")).hexdigest()
-
-
-def fire_tier(obs: Observation, state: dict, ctx: Context, tier: str, limits: Thresholds) -> Decision:
-    """Record a newly reached tier and return its note or block.
+def tier_note(obs: Observation, state: dict, ctx: Context) -> Decision:
+    """Note a main-session prompt or tool call that reaches a tier above the one already fired.
 
     Args:
-        obs: The observation with a token reading.
-        state: Session state; records the tier and the blocked prompt or the turn the note asked.
+        obs: A prompt or tool observation.
+        state: Session state; records the tier and the turn the note asked. A stored tier that is not
+            one of TIERS counts as none fired.
         ctx: Policy inputs.
-        tier: The tier reached.
-        limits: The session's tier levels.
 
     Returns:
-        A block decision for the block tier, else a note asking for the handoff.
+        A note asking for the handoff, or a pass when no higher tier is reached.
     """
-    state["tier"] = tier
-    if tier == "block":
-        state["blocked_prompt"] = prompt_digest(obs.prompt or "")
-        message = block_message(obs.tokens, limits, obs.window)
-        return Decision(BLOCK, message, tier, [events.record("block", obs, tier)])
-    state["asked_turn"] = state.get("turn", 0)
-    message = note_message(tier, obs.tokens, limits, obs.window, session_target(obs, state, ctx))
+    tier, fired = thresholds(ctx.config, obs.window).reached(obs.tokens), state.get("tier")
+    if tier is None or (fired in TIERS and TIERS.index(tier) <= TIERS.index(fired)):
+        return Decision(PASS)
+    state.update(tier=tier, asked_turn=state.get("turn", 0))
+    message = note_message(tier, obs.tokens, obs.window, session_target(obs, state, ctx))
     return Decision(NOTE, message, tier, [events.record("note", obs, tier)])
 
 
 def on_prompt(obs: Observation, state: dict, ctx: Context) -> Decision:
     """Decide a main-session prompt.
 
-    Bookkeeping prompts pass untouched; a resend of the blocked prompt and an explicit handoff request
-    pass; otherwise a tier above the one already fired fires. A subagent hand-back never blocks: the
-    block tier fires as firm, as for tool calls.
+    Bookkeeping prompts pass untouched and an explicit handoff request passes; otherwise a tier above
+    the one already fired adds its note. Context size never stops a prompt: it may be an automated
+    result or notification that nobody would send again.
 
     Args:
         obs: A prompt observation.
@@ -429,42 +324,14 @@ def on_prompt(obs: Observation, state: dict, ctx: Context) -> Decision:
         return Decision(PASS)
     state["turn"] = state.get("turn", 0) + 1
     logged = [events.record("prompt", obs)]
-    blocked = state.pop("blocked_prompt", None)
-    if blocked is not None and blocked == prompt_digest(prompt):
-        return Decision(PASS, events=[*logged, events.record("resend", obs, state.get("tier"))])
     if handoffs.HANDOFF_REQUEST.search(prompt):
         state["asked_turn"] = state["turn"]
         return Decision(
             PASS,
             events=[*logged, events.record("handoff_requested", obs, detail={"source": "user"})],
         )
-    limits = thresholds(ctx.config, obs.window)
-    tier = limits.reached(obs.tokens)
-    if tier == "block" and handoffs.SUBAGENT_RESULT.match(prompt):
-        tier = "firm"
-    if RANK[tier] <= RANK[state.get("tier")]:
-        return Decision(PASS, events=logged)
-    decision = fire_tier(obs, state, ctx, tier, limits)
-    return Decision(decision.kind, decision.message, decision.tier, logged + decision.events)
-
-
-def on_tool(obs: Observation, state: dict, ctx: Context) -> Decision:
-    """Decide a main-session tool call; tool calls never block, so the block tier fires as firm.
-
-    Args:
-        obs: A tool observation.
-        state: Session state.
-        ctx: Policy inputs.
-
-    Returns:
-        A note when a tier above the one already fired is reached, else a pass.
-    """
-    limits = thresholds(ctx.config, obs.window)
-    tier = limits.reached(obs.tokens)
-    tier = "firm" if tier == "block" else tier
-    if RANK[tier] <= RANK[state.get("tier")]:
-        return Decision(PASS)
-    return fire_tier(obs, state, ctx, tier, limits)
+    decision = tier_note(obs, state, ctx)
+    return replace(decision, events=logged + decision.events)
 
 
 def refresh_due(tokens: int, state: dict, ctx: Context) -> bool:
@@ -570,6 +437,8 @@ def rearmed(obs: Observation, state: dict, ctx: Context) -> bool:
 def decide(obs: Observation, state: dict, ctx: Context) -> Decision:
     """Mutate the session state and return the decision for one observation.
 
+    A subagent's observation only records its tool events: it gets no notes or session context.
+
     Args:
         obs: The observation.
         state: Session state, updated in place.
@@ -580,16 +449,15 @@ def decide(obs: Observation, state: dict, ctx: Context) -> Decision:
     """
     if rearmed(obs, state, ctx):
         state.pop("tier", None)
-        state.pop("blocked_prompt", None)
     logged = tool_events(obs, state, ctx) if obs.event == TOOL else []
     if obs.is_subagent:
-        decision = leaf(obs, state, ctx)
+        decision = Decision(PASS)
     elif obs.event in (SESSION, COMPACT):
         decision = session_context(obs, ctx)
     elif obs.event == PROMPT:
         decision = on_prompt(obs, state, ctx)
     elif obs.event == TOOL:
-        decision = on_tool(obs, state, ctx)
+        decision = tier_note(obs, state, ctx)
     else:
         decision = on_stop(obs, state, ctx)
     return replace(decision, events=logged + decision.events)
@@ -605,8 +473,6 @@ class Contribution:
         items: Optional complete items; keyed items are once-only.
         recovery: The response carries session context outside a session start (a compaction
             recovery), so it gets the session capacity.
-        mark: Called inside the session-state transaction with the selected keys once the response
-            is built and delivers context; records in-state markers. Must not do I/O of its own.
         settle: Called after the state save committed the deadline, with the selected keys, when the
             response delivers context; records external markers. Must not raise on I/O failure: `log_events` drops
             records on `OSError`; any other I/O must catch it.
@@ -616,7 +482,6 @@ class Contribution:
     groups: tuple[compose.Group, ...] = ()
     items: tuple[compose.Item, ...] = ()
     recovery: bool = False
-    mark: Callable[[frozenset[str], dict], None] | None = None
     settle: Callable[[frozenset[str]], None] | None = None
 
 
@@ -660,9 +525,6 @@ def chained(first: Callable | None, second: Callable | None) -> Callable | None:
 def joined(*parts: Contribution) -> Contribution:
     """Combine contributions in order: texts and units concatenated, callbacks chained.
 
-    A response carries one pending-reports group: the first in order wins, so a routed group
-    precedes an adapter's for the same reports.
-
     Args:
         parts: Contributions in output order.
 
@@ -671,14 +533,11 @@ def joined(*parts: Contribution) -> Contribution:
     """
     result = Contribution()
     for part in parts:
-        if any(group.priority == compose.PENDING for group in result.groups):
-            part = replace(part, groups=tuple(g for g in part.groups if g.priority != compose.PENDING))  # noqa: PLW2901
         result = Contribution(
             (*result.mandatory, *part.mandatory),
             (*result.groups, *part.groups),
             (*result.items, *part.items),
             result.recovery or part.recovery,
-            chained(result.mark, part.mark),
             chained(result.settle, part.settle),
         )
     return result
@@ -704,22 +563,18 @@ def composed(
 ) -> tuple[Decision, compose.Composition]:
     """Compose a decision's message with its parts and a contribution within a capacity.
 
-    The decision's message and the contribution's mandatory texts are reserved. A block carries
-    only its own message: no contribution text joins it and nothing is selected. A pass that gains text
+    The decision's message and the contribution's mandatory texts are reserved. A pass that gains text
     becomes a note on prompts and tool calls and context otherwise.
 
     Args:
         obs: The observation answered.
         decision: The decided message with its uncomposed groups and items.
         limit: Capacity in UTF-8 bytes.
-        part: The routed and adapter contributions.
+        part: The adapter contribution.
 
     Returns:
         The decision with the composed message and no uncomposed parts, and the composition.
     """
-    if decision.kind == BLOCK:
-        composition = compose.compose(limit, mandatory=(decision.message,))
-        return replace(decision, message=composition.text, groups=(), items=()), composition
     composition = compose.compose(
         limit,
         mandatory=(decision.message, *part.mandatory),
@@ -753,18 +608,14 @@ def evaluate(
     obs: Observation,
     config: dict,
     home: Path,
-    policy_text: str = "",
     *,
     delivery: Delivery = NO_DELIVERY,
-    routing: Contribution = NO_CONTRIBUTION,
     contribute: Callable[[Observation, dict], Contribution] | None = None,
-    hold: Callable[[Decision, dict], None] | None = None,
 ) -> tuple[Decision, dict]:
     """Decide, compose and answer one observation in the locked session-state transaction.
 
-    Inside the transaction: decide, gather the routed and adapter contributions, compose them
-    within the response's capacity, let `hold` change the state, build the native response and, when it delivers
-    context, let contributors mark what was selected. The save then commits the hook deadline, so
+    Inside the transaction: decide, gather the adapter's contribution, compose it
+    within the response's capacity and build the native response. The save then commits the hook deadline, so
     a saved decision is never replaced by the pass fallback; a construction error or an expired
     deadline saves and consumes nothing. After the save the decision's events (and any overflow)
     are logged and, only when the response delivered, contributors settle and the delivery is logged.
@@ -773,32 +624,24 @@ def evaluate(
         obs: The observation.
         config: Loaded configuration.
         home: Home directory the hook acts on.
-        policy_text: Policy text for session and compaction context.
         delivery: Native response rendering; the default renders nothing and delivers nothing.
-        routing: The prompt router's contribution.
-        contribute: Reads the locked state and returns the adapter's contribution.
-        hold: Optional state-only callback for the composed decision, inside the transaction; the
-            decision is never changed after composition.
+        contribute: Returns the adapter's contribution; it may update the locked state.
 
     Returns:
         The composed decision and its native response.
     """
     directory = config_mod.state_dir(config, home, obs.runtime)
-    ctx = Context(config, config_mod.handoff_dir(config, home), home, policy_text)
+    ctx = Context(config, config_mod.handoff_dir(config, home), home)
     with state_mod.session_state(directory, obs.runtime, obs.session_id, commit=True) as state:
         decision = decide(obs, state, ctx)
-        part = joined(routing, contribute(obs, state)) if contribute is not None else routing
+        part = contribute(obs, state) if contribute is not None else NO_CONTRIBUTION
         limit = capacity(config, obs.event, recovery=part.recovery)
         decision, composition = composed(obs, decision, limit, part)
-        if hold is not None:
-            hold(decision, state)
         response = delivery.respond(decision)
         sent = delivery.delivered(response)
-        if sent and decision.kind != BLOCK and part.mark is not None:
-            part.mark(composition.selected, state)
     log_events(config, directory, [*decision.events, *overflow_events(obs, composition, limit)])
     if sent:
-        if decision.kind != BLOCK and part.settle is not None:
+        if part.settle is not None:
             part.settle(composition.selected)
         log_delivered(obs, decision, config, home)
     return decision, response

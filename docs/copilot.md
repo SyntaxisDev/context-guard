@@ -17,16 +17,14 @@ Fixtures are collected explicitly through `scripts/record_payloads.py --runtime 
 The kit registers flat command handlers in `$COPILOT_HOME/hooks/context-guard.json`, with
 `bash` commands and `timeoutSec`. With no override, the root is `<home>/.copilot`. The installer
 owns that one file and preserves other hook files; hook trust remains entirely with Copilot.
-`sessionStart` returns `additionalContext`, containing compact policy (with default-tier
-models and triggers for the shipped `delegation` and `handoff` skills) and ranked handoffs. Native
+`sessionStart` returns `additionalContext` with ranked handoffs and notices; it
+carries no static guidance ([Persistent guidance](#persistent-guidance)). Native
 resume payloads are recorded. Payload event names come from the registered command argument.
 
-Command-hook `userPromptSubmitted` accepts
-`additionalContext` and `decision: "block"` with a user-facing `reason`. Native headless
-sentinel and refusal probes established this on `gpt-6-luna`: a refusal ran no model turn.
-The adapter uses this single prompt hook; it does not also inject through
-`userPromptTransformed`. A refusal reason is user-visible text, not model-facing delivery.
-`agentStop` uses the same decision spelling to continue the agent with `reason` as the next
+Command-hook `userPromptSubmitted` accepts `additionalContext`; native headless sentinel
+probes established this on `gpt-6-luna`. The adapter uses this single prompt hook; it does not
+also inject through `userPromptTransformed`.
+`agentStop` returns `decision: "block"` to continue the agent with `reason` as the next
 message. The observed loop guard is `stop_hook_active`; the SDK also documents `stopHookActive`.
 
 Context size, measured on 1.0.111 against a local mock provider: `postToolUse` context from all
@@ -43,16 +41,6 @@ Telemetry uses a bounded tail of the native session event log. A root
 Missing or malformed telemetry fails open.
 Usage-output files use different cache accounting and are not this telemetry source.
 
-## Tiers
-
-<!-- BEGIN generated: tiers -->
-| tier | model | effort |
-| --- | --- | --- |
-| cheap | `gpt-6-luna` | `low` |
-| standard | `gpt-6-sol` | `medium` |
-| deep | `gpt-6.1-sol` | `high` |
-<!-- END generated: tiers -->
-
 ## Tool events
 
 Tool hook inputs are recorded for `view`, `task`, `skill`, root and child `bash`, and successful
@@ -66,28 +54,29 @@ and `note_delivered` are checked; native probes separately established model-fac
 
 Manual `preCompact` and `session.compaction_start` / `session.compaction_complete` records
 are captured. A successful, applied completion is consumed once using its native event ID.
-The next prompt/tool hook rearms warnings and redelivers policy and handoffs; the recovery policy
-is mandatory text and the lists are optional groups composed within `session_bytes`. Setup
-notices and silent-subagent notes are recorded only when delivered.
+The next prompt/tool hook rearms warnings and redelivers the handoff list as an
+optional group composed within `session_bytes`. Setup
+offers are recorded only when delivered.
 `sessionStart` context is lost on compaction (`github/copilot-cli#5225`) and re-injection by the
-runtime is not established, which is why the adapter redelivers. Recovery survives
-an interrupted hook or refused prompt; only the latest compaction's recovery is held, a later
-compaction replaces or retires it, and a delivered `sessionStart` context supersedes it. A recovery
-whose policy fails to render still lists open handoffs and pending reports.
+runtime is not established, which is why the adapter redelivers. The compaction is recorded as
+recovered in the same state transaction that builds the response, so a failed or late hook leaves
+it for the next one. Only the latest compaction counts, and a `sessionStart` hook that answers in time
+also records it, because its own context lists the handoffs.
 Local post-compaction token estimates are not provider usage; new request records supply
 provider counts. Automatic compaction has not been forced in native testing.
 
 ## Subagents
 
 Recorded native hooks carry `agentId`, `agentType` and `parentAgentId`, including the built-in
-`general-purpose` agent. Child usage is selected by exact agent identity and native interaction
-type from the root journal; parent usage never becomes child usage. `subagentStart` records
-the genuine root/child relationship. Leaf and role budgets deliver one advisory note without
-root policy or handoffs. Child prompt/tool activity rearms silence tracking; `subagentStop`
-removes completed children. Parent prompt/tool responses deliver one silence notice per
-inactive period and log it only with returned text. Refused prompts retain pending notices.
-An idle parent receives the notice at its next prompt/tool opportunity; this mechanism does
-not start a turn independently. Native completion wake remains separate from silence tracking.
+`general-purpose` agent. `subagentStart` records the genuine root/child relationship, so that later
+child tool payloads, which carry only `sessionId`, are recognised as a subagent's. Skills install under
+`skills/`, and an actual native skill invocation delivered its content to the model.
+
+The `task` tool requires `agent_type` and accepts `model` and `reasoning_effort`. With Copilot CLI 1.0.129 a
+`general-purpose` agent ran with the settings the call named; an explicit setting wins over a configured
+per-agent preference, which wins over the parent's. A built-in type can bring its own defaults: `explore` agents
+spawned without settings ran on another model than the parent. An invalid effort is not rejected: the agent ran at medium.
+The native wake after a background agent does not carry its result, so the parent fetches it with `read_agent`.
 
 ## Background results
 
@@ -146,34 +135,44 @@ It does not grant access for other workspaces. Routine handoff saves have standi
 authorization, while native tool approval remains a separate control. Verification uses only
 temporary homes.
 
-Shared policy and the handoff skill instruct agents to request native filesystem approval when
+The handoff skill instructs agents to request native filesystem approval when
 a required handoff read or write is blocked, then retry after approval. In an interactive
 Copilot session without a grant, the file operation can trigger the native directory-access
 prompt. A denied request or a session without an approval flow, such as an SDK or headless run,
 must be reported as blocked; the handoff remains pending. This guidance does not itself install
 a grant or guarantee model compliance.
 
-## Roles
+## Persistent guidance
 
-Script installs write user agents named `context-guard-<role>` (`agents/context-guard-<role>.agent.md`),
-because colons in user agent names are unproven in Copilot and invalid in Windows filenames; plugin
-agents keep the native `context-guard:<role>` namespace. Tier model, effort and context preferences
-are written under `settings.json` `subagents.agents.<effective-name>`, and the injected policy names
-roles the way their installation route does. Native plugin-agent probes
-established namespaced model/effort resolution. Every permission limit is described as advisory;
-parsed tool allowlists alone do not prove enforcement. Skills install under `skills/`, and an
-actual native skill invocation delivered its content to the model.
+`install` writes the orchestration entry (`content/policy/orchestration.md`) as the owned file
+`~/.copilot/instructions/context-guard.instructions.md` (`applyTo: "**"`), alongside the engineering
+entry. Ownership, conflicts and upgrades are in
+[Persistent guidance](architecture.md#persistent-guidance).
+
+Verified with Copilot CLI 1.0.129 for the script install: the primary agent, a default subagent and a
+custom-agent subagent each load the entry once, beside the engineering entry, and the primary agent
+keeps it after `/compact`. Loading the entry does not show that a model follows it.
 
 ## Engineering foundations
 
 `install --component engineering` writes `~/.copilot/instructions/context-guard-engineering.instructions.md`
 (`applyTo: "**"`), which references the kit's `content/engineering/*.md` by absolute path. Native
-delivery was verified for the primary session and for role-less child agents. Custom agents receive
-no custom instructions unless their frontmatter sets `include-custom-instructions: true`, which the
-rendered role agents do, so roles read the entry too; this was verified natively. Reading the
+delivery was verified for the primary session and for the default child agents. A custom agent receives
+no custom instructions, neither this entry nor the orchestration one, unless its frontmatter sets
+`include-custom-instructions: true`; this was verified natively. Reading the
 foundations outside the working directory needs no grant in non-interactive runs (Copilot CLI
 1.0.129). Retrieval is model behaviour: the default model read and applied them in the primary
 session and in a `task` subagent, and a cheaper model skipped reading them on a trivial task.
+
+The component also installs the `investigation`, `design`, `verification` and `review` skills as
+owned files in `~/.copilot/skills/<name>/SKILL.md`, the native user skills directory. A skill of your own with
+one of these names is never overwritten
+([conflicts and recovery](architecture.md#owned-files-conflicts-and-recovery)).
+
+A session lists the four skills with their descriptions, and the model loads one with the `skill` tool.
+`/review` is Copilot's own command and runs its `code-review` agent, not this skill: ask for the `review` skill
+in words. The other three load as `/<name>` in the interactive interface; `-p "/design"` is not expanded.
+[Invocation on every runtime and what was verified](feature-registry.md#engineering-skill-discovery-and-invocation).
 
 ## Plugin package
 
@@ -182,7 +181,7 @@ uv run --python 3.14 python cli.py package --runtime copilot --out /tmp/copilot-
 ```
 
 The plugin root is `/tmp/copilot-package/copilot/plugins/context-guard`, with
-`.github/plugin/plugin.json`, flat `hooks/hooks.json`, agents and skills. The local catalogue
+`.github/plugin/plugin.json`, flat `hooks/hooks.json` and skills. The local catalogue
 uses `.github/plugin/marketplace.json`, a path recognized by the pinned native loader.
 Hook environment mapping expands `${PLUGIN_ROOT}` into the packaged launcher path. Package
 rendering and the public CLI route are tested. A pinned 1.0.107 native package probe also
@@ -195,49 +194,30 @@ From the `marketplace` branch ([distribution.md](distribution.md#marketplace-bra
 `copilot plugin marketplace update` and `copilot plugin update context-guard@context-guard`, which
 installs in place, prints `v<old> -> v<new>` and re-copies the content even at the same version.
 Roll back with `copilot plugin uninstall context-guard`, `copilot plugin marketplace remove
-context-guard`, then add at `#marketplace/v<old>` (a commit SHA is refused) and install.
-Rerun the preference helper below after an update if the roles changed. A private repository needs
+context-guard`, then add at `#marketplace/v<old>` (a commit SHA is refused) and install. Before rolling back to 0.5.0 or earlier,
+[remove the persistent guidance](architecture.md#persistent-guidance).
+To remove the plugin, first run the persistent guidance helper below with `uninstall` for each profile
+that used it: it lives in the plugin, and removing the plugin leaves what it wrote. A private repository needs
 GitHub sign-in.
 
-Use one installation route per profile. Packaged policy names roles `context-guard:<role>`;
-subagent tracking strips `context-guard:` or `context-guard-` only before a shipped role name. Model frontmatter travels with agents,
-but per-agent effort/context preferences live in the host profile's `settings.json`, which a
-package cannot install automatically. Apply or remove just those namespaced preferences:
+Use one installation route per profile.
 
-```sh
-sh <plugin-root>/hooks/context-guard-hook adapters/copilot/agents.py install --dry-run
-sh <plugin-root>/hooks/context-guard-hook adapters/copilot/agents.py install
-sh <plugin-root>/hooks/context-guard-hook adapters/copilot/agents.py uninstall
-```
+Persistent guidance: a main session offers once, with your consent,
+`sh <plugin-root>/hooks/context-guard-hook adapters/copilot/instructions.py install` (or `uninstall`),
+which writes the orchestration entry for the profile ([Persistent guidance](architecture.md#persistent-guidance)).
+Without it there is no persistent guidance. It supports `--dry-run`, `--home` and `--profile`.
 
-The helper honors `COPILOT_HOME` and `--home`, records its own `copilot-plugin-profiles` helper
-entry for the profile, and changes no
-hooks, agent files, trust or permissions. Uninstall preserves user-owned and edited settings.
-Both main installation and the helper add an entry only where the user has none, so a
-pre-existing entry stays the user's through reinstall and uninstall; uninstall removes the
-`subagents.agents` and `subagents` containers once removing the owned entries empties them. Their
-installation record entries also record each owned preference's last installed value: a changed tier replaces an unchanged
-kit entry, and uninstall removes it even when the current tier differs. User-edited entries
-stay the user's: they are kept and reported as notes without failing the run, and entries
-with no recorded value are treated as user-owned.
+Agent preferences that 0.6.0 or earlier wrote to `settings.json` through its agents command stay after the plugin
+updates. The same command, with `install` or `uninstall`, removes them; a main session offers it once.
+[What it removes and keeps](architecture.md#persistent-guidance).
 
 ## Unverified
 
+- Copilot CLI loading an entry that the plugin helper installed; the helper writes the same file.
 - Whether Copilot CLI re-injects `sessionStart` context after compaction: observed once, not
   investigated (`github/copilot-cli#5225`). The adapter's redelivery does not depend on it.
 - Automatic compaction has not been forced in native testing.
 - Interactive delivery of hook context; only headless sessions were probed.
-- Windows runner execution.
-
-## Runner
-
-The optional runner pins model and reasoning effort, uses scratch `COPILOT_HOME`, disables
-hooks/custom instructions/MCP/history synchronization/updates and denies tool categories.
-Only account-selection metadata is copied; credentials remain in the existing auth store.
-Tools can remain visible to the model, so a run with tool activity is discarded. Native
-deny behavior was observed; shared classifier/calibration and command-validation checks pass.
-Missing, empty or corrupt native tool-activity evidence also discards the answer.
-The invocation currently uses POSIX `/usr/bin/env`; Windows runner execution is unverified.
 
 ## Native smoke
 
@@ -248,8 +228,8 @@ uv run --python 3.14 python scripts/copilot_smoke.py --run --output /tmp/copilot
 
 The native command is opt-in, authenticated and spends credits. It installs only into its
 temporary sandbox, uses existing authentication and never writes trust. The smoke checks
-handoff context, warning delivery, refusal and resend behavior, and whether a denied handoff
-write leaves permissions unchanged. Interactive delivery remains unverified.
+handoff context, warning delivery, and whether a denied handoff write leaves permissions
+unchanged. Interactive delivery remains unverified.
 Without `--output`, each run creates a private temporary evidence directory. An explicit
 output must be owned by the caller, not writable by others, and have no existing sandbox or
 result file. Smoke subprocesses discard inherited `CONTEXT_GUARD_*` overrides.

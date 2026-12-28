@@ -84,23 +84,22 @@ def validate_adapter(adapter: Adapter) -> None:
         ValueError: Required infrastructure is absent.
     """
     for gap in adapter.gaps.values():
-        validate_documentation(adapter.name, gap.documentation)
+        validate_documentation(adapter, gap.documentation)
     module = importlib.import_module(f"adapters.{adapter.name}.tests.driver")
     for method in DRIVER_METHODS:
         if not callable(getattr(module.Driver, method, None)):
             msg = f"Missing driver operation: {adapter.name}/{method}"
             raise ValueError(msg)  # noqa: TRY004
-    for feature, method in ((Feature.SILENT_SUBAGENT_NOTE, "silence"), (Feature.BACKGROUND_RESULT_WAKE, "wake")):
-        if feature not in adapter.gaps and getattr(module.Driver, method) is getattr(Operations, method):
-            msg = f"Unimplemented driver operation for supported capability: {adapter.name}/{method}"
-            raise ValueError(msg)
+    if Feature.BACKGROUND_RESULT_WAKE not in adapter.gaps and module.Driver.wake is Operations.wake:
+        msg = f"Unimplemented driver operation for supported capability: {adapter.name}/wake"
+        raise ValueError(msg)
     validate_decoder(Path(module.__file__))
     if problems := decoder_import_problems(Path(module.__file__)):
         msg = f"Decoder dependency imports production hooks/mapping: {problems}"
         raise ValueError(msg)
     if adapter.hooks:
         validate_hook_driver(adapter, module.Driver)
-    if not (harness.ROOT / "docs" / f"{adapter.name}.md").is_file():
+    if not (harness.ROOT / adapter.documentation).is_file():
         msg = f"Missing runtime documentation: {adapter.name}"
         raise ValueError(msg)
 

@@ -8,9 +8,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from adapters.genie import hooks, mapping, rollout
-from core import policy, state
-from core.runner.provider import INTERNAL_ENV
+from adapters.genie import hooks, rollout
+from core import state
 from tests import harness
 
 RECORDED = {
@@ -61,35 +60,39 @@ class HookCase(harness.RuntimeHookCase):
 
 
 class SessionStartTests(HookCase):
-    """SessionStart injects the policy and ranked open handoffs."""
+    """SessionStart lists ranked open handoffs and leaves persistent guidance to the native instructions."""
 
-    def test_startup_injects_policy_and_ranked_handoffs(self) -> None:
+    def test_startup_lists_ranked_handoffs_without_persistent_guidance(self) -> None:
         self.store.mkdir(parents=True)
         (self.store / "invoice-rounding-0123456789abcdef.md").write_text(
             f"# Invoice rounding\nStatus: open · Workspace: {self.project}\n"
         )
         (self.store / "finished-fedcba9876543210.md").write_text("# Finished\nStatus: done\n")
         text = self.context(self.event("SessionStart", source="startup"), "SessionStart")
-        self.assertIn(mapping.policy_text(hooks.load_config(self.home, {})).rstrip(), text)
-        self.assertIn('`fork_turns: "none"`', text)
+        self.assertTrue(text.startswith("Open handoffs in "), text)
+        self.assertNotIn("# Orchestration", text)
         self.assertIn("Invoice rounding", text)
         self.assertIn("(likely match)", text)
         self.assertNotIn("Finished", text)
         self.assertLessEqual(math.ceil(len(text.encode()) / 4), 6000)
 
-    def test_compact_source_reinjects_and_resets_fired_tiers(self) -> None:
+    def test_compact_source_lists_handoffs_again_and_resets_fired_tiers(self) -> None:
         self.write_rollout(self.rollout, 160000)
         self.assertIn(
             "Context check", self.context(self.event("UserPromptSubmit", prompt="fix it"), "UserPromptSubmit")
         )
         self.assertEqual(self.event("UserPromptSubmit", prompt="more"), {})
+        self.store.mkdir(parents=True)
+        (self.store / "invoice-rounding-0123456789abcdef.md").write_text(
+            f"# Invoice rounding\nStatus: open · Workspace: {self.project}\n"
+        )
         text = self.context(self.event("SessionStart", source="compact"), "SessionStart")
-        self.assertIn('`fork_turns: "none"`', text)
+        self.assertIn("Invoice rounding", text)
         self.assertIn("Context check", self.context(self.event("UserPromptSubmit", prompt="again"), "UserPromptSubmit"))
 
 
 class PromptAndToolTests(HookCase):
-    """Prompt and tool hooks note or block by rollout usage."""
+    """Prompt and tool hooks note by rollout usage and never block."""
 
     def test_note_then_silence_until_next_tier(self) -> None:
         self.write_rollout(self.rollout, 160000)
@@ -102,14 +105,6 @@ class PromptAndToolTests(HookCase):
         self.assertIn("200k", self.context(self.event("PostToolUse", tool_name="Bash"), "PostToolUse"))
         self.assertEqual([r["tier"] for r in self.logged() if r["event"] == "note"], ["note", "firm"])
         self.assertEqual([r["tier"] for r in self.logged() if r["event"] == "note_delivered"], ["note", "firm"])
-
-    def test_block_response_repeats_the_reason_as_system_message(self) -> None:
-        self.write_rollout(self.rollout, 250000)
-        blocked = self.event("UserPromptSubmit", prompt="implement feature")
-        self.assertEqual(set(blocked), {"decision", "reason", "systemMessage"})
-        self.assertEqual(blocked["decision"], "block")
-        self.assertEqual(blocked["reason"], blocked["systemMessage"])
-        self.assertIn("250k", blocked["reason"])
 
     def test_tool_notes_never_block(self) -> None:
         self.write_rollout(self.rollout, 250000)
@@ -210,7 +205,9 @@ class TelemetryTests(HookCase):
         )
         with mock.patch.dict(os.environ, {"CONTEXT_GUARD_ROLLOUT_TAIL_BYTES": "0"}):
             self.assertEqual(self.event("UserPromptSubmit", prompt="implement feature"), {})
-        self.assertEqual(self.event("UserPromptSubmit", prompt="implement feature")["decision"], "block")
+        self.assertIn(
+            "250k", self.context(self.event("UserPromptSubmit", prompt="implement feature"), "UserPromptSubmit")
+        )
 
     def test_invalid_payloads_pass(self) -> None:
         self.write_rollout(self.rollout, 250000)
@@ -228,67 +225,32 @@ class TelemetryTests(HookCase):
 
 
 class LeafTests(HookCase):
-    """Subagent threads get their role budget instead of the orchestrator tiers."""
+    """Subagent threads get none of the main conversation's guidance."""
 
     def setUp(self) -> None:
         super().setUp()
         self.write_rollout(self.rollout, 250000)
-        self.agent_rollout = self.sessions / f"rollout-2026-10-18T09-01-24-{AGENT}.jsonl"
-
-    def test_budget_note_once_from_the_subagent_rollout(self) -> None:
-        self.write_rollout(self.agent_rollout, 50000)
-        self.assertEqual(self.event("PostToolUse", agent_id=AGENT, agent_type="scout", tool_name="Bash"), {})
-        self.write_rollout(self.agent_rollout, 90000)
-        text = self.context(
-            self.event("PostToolUse", agent_id=AGENT, agent_type="scout", tool_name="Bash"), "PostToolUse"
-        )
-        self.assertEqual(text, policy.BUDGET_MESSAGE.format(tokens=90, budget=60))
-        self.assertEqual(self.event("PostToolUse", agent_id=AGENT, tool_name="Bash"), {})
-        self.assertTrue((self.state_dir / f"{state.session_key('genie', AGENT)}.json").exists())
-        self.assertEqual(
-            [record["session"] for record in self.logged() if record["event"] == "subagent_budget"], [AGENT]
-        )
 
     def test_parent_tokens_and_state_stay_with_the_parent(self) -> None:
         self.assertEqual(self.event("UserPromptSubmit", agent_id=AGENT, prompt="go"), {})
         self.assertEqual(self.event("PostToolUse", agent_id=AGENT, tool_name="Bash"), {})
-        self.assertEqual(self.event("UserPromptSubmit", prompt="parent prompt")["decision"], "block")
-
-    def test_subagent_rollout_is_found_in_the_next_day_directory(self) -> None:
-        parent = self.sessions / "2026" / "10" / "18" / self.rollout.name
-        child = self.sessions / "2026" / "10" / "19" / f"rollout-2026-10-19T00-01-24-{AGENT}.jsonl"
-        for path, tokens in ((parent, 250000), (child, 90000)):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            self.write_rollout(path, tokens)
-        response = self.event("PostToolUse", agent_id=AGENT, tool_name="Bash", transcript_path=str(parent))
-        self.assertEqual(self.context(response, "PostToolUse"), policy.BUDGET_MESSAGE.format(tokens=90, budget=80))
+        self.assertIn("250k", self.context(self.event("UserPromptSubmit", prompt="parent prompt"), "UserPromptSubmit"))
 
 
 class EventLogTests(HookCase):
     """Spawn and handoff read/write events are logged."""
 
-    def test_spawn_records_role_tier_model_and_effort(self) -> None:
-        self.event(
-            "PostToolUse",
-            tool_name="spawn_agent",
-            tool_input={
-                "task_name": "find",
-                "agent_type": "reviewer",
-                "model": "gpt-5.6-sol",
-                "reasoning_effort": "high",
-                "fork_turns": "none",
-            },
-        )
-        self.event("PostToolUse", tool_name="collaborationspawn_agent", tool_input={"model": "gpt-5.6-luna"})
-        self.event("PostToolUse", tool_name="spawn_agent", tool_input={"agent_type": "scout", "fork_turns": "none"})
+    def test_spawn_records_what_the_call_states(self) -> None:
+        stated = {"agent_type": "explorer", "model": "gpt-5.6-sol", "reasoning_effort": "high"}
+        for tool, data in (
+            ("spawn_agent", {"task_name": "find", "fork_turns": "none", **stated}),
+            ("collaborationspawn_agent", {"model": "gpt-5.6-luna"}),
+            ("spawn_agent", {"task_name": "find", "agent_type": "", "model": 3}),
+        ):
+            self.event("PostToolUse", tool_name=tool, tool_input=data)
         spawns = [record["detail"] for record in self.logged() if record["event"] == "subagent_spawn"]
         self.assertEqual(
-            spawns,
-            [
-                {"role": "reviewer", "tier": "deep", "model": "gpt-5.6-sol", "effort": "high"},
-                {"role": None, "tier": "cheap", "model": "gpt-5.6-luna", "effort": None},
-                {"role": "scout", "tier": "cheap", "model": "gpt-5.6-luna", "effort": "low"},
-            ],
+            spawns, [{"agent": "explorer", "model": "gpt-5.6-sol", "effort": "high"}, {"model": "gpt-5.6-luna"}, {}]
         )
 
     def test_relative_shell_writes_resolve_against_the_workdir(self) -> None:
@@ -346,16 +308,13 @@ class EventLogTests(HookCase):
 
 
 class EntryPointTests(harness.HookBoundaryChecks, HookCase):
-    """The Genie hook process entry passes on missing arguments, errors, overruns and internal runs."""
+    """The Genie hook process entry passes on missing arguments, errors and overruns."""
 
     hook_module, hook_event, pass_response = hooks, "UserPromptSubmit", {}
 
-    def test_configuration_errors_and_internal_runs_pass(self) -> None:
+    def test_configuration_errors_pass(self) -> None:
         with mock.patch.object(hooks.config_mod, "load_config", side_effect=ValueError("bad config")):
             self.assertEqual(hooks.run("UserPromptSubmit", {"session_id": "s"}, self.home), {})
-        payload = {"session_id": SESSION, "cwd": str(self.project), "source": "startup"}
-        self.assertEqual(hooks.run("SessionStart", payload, self.home, {INTERNAL_ENV: "1"}), {})
-        self.assertIn("fork_turns", self.context(self.event("SessionStart", source="startup"), "SessionStart"))
 
 
 if __name__ == "__main__":

@@ -74,26 +74,30 @@ class HookTests(harness.RuntimeHookCase):
         """
         return harness.events(self.home, "copilot")
 
-    def test_native_child_registration_protects_parent_policy_and_uses_child_budget(self) -> None:
-        start = self.payload("subagentStart-general-purpose", agentId="child", parentAgentId="root", agentType="scout")
+    def test_native_child_registration_protects_parent_policy(self) -> None:
+        start = self.payload("subagentStart-general-purpose", agentId="child", parentAgentId="root")
         self.fire("subagentStart", start)
         self.usage(270000)
         tool = self.payload("postToolUse-bash-subagent")
         tool["sessionId"] = "child"
         self.assertEqual(self.fire("postToolUse", tool), {})
-        self.usage(60000, "child")
-        self.assertIn("budget", self.fire("postToolUse", tool)["additionalContext"].lower())
+        self.usage(270000, "child")
         self.assertEqual(self.fire("postToolUse", tool), {})
-        self.assertIn("decision", self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root")))
+        response = self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root"))
+        self.assertIn("Context check", response["additionalContext"])
 
-    def test_child_session_start_does_not_receive_root_policy(self) -> None:
-        payload = self.payload("sessionStart-new", agentId="child", parentAgentId="root", agentType="scout")
+    def test_child_session_start_receives_no_root_context(self) -> None:
+        harness.seed_handoff(self.home, self.project)
+        payload = self.payload("sessionStart-new", agentId="child", parentAgentId="root")
         self.assertEqual(self.fire("sessionStart", payload), {})
 
-    def test_root_session_start_contains_complete_policy(self) -> None:
-        policy = mapping.policy_text(self.config)
-        response = self.fire("sessionStart", self.payload("sessionStart-new"))
-        self.assertIn(policy.rstrip(), response["additionalContext"])
+    def test_root_session_start_lists_handoffs_without_persistent_guidance(self) -> None:
+        payload = self.payload("sessionStart-new")
+        self.assertEqual(self.fire("sessionStart", payload), {})
+        harness.seed_handoff(self.home, self.project)
+        text = self.fire("sessionStart", payload)["additionalContext"]
+        self.assertTrue(text.startswith("Open handoffs in "), text)
+        self.assertNotIn("# Orchestration", text)
 
     def test_spawn_details_and_successful_shell_write_credit(self) -> None:
         self.usage(170000)
@@ -103,12 +107,15 @@ class HookTests(harness.RuntimeHookCase):
         payload["toolArgs"] = {"command": f"printf x > '{path}'"}
         self.fire("postToolUse", payload)
         self.assertEqual(self.fire("agentStop", self.payload("agentStop-root")), {})
-        self.fire("postToolUse", self.payload("postToolUse-task-root"))
+        spawn = self.payload("postToolUse-task-root")
+        spawn["toolArgs"]["reasoning_effort"] = "high"
+        self.fire("postToolUse", spawn)
         logged = self.logged()
         self.assertIn("handoff_written", {entry["event"] for entry in logged})
         detail = next(entry["detail"] for entry in logged if entry["event"] == "subagent_spawn")
-        self.assertEqual(detail["role"], "plugin-child")
+        self.assertEqual(detail["agent"], "plugin-child")
         self.assertEqual(detail["model"], "gpt-6-luna")
+        self.assertEqual(detail["effort"], "high")
 
     def test_recorded_patch_add_and_update_credit_handoff_writes(self) -> None:
         self.usage(170000)
@@ -138,38 +145,21 @@ class HookTests(harness.RuntimeHookCase):
         self.fire("postToolUse", payload)
         self.assertNotIn("handoff_written", {entry["event"] for entry in self.logged()})
 
-    def test_completed_compaction_redelivers_policy_once_and_rearms_warning(self) -> None:
+    def test_completed_compaction_relists_handoffs_once_and_rearms_warning(self) -> None:
         prompt = self.payload("userPromptSubmitted-root")
         self.usage(170000)
         self.fire("userPromptSubmitted", prompt)
         complete = copy.deepcopy(harness.read_fixture("copilot", "events-compaction-complete")["record"])
         complete["id"] = "compaction-1"
         harness.append_transcript(self.transcript, complete)
-        text = self.fire("userPromptSubmitted", prompt)["additionalContext"]
-        self.assertIn("context-guard", text)
+        harness.seed_handoff(self.home, self.project)
+        self.assertIn("Recorded fixture task", self.fire("userPromptSubmitted", prompt)["additionalContext"])
         self.assertEqual(self.fire("userPromptSubmitted", prompt), {})
         self.usage(170000)
         self.assertIn("Context check", self.fire("userPromptSubmitted", prompt)["additionalContext"])
         self.assertEqual(self.fire("userPromptSubmitted", prompt), {})
 
-    def test_compaction_context_survives_prompt_refusal_until_resend(self) -> None:
-        complete = copy.deepcopy(harness.read_fixture("copilot", "events-compaction-complete")["record"])
-        complete["id"] = "compaction-1"
-        harness.append_transcript(self.transcript, complete)
-        self.usage(270000)
-        prompt = self.payload("userPromptSubmitted-root")
-        self.assertEqual(self.fire("userPromptSubmitted", prompt)["decision"], "block")
-        self.assertIn("context-guard", self.fire("userPromptSubmitted", prompt)["additionalContext"])
-        self.assertEqual(self.fire("userPromptSubmitted", prompt), {})
-
-    def test_read_credit_and_role_budget_respect_native_agent_type(self) -> None:
-        payload = self.payload(
-            "postToolUse-view-subagent", agentId="child", parentAgentId="root", agentType="investigator"
-        )
-        self.usage(60000, "child")
-        self.assertEqual(self.fire("postToolUse", payload), {})
-        self.usage(120000, "child")
-        self.assertIn("budget", self.fire("postToolUse", payload)["additionalContext"].lower())
+    def test_view_and_shell_reads_credit_a_handoff_read(self) -> None:
         root = self.payload("postToolUse-view-root")
         root["toolArgs"]["path"] = str(config_mod.handoff_dir(self.config, self.home) / "task.md")
         self.fire("postToolUse", root)
@@ -191,13 +181,11 @@ class HookTests(harness.RuntimeHookCase):
         with self.assertRaisesRegex(ValueError, "absolute"):
             mapping.profile_dir(Path("/temporary"), {"COPILOT_HOME": "relative"})
 
-    def test_composed_recovery_and_silence_are_marked_before_the_policy_commit(self) -> None:
-        start = self.payload("subagentStart-general-purpose", agentId="child", parentAgentId="root")
-        with mock.patch("adapters.copilot.subagents.clock", return_value=100):
-            self.fire("subagentStart", start)
+    def test_recovery_is_recorded_before_the_policy_commit(self) -> None:
         complete = copy.deepcopy(harness.read_fixture("copilot", "events-compaction-complete")["record"])
         complete["id"] = "compaction-1"
         harness.append_transcript(self.transcript, complete)
+        harness.seed_handoff(self.home, self.project)
         committed = False
         original_lock, original_commit = state_mod.session_state, deadline.commit
 
@@ -214,9 +202,7 @@ class HookTests(harness.RuntimeHookCase):
         with (
             mock.patch.object(state_mod, "session_state", side_effect=lock),
             mock.patch.object(deadline, "commit", side_effect=commit),
-            mock.patch("adapters.copilot.subagents.clock", return_value=700),
         ):
             response = self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root"))
-        context = response["additionalContext"]
-        self.assertLess(context.index("context-guard"), context.index("silent"))
+        self.assertIn("Recorded fixture task", response["additionalContext"])
         self.assertTrue(committed)

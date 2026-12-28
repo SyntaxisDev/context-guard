@@ -2,7 +2,6 @@
 
 import ast
 import importlib.util
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -115,7 +114,7 @@ class DriverBoundaryTests(unittest.TestCase):
                 path = harness.ROOT / "adapters" / runtime / "tests/driver.py"
                 self.assertEqual(decoder_import_problems(path), [])
 
-    def test_driver_runs_real_subprocess_and_decodes_native_block(self) -> None:
+    def test_driver_runs_real_subprocess_and_decodes_native_context(self) -> None:
         for runtime in HOOKED:
             with self.subTest(runtime=runtime), tempfile.TemporaryDirectory() as temporary:
                 home = Path(temporary)
@@ -124,10 +123,16 @@ class DriverBoundaryTests(unittest.TestCase):
                 driver = load_driver(runtime, home, project, "boundary-session")
                 driver.tokens(driver.window)
                 outcome = driver.fire("prompt", prompt="Implement the feature")
-                self.assertTrue(outcome.blocked)
-                self.assertIn("Context check", outcome.user_text or outcome.text)
+                self.assertFalse(outcome.blocked)
+                self.assertIn("Context check", outcome.text)
                 self.assertTrue(outcome.raw)
-                self.assertNotEqual(outcome.channel, "none")
+                self.assertEqual(outcome.channel, "additionalContext")
+
+    def test_a_native_prompt_block_decodes_as_blocked(self) -> None:
+        for runtime in ("codex", "genie", "claude"):
+            with self.subTest(runtime=runtime):
+                driver = load_driver(runtime, Path("/unused"), Path("/unused/project"), "decode")
+                self.assertTrue(driver.decode({"decision": "block", "reason": "refused"}).blocked)
 
     def test_missing_text_cannot_decode_as_delivery(self) -> None:
         for runtime in HOOKED:
@@ -137,29 +142,6 @@ class DriverBoundaryTests(unittest.TestCase):
                 self.assertFalse(outcome.text)
                 self.assertFalse(outcome.blocked)
                 self.assertEqual(outcome.channel, "none")
-
-    def test_in_process_runner_ignores_inherited_configuration(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            home = Path(temporary)
-            driver = load_driver("codex", home, home / "project", "runner-env")
-            observed = []
-
-            def roundtrip(*_args: object) -> tuple:
-                observed.append(dict(os.environ))
-                return ("staged", "scheduled", 0, {"status": "done"})
-
-            with (
-                patch.dict(os.environ, {"CONTEXT_GUARD_PATHS_STATE_DIR": "/unsafe", "CODEX_HOME": "/unsafe"}),
-                patch.object(driver, "runner_roundtrip", side_effect=roundtrip),
-            ):
-                driver.runner_contract()
-                self.assertEqual(os.environ["CONTEXT_GUARD_PATHS_STATE_DIR"], "/unsafe")
-            self.assertEqual(len(observed), 2)
-            for environment in observed:
-                self.assertNotIn("CONTEXT_GUARD_PATHS_STATE_DIR", environment)
-                self.assertNotIn("CODEX_HOME", environment)
-                self.assertEqual(environment["HOME"], str(home))
-                self.assertEqual(environment["CONTEXT_GUARD_HOME"], str(home))
 
     def test_user_visible_system_message_is_not_model_context_delivery(self) -> None:
         for runtime in ("codex", "genie", "claude"):

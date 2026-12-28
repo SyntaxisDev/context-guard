@@ -1,4 +1,4 @@
-"""Copilot plugin package: manifest, hook registrations and rendered agents validate through core.package."""
+"""Copilot plugin package: manifest, hook registrations and package contents validate through core.package."""
 
 import contextlib
 import io
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import cli
 from adapters.copilot import hooks, mapping, plugin
-from core import kit, package, render
+from core import kit, package
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -29,18 +29,7 @@ class PluginSpecTests(unittest.TestCase):
         self.assertEqual(self.spec.manifest_file, ".github/plugin/plugin.json")
         manifest = json.loads(self.rendered[self.spec.manifest_file])
         self.assertEqual((manifest["name"], manifest["version"]), (plugin.NAME, kit.source_version()))
-        self.assertEqual(manifest["agents"], ["./agents"])
         self.assertIn("skills/handoff/SKILL.md", self.rendered)
-
-    def test_agents_carry_the_tier_model(self) -> None:
-        for agent in render.agents(mapping.runtime_mapping(self.config)):
-            text = self.rendered[f"agents/{agent.name}.agent.md"]
-            self.assertIn(f'model: "{self.config["tiers"][agent.tier]["model"]}"', text)
-
-    def test_plugin_agents_keep_bare_names_that_copilot_namespaces(self) -> None:
-        agents = sorted(path for path in self.rendered if path.startswith("agents/"))
-        self.assertEqual(agents, sorted(f"agents/{name}.agent.md" for name in render.load_roles()))
-        self.assertIn("\nname: scout\n", self.rendered["agents/scout.agent.md"])
 
     def test_hooks_are_flat_bash_handlers_that_pass_the_native_plugin_root(self) -> None:
         data = json.loads(self.rendered[plugin.HOOKS_FILE])
@@ -57,7 +46,8 @@ class PluginSpecTests(unittest.TestCase):
 
     def test_package_vendors_the_hook_script_the_commands_run(self) -> None:
         self.assertIn(mapping.HOOK_SCRIPT, self.rendered)
-        self.assertIn("adapters/copilot/agents.py", self.rendered)
+        self.assertIn("adapters/copilot/instructions.py", self.rendered)
+        self.assertEqual([path for path in self.rendered if path.startswith("agents/")], [])
         self.assertIn(package.LAUNCHER, self.rendered)
 
     def test_public_cli_packages_plugin_and_local_marketplace(self) -> None:
