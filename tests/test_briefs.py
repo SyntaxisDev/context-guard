@@ -299,19 +299,19 @@ class FindTest(StoreCase):
 
     def test_text_is_read_as_utf_8_in_any_locale(self) -> None:
         path = self.created("Résumé")
-        script = Path(brief_command.__file__)
-        environ = {
-            **os.environ,
-            "LC_ALL": "C",
-            "PYTHONUTF8": "0",
-            "PYTHONCOERCECLOCALE": "0",
-            "PYTHONIOENCODING": "utf-8",
-        }
-        for arguments in (("find", "R\u00e9sum\u00e9"), ("show", path.name)):
-            with self.subTest(command=arguments[0]):
-                command = [sys.executable, str(script), arguments[0], "--home", str(self.home), arguments[1]]
+        environ = {**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+        environ |= {"PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(brief_command.KIT)}
+        # The word is in the program because an ASCII locale garbles it as an argument on Linux.
+        search = (
+            "import pathlib, sys; from core import briefs; "
+            "print(briefs.mentions(briefs.read_brief(pathlib.Path(sys.argv[1])), ['r\\u00e9sum\\u00e9']))"
+        )
+        show = [brief_command.__file__, "show", "--home", str(self.home), path.name]
+        for arguments, expected in ((["-c", search, str(path)], "True"), (show, "Résumé")):
+            with self.subTest(expected=expected):
+                command = [sys.executable, *arguments]
                 result = subprocess.run(command, env=environ, capture_output=True, encoding="utf-8", check=False)
-                self.assertIn("Résumé", result.stdout, result.stderr)
+                self.assertIn(expected, result.stdout, result.stderr)
 
     def test_a_home_that_cannot_be_resolved_is_one_error_line(self) -> None:
         errors = io.StringIO()
