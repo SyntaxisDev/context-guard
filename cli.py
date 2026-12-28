@@ -571,13 +571,26 @@ def kit_removal(ctx: Context, record: dict) -> install.Plan | None:
     return plan
 
 
+def overlap(one: Path, other: Path) -> bool:
+    """Tell whether two paths are the same or one contains the other.
+
+    Args:
+        one: A path.
+        other: Another path.
+
+    Returns:
+        Whether they overlap.
+    """
+    return one.is_relative_to(other) or other.is_relative_to(one)
+
+
 def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) -> None:
     """Add the removal of a runtime's session state to its uninstall plan once nothing may need it.
 
     The state goes only when the plan removes an orchestration target completely, no other profile of
     the runtime keeps orchestration, no plugin helper of the runtime is recorded, and the state is a
-    real directory inside the context-guard directory that neither holds nor lies in the BRIEF store and
-    holds no Markdown file, which is the user's, such as a handoff of an earlier version.
+    real directory inside the context-guard directory that neither holds nor lies in any runtime's BRIEF
+    store and holds no Markdown file, which is the user's, such as a handoff of an earlier version.
 
     Args:
         ctx: The command context.
@@ -594,10 +607,11 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
     ):
         return
     state = config.state_dir(runtime_config(ctx, runtime), ctx.home, runtime)
-    real, store = state.resolve(), brief_store(ctx, runtime).resolve()
+    real = state.resolve()
     if state.is_symlink() or not state.is_dir() or config.kit_root(ctx.home).resolve() not in real.parents:
         return
-    if store.is_relative_to(real) or real.is_relative_to(store) or any(real.rglob("*.md")):
+    stores = [brief_store(ctx, name) for name in RUNTIMES]
+    if any(overlap(state, store) or overlap(real, store.resolve()) for store in stores) or any(real.rglob("*.md")):
         return
     plan.changes.append(install.Change(install.REMOVE_TREE, state, reason="session state"))
     plan.prune.append(str(state.parent))

@@ -22,7 +22,7 @@ CONCLUDED = "concluded"
 STATES = (OPEN, CONCLUDED)
 TITLE_PREFIX = "# "
 FIELD = re.compile(r"(State|Project):[ \t]*(.*?)[ \t]*$")
-HEAD_BYTES = 4096
+HEAD_BYTES = 65536
 ID_BYTES = 6
 CREATE_ATTEMPTS = 8
 MAX_SLUG_CHARS = 40
@@ -223,7 +223,7 @@ def mentions(brief: Brief, words: Iterable[str]) -> bool:
         True when all are present; False when the file cannot be read.
     """
     try:
-        text = f"{brief.path.name}\n{brief.path.read_text(errors='replace')}".casefold()
+        text = f"{brief.path.name}\n{brief.path.read_text(encoding='utf-8', errors='replace')}".casefold()
     except OSError:
         return False
     return all(word.casefold() in text for word in words)
@@ -425,6 +425,8 @@ def split_lines(path: Path, content: bytes) -> list[str]:
 
 def replace_text(path: Path, before: bytes, text: str) -> None:
     """Replace a file's text atomically, keeping it readable by its owner only.
+
+    An editor takes no lock, so a save between the last comparison and the replacement is still lost.
 
     Args:
         path: The file.
