@@ -19,8 +19,8 @@ if str(ROOT) not in sys.path:
 
 from core import briefs  # noqa: E402
 
-NOTE_TEXT = "Your context has grown significantly"
-FIRM_TEXT = "Your context is approaching compaction"
+GROWTH_TEXT = "Your context has grown significantly"
+COMPACTION_TEXT = "Your context is approaching compaction"
 
 
 def invoke(command: list[str], *, env: dict[str, str], cwd: Path, timeout: int) -> subprocess.CompletedProcess[str]:
@@ -240,14 +240,19 @@ def native_command(cli: str, *, resume: str | None, prompt: str, output: Path) -
     return [*command, "-p", prompt]
 
 
-def configure(home: Path, *, firm: bool = False) -> None:
-    """Write isolated thresholds to the temporary user config.
+def configure(home: Path, *, compaction: bool = False) -> None:
+    """Write isolated reminder settings to the temporary user config.
 
     Args:
         home: Temporary context-guard home.
-        firm: Whether the highest threshold should be lowered for the next prompt.
+        compaction: False asks for the growth reminder only; True for the compaction reminder only.
     """
-    values = {"thresholds": {"note_cap": 1, "firm_cap": 1 if firm else 999999}}
+    values = {
+        "reminders": {
+            "growth_tokens": 999999 if compaction else 1,
+            "compaction_fraction": 0.0001 if compaction else 999,
+        }
+    }
     (home / ".context-guard").mkdir(parents=True, exist_ok=True)
     (home / ".context-guard" / "config.json").write_text(json.dumps(values))
 
@@ -408,7 +413,7 @@ def offline_check(home: Path, runtime: Path, work: Path, env: dict[str, str]) ->
     start = installed_hook(
         runtime, "sessionStart", {"sessionId": "offline", "cwd": str(work), "source": "new"}, work, env
     )
-    configure(home, firm=True)
+    configure(home, compaction=True)
     prompt = installed_hook(
         runtime,
         "userPromptSubmitted",
@@ -417,8 +422,8 @@ def offline_check(home: Path, runtime: Path, work: Path, env: dict[str, str]) ->
         env,
     )
     require(bool(start.get("additionalContext")), "installed sessionStart did not return context")
-    require("decision" not in prompt, "installed prompt hook refused a prompt above every threshold")
-    require(FIRM_TEXT in prompt.get("additionalContext", ""), "installed prompt hook did not return the note")
+    require("decision" not in prompt, "installed prompt hook refused a prompt above every reminder level")
+    require(COMPACTION_TEXT in prompt.get("additionalContext", ""), "installed prompt hook did not return the reminder")
     return {"session_context": True, "note": True}
 
 
@@ -465,13 +470,13 @@ def native_check(
         session,
         args.output,
     )
-    assert_native_delivery(runtime, home, session, "note_delivered", "userPromptSubmitted", note, NOTE_TEXT)
-    configure(home, firm=True)
+    assert_native_delivery(runtime, home, session, "note_delivered", "userPromptSubmitted", note, GROWTH_TEXT)
+    configure(home, compaction=True)
     question = "What is 2+2? Reply with only the number."
     _, answer = native_turn(args, env, runtime, work, question, session, args.output)
-    require("4" in answer, "prompt above every threshold did not produce a final model response")
+    require("4" in answer, "prompt above every reminder level did not produce a final model response")
     _, delivered = evidence(runtime, home, session, "note_delivered")
-    require(any(row.get("tier") == "firm" for row in delivered), "shared firm note delivery missing")
+    require(any(row.get("reminder") == "compaction" for row in delivered), "compaction reminder delivery missing")
     record["native"] = {"brief": True, "note": True, "high_usage_answered": True}
     record["usage"] = native_usage(runtime)
     return record

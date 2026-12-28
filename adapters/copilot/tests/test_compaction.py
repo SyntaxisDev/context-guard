@@ -2,7 +2,7 @@ import copy
 from unittest.mock import patch
 
 from adapters.copilot import hooks
-from core import deadline, package, policy, state
+from core import deadline, package, reminders, state
 from tests import harness
 
 
@@ -133,20 +133,20 @@ class CompactionTransactionTests(harness.RuntimeHookCase):
         self.assertEqual(self.fire()["additionalContext"].count(used), 1)
         self.assertEqual(self.fire(), {})
 
-    def test_compaction_and_very_high_usage_deliver_the_briefs_and_the_note_together(self) -> None:
+    def test_compaction_and_high_usage_deliver_the_briefs_and_the_reminder_together(self) -> None:
         used = self.saved("In use")
         self.complete("compaction-1")
         self.usage(270_000)
         response = self.fire()
         self.assertEqual(set(response), {"additionalContext"})
         self.assertIn(used, response["additionalContext"])
-        self.assertIn(policy.NOTES["firm"], response["additionalContext"])
+        self.assertIn(reminders.TEXTS["combined"], response["additionalContext"])
         self.assertEqual(self.fire(), {})
 
-    def test_compaction_with_nothing_to_recover_is_recorded_so_tier_note_fires_once(self) -> None:
+    def test_compaction_with_nothing_to_recover_is_recorded_so_the_reminder_fires_once(self) -> None:
         self.complete("compaction-1")
         self.usage(200_000)
-        self.assertEqual(self.fire(), {"additionalContext": policy.NOTES["firm"]})
+        self.assertEqual(self.fire(), {"additionalContext": reminders.TEXTS["combined"]})
         self.assertEqual((self.fire(), self.fire()), ({}, {}))
 
     def test_a_resumed_session_start_answers_a_compaction_and_later_ones_list_again(self) -> None:

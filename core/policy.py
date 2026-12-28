@@ -1,4 +1,4 @@
-"""Context policy: dynamic tiers and their once-per-tier notes, and the BRIEFs a session is told about.
+"""Context policy: the reminders a growing context gets, and the BRIEFs a session is told about.
 
 decide() is pure apart from reading the BRIEF store for session context;
 evaluate() adds the locked session state, budgeted composition, the native response and the
@@ -10,7 +10,17 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from core import brief_context, brief_use, compose, config as config_mod, events, installation, kit, state as state_mod
+from core import (
+    brief_context,
+    brief_use,
+    compose,
+    config as config_mod,
+    events,
+    installation,
+    kit,
+    reminders,
+    state as state_mod,
+)
 from core.observation import (
     COMPACT,
     CONTEXT,
@@ -26,47 +36,10 @@ from core.observation import (
     Observation,
 )
 
-TIERS = ("note", "firm")
-NOTES = {
-    "note": (
-        "Your context has grown significantly. When appropriate, update the BRIEF and inform the user about the "
-        "potential cost of continuing with a large context. Proceed as you were."
-    ),
-    "firm": (
-        "Your context is approaching compaction. When appropriate, update the BRIEF and inform the user about the "
-        "potential loss of detail. Proceed as you were."
-    ),
-}
 BRIEF_EVENTS = {READ: "brief_read", WRITE: "brief_written"}
 """Event name of each action on a BRIEF, also the state field holding the filename."""
 BOOKKEEPING_PREFIX = "[context-guard]"
 """Opens every prompt context-guard itself sends; such a prompt is not the user's and gets no note."""
-
-
-@dataclass(frozen=True)
-class Thresholds:
-    """Token levels at which each context tier fires.
-
-    Attributes:
-        note: Tokens for the advisory note.
-        firm: Tokens for the firm note.
-    """
-
-    note: int
-    firm: int
-
-    def reached(self, tokens: int | None) -> str | None:
-        """Return the highest tier a token reading has reached.
-
-        Args:
-            tokens: Estimated live context tokens, or None when unknown.
-
-        Returns:
-            The tier name, or None below every tier or without a reading.
-        """
-        if tokens is None:
-            return None
-        return next((tier for tier in reversed(TIERS) if tokens >= getattr(self, tier)), None)
 
 
 @dataclass(frozen=True)
@@ -92,33 +65,6 @@ class Context:
             `now` when set, else the clock in epoch seconds.
         """
         return time.time() if self.now is None else self.now
-
-
-def thresholds(config: dict, window: int | None) -> Thresholds:
-    """Each tier is the lower of its window fraction and absolute cap; caps alone without a window.
-
-    Args:
-        config: Loaded configuration with `thresholds.<tier>_fraction` and `thresholds.<tier>_cap`.
-        window: The model's context window in tokens, or None when unknown.
-
-    Returns:
-        The token level of every tier.
-    """
-    conf = config["thresholds"]
-
-    def level(tier: str) -> int:
-        """Return one tier's token level.
-
-        Args:
-            tier: Tier name.
-
-        Returns:
-            The cap, lowered to the window fraction when the window is known.
-        """
-        cap = conf[f"{tier}_cap"]
-        return cap if window is None else min(int(conf[f"{tier}_fraction"] * window), cap)
-
-    return Thresholds(*(level(tier) for tier in TIERS))
 
 
 def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
@@ -190,28 +136,27 @@ def session_context(obs: Observation, state: dict, ctx: Context) -> Decision:
     return Decision(CONTEXT, groups=(group,) if group else (), items=items)
 
 
-def tier_note(obs: Observation, state: dict, ctx: Context) -> Decision:
-    """Note a main-session prompt or tool call that reaches a tier above the one already fired.
+def reminder(obs: Observation, state: dict, ctx: Context) -> Decision:
+    """Remind a main-session prompt or tool call of the context concerns it newly reaches.
 
     Args:
         obs: A prompt or tool observation.
-        state: Session state; records the tier. A stored tier that is not one of TIERS counts as none fired.
+        state: Session state; records the concerns covered.
         ctx: Policy inputs.
 
     Returns:
-        The tier's note, or a pass when no higher tier is reached.
+        The note, or a pass when nothing new is due.
     """
-    tier, fired = thresholds(ctx.config, obs.window).reached(obs.tokens), state.get("tier")
-    if tier is None or (fired in TIERS and TIERS.index(tier) <= TIERS.index(fired)):
+    name = reminders.due(obs.tokens, obs.window, state, ctx.config)
+    if name is None:
         return Decision(PASS)
-    state["tier"] = tier
-    return Decision(NOTE, NOTES[tier], tier, [events.record("note", obs, tier)])
+    return Decision(NOTE, reminders.TEXTS[name], name, [events.record("note", obs, name)])
 
 
 def on_prompt(obs: Observation, state: dict, ctx: Context) -> Decision:
     """Decide a main-session prompt.
 
-    Bookkeeping prompts pass untouched; otherwise a tier above the one already fired adds its note.
+    Bookkeeping prompts pass untouched; otherwise a reminder that is due is added.
     Context size never stops a prompt: it may be an automated result or notification that nobody would
     send again.
 
@@ -225,32 +170,27 @@ def on_prompt(obs: Observation, state: dict, ctx: Context) -> Decision:
     """
     if (obs.prompt or "").strip().startswith(BOOKKEEPING_PREFIX):
         return Decision(PASS)
-    decision = tier_note(obs, state, ctx)
+    decision = reminder(obs, state, ctx)
     return replace(decision, events=[events.record("prompt", obs), *decision.events])
 
 
 def rearmed(obs: Observation, state: dict, ctx: Context) -> bool:
-    """Compaction, or live context back under the first tier (e.g. a summarised chat), resets fired tiers.
+    """Compaction, or live context back under every reminder level (e.g. a summarised chat), rearms the reminders.
 
     A zero reading is missing telemetry (no usage recorded yet), not an empty chat.
     Adapters requiring explicit completion evidence disable usage-based rearming.
 
     Args:
         obs: The observation.
-        state: Session state.
+        state: Session state with the reminders given.
         ctx: Policy inputs.
 
     Returns:
-        True when fired tiers should be cleared.
+        True when the reminders given so far should be forgotten.
     """
     if obs.compacted or obs.event == COMPACT:
         return True
-    return (
-        obs.rearm_on_usage
-        and bool(obs.tokens)
-        and "tier" in state
-        and obs.tokens < thresholds(ctx.config, obs.window).note
-    )
+    return obs.rearm_on_usage and bool(obs.tokens) and reminders.below_all(obs.tokens, obs.window, state, ctx.config)
 
 
 def decide(obs: Observation, state: dict, ctx: Context) -> Decision:
@@ -267,7 +207,7 @@ def decide(obs: Observation, state: dict, ctx: Context) -> Decision:
         The decision, with tool events ahead of the decision's own events.
     """
     if rearmed(obs, state, ctx):
-        state.pop("tier", None)
+        reminders.rearm(state)
     logged = tool_events(obs, state, ctx) if obs.event == TOOL else []
     if obs.is_subagent:
         decision = Decision(PASS)
@@ -276,7 +216,7 @@ def decide(obs: Observation, state: dict, ctx: Context) -> Decision:
     elif obs.event == PROMPT:
         decision = on_prompt(obs, state, ctx)
     else:
-        decision = tier_note(obs, state, ctx)
+        decision = reminder(obs, state, ctx)
     return replace(decision, events=logged + decision.events)
 
 
@@ -477,17 +417,17 @@ def log_events(config: dict, directory: Path, records: list[dict]) -> None:
 
 
 def log_delivered(obs: Observation, decision: Decision, config: dict, home: Path) -> None:
-    """Log that a tier note reached the model; call when the native response hands it over as context.
+    """Log that a reminder reached the model; call when the native response hands it over as context.
 
     Args:
         obs: The observation the decision answered.
-        decision: The decision rendered; only tier notes are logged.
+        decision: The decision rendered; only reminders are logged.
         config: Loaded configuration.
         home: Home directory the hook acts on.
     """
-    if decision.kind == NOTE and decision.tier in TIERS:
+    if decision.kind == NOTE and decision.reminder is not None:
         log_events(
             config,
             config_mod.state_dir(config, home, obs.runtime),
-            [events.record("note_delivered", obs, decision.tier)],
+            [events.record("note_delivered", obs, decision.reminder)],
         )

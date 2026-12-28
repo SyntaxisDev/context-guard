@@ -34,7 +34,7 @@ class ResourceCase(CliCase):
             runtime: The runtime name.
         """
         state = self.guard / "state" / runtime
-        (state / "learned").mkdir(parents=True, exist_ok=True)
+        state.mkdir(parents=True, exist_ok=True)
         (state / "events.jsonl").write_text("{}\n")
 
     def has_state(self, runtime: str) -> bool:

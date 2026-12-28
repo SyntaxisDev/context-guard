@@ -1,6 +1,6 @@
 """Shared subagents contracts, composed only by the scenario suite."""
 
-from tests.conformance.base import FIRM_TEXT, HIGH_TOKENS
+from tests.conformance.base import COMBINED_TEXT, HIGH_TOKENS
 
 
 class SubagentContracts:
@@ -15,7 +15,7 @@ class SubagentContracts:
         self.assertFalse(outcome.blocked)
         self.assertNotIn("note", self.names())
         self.assertNotIn("note_delivered", self.names())
-        self.assertIn(FIRM_TEXT, self.driver.fire("tool").text)
+        self.assertIn(COMBINED_TEXT, self.driver.fire("tool").text)
 
     def test_background_wake(self) -> None:
         evidence = self.driver.wake()

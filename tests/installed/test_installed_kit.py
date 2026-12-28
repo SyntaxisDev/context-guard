@@ -65,8 +65,9 @@ KEPT_FILES = {
     ".context-guard/config.json": '{"events": {"max_lines": 10}}\n',
     ".context-guard/briefs/general/brief-0123456789ab.md": "# User BRIEF\n\nState: open\n",
 }
-NOTE_TEXT = "Your context has grown significantly."
-FIRM_TEXT = "Your context is approaching compaction."
+GROWTH_TEXT = "Your context has grown significantly."
+COMBINED_TEXT = "Your context has grown significantly and is approaching compaction."
+COMPACTION_TEXT = "Your context is approaching compaction."
 WALK = ["note", "note_delivered", "note", "note_delivered"]
 
 
@@ -221,7 +222,7 @@ class InstallTests(unittest.TestCase):
             "codex": {"SessionStart", "UserPromptSubmit", "PostToolUse", "SubagentStop"},
             "genie": {"SessionStart", "UserPromptSubmit", "PostToolUse"},
             "copilot": {"sessionStart", "userPromptSubmitted", "postToolUse", "subagentStart"},
-            "claude": {"SessionStart", "UserPromptSubmit", "PostToolUse", "PreCompact", "PostCompact"},
+            "claude": {"SessionStart", "UserPromptSubmit", "PostToolUse", "PostCompact"},
         }
         for runtime, events in expected.items():
             with self.subTest(runtime=runtime):
@@ -272,7 +273,7 @@ class InstallTests(unittest.TestCase):
 
 
 class CodexInstalledTests(InstalledCase):
-    """The installed Codex hooks walk the note and the firm note."""
+    """The installed Codex hooks walk the growth and compaction reminders."""
 
     runtime = "codex"
 
@@ -295,16 +296,16 @@ class CodexInstalledTests(InstalledCase):
         self.assertIn(str(brief), context)
         self.assertNotIn("# Orchestration", context)
         self.tokens(160_000)
-        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith(NOTE_TEXT))
+        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith(GROWTH_TEXT))
         self.assertEqual(self.fire("PostToolUse-bash", tool_input={"command": "echo done"}), {})
         self.tokens(250_000)
-        self.assertIn(FIRM_TEXT, self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
+        self.assertIn(COMPACTION_TEXT, self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
         self.assertEqual(self.fire("UserPromptSubmit-root", prompt="Next step"), {})
         self.assertEqual(self.walked(), WALK)
 
 
 class GenieInstalledTests(InstalledCase):
-    """The installed Genie hooks walk the note and the firm note."""
+    """The installed Genie hooks walk the growth and compaction reminders."""
 
     runtime = "genie"
 
@@ -327,16 +328,16 @@ class GenieInstalledTests(InstalledCase):
         self.assertIn(str(brief), context)
         self.assertNotIn("# Orchestration", context)
         self.tokens(160_000)
-        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith(NOTE_TEXT))
+        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith(GROWTH_TEXT))
         self.assertEqual(self.fire("PostToolUse-exec", tool_input="text('done')"), {})
         self.tokens(250_000)
-        self.assertIn(FIRM_TEXT, self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
+        self.assertIn(COMPACTION_TEXT, self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
         self.assertEqual(self.fire("UserPromptSubmit-root", prompt="Next step"), {})
         self.assertEqual(self.walked(), WALK)
 
 
 class ClaudeInstalledTests(InstalledCase):
-    """The installed Claude Code hooks walk the note and the firm note."""
+    """The installed Claude Code hooks walk the growth and compaction reminders."""
 
     runtime = "claude"
 
@@ -356,18 +357,19 @@ class ClaudeInstalledTests(InstalledCase):
     def test_registered_commands_list_briefs_and_walk_both_reminders(self) -> None:
         self.assertIn(str(self.brief_file()), self.context(self.fire("SessionStart-startup")))
         self.tokens(120_000)
-        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith(NOTE_TEXT))
+        self.assertEqual(self.fire("UserPromptSubmit-root", prompt="Ship it"), {})
+        self.tokens(150_000)
+        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Next step")).startswith(COMBINED_TEXT))
         self.assertEqual(self.fire("PostToolUse-bash", tool_input={"command": "echo done"}), {})
-        self.tokens(190_000)
-        self.assertIn(FIRM_TEXT, self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
-        self.assertEqual(self.fire("UserPromptSubmit-root", prompt="Next step"), {})
-        self.assertEqual(self.fire("PreCompact-auto"), {})
+        self.tokens(300_000)
+        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Then")).startswith(GROWTH_TEXT))
+        self.assertEqual(self.fire("UserPromptSubmit-root", prompt="Then"), {})
         self.assertEqual(self.fire("PostCompact-auto"), {})
         self.assertEqual(self.walked(), WALK)
 
 
 class CopilotInstalledTests(InstalledCase):
-    """Exact installed Copilot commands deliver context and walk the note and the firm note."""
+    """Exact installed Copilot commands deliver context and walk the growth and compaction reminders."""
 
     runtime = "copilot"
 
@@ -377,11 +379,11 @@ class CopilotInstalledTests(InstalledCase):
         brief = self.brief_file()
         self.assertIn(str(brief), driver.fire("start").text)
         driver.tokens(160_000)
-        self.assertIn(NOTE_TEXT, driver.fire("prompt", prompt="Ship it").text)
+        self.assertIn(GROWTH_TEXT, driver.fire("prompt", prompt="Ship it").text)
         driver.tokens(265_000)
-        firm = driver.fire("prompt", prompt="Next step")
-        self.assertFalse(firm.blocked)
-        self.assertIn(FIRM_TEXT, firm.text)
+        compaction = driver.fire("prompt", prompt="Next step")
+        self.assertFalse(compaction.blocked)
+        self.assertIn(COMPACTION_TEXT, compaction.text)
         self.assertEqual(driver.fire("prompt", prompt="Next step").raw, {})
         self.assertEqual(self.walked(), WALK)
 

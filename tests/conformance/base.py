@@ -7,10 +7,16 @@ from pathlib import Path
 
 from core.features import Adapter
 
-NOTE_TEXT = "Your context has grown significantly"
-FIRM_TEXT = "Your context is approaching compaction"
-NOTE_TOKENS = 160_000
-HIGH_TOKENS = 300_000
+GROWTH_TEXT = "Your context has grown significantly"
+"""Opens the growth and the combined reminder."""
+COMBINED_TEXT = "Your context has grown significantly and is approaching compaction"
+COMPACTION_TEXT = "Your context is approaching compaction"
+GROWTH_TOKENS = 150_000
+"""The default growth interval: the first growth reminder."""
+NEAR_TOKENS = GROWTH_TOKENS // 10
+"""Two levels this close or closer give one combined reminder."""
+HIGH_TOKENS = 2 * GROWTH_TOKENS
+"""Past the first growth level and, for every driver window, the compaction level."""
 
 
 class ScenarioCase(unittest.TestCase):
@@ -36,15 +42,23 @@ class ScenarioCase(unittest.TestCase):
         """
         return [event["event"] for event in self.driver.events()]
 
-    def warning(self) -> object:
-        """Require a delivered advisory and its event at the note threshold.
+    def compaction_level(self) -> int:
+        """Return the tokens at which the driver's window reaches its compaction reminder.
 
         Returns:
-            The decoded model-visible advisory outcome.
+            The default compaction fraction of the driver's window.
         """
-        self.driver.tokens(min(NOTE_TOKENS, int(self.driver.window * 0.6)))
+        return int(self.driver.window * 0.75)
+
+    def warning(self) -> object:
+        """Require a delivered reminder and its event at the first growth level.
+
+        Returns:
+            The decoded model-visible reminder outcome.
+        """
+        self.driver.tokens(GROWTH_TOKENS)
         outcome = self.driver.fire("prompt", prompt="Implement the requested feature")
-        self.assertIn(NOTE_TEXT, outcome.text)
+        self.assertIn(GROWTH_TEXT, outcome.text)
         self.assertFalse(outcome.blocked)
         self.assertIn("note_delivered", self.names())
         return outcome

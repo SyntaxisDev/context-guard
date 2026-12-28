@@ -60,7 +60,7 @@ class DryRunTests(unittest.TestCase):
             "CODEX_HOME=",
             "genie exec resume --last",
             "GENIE_HOME=",
-            "config set thresholds.note_cap 1000",
+            "config set reminders.growth_tokens 1000",
             "claude -p 'Use your file-reading tool once to read",
             "--home $TMPDIR/",
             "dry run: nothing was changed and no model was called",

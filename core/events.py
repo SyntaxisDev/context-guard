@@ -28,7 +28,7 @@ EVENT_NAMES = frozenset(
 def record(
     event: str,
     obs: Observation,
-    tier: str | None = None,
+    reminder: str | None = None,
     detail: Mapping[str, object] | None = None,
     ts: float | None = None,
 ) -> dict:
@@ -37,7 +37,7 @@ def record(
     Args:
         event: One of EVENT_NAMES.
         obs: The observation the event belongs to; supplies runtime, session and token counts.
-        tier: The context tier involved, if any; omitted from the record when None.
+        reminder: The context reminder involved, if any; omitted from the record when None.
         detail: Event-specific fields.
         ts: Epoch seconds; None reads the clock.
 
@@ -58,8 +58,8 @@ def record(
         "tokens": obs.tokens,
         "window": obs.window,
     }
-    if tier is not None:
-        entry["tier"] = tier
+    if reminder is not None:
+        entry["reminder"] = reminder
     entry["detail"] = dict(detail or {})
     return entry
 

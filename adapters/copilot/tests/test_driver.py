@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from adapters.copilot.tests import responses
 from adapters.copilot.tests.driver import Driver
-from core import policy
+from core import reminders
 from tests import harness
 
 
@@ -59,11 +59,11 @@ class RecordedDriverTests(unittest.TestCase):
             self.assertNotIn("hook_event_name", driver.payload("prompt"))
             driver.tokens(int(driver.window * 0.6))
             warning = driver.fire("prompt")
-            self.assertEqual(warning.text, policy.NOTES["note"])
+            self.assertEqual(warning.text, reminders.TEXTS["growth"])
             self.assertFalse(warning.blocked)
             driver.tokens(driver.window)
-            firm = driver.fire("prompt", prompt="A different task")
-            self.assertFalse(firm.blocked)
-            self.assertEqual(firm.text, policy.NOTES["firm"])
-            self.assertEqual(firm.channel, "additionalContext")
+            compaction = driver.fire("prompt", prompt="A different task")
+            self.assertFalse(compaction.blocked)
+            self.assertEqual(compaction.text, reminders.TEXTS["compaction"])
+            self.assertEqual(compaction.channel, "additionalContext")
             self.assertIn("note_delivered", {entry["event"] for entry in driver.events()})

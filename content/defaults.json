@@ -1,9 +1,7 @@
 {
-  "thresholds": {
-    "note_fraction": 0.55,
-    "note_cap": 150000,
-    "firm_fraction": 0.75,
-    "firm_cap": 200000
+  "reminders": {
+    "growth_tokens": 150000,
+    "compaction_fraction": 0.75
   },
   "brief_list": {
     "enabled": true,

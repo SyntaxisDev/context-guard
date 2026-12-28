@@ -76,7 +76,7 @@ class Observation:
         model: Model name, if reported.
         is_subagent: True when the event comes from a subagent.
         compacted: True when the runtime reports the context was compacted.
-        rearm_on_usage: Whether falling usage alone may reset warning tiers.
+        rearm_on_usage: Whether falling usage alone may rearm the reminders.
         cwd: Working directory of the session, or empty when unknown.
         prompt: The user prompt on prompt events.
         tool: The completed tool call on tool events.
@@ -117,7 +117,7 @@ class Decision:
         kind: PASS, NOTE (context for the model) or CONTEXT. CONTEXT is
             session or compaction text.
         message: Text for the model; empty for a plain pass.
-        tier: The context tier that fired, if any.
+        reminder: The context reminder given, if any.
         events: Complete event records to append to the event log.
         groups: Context groups still to be composed with `message`; empty once composed.
         items: Optional context items still to be composed with `message`; empty once composed.
@@ -128,7 +128,7 @@ class Decision:
 
     kind: str = PASS
     message: str = ""
-    tier: str | None = None
+    reminder: str | None = None
     events: list[dict] = field(default_factory=list)
     groups: tuple[Group, ...] = ()
     items: tuple[Item, ...] = ()

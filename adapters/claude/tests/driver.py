@@ -26,7 +26,6 @@ class Driver(Operations):
         "shell_write": "PostToolUse-bash",
         "leaf": "PostToolUse-subagent-bash",
         "read": "PostToolUse-read",
-        "precompact": "PreCompact-auto",
         "postcompact": "PostCompact-auto",
     }
 

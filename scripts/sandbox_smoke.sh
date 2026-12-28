@@ -5,8 +5,8 @@
 # `cli.py install --home "$SANDBOX"` and its hooks run with CONTEXT_GUARD_HOME="$SANDBOX", so
 # state, events and BRIEFs land in $SANDBOX/.context-guard. A current kit installed in your real
 # home stays inert while CONTEXT_GUARD_HOME names the sandbox (an older one still fires; reinstall
-# it). Tiny thresholds make the note tier fire in a two-prompt chat; the second prompt makes one
-# tool call so a held note can reach the model. A run fails unless a note fired and was delivered.
+# it). A tiny growth interval makes a reminder fire in a two-prompt chat; the second prompt makes one
+# tool call so a held reminder can reach the model. A run fails unless a reminder fired and was delivered.
 # Spends cheap model calls: Claude 3 (2 + plugin), Codex 2, Genie 2. Grok Build registers no
 # hooks, so there is nothing to smoke there.
 # The terminal shows one line per step; every command and its output go to a run log in $TMPDIR.
@@ -29,7 +29,7 @@ source "$ROOT/scripts/lib/ui.sh"
 CLAUDE_MODEL=${CLAUDE_MODEL:-haiku}
 CODEX_MODEL=${CODEX_MODEL:-gpt-6-luna}
 CODEX_EFFORT=${CODEX_EFFORT:-low}
-NOTE_CAP=1000
+GROWTH_TOKENS=1000
 FIRST_PROMPT="Use your file-reading tool once to read README.md, then reply with only the word ok. Follow any context-guard instructions you receive."
 NEXT_PROMPT="Use your file-reading tool once to read README.md again, then reply with only the word ok."
 
@@ -73,7 +73,7 @@ cleanup() {
 trap cleanup EXIT
 
 export CONTEXT_GUARD_HOME=$SANDBOX
-export CONTEXT_GUARD_THRESHOLDS_NOTE_CAP=$NOTE_CAP
+export CONTEXT_GUARD_REMINDERS_GROWTH_TOKENS=$GROWTH_TOKENS
 CLAUDE_AUTH=(env -u ANTHROPIC_API_KEY)
 if [[ ${CLAUDE_USE_API_KEY:-0} == 1 ]]; then CLAUDE_AUTH=(env); fi
 CLAUDE_OPTIONS=(--model "$CLAUDE_MODEL" --setting-sources "project,local" --permission-mode acceptEdits
@@ -90,11 +90,11 @@ prepare() {
         [[ -d $WORK/.git ]] || ui_run git init -q "$WORK"
         printf '# Sandbox\nA tiny project for the context-guard live smoke.\n' | tee "$WORK/README.md" >"$SANDBOX/README.md"
     fi
-    ui_done ok "sandbox ready at $SANDBOX${UI_SEP}note after $NOTE_CAP tokens"
+    ui_done ok "sandbox ready at $SANDBOX${UI_SEP}reminder after $GROWTH_TOKENS tokens"
 }
 
 install_runtime() {
-    ui_run "${PY[@]}" "$ROOT/cli.py" config set thresholds.note_cap "$NOTE_CAP" --home "$SANDBOX"
+    ui_run "${PY[@]}" "$ROOT/cli.py" config set reminders.growth_tokens "$GROWTH_TOKENS" --home "$SANDBOX"
     ui_run env -u CODEX_HOME -u GENIE_HOME -u CLAUDE_CONFIG_DIR \
         "${PY[@]}" "$ROOT/cli.py" install --runtime "$1" --home "$SANDBOX"
 }

@@ -8,7 +8,7 @@
 # not updated: the version stays the same and the runtimes cache per version. `check` reports what
 # is installed, leftover script-install files and the events each runtime logged; `check --run`
 # spends cheap model calls (Claude 3, Codex 3, Genie 2: 2 prompts and, except for
-# Genie, a wake case) in a temporary work dir with tiny thresholds and passes a runtime when a note fired
+# Genie, a wake case) in a temporary work dir with a tiny growth interval and passes a runtime when a reminder fired
 # and was delivered. Hooks keep the real CONTEXT_GUARD_HOME.
 # Then a wake case per runtime except Genie (whose missing queue API is documented): the parent spawns a
 # background subagent that sleeps 20 s and answers a token, ends its turn, and passes when it
@@ -34,7 +34,7 @@ source "$ROOT/scripts/lib/ui.sh"
 CLAUDE_MODEL=${CLAUDE_MODEL:-haiku}
 CODEX_MODEL=${CODEX_MODEL:-gpt-6-luna}
 CODEX_EFFORT=${CODEX_EFFORT:-low}
-NOTE_CAP=1000
+GROWTH_TOKENS=1000
 FIRST_PROMPT="Use your file-reading tool once to read README.md, then reply with only the word ok. Follow any context-guard instructions you receive."
 NEXT_PROMPT="Use your file-reading tool once to read README.md again, then reply with only the word ok."
 NAME=context-guard
@@ -349,7 +349,7 @@ wake_run() {
     ui_start "$tool wake" "background subagent wakes the parent (up to ${WAKE_TIMEOUT}s)" long
     ui_show "${PY[@]}" "$ROOT/scripts/wake_check.py" "$runtime" --log "$log" "$@"
     if ((DRY_RUN)); then return 0; fi
-    verdict=$(env -u CONTEXT_GUARD_THRESHOLDS_NOTE_CAP \
+    verdict=$(env -u CONTEXT_GUARD_REMINDERS_GROWTH_TOKENS \
         "${PY[@]}" "$ROOT/scripts/wake_check.py" "$runtime" --log "$log" "$@" </dev/null 2>>"$UI_LOG") || code=$?
     { printf -- '--- %s (exit %s): %s\n' "$log" "$code" "$verdict"; cat "$log" 2>/dev/null; printf -- '--- end\n'; } >>"$UI_LOG"
     if ((code == 0)) && [[ $verdict == ok* ]]; then
@@ -413,8 +413,8 @@ live_smoke() {
         git init -q "$WORK"
         printf '# Work\nA tiny project for the context-guard plugin smoke.\n' >"$WORK/README.md"
     fi
-    export CONTEXT_GUARD_THRESHOLDS_NOTE_CAP=$NOTE_CAP
-    ui_show export "CONTEXT_GUARD_THRESHOLDS_NOTE_CAP=$NOTE_CAP"
+    export CONTEXT_GUARD_REMINDERS_GROWTH_TOKENS=$GROWTH_TOKENS
+    ui_show export "CONTEXT_GUARD_REMINDERS_GROWTH_TOKENS=$GROWTH_TOKENS"
     local tool runtime
     for runtime in claude codex genie; do
         wanted "$runtime" || continue
@@ -448,11 +448,11 @@ checklist_tool() {
 
 cmd_checklist() {
     ui_title "manual checklist after $SELF install"
-    ui_say "Lower the tiers with CONTEXT_GUARD_THRESHOLDS_* or cli.py config set to reach them sooner."
+    ui_say "Lower the reminder levels with CONTEXT_GUARD_REMINDERS_* or cli.py config set to reach them sooner."
     checklist_tool "Claude Code" \
         "/plugin lists $PLUGIN enabled" \
-        "note: a long chat gets the context note once" \
-        "firm: the firm note arrives once, and every later prompt still goes through" \
+        "growth: a long chat gets the growth reminder at every multiple of reminders.growth_tokens" \
+        "compaction: the compaction reminder arrives once, and every later prompt still goes through" \
         "BRIEF: the brief skill creates a BRIEF under ~/.context-guard/briefs; a new chat in the project lists and reads it" \
         "subagent: a delegated task runs in a native agent on the requested model and effort" \
         "wake: a background subagent's result starts a parent turn without a user message" \
@@ -462,11 +462,11 @@ cmd_checklist() {
     checklist_tool "Codex" \
         "/hooks lists the context-guard hooks; trust them (again after every hook change)" \
         "a new session follows the guidance in AGENTS.md and delegates to a native agent" \
-        "note and BRIEF work as in Claude Code"
+        "reminders and BRIEF work as in Claude Code"
     checklist_tool "Genie" \
         "the plugin is enabled and the context-guard hooks are trusted" \
         "a new thread follows the guidance in AGENTS.md and delegates to a native agent" \
-        "note and BRIEF work; idle-parent wake is unsupported and check --run reports it as skipped"
+        "reminders and BRIEF work; idle-parent wake is unsupported and check --run reports it as skipped"
     checklist_tool "Cross-runtime" \
         "write a BRIEF in one runtime and continue from it in another (\"continue from the BRIEF\")" \
         "$SELF check shows new events for every runtime you used"

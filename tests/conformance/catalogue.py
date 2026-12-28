@@ -13,7 +13,8 @@ SCENARIOS: dict[Feature | Guarantee, tuple[str, ...]] = {
     Feature.PROMPT_WARNING: (
         "prompt_warning_once",
         "prompt_warning_below_threshold",
-        "prompt_warning_tier_escalation",
+        "prompt_warning_growth_then_compaction",
+        "prompt_warning_coalesced",
         "prompt_warning_never_blocks",
     ),
     Feature.TOOL_WARNING: ("tool_warning_never_blocks", "tool_warning_once", "tool_warning_skips_subagents"),

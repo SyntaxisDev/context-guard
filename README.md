@@ -3,8 +3,9 @@
 Context warnings, BRIEFs of ongoing work and delegation support for AI coding runtimes: Grok Build,
 Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content source; thin per-runtime adapters.
 
-- Notes growing chat context to the agent, once per tier, and suggests updating the BRIEF. Context size never
-  blocks a prompt or tool call. Grok Build gives hooks no context size, so it gets no notes.
+- Reminds the agent as chat context grows, at every 150,000 tokens and once as it nears compaction, and suggests
+  updating the BRIEF. Context size never blocks a prompt or tool call. Grok Build gives hooks no context size, so it
+  gets no reminders.
 - Keeps BRIEFs, Markdown files that record what a piece of work is for, what was decided and what remains, so any
   later chat can use them. A new session lists the project's recent ones, and a compacted one is pointed at those it was
   using. A `brief` command creates, finds, shows, renames and moves them ([the store](docs/architecture.md#brief-store)).
@@ -163,9 +164,16 @@ shipped defaults in `content/defaults.json` and `adapters/<runtime>/config.json`
 Environment variables `CONTEXT_GUARD_<SECTION>_<KEY>` override everything, for example:
 
 ```sh
-CONTEXT_GUARD_THRESHOLDS_NOTE_FRACTION=0.5
+CONTEXT_GUARD_REMINDERS_COMPACTION_FRACTION=0.5
 CONTEXT_GUARD_BRIEF_LIST_LIMIT=10
 ```
+
+The settings for reminders ([Policy](docs/architecture.md#policy)):
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `reminders.growth_tokens` | `150000` | A growth reminder at every multiple of this many tokens (at least 1). |
+| `reminders.compaction_fraction` | `0.75` | One compaction reminder at this fraction of the runtime's context window; a value above 1 turns it off. |
 
 The settings for BRIEFs:
 
@@ -182,8 +190,8 @@ The settings for BRIEFs:
 uv run --python 3.14 python cli.py config list --runtime grok
 uv run --python 3.14 python cli.py config get events.max_lines --runtime grok --show-origin
 uv run --python 3.14 python cli.py config set events.max_lines 1000
-uv run --python 3.14 python cli.py config set thresholds.note_cap 120000 --runtime claude
-uv run --python 3.14 python cli.py config unset thresholds.note_cap --runtime claude
+uv run --python 3.14 python cli.py config set reminders.growth_tokens 120000 --runtime claude
+uv run --python 3.14 python cli.py config unset reminders.growth_tokens --runtime claude
 ```
 
 `list` and `get` need one `--runtime`. `list` prints each effective value with the layer that supplied it, and

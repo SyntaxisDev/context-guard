@@ -29,6 +29,7 @@ TRUE_WORDS = {"1", "true", "yes", "on"}
 FALSE_WORDS = {"0", "false", "no", "off"}
 MINIMUMS = {
     "context_budget": {"session_bytes": compose.MIN_SESSION_BYTES, "note_bytes": compose.MIN_NOTE_BYTES},
+    "reminders": {"growth_tokens": 1},
 }
 
 

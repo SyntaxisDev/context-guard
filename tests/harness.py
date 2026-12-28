@@ -78,7 +78,6 @@ CLAUDE_RESPONSES = {
     "PostToolUse": obj({**COMMON_CLAUDE, **BLOCK, **claude_specific("PostToolUse", updatedMCPToolOutput={})}),
     "Stop": obj({**COMMON_CLAUDE, **BLOCK}),
     "SubagentStop": obj({**COMMON_CLAUDE, **BLOCK}),
-    "PreCompact": obj(COMMON_CLAUDE),
     "PostCompact": obj(COMMON_CLAUDE),
 }
 

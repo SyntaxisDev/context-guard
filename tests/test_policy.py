@@ -1,4 +1,4 @@
-"""Policy contracts: dynamic tiers, once-per-tier, leaf mode and BRIEFs in session context."""
+"""Policy contracts: reminders as notes, leaf mode and BRIEFs in session context."""
 
 import functools
 import json
@@ -8,7 +8,7 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 
-from core import briefs, compose, config, deadline, events, hook, policy, state as state_mod
+from core import briefs, compose, config, deadline, events, hook, policy, reminders, state as state_mod
 from core.observation import Decision, Observation, ToolUse
 
 KIT = Path(__file__).resolve().parent.parent
@@ -58,115 +58,53 @@ class PolicyFixture(unittest.TestCase):
         return [entry["event"] for entry in decision.events]
 
 
-class ThresholdTests(PolicyFixture):
-    """Tier thresholds scale with the window below the configured caps."""
+class ReminderTests(PolicyFixture):
+    """Main-session reminders are notes: given once, never stopping a prompt, rearmed by compaction or a drop."""
 
-    def test_tiers_follow_window_fraction_below_caps(self) -> None:
-        self.assertEqual(
-            policy.thresholds(self.config, 200_000),
-            policy.Thresholds(110_000, 150_000),
-        )
-        self.assertEqual(
-            policy.thresholds(self.config, 1_000_000),
-            policy.Thresholds(150_000, 200_000),
-        )
+    def test_a_reminder_is_given_once_and_never_blocks(self) -> None:
+        decision = self.prompt("big", 300_000, 200_000)
+        self.assertEqual((decision.kind, decision.reminder), ("note", "combined"))
+        self.assertEqual(decision.message, reminders.TEXTS["combined"])
+        self.assertEqual(self.names(decision), ["prompt", "note"])
+        self.assertEqual(self.prompt("next", 310_000, 200_000).kind, "pass")
 
-    def test_caps_apply_when_window_is_unknown(self) -> None:
-        self.assertEqual(
-            policy.thresholds(self.config, None),
-            policy.Thresholds(150_000, 200_000),
-        )
-        self.assertEqual(self.prompt("a", 149_999).kind, "pass")
-        self.assertEqual(self.prompt("b", 150_000).kind, "note")
+    def test_a_reminder_given_by_a_tool_call_is_not_repeated_on_the_next_prompt(self) -> None:
+        decision = policy.decide(self.observe("tool", 160_000), self.state, self.ctx())
+        self.assertEqual((decision.kind, decision.reminder), ("note", "growth"))
+        self.assertEqual(self.prompt("next", 165_000).kind, "pass")
 
-
-class TierTests(PolicyFixture):
-    """Main-session tiers fire once in order, never stop a prompt and rearm."""
-
-    def test_each_tier_fires_once_in_order(self) -> None:
-        kinds = [
-            (self.prompt(f"p{tokens}", tokens, 200_000).kind, self.state.get("tier"))
-            for tokens in (
-                100_000,
-                120_000,
-                130_000,
-                160_000,
-                170_000,
-                190_000,
-                195_000,
-            )
-        ]
-        self.assertEqual(
-            kinds,
-            [
-                ("pass", None),
-                ("note", "note"),
-                ("pass", "note"),
-                ("note", "firm"),
-                ("pass", "firm"),
-                ("pass", "firm"),
-                ("pass", "firm"),
-            ],
-        )
-
-    def test_jumping_past_tiers_fires_only_the_highest(self) -> None:
-        decision = self.prompt("big", 300_000)
-        self.assertEqual((decision.kind, decision.tier), ("note", "firm"))
-        self.assertEqual(self.prompt("next", 310_000).kind, "pass")
-
-    def test_a_tier_fired_by_a_tool_call_is_not_repeated_on_the_next_prompt(self) -> None:
-        decision = policy.decide(self.observe("tool", 300_000), self.state, self.ctx())
-        self.assertEqual((decision.kind, decision.tier), ("note", "firm"))
-        self.assertEqual(self.prompt("next", 300_000).kind, "pass")
-
-    def test_a_stored_tier_this_version_does_not_have_counts_as_none_fired(self) -> None:
-        for event in ("prompt", "tool"):
-            with self.subTest(event=event):
-                self.state = {"tier": "block"}
-                obs = self.observe(event, 300_000, prompt="next" if event == "prompt" else None)
-                decision = policy.decide(obs, self.state, self.ctx())
-                self.assertEqual((decision.kind, decision.tier), ("note", "firm"))
-                self.assertEqual(policy.decide(obs, self.state, self.ctx()).kind, "pass")
-
-    def test_compaction_resets_fired_tiers(self) -> None:
+    def test_compaction_rearms_the_reminders(self) -> None:
         self.prompt("a", 160_000)
         self.assertEqual(self.prompt("b", 165_000).kind, "pass")
         self.assertEqual(self.prompt("c", 155_000, compacted=True).kind, "note")
 
-    def test_tiers_rearm_when_context_drops_below_the_first_tier(self) -> None:
-        self.assertEqual(self.prompt("a", 160_000, 200_000).tier, "firm")
-        self.assertEqual(self.prompt("b", 100_000, 200_000).kind, "pass")
-        self.assertNotIn("tier", self.state)
-        self.assertEqual(self.prompt("c", 120_000, 200_000).tier, "note")
-        self.assertEqual(self.prompt("d", None, 200_000).kind, "pass")
-        self.assertEqual(self.state["tier"], "note")
+    def test_reminders_rearm_when_context_drops_below_every_level(self) -> None:
+        self.assertEqual(self.prompt("a", 160_000, 258_000).reminder, "growth")
+        self.assertEqual(self.prompt("b", 100_000, 258_000).kind, "pass")
+        self.assertEqual(self.state, {})
+        self.assertEqual(self.prompt("c", 160_000, 258_000).reminder, "growth")
+        self.assertEqual(self.prompt("d", None, 258_000).kind, "pass")
+        self.assertEqual(self.state["growth"], 1)
+
+    def test_a_runtime_requiring_explicit_completion_evidence_does_not_rearm_on_usage(self) -> None:
+        self.prompt("a", 160_000)
+        self.assertEqual(self.prompt("b", 100_000, rearm_on_usage=False).kind, "pass")
+        self.assertEqual(self.prompt("c", 160_000, rearm_on_usage=False).kind, "pass")
 
     def test_zero_tokens_are_unknown_and_do_not_rearm(self) -> None:
-        self.assertEqual(self.prompt("a", 160_000, 200_000).tier, "firm")
-        self.assertEqual(self.prompt("b", 0, 200_000).kind, "pass")
-        self.assertEqual(self.state["tier"], "firm")
-        self.assertEqual(self.prompt("c", 160_000, 200_000).kind, "pass")
+        self.assertEqual(self.prompt("a", 160_000).reminder, "growth")
+        self.assertEqual(self.prompt("b", 0).kind, "pass")
+        self.assertEqual(self.state["growth"], 1)
+        self.assertEqual(self.prompt("c", 160_000).kind, "pass")
 
-    def test_bookkeeping_prompts_never_warn(self) -> None:
+    def test_bookkeeping_prompts_never_remind(self) -> None:
         self.assertEqual(self.prompt("[context-guard] agent finished", 300_000), Decision("pass"))
-
-    def test_each_tier_has_its_agreed_text(self) -> None:
-        self.assertEqual(
-            self.prompt("a", 160_000).message,
-            "Your context has grown significantly. When appropriate, update the BRIEF and inform the user about the "
-            "potential cost of continuing with a large context. Proceed as you were.",
-        )
-        self.assertEqual(
-            self.prompt("b", 300_000).message,
-            "Your context is approaching compaction. When appropriate, update the BRIEF and inform the user about the "
-            "potential loss of detail. Proceed as you were.",
-        )
 
 
 class LeafTests(PolicyFixture):
-    """Subagents get no listing and no tier notes on any event."""
+    """Subagents get no listing and no reminders on any event."""
 
-    def test_subagents_get_no_listing_or_tier_notes(self) -> None:
+    def test_subagents_get_no_listing_or_reminders(self) -> None:
         briefs.create(self.store, "Task", ())
         session = self.observe("session", is_subagent=True, cwd=str(self.home))
         self.assertEqual(policy.decide(session, self.state, self.ctx()).kind, "pass")

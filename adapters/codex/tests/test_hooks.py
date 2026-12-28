@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from adapters.codex import hooks, rollout
-from core import briefs, policy, state
+from core import briefs, reminders, state
 from tests import harness
 
 RECORDED = {
@@ -59,9 +59,9 @@ class HookCase(harness.RuntimeHookCase):
         found = [record for record in self.logged() if record["event"].startswith("brief_")]
         return [(record["event"], record["detail"]["path"]) for record in found]
 
-    def assert_tier(self, tier: str, response: dict, event: str = "UserPromptSubmit") -> None:
-        """The response carries exactly the tier's note."""
-        self.assertEqual(self.context(response, event), policy.NOTES[tier])
+    def assert_reminder(self, name: str, response: dict, event: str = "UserPromptSubmit") -> None:
+        """The response carries exactly the reminder's text."""
+        self.assertEqual(self.context(response, event), reminders.TEXTS[name])
 
     def context(self, response: dict, event: str) -> str:
         self.assertEqual(set(response), {"hookSpecificOutput"})
@@ -96,26 +96,27 @@ class SessionStartTests(HookCase):
         self.assertIn(str(read), text)
         self.assertNotIn(str(other), text)
 
-    def test_a_compaction_resets_fired_tiers(self) -> None:
+    def test_a_compaction_rearms_the_reminders(self) -> None:
         self.write_rollout(self.rollout, 160000)
-        self.assert_tier("note", self.event("UserPromptSubmit", prompt="fix it"))
+        self.assert_reminder("growth", self.event("UserPromptSubmit", prompt="fix it"))
         self.assertEqual(self.event("UserPromptSubmit", prompt="more"), {})
         self.event("SessionStart", source="compact")
-        self.assert_tier("note", self.event("UserPromptSubmit", prompt="again"))
+        self.assert_reminder("growth", self.event("UserPromptSubmit", prompt="again"))
 
 
 class PromptAndToolTests(HookCase):
     """Prompt and tool hooks note by rollout usage and never block."""
 
-    def test_note_then_silence_until_next_tier(self) -> None:
+    def test_growth_then_silence_until_compaction(self) -> None:
         self.write_rollout(self.rollout, 160000)
-        self.assert_tier("note", self.event("UserPromptSubmit", prompt="Fix invoice rounding"))
+        self.assert_reminder("growth", self.event("UserPromptSubmit", prompt="Fix invoice rounding"))
         self.assertEqual(self.event("UserPromptSubmit", prompt="next"), {})
         self.assertEqual(self.event("PostToolUse", tool_name="Bash", tool_input={"command": "ls"}), {})
         self.write_rollout(self.rollout, 200000)
-        self.assert_tier("firm", self.event("PostToolUse", tool_name="Bash"), "PostToolUse")
-        self.assertEqual([r["tier"] for r in self.logged() if r["event"] == "note"], ["note", "firm"])
-        self.assertEqual([r["tier"] for r in self.logged() if r["event"] == "note_delivered"], ["note", "firm"])
+        self.assert_reminder("compaction", self.event("PostToolUse", tool_name="Bash"), "PostToolUse")
+        logged = self.logged()
+        for event in ("note", "note_delivered"):
+            self.assertEqual([r["reminder"] for r in logged if r["event"] == event], ["growth", "compaction"])
 
     def test_tool_notes_never_block(self) -> None:
         self.write_rollout(self.rollout, 250000)
@@ -187,7 +188,7 @@ class TelemetryTests(HookCase):
         )
         with mock.patch.dict(os.environ, {"CONTEXT_GUARD_ROLLOUT_TAIL_BYTES": "0"}):
             self.assertEqual(self.event("UserPromptSubmit", prompt="implement feature"), {})
-        self.assert_tier("firm", self.event("UserPromptSubmit", prompt="implement feature"))
+        self.assert_reminder("combined", self.event("UserPromptSubmit", prompt="implement feature"))
 
     def test_invalid_payloads_pass(self) -> None:
         self.write_rollout(self.rollout, 250000)
@@ -215,7 +216,7 @@ class LeafTests(HookCase):
     def test_parent_tokens_and_state_stay_with_the_parent(self) -> None:
         self.assertEqual(self.event("UserPromptSubmit", agent_id=AGENT, prompt="go"), {})
         self.assertEqual(self.event("PostToolUse", agent_id=AGENT, tool_name="Bash"), {})
-        self.assert_tier("firm", self.event("UserPromptSubmit", prompt="parent prompt"))
+        self.assert_reminder("combined", self.event("UserPromptSubmit", prompt="parent prompt"))
 
 
 class EventLogTests(HookCase):

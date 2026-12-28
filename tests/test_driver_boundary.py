@@ -124,7 +124,7 @@ class DriverBoundaryTests(unittest.TestCase):
                 driver.tokens(driver.window)
                 outcome = driver.fire("prompt", prompt="Implement the feature")
                 self.assertFalse(outcome.blocked)
-                self.assertIn("Your context is approaching compaction", outcome.text)
+                self.assertIn("Your context has grown significantly and is approaching compaction", outcome.text)
                 self.assertTrue(outcome.raw)
                 self.assertEqual(outcome.channel, "additionalContext")
 

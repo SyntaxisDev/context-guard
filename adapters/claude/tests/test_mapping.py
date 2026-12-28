@@ -110,6 +110,18 @@ class SettingsMergeTests(MappingTestCase):
         user = {"hooks": {"PreCompact": [{"hooks": [{"type": "command", "command": command}]}]}}
         self.assertEqual(merge.unmerge(merge.merge(user)), user)
 
+    def test_an_install_over_an_earlier_version_retires_its_precompact_hook_and_keeps_the_users(self) -> None:
+        settings = self.home / ".claude" / "settings.json"
+        settings.parent.mkdir(parents=True)
+        script = self.kit / mapping.HOOK_SCRIPT
+        ours = {"type": "command", "command": f"{self.python} {script} PreCompact", "timeout": 5}
+        mine = {"type": "command", "command": "backup-transcript"}
+        settings.write_text(json.dumps({"hooks": {"PreCompact": [{"hooks": [ours]}, {"hooks": [mine]}]}}))
+        self.install(self.spec())
+        hooks_after = json.loads(settings.read_text())["hooks"]
+        self.assertEqual(hooks_after["PreCompact"], [{"hooks": [mine]}])
+        self.assertIn("PostCompact", hooks_after)
+
     def test_an_event_that_is_not_a_list_is_a_conflict_for_install_and_doctor(self) -> None:
         spec = self.spec()
         settings = self.home / ".claude" / "settings.json"

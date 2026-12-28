@@ -7,18 +7,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 from adapters.claude import hooks, transcript
-from core import briefs, policy, render
+from core import briefs, reminders, render
 from tests import harness
 
 RECORDED = {
     "SessionStart": "SessionStart-startup",
     "UserPromptSubmit": "UserPromptSubmit-root",
     "PostToolUse": "PostToolUse-read",
-    "PreCompact": "PreCompact-auto",
     "PostCompact": "PostCompact-auto",
 }
 FUTURE = "2099-01-01T00:00:00Z"
 MODEL = "claude-sonnet-5-5"
+LARGE_MODEL = "claude-opus-5-5[1m]"
 
 
 class HookTestCase(harness.RuntimeHookCase):
@@ -67,9 +67,9 @@ class HookTestCase(harness.RuntimeHookCase):
     def brief(self, title: str, body: str = "") -> Path:
         return briefs.create(self.store, title, (self.project,), body)
 
-    def assert_tier(self, tier: str, response: dict, event: str = "UserPromptSubmit") -> None:
-        """The response carries exactly the tier's note."""
-        self.assertEqual(self.context(response, event), policy.NOTES[tier])
+    def assert_reminder(self, name: str, response: dict, event: str = "UserPromptSubmit") -> None:
+        """The response carries exactly the reminder's text."""
+        self.assertEqual(self.context(response, event), reminders.TEXTS[name])
 
 
 class SessionContextTests(HookTestCase):
@@ -106,20 +106,23 @@ class SessionContextTests(HookTestCase):
 
 
 class PromptAndToolTests(HookTestCase):
-    """Prompt and tool hooks note by transcript usage and fail open on bad input."""
+    """Prompt and tool hooks remind by transcript usage and fail open on bad input."""
 
-    def test_each_tier_is_noted_on_a_prompt(self) -> None:
-        self.usage(120_000)
-        self.assert_tier("note", self.hook("UserPromptSubmit", prompt="implement feature"))
-        self.usage(190_000)
-        self.assert_tier("firm", self.hook("UserPromptSubmit", prompt="next step"))
+    def test_growth_and_compaction_are_reminded_on_a_prompt_in_a_large_window(self) -> None:
+        self.usage(120_000, model=LARGE_MODEL)
+        self.assertEqual(self.hook("UserPromptSubmit", prompt="start"), {})
+        self.usage(150_000, model=LARGE_MODEL)
+        self.assert_reminder("growth", self.hook("UserPromptSubmit", prompt="implement feature"))
+        self.usage(750_000, model=LARGE_MODEL)
+        self.assert_reminder("combined", self.hook("UserPromptSubmit", prompt="next step"))
 
-    def test_tool_note_caps_at_firm_once(self) -> None:
-        self.usage(190_000)
+    def test_a_window_whose_levels_coincide_gets_one_combined_reminder_by_tool_call_once(self) -> None:
+        self.usage(150_000)
         response = self.hook("PostToolUse", tool_name="Bash", tool_input={"command": "true"})
-        self.assert_tier("firm", response, "PostToolUse")
-        self.assertEqual([entry["tier"] for entry in self.logged() if entry["event"] == "note"], ["firm"])
-        self.assertEqual([entry["tier"] for entry in self.logged() if entry["event"] == "note_delivered"], ["firm"])
+        self.assert_reminder("combined", response, "PostToolUse")
+        logged = self.logged()
+        self.assertEqual([entry["reminder"] for entry in logged if entry["event"] == "note"], ["combined"])
+        self.assertEqual([entry["reminder"] for entry in logged if entry["event"] == "note_delivered"], ["combined"])
         self.assertEqual(self.hook("PostToolUse", tool_name="Bash"), {})
 
     def test_latest_usage_counts_cache_but_not_output_or_child_records(self) -> None:
@@ -165,7 +168,7 @@ class PromptAndToolTests(HookTestCase):
             with self.subTest(payload=bad):
                 self.assertEqual(hooks.handle("UserPromptSubmit", bad, self.config, self.home), {})
         self.assertEqual(hooks.handle("Notification", payload, self.config, self.home), {})
-        self.assert_tier("firm", self.hook("UserPromptSubmit", prompt="go"))
+        self.assert_reminder("combined", self.hook("UserPromptSubmit", prompt="go"))
 
     def test_desktop_payloads_from_an_imported_plugin_are_ignored(self) -> None:
         self.usage(10_000_000)
@@ -189,47 +192,28 @@ class PromptAndToolTests(HookTestCase):
         handle = partial(hooks.handle, "UserPromptSubmit", payload, self.config, self.home)
         self.assertEqual(handle(environ=run_by_grok), {})
         self.assertEqual(list(self.home.rglob("events.jsonl")), [])
-        self.assert_tier("firm", handle(environ=started_from_grok_shell))
+        self.assert_reminder("combined", handle(environ=started_from_grok_shell))
 
 
 class CompactionTests(HookTestCase):
-    """Auto compaction teaches the window; compaction discards stale usage."""
+    """Compaction discards stale usage and rearms the reminders; the window comes only from the configuration."""
 
-    def test_auto_compaction_point_replaces_configured_window(self) -> None:
+    def test_a_compaction_leaves_the_configured_window_alone(self) -> None:
         self.usage(150_000)
         self.boundary("auto", 160_000)
-        self.usage(100_000)
-        self.assert_tier("note", self.hook("UserPromptSubmit", prompt="go"))
-        other = self.transcript.with_name("session-2.jsonl")
-        self.usage(100_000, path=other)
-        self.assert_tier("note", self.hook("UserPromptSubmit", session="s2", path=other, prompt="go"))
-        third = self.transcript.with_name("session-3.jsonl")
-        self.usage(100_000, path=third, model="claude-opus-5-5")
-        self.assertEqual(self.hook("UserPromptSubmit", session="s3", path=third, prompt="go"), {})
-
-    def test_manual_compaction_is_not_learned(self) -> None:
-        self.usage(150_000)
-        self.boundary("manual", 150_000)
-        self.usage(100_000)
+        self.usage(130_000)
         self.assertEqual(self.hook("UserPromptSubmit", prompt="go"), {})
+        self.usage(150_000)
+        self.assert_reminder("combined", self.hook("UserPromptSubmit", prompt="go"))
 
-    def test_precompact_learns_latest_usage_only_for_auto_trigger(self) -> None:
-        self.usage(90_000)
-        self.assertEqual(self.hook("PreCompact", trigger="manual"), {})
-        self.usage(170_000)
-        self.assertEqual(self.hook("PreCompact", trigger="auto"), {})
-        self.assertEqual(self.hook("PostCompact", trigger="auto"), {})
-        self.usage(100_000)
-        self.assert_tier("note", self.hook("UserPromptSubmit", prompt="go"))
-
-    def test_postcompact_discards_stale_usage_and_rearms_tiers(self) -> None:
-        self.usage(120_000)
+    def test_postcompact_discards_stale_usage_and_rearms_reminders(self) -> None:
+        self.usage(150_000)
         self.context(self.hook("UserPromptSubmit", prompt="first"), "UserPromptSubmit")
         self.assertEqual(self.hook("PostCompact", trigger="manual"), {})
         self.assertEqual(self.hook("UserPromptSubmit", prompt="second"), {})
         self.usage(190_000, timestamp="2000-01-01T00:00:00Z")
         self.assertEqual(self.hook("UserPromptSubmit", prompt="third"), {})
-        self.usage(125_000)
+        self.usage(150_000)
         self.context(self.hook("UserPromptSubmit", prompt="fourth"), "UserPromptSubmit")
 
 
@@ -243,14 +227,14 @@ class LeafAndEventTests(HookTestCase):
         self.usage(190_000)
         self.usage(190_000, path=self.transcript.with_suffix("") / "subagents" / "agent-a1.jsonl")
         self.brief("Open task")
-        for event in ("PostToolUse", "SessionStart", "PreCompact", "PostCompact"):
+        for event in ("PostToolUse", "SessionStart", "PostCompact"):
             with self.subTest(event=event):
                 response = self.hook(event, agent_id="a1", agent_type="Explore", tool_name="Read", trigger="auto")
                 self.assertEqual(response, {})
-        self.assert_tier("firm", self.hook("UserPromptSubmit", prompt="go"))
+        self.assert_reminder("combined", self.hook("UserPromptSubmit", prompt="go"))
 
     def test_agent_type_without_agent_id_is_a_main_session(self) -> None:
-        self.usage(120_000)
+        self.usage(150_000)
         self.context(self.hook("UserPromptSubmit", agent_type="reviewer", prompt="go"), "UserPromptSubmit")
 
     def test_agent_tool_logs_what_the_spawn_states(self) -> None:

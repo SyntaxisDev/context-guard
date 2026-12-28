@@ -12,7 +12,7 @@ from adapters.registry import discover
 from core.kit import source_files
 from tests import harness
 from tests.conformance import test_cases
-from tests.conformance.base import NOTE_TEXT
+from tests.conformance.base import GROWTH_TEXT
 
 
 class ConformanceMutationTests(unittest.TestCase):
@@ -73,7 +73,7 @@ class ConformanceMutationTests(unittest.TestCase):
                     hook.write_text(original.replace(fragment, '"additionalContext": ""'))
                     broken = self.run_warning(runtime)
                     self.assertEqual(len(broken.failures), 1, broken.errors)
-                    self.assertIn(NOTE_TEXT, broken.failures[0][1])
+                    self.assertIn(GROWTH_TEXT, broken.failures[0][1])
                 finally:
                     hook.write_text(original)
                 restored = self.run_warning(runtime)

@@ -85,7 +85,7 @@ driver's response validator. Existing adapters can reuse `tests/driver_support.p
 
 The temporary synthetic-package test demonstrates discovery, complete scenario generation and
 one actual hook-process scenario without editing shared scenario definitions. The delivery mutation
-test copies shipped source into a temporary kit, removes returned note text while retaining native
+test copies shipped source into a temporary kit, removes returned reminder text while retaining native
 response shape and event logging, observes the unchanged shared scenario fail, restores the source,
 and observes it pass. Production adapter files are untouched by these tests.
 
@@ -120,8 +120,11 @@ unbound cases from executing and ensures filters cannot hide missing infrastruct
 A report includes only executed cases; a selector intersection containing no cases fails.
 
 Shared tool-warning checks require actual returned context, one delivery event and no
-repeat at the same tier. Adapter hook tests retain native telemetry, response field
+repeat for the same level. Adapter hook tests retain native telemetry, response field
 contracts and distinct lifecycle and failure cases even when they overlap these behaviors.
 
 The `prompt_warning_never_blocks` scenario sends ordinary prompts and automated ones (subagent
-reports, notifications) far above every threshold. Each response must carry the note and not block the prompt.
+reports, notifications) far above every reminder level. Each response must carry the combined reminder and not
+block the prompt. The `prompt_warning_growth_then_compaction` scenario expects separate growth and compaction reminders where the
+runtime's window keeps their levels apart (a growth reminder, then a compaction one) and, where they
+coincide, a combined reminder followed by a growth one; `prompt_warning_coalesced` expects one combined reminder.

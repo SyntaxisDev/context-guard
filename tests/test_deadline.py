@@ -138,7 +138,9 @@ class StateLockTests(unittest.TestCase):
                     started = time.monotonic()
                     self.assertEqual(deadline.run_within(hook, {}, seconds=0.6), {})
                     self.assertLess(time.monotonic() - started, 1.5)
-                self.assertIn("Your context is approaching compaction", driver.fire("tool").text)
+                self.assertIn(
+                    "Your context has grown significantly and is approaching compaction", driver.fire("tool").text
+                )
 
     @contextlib.contextmanager
     def held_lock(self, directory: Path, runtime: str, session: str) -> Iterator[None]:
