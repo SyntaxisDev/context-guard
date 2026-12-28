@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.7.0](https://github.com/SyntaxisDev/context-guard/compare/v0.6.0...v0.7.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **orchestration:** `tiers` and the role settings have no effect. An existing entry in the user's `config.json` is ignored and stays there.
+* **install:** installs and plugins no longer provide the scout, investigator, reviewer, implementer and runner agents. A script install, or `instructions.py install` for plugins, removes the unedited ones an earlier version set up; edited files stay and are reported.
+* **orchestration:** the `delegation` skill no longer routes work to the shipped role agents or lists model tiers.
+* **orchestration:** `subagent_budget` and `subagents.silence_minutes` have no effect. Existing user settings are left in place.
+* the `runner`, `classifier` and `calibration` settings no longer have any effect, and session and compaction context no longer lists reports under `handoffs/pending/`. Existing user files and settings are left in place.
+
+### Features
+
+* **install:** stop installing role agents and retire installed ones ([#74](https://github.com/SyntaxisDev/context-guard/issues/74)) ([49ab728](https://github.com/SyntaxisDev/context-guard/commit/49ab728e5069edf74620f7d834b06d8b904ccbdb))
+* **orchestration:** guide delegation by task, model and effort ([#73](https://github.com/SyntaxisDev/context-guard/issues/73)) ([b6f6773](https://github.com/SyntaxisDev/context-guard/commit/b6f6773c0819dec8820ca20dc0399e3d176401eb))
+
+
+### Code Refactoring
+
+* **orchestration:** remove roles, tiers and their settings ([#75](https://github.com/SyntaxisDev/context-guard/issues/75)) ([340e8d4](https://github.com/SyntaxisDev/context-guard/commit/340e8d44027f8c5aed2b33b720c4de2a8479f00e))
+* **orchestration:** remove subagent budgets and silence tracking ([#72](https://github.com/SyntaxisDev/context-guard/issues/72)) ([8df448c](https://github.com/SyntaxisDev/context-guard/commit/8df448cc6810ff7c1cb96ac6b3907224f7fa53b5))
+* remove the optional runner ([#71](https://github.com/SyntaxisDev/context-guard/issues/71)) ([090834b](https://github.com/SyntaxisDev/context-guard/commit/090834b96ae1477c88f210c95d833cff5a5b2a4c))
+* rename the Claude Code page so agents do not load it as instructions ([#76](https://github.com/SyntaxisDev/context-guard/issues/76)) ([6e1467d](https://github.com/SyntaxisDev/context-guard/commit/6e1467d07931f39cfb74e7955595e3a2fdb95562))
+
 ## [0.6.0](https://github.com/SyntaxisDev/context-guard/compare/v0.5.0...v0.6.0) (2026-12-26)
 
 
