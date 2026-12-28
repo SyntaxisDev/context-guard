@@ -1,5 +1,6 @@
-"""Genie plugin package: layout, hook commands, offers at SessionStart and the handoff access command."""
+"""Genie plugin package: layout, hook commands, offers at SessionStart and the BRIEF access command."""
 
+import contextlib
 import io
 import json
 import os
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import cli
 from adapters.genie import access, hooks, mapping, plugin
-from core import compose, install, installation, kit, package, render
+from core import briefs, compose, config as config_mod, install, installation, kit, package, render
 from tests import harness
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -172,7 +173,8 @@ class LayoutTests(PluginTestCase):
 
     def test_package_ships_skills_and_helpers_but_no_agents_or_policy(self) -> None:
         root = self.build()
-        self.assertEqual({p.name for p in (root / plugin.SKILLS_DIR).iterdir()}, {"delegation", "handoff"})
+        self.assertEqual({p.name for p in (root / plugin.SKILLS_DIR).iterdir()}, {"brief", "delegation"})
+        self.assertEqual((root / render.BRIEF_SCRIPT).read_text(), package.brief_script(mapping.RUNTIME))
         self.assertEqual([path.name for path in (root / plugin.SKILLS_DIR / "delegation").iterdir()], ["SKILL.md"])
         for directory in ("agents", "policy"):
             with self.subTest(directory=directory):
@@ -219,34 +221,31 @@ class PackagedSessionCase(PluginTestCase):
 class SessionStartTests(PackagedSessionCase):
     """The packaged SessionStart hook makes its offers after the dynamic context, when they fit."""
 
-    def seed_handoffs(self, count: int, title: str = "Task") -> None:
-        (self.project / ".git").mkdir(exist_ok=True)
-        store = self.home / ".context-guard" / "handoffs"
-        store.mkdir(parents=True, exist_ok=True)
-        for path in store.iterdir():
+    def seed_briefs(self, count: int, title: str = "Task") -> None:
+        store = self.home / ".context-guard" / "briefs"
+        for path in store.rglob("*.md"):
             path.unlink()
         for index in range(count):
-            path = store / f"task-{index:016x}.md"
-            path.write_text(f"# {title} {index} {'x' * 70}\nStatus: open\nWorkspace: {self.project}\n")
+            path = briefs.create(store, f"{title} {index} {'x' * 70}", (self.project,), "")
             # Distinct times rank later tasks first; equal times would fall back to directory order.
             stamp = time.time() - count + index
             os.utime(path, (stamp, stamp))
 
     def test_offers_follow_the_listing_and_fit_the_session_capacity(self) -> None:
         capacity = hooks.load_config(self.home, {})["context_budget"]["session_bytes"]
-        self.seed_handoffs(1, "Listed")
+        self.seed_briefs(1, "Listed")
         context = self.session_context()
         self.assertLessEqual(len(context.encode()), capacity)
         self.assertIn("Listed 0", context)
         self.assertLess(context.find("Listed 0"), context.find(ACCESS_MARK))
 
     def test_offers_that_do_not_fit_are_not_recorded_and_arrive_when_they_do(self) -> None:
-        self.seed_handoffs(80)
+        self.seed_briefs(80)
         offers = install.offer_marker(self.home, "any").parent
-        # Listing every seeded handoff overfills the minimum capacity, whatever the temporary path length.
+        # Listing every seeded BRIEF overfills the minimum capacity, whatever the temporary path length.
         config = self.home / ".context-guard" / "config.json"
         budget = {"session_bytes": compose.MIN_SESSION_BYTES}
-        config.write_text(json.dumps({"context_budget": budget, "handoff_list": {"limit": 80}}))
+        config.write_text(json.dumps({"context_budget": budget, "brief_list": {"limit": 80}}))
         crowded = self.session_context()
         self.assertLessEqual(len(crowded.encode()), compose.MIN_SESSION_BYTES)
         self.assertIn("Task 79", crowded)
@@ -254,7 +253,7 @@ class SessionStartTests(PackagedSessionCase):
         self.assertNotIn(ACCESS_MARK, crowded)
         self.assertEqual(list(offers.glob("*")), [])
         config.unlink()
-        self.seed_handoffs(1)
+        self.seed_briefs(1)
         self.assertIn(ACCESS_MARK, self.session_context())
         self.assertEqual(len(list(offers.iterdir())), 2)
 
@@ -266,8 +265,8 @@ class SessionStartTests(PackagedSessionCase):
         self.assertIn(ACCESS_MARK, self.session_context())
 
 
-class HandoffAccessTests(PackagedSessionCase):
-    """The packaged SessionStart offers the handoff writable root once; access.py adds and removes it."""
+class BriefAccessTests(PackagedSessionCase):
+    """The packaged SessionStart offers the BRIEF writable root once; access.py adds and removes it."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -275,7 +274,7 @@ class HandoffAccessTests(PackagedSessionCase):
             self.home, install.offer_key(mapping.PLUGIN_ACCESS, self.genie_home, self.home / mapping.GENIE_DIR)
         )
         self.config_toml = self.genie_home / "config.toml"
-        self.root_dir = self.home / ".context-guard" / "handoffs"
+        self.root_dir = self.home / ".context-guard" / "briefs"
 
     def offered(self) -> bool:
         return ACCESS_MARK in self.session_context()
@@ -297,7 +296,7 @@ class HandoffAccessTests(PackagedSessionCase):
             "access helper": (record, record_text(helpers=(helper(mapping.PLUGIN_ACCESS, self.genie_home),))),
             "unreadable record": (record, "{"),
             "marker": (self.marker, ""),
-            "disabled": (self.home / ".context-guard" / "config.json", '{"handoff_access": {"enabled": false}}'),
+            "disabled": (self.home / ".context-guard" / "config.json", '{"brief_access": {"enabled": false}}'),
             "root present": (self.config_toml, mapping.access_block(self.root_dir)),
             "unparsable config.toml": (self.config_toml, "model = \n"),
         }
@@ -318,11 +317,71 @@ class HandoffAccessTests(PackagedSessionCase):
         self.assertEqual(code, access.EXIT_OK)
         self.assertIn("would write", text)
         self.assertEqual((self.config_toml.read_text(), self.marker.exists()), (original, False))
+        self.assertFalse(self.root_dir.exists())
         self.assertEqual(self.access_cli("install")[0], access.EXIT_OK)
         self.assertTrue(mapping.has_root(tomllib.loads(self.config_toml.read_text()), self.root_dir))
         self.assertTrue(self.marker.is_file())
+        self.assertEqual(self.root_dir.stat().st_mode & 0o777, 0o700)
         self.assertEqual(self.access_cli("uninstall")[0], access.EXIT_OK)
         self.assertEqual(self.config_toml.read_text(), original)
+
+    def grant_earlier_access(self) -> None:
+        """Leave the access and the record of the helper an earlier version shipped."""
+        self.assertEqual(self.access_cli("install")[0], access.EXIT_OK)
+        text = self.config_toml.read_text().replace(mapping.ACCESS_MARK, mapping.RETIRED_MARK)
+        self.config_toml.write_text(text.replace(str(self.root_dir), str(config_mod.retired_store(self.home))))
+        record = installation.record_path(self.home)
+        record.write_text(record.read_text().replace(mapping.PLUGIN_ACCESS, mapping.RETIRED_ACCESS))
+        self.marker.unlink()
+
+    def test_a_store_that_cannot_be_used_leaves_no_access(self) -> None:
+        self.config_toml.write_text('model = "mine"\n')
+        self.root_dir.parent.mkdir(parents=True, exist_ok=True)
+        self.root_dir.write_text("a file")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.access_cli("install")[0], access.EXIT_ERROR)
+        self.assertEqual(self.config_toml.read_text(), 'model = "mine"\n')
+
+    def helpers(self) -> list[str]:
+        return [entry["name"] for entry in installation.load(self.home)[installation.HELPERS]]
+
+    def test_the_access_of_an_earlier_version_is_replaced_and_its_record_retired(self) -> None:
+        for original in ('model = "mine"', "[sandbox_workspace_write]\nnetwork_access = true\n"):
+            with self.subTest(original=original):
+                self.config_toml.write_text(original)
+                self.access_cli("install")
+                granted = self.config_toml.read_text()
+                self.access_cli("uninstall")
+                self.grant_earlier_access()
+                self.assertTrue(self.offered())
+                earlier, record = self.config_toml.read_text(), installation.load(self.home)
+                code, preview = self.access_cli("install", "--dry-run")
+                self.assertEqual(code, access.EXIT_OK)
+                self.assertEqual((self.config_toml.read_text(), installation.load(self.home)), (earlier, record))
+                code, text = self.access_cli("install")
+                self.assertEqual(code, access.EXIT_OK)
+                self.assertEqual(preview.count(str(self.config_toml)), text.count(str(self.config_toml)))
+                self.assertEqual((self.config_toml.read_text(), self.helpers()), (granted, [mapping.PLUGIN_ACCESS]))
+                self.assertEqual(self.access_cli("uninstall")[0], access.EXIT_OK)
+                self.assertEqual((self.config_toml.read_text(), self.helpers()), (original, []))
+
+    def test_uninstall_alone_removes_the_access_of_an_earlier_version(self) -> None:
+        self.config_toml.write_text('model = "mine"\n')
+        self.grant_earlier_access()
+        self.assertEqual(self.access_cli("uninstall")[0], access.EXIT_OK)
+        self.assertEqual((self.config_toml.read_text(), self.helpers()), ('model = "mine"\n', []))
+
+    def test_edited_access_of_an_earlier_version_is_kept_and_reported(self) -> None:
+        self.grant_earlier_access()
+        old = config_mod.retired_store(self.home)
+        edited = self.config_toml.read_text().replace(f'"{old}"', f'"{old}", "/srv"')
+        self.config_toml.write_text(edited)
+        for command in ("install", "uninstall"):
+            with self.subTest(command=command):
+                code, text = self.access_cli(command)
+                self.assertEqual(code, access.EXIT_ISSUES)
+                self.assertIn(f"{mapping.RETIRED_MARK} was edited", text)
+                self.assertEqual(self.config_toml.read_text(), edited)
 
     def test_foreign_writable_roots_are_reported_and_left_alone(self) -> None:
         original = '[sandbox_workspace_write]\nwritable_roots = ["/srv"]\n'

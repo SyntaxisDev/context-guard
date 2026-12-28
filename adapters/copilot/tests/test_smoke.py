@@ -90,7 +90,7 @@ class SmokeIsolationTests(unittest.TestCase):
             output = Path(temporary) / "relative"
             done = subprocess.CompletedProcess([], 0, stdout="", stderr="")
 
-            def offline(_home: Path, _runtime: Path, _work: Path, _handoffs: Path, env: dict) -> dict:
+            def offline(_home: Path, _runtime: Path, _work: Path, env: dict) -> dict:
                 self.assertNotIn("CONTEXT_GUARD_PATHS_STATE_DIR", env)
                 self.assertEqual(env["CONTEXT_GUARD_HOME"], str(output.resolve() / "sandbox/home"))
                 self.assertTrue(Path(env["COPILOT_HOME"]).is_absolute())

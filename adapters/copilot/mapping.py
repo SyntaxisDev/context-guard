@@ -22,10 +22,9 @@ INSTRUCTIONS_HEADER = '---\napplyTo: "**"\n---\n\n'
 HOOKS_VERSION = 1
 SESSION_START = "sessionStart"
 PROMPT_SUBMITTED = "userPromptSubmitted"
-AGENT_STOP = "agentStop"
 POST_TOOL = "postToolUse"
 SUBAGENT_START = "subagentStart"
-HOOK_EVENTS = (SESSION_START, PROMPT_SUBMITTED, AGENT_STOP, POST_TOOL, SUBAGENT_START)
+HOOK_EVENTS = (SESSION_START, PROMPT_SUBMITTED, POST_TOOL, SUBAGENT_START)
 SETTINGS_FILE = "settings.json"
 RETIRED_HELPER = "copilot-plugin-profiles"
 RUNTIME_NOTES = (
@@ -33,17 +32,15 @@ RUNTIME_NOTES = (
     "- A background agent's completion starts a new turn. The notice does not contain the result; fetch it with "
     "`read_agent`."
 )
-TRANSCRIPTS = (
-    "Copilot keeps each session's event log at `$COPILOT_HOME/session-state/<session-id>/events.jsonl` "
-    "(default `~/.copilot/session-state/`)."
-)
+BRIEF_NOTES = "Directory access is granted per workspace and is separate from tool approval, so a save may need either."
 
 
-def runtime_mapping(config: dict) -> render.RuntimeMapping:
+def runtime_mapping(config: dict, command: str) -> render.RuntimeMapping:
     """Describe Copilot's rendering of the shared content.
 
     Args:
         config: Loaded Copilot adapter configuration.
+        command: Shell command that runs the BRIEF command.
 
     Returns:
         The runtime mapping. Completed background subagents wake an idle parent natively (an idle root
@@ -52,9 +49,10 @@ def runtime_mapping(config: dict) -> render.RuntimeMapping:
     return render.RuntimeMapping(
         runtime=RUNTIME,
         runtime_name=RUNTIME_NAME,
-        handoff_dir=config["paths"]["handoff_dir"],
         runtime_notes=RUNTIME_NOTES,
-        transcripts=TRANSCRIPTS,
+        brief_dir=config["paths"]["brief_dir"],
+        brief_command=command,
+        brief_notes=BRIEF_NOTES,
     )
 
 
@@ -167,7 +165,7 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
     Args:
         home: User home; unused, as no Copilot path depends on it beyond `profile`.
         kit: Installed kit root.
-        python: Interpreter that runs the hook script.
+        python: Interpreter that runs the hook script and the BRIEF command.
         config: Loaded Copilot adapter configuration.
         profile: The Copilot home to render into, from `profile_dir`.
 
@@ -175,7 +173,8 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
         The install spec for the shared installer.
     """
     del home
-    files = render.skill_files(profile, runtime_mapping(config)) | instruction_files(profile)
+    command = render.installed_brief_command(python, kit, RUNTIME)
+    files = render.skill_files(profile, runtime_mapping(config, command)) | instruction_files(profile)
     files[profile / HOOK_FILE] = hook_file_text(python, kit / HOOK_SCRIPT)
     return InstallSpec(
         runtime=RUNTIME, files=files, retired=[agent_preferences(profile)], retired_helper=retired_helper(profile)

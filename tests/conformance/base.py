@@ -7,6 +7,8 @@ from pathlib import Path
 
 from core.features import Adapter
 
+NOTE_TEXT = "Your context has grown significantly"
+FIRM_TEXT = "Your context is approaching compaction"
 NOTE_TOKENS = 160_000
 HIGH_TOKENS = 300_000
 
@@ -42,7 +44,7 @@ class ScenarioCase(unittest.TestCase):
         """
         self.driver.tokens(min(NOTE_TOKENS, int(self.driver.window * 0.6)))
         outcome = self.driver.fire("prompt", prompt="Implement the requested feature")
-        self.assertIn("Context check", outcome.text)
+        self.assertIn(NOTE_TEXT, outcome.text)
         self.assertFalse(outcome.blocked)
         self.assertIn("note_delivered", self.names())
         return outcome

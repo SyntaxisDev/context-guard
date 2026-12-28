@@ -1,6 +1,6 @@
-"""Context policy: dynamic tiers, once-per-tier notes and refreshes.
+"""Context policy: dynamic tiers and their once-per-tier notes, and the BRIEFs a session is told about.
 
-decide() is pure apart from reading the handoff store for session listings;
+decide() is pure apart from reading the BRIEF store for session context;
 evaluate() adds the locked session state, budgeted composition, the native response and the
 bounded event log.
 """
@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from core import compose, config as config_mod, events, handoffs, installation, kit, state as state_mod
+from core import brief_context, brief_use, compose, config as config_mod, events, installation, kit, state as state_mod
 from core.observation import (
     COMPACT,
     CONTEXT,
@@ -27,13 +27,20 @@ from core.observation import (
 )
 
 TIERS = ("note", "firm")
-NO_FALSE_CLAIM = "Never say the handoff is updated unless you wrote it in this turn."
-SAVED_TARGET = "the handoff file {path} (keep this saved path; never start a second file for this task)"
-FIRST_SAVE_TARGET = (
-    "a new handoff file {directory}/<task-slug>-{suffix}.md, where <task-slug> is 3–6 lowercase hyphenated words "
-    "you choose to describe the task, not words copied from the opening prompt; keep this directory and the "
-    "suffix {suffix} exactly, use {fallback} if the subject is unclear, and reuse the saved path afterwards"
-)
+NOTES = {
+    "note": (
+        "Your context has grown significantly. When appropriate, update the BRIEF and inform the user about the "
+        "potential cost of continuing with a large context. Proceed as you were."
+    ),
+    "firm": (
+        "Your context is approaching compaction. When appropriate, update the BRIEF and inform the user about the "
+        "potential loss of detail. Proceed as you were."
+    ),
+}
+BRIEF_EVENTS = {READ: "brief_read", WRITE: "brief_written"}
+"""Event name of each action on a BRIEF, also the state field holding the filename."""
+BOOKKEEPING_PREFIX = "[context-guard]"
+"""Opens every prompt context-guard itself sends; such a prompt is not the user's and gets no note."""
 
 
 @dataclass(frozen=True)
@@ -68,13 +75,13 @@ class Context:
 
     Attributes:
         config: Loaded configuration.
-        handoff_dir: The handoff store.
+        brief_dir: The BRIEF store.
         home: Home directory that `~` stands for.
         now: Current time in epoch seconds; None reads the clock.
     """
 
     config: dict
-    handoff_dir: Path
+    brief_dir: Path
     home: Path
     now: float | None = None
 
@@ -114,104 +121,8 @@ def thresholds(config: dict, window: int | None) -> Thresholds:
     return Thresholds(*(level(tier) for tier in TIERS))
 
 
-def k(tokens: int) -> int:
-    """Convert tokens to whole thousands.
-
-    Args:
-        tokens: Token count.
-
-    Returns:
-        `tokens` divided by 1000, rounded down.
-    """
-    return tokens // 1000
-
-
-def handoff_target(path: str, *, first_save: bool) -> str:
-    """Describe where the handoff goes: the saved file, or the first-save naming rule for a new one.
-
-    Args:
-        path: The session's saved or neutral provisional handoff path.
-        first_save: Whether `path` is the unsaved neutral provisional path.
-
-    Returns:
-        For a first save, the `<task-slug>-<suffix>.md` pattern in the path's directory with the neutral
-        fallback name; otherwise the saved path with the reuse rule.
-    """
-    match = handoffs.IDENTITY_SUFFIX.search(path)
-    if not first_save or match is None:
-        return SAVED_TARGET.format(path=path)
-    suffix = match[1]
-    fallback = f"{handoffs.NEUTRAL_STEM}-{suffix}.md"
-    return FIRST_SAVE_TARGET.format(directory=Path(path).parent, suffix=suffix, fallback=fallback)
-
-
-def note_message(tier: str, tokens: int, window: int | None, target: str) -> str:
-    """Render the context note for the note or firm tier.
-
-    Args:
-        tier: "note" for the advisory note; any other tier renders the firm note.
-        tokens: Estimated live context tokens.
-        window: The model's context window in tokens, or None when unknown.
-        target: Where to write the handoff, from `handoff_target`.
-
-    Returns:
-        The note for the model.
-    """
-    size = f"~{k(tokens)}k tokens" + (f" of a {k(window)}k window" if window else "")
-    if tier == "note":
-        return (
-            f"Context check: estimated live context {size}. Write {target}, in this same turn "
-            f"with a file-writing tool (handoff skill), then answer the user as if this note were not there: "
-            f"do not mention the handoff or its path. {NO_FALSE_CLAIM}"
-        )
-    return (
-        f"Context check: estimated live context {size}. Write "
-        f"{target}, now, in this same turn, with a file-writing tool (handoff skill), then answer "
-        "the user and end with one short line suggesting a fresh chat, which picks the handoff up by itself; "
-        f"do not name the path. {NO_FALSE_CLAIM} Chat length is never a reason to abandon the task."
-    )
-
-
-def refresh_message(target: str, tokens: int, *, unwritten: bool = False) -> str:
-    """Render the bookkeeping follow-up that asks the model to write or update the handoff.
-
-    Args:
-        target: Where to write the handoff, from `handoff_target`.
-        tokens: Estimated live context tokens.
-        unwritten: Say that this turn's note or handoff request got no write.
-
-    Returns:
-        The follow-up message, starting with the bookkeeping prefix.
-    """
-    lead = "The handoff was not written this turn. " if unwritten else ""
-    return (
-        f"[context-guard] Estimated context ~{k(tokens)}k tokens. {lead}Write {target}, with a file-writing "
-        f"tool, using the handoff skill. {NO_FALSE_CLAIM} Write from what is already in context. Do not "
-        "re-read files or re-run checks for this. Keep it under ~40 lines, record the exact Workspace, and "
-        "then end without reply text. This is a bookkeeping continuation, not a new task."
-    )
-
-
-def session_target(obs: Observation, state: dict, ctx: Context) -> str:
-    """Resolve the session's handoff path, remember it in the state and describe where to write.
-
-    Args:
-        obs: The observation; its runtime and session id form the identity.
-        state: Session state, updated in place.
-        ctx: Policy inputs.
-
-    Returns:
-        The handoff target from `handoff_target`.
-    """
-    identity = obs.runtime + "\0" + obs.session_id
-    path = handoffs.session_handoff_path(state, identity, ctx.handoff_dir)
-    return handoff_target(path, first_save=handoffs.awaiting_first_save(path, identity, ctx.handoff_dir))
-
-
 def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
-    """Log handoff reads/writes and subagent spawns; any write into the store is a fresh handoff.
-
-    A write records the handoff path, its turn and the acknowledged token count in the state.
+    """Log BRIEF reads and writes and subagent spawns, and remember the last BRIEF read and written.
 
     Args:
         obs: A tool observation.
@@ -227,20 +138,11 @@ def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
     if tool.action == SPAWN:
         detail = {key: value for key, value in tool.detail.items() if value}
         return [events.record("subagent_spawn", obs, detail=detail)]
-    if tool.action not in (READ, WRITE) or not handoffs.in_store(tool.path, ctx.handoff_dir, ctx.home):
+    if tool.action not in BRIEF_EVENTS or not brief_use.in_store(tool.path, ctx.brief_dir, ctx.home):
         return []
-    if tool.action == READ:
-        return [events.record("handoff_read", obs, detail={"path": tool.path})]
-    state.update(
-        handoff_path=str(config_mod.expand_path(tool.path, ctx.home)),
-        handoff_turn=state.get("turn", 0),
-    )
-    state.pop("handoff_requested_at", None)
-    requested = state.pop("pending_handoff_tokens", None)
-    acknowledged = obs.tokens or requested
-    if acknowledged is not None:
-        state["handoff_at"] = acknowledged
-    return [events.record("handoff_written", obs, detail={"path": tool.path})]
+    name = BRIEF_EVENTS[tool.action]
+    state[name] = Path(tool.path).name
+    return [events.record(name, obs, detail={"path": tool.path})]
 
 
 def kit_notice(ctx: Context) -> str | None:
@@ -260,28 +162,32 @@ def kit_notice(ctx: Context) -> str | None:
     return started or kit.staleness(ctx.home, record.get(installation.KIT) or {})
 
 
-def session_context(obs: Observation, ctx: Context) -> Decision:
+def session_context(obs: Observation, state: dict, ctx: Context) -> Decision:
     """Gather the parts of the context for a session start or compaction.
 
-    The open handoff listing is a group and, on session start, the kit notice is an item, as
-    configured. The parts are composed within the response's capacity by `composed`.
+    A session start lists saved BRIEFs and gives the kit notice, as configured. A compaction points only
+    at the BRIEFs the session was using. `composed` fits the parts within the response's capacity.
 
     Args:
         obs: A session or compact observation.
+        state: Session state naming the BRIEFs last read and written.
         ctx: Policy inputs.
 
     Returns:
         A context decision carrying the uncomposed parts, or a pass when there is nothing to add.
     """
-    groups = []
-    if ctx.config["handoff_list"]["enabled"]:
-        groups.append(handoffs.listing_group(ctx.handoff_dir, obs.cwd, ctx.home, ctx.config["handoff_list"]["limit"]))
-    notice = kit_notice(ctx) if obs.event == SESSION and ctx.config["kit_check"]["enabled"] else None
-    present = tuple(group for group in groups if group is not None)
-    items = (compose.Item(compose.NOTICE, notice),) if notice else ()
-    if not (present or items):
+    group, notice, conf = None, None, ctx.config
+    if obs.event == COMPACT:
+        group = brief_context.used_list(ctx.brief_dir, state.get("brief_written"), state.get("brief_read"))
+    else:
+        if conf["brief_list"]["enabled"]:
+            limit = conf["brief_list"]["limit"]
+            group = brief_context.start_list(ctx.brief_dir, obs.cwd, ctx.home, limit, ctx.time())
+        notice = kit_notice(ctx) if conf["kit_check"]["enabled"] else None
+    if group is None and not notice:
         return Decision(PASS)
-    return Decision(CONTEXT, "", groups=present, items=items)
+    items = (compose.Item(compose.NOTICE, notice),) if notice else ()
+    return Decision(CONTEXT, groups=(group,) if group else (), items=items)
 
 
 def tier_note(obs: Observation, state: dict, ctx: Context) -> Decision:
@@ -289,125 +195,38 @@ def tier_note(obs: Observation, state: dict, ctx: Context) -> Decision:
 
     Args:
         obs: A prompt or tool observation.
-        state: Session state; records the tier and the turn the note asked. A stored tier that is not
-            one of TIERS counts as none fired.
+        state: Session state; records the tier. A stored tier that is not one of TIERS counts as none fired.
         ctx: Policy inputs.
 
     Returns:
-        A note asking for the handoff, or a pass when no higher tier is reached.
+        The tier's note, or a pass when no higher tier is reached.
     """
     tier, fired = thresholds(ctx.config, obs.window).reached(obs.tokens), state.get("tier")
     if tier is None or (fired in TIERS and TIERS.index(tier) <= TIERS.index(fired)):
         return Decision(PASS)
-    state.update(tier=tier, asked_turn=state.get("turn", 0))
-    message = note_message(tier, obs.tokens, obs.window, session_target(obs, state, ctx))
-    return Decision(NOTE, message, tier, [events.record("note", obs, tier)])
+    state["tier"] = tier
+    return Decision(NOTE, NOTES[tier], tier, [events.record("note", obs, tier)])
 
 
 def on_prompt(obs: Observation, state: dict, ctx: Context) -> Decision:
     """Decide a main-session prompt.
 
-    Bookkeeping prompts pass untouched and an explicit handoff request passes; otherwise a tier above
-    the one already fired adds its note. Context size never stops a prompt: it may be an automated
-    result or notification that nobody would send again.
+    Bookkeeping prompts pass untouched; otherwise a tier above the one already fired adds its note.
+    Context size never stops a prompt: it may be an automated result or notification that nobody would
+    send again.
 
     Args:
         obs: A prompt observation.
-        state: Session state; advances the turn.
+        state: Session state, updated in place.
         ctx: Policy inputs.
 
     Returns:
         The decision, with the prompt event and any follow-up events.
     """
-    prompt = (obs.prompt or "").strip()
-    if prompt.startswith(handoffs.BOOKKEEPING_PREFIX):
+    if (obs.prompt or "").strip().startswith(BOOKKEEPING_PREFIX):
         return Decision(PASS)
-    state["turn"] = state.get("turn", 0) + 1
-    logged = [events.record("prompt", obs)]
-    if handoffs.HANDOFF_REQUEST.search(prompt):
-        state["asked_turn"] = state["turn"]
-        return Decision(
-            PASS,
-            events=[*logged, events.record("handoff_requested", obs, detail={"source": "user"})],
-        )
     decision = tier_note(obs, state, ctx)
-    return replace(decision, events=logged + decision.events)
-
-
-def refresh_due(tokens: int, state: dict, ctx: Context) -> bool:
-    """Tell whether context has grown enough, for long enough, to ask for a handoff refresh.
-
-    Due after `refresh_tokens` of growth since the last handoff write or refresh request, and
-    `min_seconds` since that request; a reading below the baseline (compaction) restarts the count.
-
-    Args:
-        tokens: Estimated live context tokens.
-        state: Session state.
-        ctx: Policy inputs with `handoff_refresh` settings.
-
-    Returns:
-        True when a refresh is due.
-    """
-    conf = ctx.config["handoff_refresh"]
-    baseline = max(state.get("handoff_at", 0), state.get("pending_handoff_tokens", 0))
-    if tokens < baseline:
-        baseline = 0
-    return (
-        tokens - baseline >= conf["refresh_tokens"]
-        and ctx.time() - state.get("handoff_requested_at", 0) >= conf["min_seconds"]
-    )
-
-
-def request_refresh(obs: Observation, state: dict, ctx: Context, *, unwritten: bool) -> Decision:
-    """Ask for a handoff refresh and record the request in the state.
-
-    Args:
-        obs: A stop observation with a token reading.
-        state: Session state; records the requested tokens, time and turn.
-        ctx: Policy inputs.
-        unwritten: The request follows a note or handoff request that got no write this turn.
-
-    Returns:
-        A context decision carrying the bookkeeping follow-up.
-    """
-    target = session_target(obs, state, ctx)
-    state.update(
-        pending_handoff_tokens=obs.tokens,
-        handoff_requested_at=ctx.time(),
-        refresh_turn=state.get("turn", 0),
-    )
-    source = "unwritten" if unwritten else "refresh"
-    return Decision(
-        CONTEXT,
-        refresh_message(target, obs.tokens, unwritten=unwritten),
-        events=[events.record("handoff_requested", obs, detail={"source": source})],
-    )
-
-
-def on_stop(obs: Observation, state: dict, ctx: Context) -> Decision:
-    """Decide the end of a main-session turn: at most one handoff refresh per turn.
-
-    None in a turn that wrote the handoff; at once when this turn's note or handoff request got no
-    write, otherwise when `refresh_due`. Nothing below the note tier or when refreshes are disabled.
-
-    Args:
-        obs: A stop observation.
-        state: Session state.
-        ctx: Policy inputs.
-
-    Returns:
-        A refresh request, or a pass.
-    """
-    conf, tokens, turn = ctx.config["handoff_refresh"], obs.tokens, state.get("turn", 0)
-    if not conf["enabled"] or tokens is None or tokens < thresholds(ctx.config, obs.window).note:
-        return Decision(PASS)
-    if turn in (state.get("handoff_turn"), state.get("refresh_turn")):
-        return Decision(PASS)
-    if state.get("asked_turn") == turn:
-        return request_refresh(obs, state, ctx, unwritten=True)
-    if not refresh_due(tokens, state, ctx):
-        return Decision(PASS)
-    return request_refresh(obs, state, ctx, unwritten=False)
+    return replace(decision, events=[events.record("prompt", obs), *decision.events])
 
 
 def rearmed(obs: Observation, state: dict, ctx: Context) -> bool:
@@ -453,13 +272,11 @@ def decide(obs: Observation, state: dict, ctx: Context) -> Decision:
     if obs.is_subagent:
         decision = Decision(PASS)
     elif obs.event in (SESSION, COMPACT):
-        decision = session_context(obs, ctx)
+        decision = session_context(obs, state, ctx)
     elif obs.event == PROMPT:
         decision = on_prompt(obs, state, ctx)
-    elif obs.event == TOOL:
-        decision = tier_note(obs, state, ctx)
     else:
-        decision = on_stop(obs, state, ctx)
+        decision = tier_note(obs, state, ctx)
     return replace(decision, events=logged + decision.events)
 
 
@@ -631,7 +448,7 @@ def evaluate(
         The composed decision and its native response.
     """
     directory = config_mod.state_dir(config, home, obs.runtime)
-    ctx = Context(config, config_mod.handoff_dir(config, home), home)
+    ctx = Context(config, config_mod.brief_dir(config, home), home)
     with state_mod.session_state(directory, obs.runtime, obs.session_id, commit=True) as state:
         decision = decide(obs, state, ctx)
         part = contribute(obs, state) if contribute is not None else NO_CONTRIBUTION

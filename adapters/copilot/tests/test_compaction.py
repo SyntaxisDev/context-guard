@@ -1,9 +1,8 @@
 import copy
-from pathlib import Path
 from unittest.mock import patch
 
 from adapters.copilot import hooks
-from core import deadline, package, state
+from core import deadline, package, policy, state
 from tests import harness
 
 
@@ -47,16 +46,21 @@ class CompactionTransactionTests(harness.RuntimeHookCase):
         record["data"]["usage"]["inputTokens"] = tokens
         harness.append_transcript(self.transcript, record)
 
-    def handoff(self, title: str) -> Path:
-        """Make a handoff with this title the only open one, so it is what a session context lists.
+    def saved(self, title: str) -> str:
+        """Create a BRIEF and have the session write it, so it is the one in use.
 
         Args:
-            title: The handoff's title.
+            title: The BRIEF's title.
 
         Returns:
-            The handoff file.
+            The BRIEF's path.
         """
-        return harness.seed_handoff(self.home, self.project, title=title)
+        path = str(harness.seed_brief(self.home, self.project, title=title))
+        payload = harness.payload("copilot", "postToolUse-apply_patch-update", self.home, self.project)
+        payload |= {"sessionId": "root", "cwd": str(self.project), "transcriptPath": str(self.transcript)}
+        payload["toolArgs"] = payload["toolArgs"].replace("<scrubbed>", path, 1)
+        self.assertEqual(hooks.handle("postToolUse", payload, self.config, self.home, {}), {})
+        return path
 
     def fire(self) -> dict:
         """Run a root prompt through the real hook deadline boundary.
@@ -68,96 +72,94 @@ class CompactionTransactionTests(harness.RuntimeHookCase):
             lambda: hooks.handle("userPromptSubmitted", self.payload, self.config, self.home, {}), {}
         )
 
+    def start(self, fixture: str) -> str:
+        """Run a recorded session start for the same session.
+
+        Args:
+            fixture: Recorded payload name.
+
+        Returns:
+            The context it delivers, or nothing.
+        """
+        overrides = {"sessionId": "root", "cwd": str(self.project), "transcriptPath": str(self.transcript)}
+        payload = harness.payload("copilot", fixture, self.home, self.project, **overrides)
+        return hooks.handle("sessionStart", payload, self.config, self.home, {}).get("additionalContext", "")
+
+    def test_a_compaction_names_the_briefs_in_use_once_and_lists_no_others(self) -> None:
+        other = str(harness.seed_brief(self.home, self.project, title="Someone else's"))
+        used = self.saved("In use")
+        self.complete("compaction-1")
+        text = self.fire()["additionalContext"]
+        self.assertIn(f"last written: {used}", text)
+        self.assertNotIn(other, text)
+        self.assertEqual(self.fire(), {})
+
     def test_interrupted_first_evaluation_does_not_consume_completed_compaction(self) -> None:
+        used = self.saved("In use")
         self.complete("compaction-1")
         with patch.object(hooks, "evaluate", side_effect=deadline.DeadlineExceeded):
             self.assertEqual(self.fire(), {})
-        self.handoff("recovered-task")
-        self.assertIn("recovered-task", self.fire()["additionalContext"])
+        self.assertIn(used, self.fire()["additionalContext"])
         self.assertEqual(self.fire(), {})
 
     def test_response_construction_error_keeps_compaction_retryable(self) -> None:
+        used = self.saved("In use")
         self.complete("compaction-1")
         with patch.object(hooks, "respond", side_effect=OSError), self.assertRaises(OSError):
             self.fire()
-        self.handoff("retry-task")
-        self.assertIn("retry-task", self.fire()["additionalContext"])
+        self.assertIn(used, self.fire()["additionalContext"])
         self.assertEqual(self.fire(), {})
 
-    def test_recovery_uses_the_session_capacity_and_is_delivered_once(self) -> None:
-        store = harness.seed_handoff(self.home, self.project).parent
-        for index in range(30):
-            text = f"# Task {index} {'x' * 70}\nStatus: open\nWorkspace: {self.project}\n"
-            (store / f"task-{index:016x}.md").write_text(text)
-        self.config["handoff_list"]["limit"] = 30
+    def test_recovery_uses_the_session_capacity(self) -> None:
+        used = self.saved("In use")
+        self.config["context_budget"]["note_bytes"] = 50
         self.complete("compaction-1")
-        size = len(self.fire()["additionalContext"].encode())
-        budget = self.config["context_budget"]
-        self.assertGreater(size, budget["note_bytes"])
-        self.assertLessEqual(size, budget["session_bytes"])
-        self.assertEqual(self.fire(), {})
+        self.assertIn(used, self.fire()["additionalContext"])
 
     def test_failed_deadline_reserve_does_not_consume_compaction(self) -> None:
+        used = self.saved("In use")
         self.complete("compaction-1")
-        self.handoff("new-task")
         with patch.object(deadline, "commit", side_effect=deadline.DeadlineExceeded):
             self.assertEqual(self.fire(), {})
-        self.handoff("retry-task")
-        self.assertIn("retry-task", self.fire()["additionalContext"])
+        self.assertIn(used, self.fire()["additionalContext"])
         self.assertEqual(self.fire(), {})
 
     def test_new_compaction_replaces_an_undelivered_one(self) -> None:
+        used = self.saved("In use")
         self.complete("compaction-1")
-        self.handoff("obsolete-task")
         with patch.object(deadline, "commit", side_effect=deadline.DeadlineExceeded):
             self.assertEqual(self.fire(), {})
         self.complete("compaction-2")
-        self.handoff("current-task")
-        response = self.fire()
-        self.assertIn("current-task", response["additionalContext"])
-        self.assertNotIn("obsolete-task", response["additionalContext"])
+        self.assertEqual(self.fire()["additionalContext"].count(used), 1)
         self.assertEqual(self.fire(), {})
 
-    def test_compaction_and_very_high_usage_deliver_the_listing_and_the_note_together(self) -> None:
+    def test_compaction_and_very_high_usage_deliver_the_briefs_and_the_note_together(self) -> None:
+        used = self.saved("In use")
         self.complete("compaction-1")
         self.usage(270_000)
-        self.handoff("current-task")
         response = self.fire()
         self.assertEqual(set(response), {"additionalContext"})
-        self.assertIn("current-task", response["additionalContext"])
-        self.assertIn("Context check", response["additionalContext"])
+        self.assertIn(used, response["additionalContext"])
+        self.assertIn(policy.NOTES["firm"], response["additionalContext"])
         self.assertEqual(self.fire(), {})
 
     def test_compaction_with_nothing_to_recover_is_recorded_so_tier_note_fires_once(self) -> None:
         self.complete("compaction-1")
         self.usage(200_000)
-        first, second, third = self.fire(), self.fire(), self.fire()
-        self.assertTrue(first)
-        self.assertEqual((second, third), ({}, {}))
+        self.assertEqual(self.fire(), {"additionalContext": policy.NOTES["firm"]})
+        self.assertEqual((self.fire(), self.fire()), ({}, {}))
 
-    def test_session_start_records_a_compaction_its_own_listing_covers(self) -> None:
+    def test_a_resumed_session_start_answers_a_compaction_and_later_ones_list_again(self) -> None:
+        other = str(harness.seed_brief(self.home, self.project, title="Someone else's"))
+        used = self.saved("In use")
         self.complete("compaction-1")
-        start = harness.payload(
-            "copilot",
-            "sessionStart-new",
-            self.home,
-            self.project,
-            sessionId="root",
-            cwd=str(self.project),
-            transcriptPath=str(self.transcript),
-        )
-        self.handoff("current-task")
-        response = hooks.handle("sessionStart", start, self.config, self.home, {})
-        self.assertIn("current-task", response["additionalContext"])
+        text = self.start("sessionStart-resume")
+        self.assertIn(f"last written: {used}", text)
+        self.assertNotIn(other, text)
         with state.session_state(self.state_dir, "copilot", "root") as saved:
             self.assertEqual(saved["adapter"]["compaction"], "compaction-1")
         self.assertEqual(self.fire(), {})
-
-    def test_compaction_lists_open_handoffs_once(self) -> None:
-        harness.seed_handoff(self.home, self.project)
-        self.complete("compaction-1")
-        self.assertIn("Recorded fixture task", self.fire()["additionalContext"])
-        self.assertEqual(self.fire(), {})
+        self.assertIn(other, self.start("sessionStart-resume"))
 
     def packaged(self) -> None:
         """Give the patched plugin root the launcher that marks a package."""

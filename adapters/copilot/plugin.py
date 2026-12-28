@@ -10,11 +10,11 @@ The explicit `instructions.py` helper installs the persistent guidance, which a 
 from collections.abc import Mapping
 
 from adapters.copilot import mapping
-from core import deadline, kit, render
+from core import deadline, kit, package, render
 from core.package import LAUNCHER, PLUGINS_DIR, PluginSpec
 
 NAME = "context-guard"
-DESCRIPTION = "Context warnings, task handoffs and delegation support for GitHub Copilot CLI"
+DESCRIPTION = "Context warnings, task BRIEFs and delegation support for GitHub Copilot CLI"
 MANIFEST_FILE = ".github/plugin/plugin.json"
 MARKETPLACE_FILE = ".github/plugin/marketplace.json"
 HOOKS_FILE = "hooks/hooks.json"
@@ -57,7 +57,7 @@ def hook_entries() -> dict[str, list[dict]]:
 
 
 def native_files(config: Mapping) -> dict[str, str]:
-    """Render the plugin's own files: the shipped skills.
+    """Render the plugin's own files: the shipped skills and the script that runs the BRIEF command.
 
     Args:
         config: Loaded Copilot adapter configuration.
@@ -65,11 +65,9 @@ def native_files(config: Mapping) -> dict[str, str]:
     Returns:
         Text per path relative to the plugin root.
     """
-    return {
-        f"{SKILLS_DIR}/{name}/SKILL.md": text
-        for name, text in render.render_skills(mapping.runtime_mapping(config)).items()
-        if name not in UNSHIPPED_SKILLS
-    }
+    rendered = render.render_skills(mapping.runtime_mapping(config, render.packaged_brief_command()))
+    skills = {f"{SKILLS_DIR}/{name}/SKILL.md": text for name, text in rendered.items() if name not in UNSHIPPED_SKILLS}
+    return {**skills, render.BRIEF_SCRIPT: package.brief_script(mapping.RUNTIME)}
 
 
 def plugin_spec(config: Mapping) -> PluginSpec:

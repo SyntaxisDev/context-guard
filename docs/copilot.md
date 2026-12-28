@@ -2,7 +2,7 @@
 
 The Copilot adapter participates in registry discovery, shared conformance, recorded-payload
 contracts and exact installed-command checks. Declared support is separate from executable
-conformance. Handoff directory access requires explicit setup for each workspace; normal
+conformance. BRIEF access requires explicit setup for each workspace; normal
 installation does not infer a global grant. The [conformance guide](conformance.md)
 defines the shared runtime contracts. Offline validation needs no live installation or trust change.
 
@@ -17,15 +17,15 @@ Fixtures are collected explicitly through `scripts/record_payloads.py --runtime 
 The kit registers flat command handlers in `$COPILOT_HOME/hooks/context-guard.json`, with
 `bash` commands and `timeoutSec`. With no override, the root is `<home>/.copilot`. The installer
 owns that one file and preserves other hook files; hook trust remains entirely with Copilot.
-`sessionStart` returns `additionalContext` with ranked handoffs and notices; it
+`sessionStart` returns `additionalContext` with the BRIEF list and notices; it
 carries no static guidance ([Persistent guidance](#persistent-guidance)). Native
 resume payloads are recorded. Payload event names come from the registered command argument.
 
 Command-hook `userPromptSubmitted` accepts `additionalContext`; native headless sentinel
 probes established this on `gpt-6-luna`. The adapter uses this single prompt hook; it does not
 also inject through `userPromptTransformed`.
-`agentStop` returns `decision: "block"` to continue the agent with `reason` as the next
-message. The observed loop guard is `stop_hook_active`; the SDK also documents `stopHookActive`.
+`postToolUse` carries tool notes, and `subagentStart` only records which sessions are subagents
+([Subagents](#subagents)). No `agentStop` hook is registered.
 
 Context size, measured on 1.0.111 against a local mock provider: `postToolUse` context from all
 hooks is joined with blank lines, appended to the tool result after "Additional guidance from
@@ -45,23 +45,23 @@ Usage-output files use different cache accounting and are not this telemetry sou
 
 Tool hook inputs are recorded for `view`, `task`, `skill`, root and child `bash`, and successful
 `apply_patch` Add/Update operations. Patch arguments are strings; other recorded tool arguments
-are objects. Successful patch and shell writes credit handoffs, reads credit access, and task
-calls log spawns. Failed tools never credit writes. Unobserved patch delete/move operations are
-not credited. Tool warnings return `additionalContext` without blocking. Both returned text
+are objects. Successful patch and shell calls record BRIEF reads and writes, and task
+calls log spawns. Failed tools record nothing. Unobserved patch delete/move operations are
+ignored. Tool warnings return `additionalContext` without blocking. Both returned text
 and `note_delivered` are checked; native probes separately established model-facing delivery.
 
 ## Compaction
 
 Manual `preCompact` and `session.compaction_start` / `session.compaction_complete` records
 are captured. A successful, applied completion is consumed once using its native event ID.
-The next prompt/tool hook rearms warnings and redelivers the handoff list as an
-optional group composed within `session_bytes`. Setup
+The next prompt/tool hook rearms warnings and delivers the BRIEFs the session was using,
+composed within `session_bytes`. Setup
 offers are recorded only when delivered.
 `sessionStart` context is lost on compaction (`github/copilot-cli#5225`) and re-injection by the
-runtime is not established, which is why the adapter redelivers. The compaction is recorded as
+runtime is not established, which is why the adapter does not wait for a new `sessionStart`. The compaction is recorded as
 recovered in the same state transaction that builds the response, so a failed or late hook leaves
 it for the next one. Only the latest compaction counts, and a `sessionStart` hook that answers in time
-also records it, because its own context lists the handoffs.
+also records it, because its own context holds those BRIEFs instead of the list.
 Local post-compaction token estimates are not provider usage; new request records supply
 provider counts. Automatic compaction has not been forced in native testing.
 
@@ -88,17 +88,17 @@ and actual model output; removing idle/start/completion/model evidence or insert
 prompt fails validation. This replays a recorded native lifecycle, not a fresh host run
 during ordinary offline conformance. Notification context also reached the model, asynchronously.
 
-## Handoff access
+## BRIEF access
 
-Copilot grants directory access per workspace in `permissions-config.json`, so a profile-wide
+BRIEFs live in `~/.context-guard/briefs` (`paths.brief_dir`), outside the workspace. Copilot grants directory access
+per workspace in `permissions-config.json`, so a profile-wide
 install cannot know which workspaces to grant. `cli.py install` and the plugin therefore add no
-handoff grant, no session offers the helper below, and `doctor` does not check for a grant.
-Without one, handoff writes rely on the native approval prompt described at the end of this section.
+grant, no session offers the helper below, and `doctor` does not check for a grant.
+Without one, BRIEF saves rely on the native approval prompt described at the end of this section.
 
 Run the public helper explicitly for each workspace, using an existing user home, Copilot
-configuration root and configured handoff directory. Paths are resolved to canonical existing
-directories. The root is `$COPILOT_HOME`, defaulting to `<home>/.copilot`; the handoff store
-comes from context-guard configuration, including environment overrides.
+configuration root and workspace; it creates the store. The root is `$COPILOT_HOME`, defaulting to `<home>/.copilot`; the
+store comes from context-guard configuration, including environment overrides.
 
 ```sh
 uv run --python 3.14 python adapters/copilot/access.py install --home /path/to/home --workspace /path/to/project --dry-run
@@ -108,16 +108,17 @@ uv run --python 3.14 python adapters/copilot/access.py uninstall --home /path/to
 
 For a plugin package, replace the Python invocation with
 `sh <plugin-root>/hooks/context-guard-hook adapters/copilot/access.py` and keep the same arguments.
-Both `--home` and `--workspace` are required. Create the handoff directory before setup.
+Both `--home` and `--workspace` are required.
 The helper changes only `permissions-config.json`
-`locations[canonical workspace].allowed_directories`. It records a `copilot-workspace-access`
+`locations[canonical workspace].allowed_directories`. It records a `copilot-brief-access`
 helper entry for the native profile and workspace in `~/.context-guard/installation.json`. The
 directory is a grant: uninstall removes it only if the helper added it, preserving pre-existing
 grants, foreign locations and intervening user edits, and removes the containers the helper created
 once they are empty; dry runs write nothing. If the configured store changes, reinstalling
-replaces the recorded directory with the new one, and uninstall removes the recorded directory.
+replaces the recorded directory with the new one, and uninstall removes the recorded directory. Either command first
+removes the handoff-directory grant that an earlier version's helper added for the workspace.
 
-The helper honours `handoff_access.enabled`. With `false`, `install` adds nothing, retires a
+The helper honours `brief_access.enabled`. With `false`, `install` adds nothing, retires a
 grant its helper entry owns for that workspace, prints that the setting is false, whether an owned grant was retired (or would be, on a dry run)
 and how to enable it (including the `runtimes.copilot` override and the environment override, which take
 precedence over the top-level setting), and exits 0 like the other runtimes' access helpers; if
@@ -127,20 +128,23 @@ keeps ownership for a retry. `uninstall` works whatever the setting.
 Native Copilot CLI 1.0.107 observations established successful file creation in the granted
 directory, denial in a sibling and persistence across a new process, using canonical existing
 paths, with temporary-directory exemptions disabled and the same separate tool approval.
+Headless runs of 1.0.129 with file edits approved read and changed a BRIEF in the store with the grant and were denied
+without it.
 Offline conformance runs the real helper and independently reads the workspace grant.
 
 Directory access and tool approval remain separate: this helper installs no tool approval,
 unscoped `kind:write` rule, hook trust, `--add-dir` substitute or automatic instruction admission.
-It does not grant access for other workspaces. Routine handoff saves have standing user
-authorization, while native tool approval remains a separate control. Verification uses only
-temporary homes.
+It does not grant access for other workspaces. Routine BRIEF saves have standing user
+authorization, while native tool approval remains a separate control. The `brief` command needs an approval of its own
+even in a granted workspace, because its script lies outside the workspace: in headless runs of 1.0.129,
+`--allow-tool shell`, `--allow-all-tools` and `--add-dir <kit>` each left it denied, and `--allow-tool shell` with
+`--allow-all-paths` ran it. The helper does not grant the kit directory, which would let a session change the installed
+hook code. When the command is denied, BRIEFs can still be read, searched and edited with the file tools.
 
-The handoff skill instructs agents to request native filesystem approval when
-a required handoff read or write is blocked, then retry after approval. In an interactive
-Copilot session without a grant, the file operation can trigger the native directory-access
-prompt. A denied request or a session without an approval flow, such as an SDK or headless run,
-must be reported as blocked; the handoff remains pending. This guidance does not itself install
-a grant or guarantee model compliance.
+In an interactive session without a grant, a file operation in the store can trigger the native directory-access prompt.
+A session without an approval flow, such as an SDK or headless run, cannot save there. The `brief` skill tells the
+agent that a denial is final and to report a BRIEF it could not save, with what matters in it. This guidance does
+not guarantee model compliance.
 
 ## Persistent guidance
 
@@ -215,7 +219,7 @@ updates. The same command, with `install` or `uninstall`, removes them; a main s
 
 - Copilot CLI loading an entry that the plugin helper installed; the helper writes the same file.
 - Whether Copilot CLI re-injects `sessionStart` context after compaction: observed once, not
-  investigated (`github/copilot-cli#5225`). The adapter's redelivery does not depend on it.
+  investigated (`github/copilot-cli#5225`). The adapter's recovery does not depend on it.
 - Automatic compaction has not been forced in native testing.
 - Interactive delivery of hook context; only headless sessions were probed.
 
@@ -228,7 +232,7 @@ uv run --python 3.14 python scripts/copilot_smoke.py --run --output /tmp/copilot
 
 The native command is opt-in, authenticated and spends credits. It installs only into its
 temporary sandbox, uses existing authentication and never writes trust. The smoke checks
-handoff context, warning delivery, and whether a denied handoff write leaves permissions
+BRIEF list and warning delivery, and whether a denied BRIEF write leaves permissions
 unchanged. Interactive delivery remains unverified.
 Without `--output`, each run creates a private temporary evidence directory. An explicit
 output must be owned by the caller, not writable by others, and have no existing sandbox or

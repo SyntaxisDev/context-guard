@@ -147,7 +147,7 @@ def validate_fixtures(adapter: Adapter, actions: Mapping[str, str]) -> None:
         if name not in sources or not sources[name].source:
             msg = f"Missing recorded action fixture/provenance: {adapter.name}/{action}/{name}"
             raise ValueError(msg)
-    required_actions = {"prompt", "tool", "stop", "spawn", "write", "shell_write", "leaf", "start", "resume"}
+    required_actions = {"prompt", "tool", "spawn", "read", "write", "shell_write", "leaf", "start", "resume"}
     if Feature.COMPACTION_RECOVERY not in adapter.gaps:
         required_actions.add("compact")
     if missing_actions := required_actions - set(actions):

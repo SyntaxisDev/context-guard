@@ -43,7 +43,7 @@
 
   <rect class="continuity" x="16" y="290" width="648" height="66" rx="8"/>
   <text class="name" x="340" y="316">Continuity</text>
-  <text x="340" y="340">Context · handoffs · recovery</text>
+  <text x="340" y="340">Context · BRIEFs · recovery</text>
 
   <rect class="base" x="16" y="368" width="648" height="44" rx="8"/>
   <text x="340" y="386">Shared infrastructure and distribution</text>

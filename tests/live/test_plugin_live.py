@@ -140,7 +140,7 @@ class PluginLiveTests(unittest.TestCase):
         self.assert_prints(
             stdout,
             "CONTEXT_GUARD_THRESHOLDS_NOTE_CAP=1000",
-            "claude -p --model haiku --add-dir ~/.context-guard/handoffs",
+            "claude -p --model haiku --add-dir ~/.context-guard/briefs",
             "codex exec resume --last",
             "genie exec resume --last",
             "'Use your file-reading tool once to read",
@@ -149,7 +149,7 @@ class PluginLiveTests(unittest.TestCase):
             "--waker-log ~/.context-guard/state/codex/waker.log -- codex app-server",
             "--enable multi_agent_v2",
             "unsupported: Genie has no public idle-thread queue command",
-            "wake_check.py clean-handoffs --store ~/.context-guard/handoffs --workspace $TMPDIR/",
+            "wake_check.py clean-briefs --store ~/.context-guard/briefs --workspace $TMPDIR/",
             "dry run: nothing was changed and no model was called",
         )
         for tool in ("Claude", "Codex", "Genie", "Claude wake", "Codex wake"):

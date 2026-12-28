@@ -61,7 +61,7 @@ class RenderedFileTests(MappingTestCase):
         self.assertEqual(rule, (render.CONTENT_DIR / "policy" / "orchestration.md").read_text())
         delegation = files[self.home / ".claude" / "skills" / "delegation" / "SKILL.md"]
         self.assertIn(mapping.RUNTIME_NOTES, delegation)
-        for name in ("delegation", "handoff", "install-context-guard"):
+        for name in ("brief", "delegation", "install-context-guard"):
             self.assertIn(self.home / ".claude" / "skills" / name / "SKILL.md", files)
         for path, text in files.items():
             with self.subTest(path=path):
@@ -106,14 +106,15 @@ class SettingsMergeTests(MappingTestCase):
     def test_a_command_that_only_mentions_the_hook_script_is_not_ours(self) -> None:
         merge = self.spec().json_merges[0]
         script = self.kit / mapping.HOOK_SCRIPT
-        user = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"{self.python} {script}.bak Stop"}]}]}}
+        command = f"{self.python} {script}.bak PreCompact"
+        user = {"hooks": {"PreCompact": [{"hooks": [{"type": "command", "command": command}]}]}}
         self.assertEqual(merge.unmerge(merge.merge(user)), user)
 
     def test_an_event_that_is_not_a_list_is_a_conflict_for_install_and_doctor(self) -> None:
         spec = self.spec()
         settings = self.home / ".claude" / "settings.json"
         settings.parent.mkdir(parents=True)
-        original = json.dumps({"hooks": {"Stop": {}}})
+        original = json.dumps({"hooks": {"PreCompact": {}}})
         settings.write_text(original)
         plan = self.install(spec)
         self.assertEqual([conflict.path for conflict in plan.conflicts], [settings])
@@ -123,30 +124,35 @@ class SettingsMergeTests(MappingTestCase):
         self.assertIn("settings.json: hooks must map event names to lists", problems)
 
 
-class HandoffAccessTests(MappingTestCase):
-    """The settings.json allow rule for the handoff directory is declared as a grant in the profile."""
+class BriefAccessTests(MappingTestCase):
+    """The settings.json allow rules for the BRIEF store and command are declared as grants in the profile."""
 
     def setUp(self) -> None:
         super().setUp()
-        self.rule = f"Edit(/{self.home}/.context-guard/handoffs/**)"
+        store = f"/{self.home}/.context-guard/briefs/**"
+        self.command = f"{self.python} {self.kit}/core/brief_command.py --runtime claude"
+        self.rules = [f"Edit({store})", f"Read({store})", f"Bash({self.command} *)"]
 
-    def test_enabled_access_grants_the_rule_in_the_profile_allow_list(self) -> None:
-        self.assertEqual(
-            self.spec().grants, [Grant(self.profile / "settings.json", ("permissions", "allow"), self.rule)]
-        )
+    def test_the_skill_names_the_command_the_rule_allows(self) -> None:
+        skill = self.spec().files[self.profile / "skills" / "brief" / "SKILL.md"]
+        self.assertIn(f"\n{self.command} create ", skill)
+
+    def test_enabled_access_grants_the_rules_in_the_profile_allow_list(self) -> None:
+        settings = self.profile / "settings.json"
+        self.assertEqual(self.spec().grants, [Grant(settings, ("permissions", "allow"), rule) for rule in self.rules])
 
     def test_disabled_access_declares_no_grant(self) -> None:
-        self.config["handoff_access"]["enabled"] = False
+        self.config["brief_access"]["enabled"] = False
         self.assertEqual(self.spec().grants, [])
 
-    def test_install_adds_the_rule_and_uninstall_restores_the_user_settings(self) -> None:
+    def test_install_adds_the_rules_and_uninstall_restores_the_user_settings(self) -> None:
         settings = self.profile / "settings.json"
         settings.parent.mkdir(parents=True)
         original = {"permissions": {"allow": ["Bash(ls)"]}, "theme": "dark"}
         settings.write_text(json.dumps(original))
         spec = self.spec()
         self.install(spec)
-        self.assertEqual(json.loads(settings.read_text())["permissions"]["allow"], ["Bash(ls)", self.rule])
+        self.assertEqual(json.loads(settings.read_text())["permissions"]["allow"], ["Bash(ls)", *self.rules])
         self.uninstall(spec)
         self.assertEqual(json.loads(settings.read_text()), original)
 

@@ -6,7 +6,7 @@
     "permission_mode": "auto",
     "session_id": "c0092fd1-e9e0-036e-ef0c-cfa895348980",
     "tool_input": {
-      "file_path": "{HOME}/.context-guard/handoffs/file.md",
+      "file_path": "{HOME}/.context-guard/briefs/dir/file.md",
       "new_string": "<scrubbed>",
       "old_string": "<scrubbed>",
       "replace_all": false

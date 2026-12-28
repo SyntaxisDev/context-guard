@@ -58,12 +58,12 @@ class ResourceCase(CliCase):
 class SessionStateTests(ResourceCase):
     """Session state goes with the runtime's last orchestration, and is kept whenever that is ambiguous."""
 
-    def test_final_removal_leaves_only_user_config_and_handoffs_after_other_runtimes_kept_theirs(self) -> None:
+    def test_final_removal_leaves_only_user_config_and_briefs_after_other_runtimes_kept_theirs(self) -> None:
         self.run_cli("config", "set", "events.max_lines", "10")
         self.run_cli("install", "--runtime", "grok")
         self.run_cli("install", "--runtime", "claude")
-        (self.guard / "handoffs").mkdir()
-        (self.guard / "handoffs" / "task.md").write_text("notes")
+        (self.guard / "briefs").mkdir(exist_ok=True)
+        (self.guard / "briefs" / "task.md").write_text("notes")
         self.seed_state("grok")
         self.seed_state("claude")
         self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
@@ -71,9 +71,9 @@ class SessionStateTests(ResourceCase):
         self.assertTrue(self.has_state("claude"))
         self.assertEqual(self.run_cli("uninstall", "--runtime", "claude")[0], cli.EXIT_OK)
         self.assertEqual(
-            sorted(path.name for path in self.guard.iterdir()), ["config.json", "config.json.lock", "handoffs"]
+            sorted(path.name for path in self.guard.iterdir()), ["briefs", "config.json", "config.json.lock"]
         )
-        self.assertEqual((self.guard / "handoffs" / "task.md").read_text(), "notes")
+        self.assertEqual((self.guard / "briefs" / "task.md").read_text(), "notes")
         self.assertEqual(json.loads((self.guard / "config.json").read_text()), {"events": {"max_lines": 10}})
 
     def test_offer_markers_are_never_removed(self) -> None:
@@ -135,16 +135,33 @@ class SessionStateTests(ResourceCase):
         self.assertEqual((target / "file").read_text(), "mine")
 
     def test_a_store_inside_the_state_keeps_the_state(self) -> None:
-        for setting in ("paths.brief_dir", "paths.handoff_dir"):
-            with self.subTest(setting=setting):
-                store = self.guard / "state" / "grok" / setting
-                self.run_cli("config", "set", setting, str(store))
-                self.run_cli("install", "--runtime", "grok")
-                store.mkdir(parents=True)
-                (store / "task.md").write_text("notes")
-                self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
-                self.assertEqual((store / "task.md").read_text(), "notes")
-                self.run_cli("config", "unset", setting)
+        store = self.guard / "state" / "grok" / "briefs"
+        self.run_cli("config", "set", "paths.brief_dir", str(store))
+        self.run_cli("install", "--runtime", "grok")
+        store.mkdir(parents=True, exist_ok=True)
+        (store / "task.md").write_text("notes")
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
+        self.assertEqual((store / "task.md").read_text(), "notes")
+
+    def test_the_users_markdown_files_inside_the_state_keep_it(self) -> None:
+        self.run_cli("install", "--runtime", "grok")
+        self.seed_state("grok")
+        earlier = self.guard / "state" / "grok" / "handoffs" / "task.md"
+        earlier.parent.mkdir()
+        earlier.write_text("notes")
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
+        self.assertEqual(earlier.read_text(), "notes")
+
+    def test_an_empty_store_goes_unless_the_user_chose_its_place(self) -> None:
+        chosen = self.home / "notes"
+        for store in (self.guard / "briefs", chosen):
+            with self.subTest(store=store.name):
+                if store == chosen:
+                    self.run_cli("config", "set", "paths.brief_dir", str(chosen))
+                self.run_cli("install", "--runtime", "codex")
+                self.assertTrue(store.is_dir())
+                self.run_cli("uninstall", "--runtime", "codex")
+                self.assertEqual(store.exists(), store == chosen)
 
     def test_conflicting_uninstall_keeps_state_and_record(self) -> None:
         self.run_cli("install", "--runtime", "grok")

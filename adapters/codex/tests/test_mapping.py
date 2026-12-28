@@ -20,6 +20,7 @@ max_threads = 4
 [mcp_servers.docs]
 command = "docs-mcp"
 """
+OLD = Path("/home/someone/.context-guard/handoffs")
 
 
 class SpecCase(unittest.TestCase):
@@ -67,7 +68,7 @@ class FileTests(SpecCase):
 
     def test_skills_render_and_nothing_targets_another_runtime(self) -> None:
         skills = {path.parent.name for path in self.spec.files if path.parent.parent == self.codex / "skills"}
-        self.assertEqual(skills, {"delegation", "handoff", "install-context-guard"})
+        self.assertEqual(skills, {"brief", "delegation", "install-context-guard"})
         self.assertTrue(all("{{" not in text for text in self.spec.files.values()))
         self.assertIn(mapping.RUNTIME_NOTES, self.spec.files[self.codex / "skills" / "delegation" / "SKILL.md"])
         paths = [
@@ -78,12 +79,12 @@ class FileTests(SpecCase):
         self.assertTrue(all(path.is_relative_to(self.codex) for path in paths))
 
 
-class HandoffAccessTests(SpecCase):
-    """The config.toml edit adds the handoff directory to the sandbox writable roots and reverses exactly."""
+class BriefAccessTests(SpecCase):
+    """The config.toml edit adds the BRIEF directory to the sandbox writable roots and reverses exactly."""
 
     def setUp(self) -> None:
         super().setUp()
-        self.root = str(self.home / ".context-guard" / "handoffs")
+        self.root = str(self.home / ".context-guard" / "briefs")
         self.edit = self.spec.text_edits[0]
 
     def roots(self, text: str) -> object:
@@ -105,12 +106,12 @@ class HandoffAccessTests(SpecCase):
     def test_a_table_without_writable_roots_gets_one_owned_line(self) -> None:
         original = USER_CONFIG + "\n[sandbox_workspace_write]\nnetwork_access = true\n"
         applied = self.assert_round_trip(original)
-        self.assertIn(f"[sandbox_workspace_write]\n{mapping.owned_line(Path(self.root))}\n", applied)
+        self.assertIn(f"[sandbox_workspace_write]\n{mapping.access_line(Path(self.root))}\n", applied)
         self.assertEqual(tomllib.loads(applied)[mapping.SANDBOX_TABLE]["network_access"], True)
         self.assertNotIn(mapping.ACCESS_BEGIN, applied)
 
     def test_crlf_sandbox_header_without_roots_gets_access(self) -> None:
-        access = mapping.access_edit(self.codex / "config.toml", Path(self.root), enabled=True)
+        access = mapping.access_edit(self.codex / "config.toml", Path(self.root), OLD, enabled=True)
         for header in ("[sandbox_workspace_write]", "[sandbox_workspace_write] # user comment"):
             with self.subTest(header=header):
                 original = header + "\r\nnetwork_access = true\r\n"
@@ -121,7 +122,7 @@ class HandoffAccessTests(SpecCase):
     def test_a_directory_already_present_is_left_alone(self) -> None:
         original = f'[sandbox_workspace_write]\nwritable_roots = [{json.dumps(self.root)}, "/srv"]\n'
         applied = self.assert_round_trip(original)
-        self.assertNotIn("handoff access", applied)
+        self.assertNotIn(mapping.ACCESS_MARK, applied)
         self.assertEqual(self.edit.notice(applied), "")
 
     def test_foreign_shapes_are_left_alone_and_reported(self) -> None:
@@ -132,7 +133,7 @@ class HandoffAccessTests(SpecCase):
         ):
             with self.subTest(original=original):
                 applied = self.assert_round_trip(original)
-                self.assertNotIn("handoff access", applied)
+                self.assertNotIn(mapping.ACCESS_MARK, applied)
                 self.assertIn(self.root, self.edit.notice(applied))
 
     def test_foreign_shape_is_a_note_not_a_conflict(self) -> None:
@@ -159,11 +160,11 @@ class HandoffAccessTests(SpecCase):
         for original in ("", "[sandbox_workspace_write]\n"):
             with self.subTest(original=original):
                 edited = self.edit.apply(original).replace(json.dumps(self.root), f'{json.dumps(self.root)}, "/srv"')
-                with self.assertRaisesRegex(ValueError, "handoff access was edited"):
+                with self.assertRaisesRegex(ValueError, "BRIEF access was edited"):
                     self.edit.revert(edited)
 
     def test_tables_codex_writes_inside_a_trailing_block_move_after_it(self) -> None:
-        access = mapping.access_edit(self.codex / "config.toml", Path(self.root), enabled=True)
+        access = mapping.access_edit(self.codex / "config.toml", Path(self.root), OLD, enabled=True)
         installed = access.apply(USER_CONFIG)
         trust = '[projects."/work"]\ntrust_level = "trusted"\n'
         rewritten = installed.replace(mapping.ACCESS_END, trust + mapping.ACCESS_END)
@@ -173,7 +174,7 @@ class HandoffAccessTests(SpecCase):
         self.assertEqual(tomllib.loads(access.revert(rewritten)), tomllib.loads(USER_CONFIG + "\n" + trust))
 
     def test_crlf_foreign_table_after_blank_line_inside_access_block_survives_uninstall(self) -> None:
-        access = mapping.access_edit(self.codex / "config.toml", Path(self.root), enabled=True)
+        access = mapping.access_edit(self.codex / "config.toml", Path(self.root), OLD, enabled=True)
         installed = access.apply(USER_CONFIG).replace("\n", "\r\n")
         foreign = '\r\n[profiles.extra]\r\nmodel = "x"\r\n'
         rewritten = installed.replace(mapping.ACCESS_END, foreign + mapping.ACCESS_END)
@@ -185,13 +186,102 @@ class HandoffAccessTests(SpecCase):
 
     def test_disabled_setting_adds_nothing_and_withdraws_an_unedited_edit(self) -> None:
         installed = self.edit.apply(USER_CONFIG)
-        self.config["handoff_access"]["enabled"] = False
+        self.config["brief_access"]["enabled"] = False
         disabled = mapping.install_spec(self.home, self.kit, self.python, self.config, self.codex).text_edits[0]
-        self.assertIsNone(disabled.notice)
+        self.assertEqual(disabled.notice(USER_CONFIG), "")
         self.assertIsNone(self.roots(disabled.apply(USER_CONFIG)))
         withdrawn = disabled.apply(installed)
-        self.assertNotIn("handoff access", withdrawn)
+        self.assertNotIn(mapping.ACCESS_MARK, withdrawn)
         self.assertEqual(disabled.revert(withdrawn), USER_CONFIG)
+
+
+class EarlierAccessTests(SpecCase):
+    """Unedited access to the default handoff directory that an earlier version left in config.toml is replaced."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.config_toml = self.codex / "config.toml"
+        self.root = self.home / ".context-guard" / "briefs"
+        self.edit = mapping.access_edit(self.config_toml, self.root, OLD, enabled=True)
+        self.disabled = mapping.access_edit(self.config_toml, self.root, OLD, enabled=False)
+
+    def earlier(self, original: str, root: str = str(OLD)) -> str:
+        """Build the config.toml that an earlier version granting `root` left.
+
+        Returns:
+            The text.
+        """
+        text = mapping.access_edit(self.config_toml, Path(root), OLD, enabled=True).apply(original)
+        self.assertIn(mapping.ACCESS_MARK, text)
+        return text.replace(mapping.ACCESS_MARK, mapping.RETIRED_MARK)
+
+    def test_disabling_reports_access_that_has_to_stay(self) -> None:
+        granted = mapping.access_edit(self.config_toml, self.root, OLD, enabled=True).apply("")
+        self.assertNotIn("left as is", self.disabled.notice(self.disabled.apply(granted)))
+        shared = self.disabled.apply(granted + "network_access = true\n")
+        self.assertIn(str(self.root), shared)
+        self.assertIn("brief_access.enabled is false", self.disabled.notice(shared))
+
+    def test_it_leaves_with_every_command(self) -> None:
+        table = "[sandbox_workspace_write]\nnetwork_access = true\n"
+        originals = ("", USER_CONFIG, USER_CONFIG.rstrip("\n"), table, table.replace("\n", "\r\n"))
+        for original in originals:
+            with self.subTest(original=original[-30:]):
+                earlier = self.earlier(original)
+                self.assertEqual(self.edit.apply(earlier), self.edit.apply(original))
+                self.assertEqual(self.edit.notice(self.edit.apply(earlier)), "")
+                self.assertEqual(self.disabled.apply(earlier), original)
+                self.assertEqual(self.edit.revert(earlier), original)
+
+    def test_settings_around_it_and_tables_inside_it_survive(self) -> None:
+        trust = '[projects."/work"]\ntrust_level = "trusted"\n'
+        earlier = self.earlier(USER_CONFIG)
+        end = f"# END {mapping.RETIRED_MARK}\n"
+        for text in (f"{earlier}\n{trust}", earlier.replace(end, trust + end)):
+            for newline in ("\n", "\r\n"):
+                with self.subTest(text=text[-120:], newline=newline):
+                    reverted = self.edit.revert(text.replace("\n", newline))
+                    self.assertEqual(tomllib.loads(reverted), tomllib.loads(USER_CONFIG + trust))
+                    self.assertNotIn(mapping.RETIRED_MARK, reverted)
+                    applied = tomllib.loads(self.edit.apply(text.replace("\n", newline)))
+                    self.assertEqual(applied.pop(mapping.SANDBOX_TABLE), {mapping.ROOTS_KEY: [str(self.root)]})
+                    self.assertEqual(applied, tomllib.loads(reverted))
+
+    def test_edited_access_stays_and_is_reported(self) -> None:
+        earlier = self.earlier(USER_CONFIG)
+        for edited in (
+            earlier.replace(f'"{OLD}"', f'"{OLD}", "/srv"'),
+            earlier.replace(f'"{OLD}"', '"/srv"'),
+            earlier.replace("writable_roots", "network_access = true\nwritable_roots"),
+            earlier + "network_access = true\n",
+        ):
+            with self.subTest(edited=edited[-160:]):
+                self.assertEqual(self.edit.apply(edited), edited)
+                self.assertIn(mapping.RETIRED_MARK, self.edit.notice(edited))
+                self.assertIn(str(self.root), self.edit.notice(edited))
+                self.assertEqual(self.disabled.apply(edited), edited)
+                self.assertIn(mapping.RETIRED_MARK, self.disabled.notice(edited))
+                with self.assertRaisesRegex(ValueError, "handoff access was edited"):
+                    self.edit.revert(edited)
+
+    def test_an_upgrade_replaces_it_as_previewed_and_uninstall_restores_the_file(self) -> None:
+        self.codex.mkdir()
+        original = USER_CONFIG.replace("\n", "\r\n").encode()
+        self.config_toml.write_bytes(original)
+        self.install(self.spec)
+        installed = self.config_toml.read_bytes()
+        earlier = installed.replace(mapping.ACCESS_MARK.encode(), mapping.RETIRED_MARK.encode())
+        earlier = earlier.replace(str(self.root).encode(), str(config_mod.retired_store(self.home)).encode())
+        self.assertNotEqual(earlier, installed)
+        self.config_toml.write_bytes(earlier)
+        plan = self.plan(self.spec)
+        self.assertEqual((plan.conflicts, plan.notes), ([], []))
+        [preview] = [change for change in plan.changes if change.path == self.config_toml]
+        install.apply(plan, self.home)
+        self.assertEqual(self.config_toml.read_bytes(), installed)
+        self.assertEqual(preview.text.encode(), installed)
+        self.assertFalse(self.uninstall(self.spec).conflicts)
+        self.assertEqual(self.config_toml.read_bytes(), original)
 
 
 class HooksJsonTests(SpecCase):
@@ -220,7 +310,6 @@ class HooksJsonTests(SpecCase):
         commands = self.commands(merged)
         self.assertEqual(merged["version"], 1)
         self.assertEqual(commands["PreToolUse"], ["notify-send done"])
-        self.assertEqual(commands["Stop"][0], "notify-send done")
         script = str(self.kit / "adapters/codex/hooks.py")
         for event in mapping.HOOK_EVENTS:
             ours = [command for command in commands[event] if script in command]
@@ -228,7 +317,8 @@ class HooksJsonTests(SpecCase):
         session = merged["hooks"]["SessionStart"][0]["hooks"][0]
         self.assertEqual(session["additionalContextLimit"], self.config["hook_output"]["session_context_limit"])
         self.assertEqual(session["timeout"], 5)
-        self.assertNotIn("additionalContextLimit", merged["hooks"]["Stop"][-1]["hooks"][0])
+        self.assertEqual(commands["Stop"], ["notify-send done"])
+        self.assertNotIn("additionalContextLimit", merged["hooks"]["PostToolUse"][-1]["hooks"][0])
         self.assertEqual(self.merge.merge(merged), merged)
         self.assertEqual(self.existing["hooks"]["Stop"], [{"hooks": [self.user_hook]}])
         self.assertEqual(self.merge.unmerge(merged), self.existing)
@@ -251,6 +341,12 @@ class HooksJsonTests(SpecCase):
         merged = self.merge.merge({"hooks": {"SubagentStop": [stale]}})
         self.assertEqual(self.commands(merged)["SubagentStop"], [command])
         self.assertEqual(set(merged["hooks"]), set(mapping.HOOK_EVENTS))
+
+    def test_a_reinstall_drops_the_registration_for_stop_and_keeps_the_users(self) -> None:
+        stale = {"hooks": [{"type": "command", "command": f"{self.python} {self.kit / mapping.HOOK_SCRIPT} Stop"}]}
+        merged = self.merge.merge({"hooks": {"Stop": [stale, {"hooks": [self.user_hook]}]}})
+        self.assertEqual(self.commands(merged)["Stop"], ["notify-send done"])
+        self.assertEqual(self.merge.merge({"hooks": {"Stop": [stale]}}), self.merge.merge({}))
 
     def test_a_command_that_only_mentions_the_hook_script_is_not_ours(self) -> None:
         script = self.kit / mapping.HOOK_SCRIPT

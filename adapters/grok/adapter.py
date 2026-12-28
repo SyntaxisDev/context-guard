@@ -20,23 +20,22 @@ ADAPTER = Adapter(
     gaps={
         Feature.SESSION_CONTEXT: Gap(
             GapKind.RUNTIME_LIMIT,
-            "SessionStart hook output never reaches the model, so it gets no ranked handoffs",
+            "SessionStart hook output never reaches the model, so it gets no BRIEF list",
             "docs/grok.md#no-session-or-prompt-context",
         ),
         Feature.PROMPT_WARNING: NO_USAGE,
         Feature.TOOL_WARNING: NO_USAGE,
-        Feature.HANDOFF_REFRESH: NO_USAGE,
         Feature.COMPACTION_RECOVERY: NATIVE_COMPACTION,
         Feature.BACKGROUND_RESULT_WAKE: Gap(
             GapKind.NOT_APPLICABLE,
             "Grok Build itself starts a parent turn when a background agent finishes",
             "docs/grok.md#background-agents",
         ),
-        Feature.HANDOFF_ACCESS: Gap(
+        Feature.BRIEF_ACCESS: Gap(
             GapKind.NOT_APPLICABLE,
-            "Grok Build has no boundary for files outside the workspace; its approval mode decides handoff writes like "
+            "Grok Build has no boundary for files outside the workspace; its approval mode decides BRIEF writes like "
             "any other, and the default mode asks",
-            "docs/grok.md#handoff-writes",
+            "docs/grok.md#brief-writes",
         ),
     },
 )

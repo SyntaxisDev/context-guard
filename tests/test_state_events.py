@@ -22,9 +22,9 @@ class StateTests(unittest.TestCase):
 
     def test_state_round_trips_and_drops_damaged_or_unknown_fields(self) -> None:
         with state.session_state(self.directory, "test", "s1") as current:
-            current.update(tier="note", turn=2, handoff_at=-5, unknown="x", blocked="yes")
+            current.update(tier="note", brief_read="brief-1.md", learned_window=-5, unknown="x")
         with state.session_state(self.directory, "test", "s1") as current:
-            self.assertEqual(current, {"tier": "note", "turn": 2})
+            self.assertEqual(current, {"tier": "note", "brief_read": "brief-1.md"})
         with state.session_state(self.directory, "test", "s2") as other:
             self.assertEqual(other, {})
         with state.session_state(self.directory, "other-runtime", "s1") as other:
@@ -51,7 +51,7 @@ class StateTests(unittest.TestCase):
 
     def test_prune_keeps_a_live_sessions_old_lock(self) -> None:
         with state.session_state(self.directory, "test", "live") as current:
-            current["turn"] = 1
+            current["tier"] = "note"
         lock = self.directory / (state.session_key("test", "live") + ".lock")
         os.utime(lock, (0, 0))
         state.prune(self.directory, 30)

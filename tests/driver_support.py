@@ -90,8 +90,8 @@ class DriverProtocol(Protocol):
         """Read observed native hook events."""
         ...
 
-    def handoff(self) -> Path:
-        """Seed an open handoff in the supplied temporary home."""
+    def brief(self) -> Path:
+        """Seed an open BRIEF in the supplied temporary home."""
         ...
 
     def arm_recorded(self, data: dict, *, subagent: bool) -> None:
@@ -342,13 +342,13 @@ class Operations:
         """
         return harness.events(self.home, self.runtime)
 
-    def handoff(self) -> Path:
-        """Seed a real open handoff for the current project.
+    def brief(self) -> Path:
+        """Seed a real open BRIEF for the current project.
 
         Returns:
             The observed native result.
         """
-        return harness.seed_handoff(self.home, self.project)
+        return harness.seed_brief(self.home, self.project)
 
     def registered_commands(self) -> dict[str, str]:
         """Read exact installed commands independently of production mappings.

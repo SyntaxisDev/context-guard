@@ -2,7 +2,7 @@
 
 Each stub is a small Python program standing in for the runtime command after `--`: it prints the
 stream-json or app-server messages a real run produces, so the verdict logic runs end to end
-without a model. The handoff cleanup runs on a temporary store.
+without a model. The BRIEF cleanup runs on a temporary store.
 """
 
 import json
@@ -13,6 +13,7 @@ import textwrap
 import unittest
 from pathlib import Path
 
+from core import briefs
 from tests import harness
 
 SCRIPT = harness.ROOT / "scripts" / "wake_check.py"
@@ -42,7 +43,7 @@ for line in sys.stdin:
 
 
 class WakeCheckTests(unittest.TestCase):
-    """Each runtime's verdict follows the turn that quotes the token; cleanup removes only the run's handoffs."""
+    """Each runtime's verdict follows the turn that quotes the token; cleanup removes only the run's BRIEFs."""
 
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -121,25 +122,25 @@ class WakeCheckTests(unittest.TestCase):
         self.assertEqual(code, 0, verdict)
         self.assertRegex(verdict, r"^ok root turn 2 quoted the token")
 
-    def test_clean_handoffs_removes_only_handoffs_of_the_workspace(self) -> None:
-        store, work = self.root / "handoffs", self.root / "run" / "work"
-        store.mkdir()
+    def test_clean_briefs_removes_only_briefs_of_the_workspace(self) -> None:
+        store, work = self.root / "briefs", self.root / "run" / "work"
         work.mkdir(parents=True)
-        mine = store / "read-readme-1.md"
-        mine.write_text(f"# Smoke\n\nWorkspace: {str(work).removeprefix('/private')}\n")
-        nested = store / "read-readme-2.md"
-        nested.write_text(f"Status: done\nWorkspace: `{work}/sub`\n")
-        other = store / "real-task.md"
-        other.write_text(f"Workspace: {work}-other\n")
+        briefs.create(store, "Smoke", (work,))
+        briefs.create(store, "Smoke in a subdirectory", (work / "sub",))
+        kept = {
+            briefs.create(store, "Another project", (work.with_name("work-other"),)),
+            briefs.create(store, "General work", (), f"It mentions {work}."),
+        }
         result = subprocess.run(
-            [sys.executable, str(SCRIPT), "clean-handoffs", "--store", str(store), "--workspace", str(work)],
+            [sys.executable, str(SCRIPT), "clean-briefs", "--store", str(store), "--workspace", str(work)],
             capture_output=True,
             text=True,
             timeout=60,
             check=True,
         )
-        self.assertEqual(result.stdout.strip(), "ok removed 2 handoffs")
-        self.assertEqual(sorted(path.name for path in store.iterdir()), ["real-task.md"])
+        self.assertEqual(result.stdout.strip(), "ok removed 2 BRIEFs")
+        self.assertEqual(set(briefs.brief_files(store)), kept)
+        self.assertEqual(set(store.iterdir()), {path.parent for path in kept})
 
 
 if __name__ == "__main__":

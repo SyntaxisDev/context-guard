@@ -7,12 +7,12 @@ user's consent.
 from collections.abc import Mapping
 
 from adapters.genie import hooks, mapping
-from core import kit, render
+from core import kit, package, render
 from core.package import LAUNCHER, PLUGINS_DIR, PluginSpec
 
 NAME = hooks.PLUGIN_NAME
 DISPLAY_NAME = "context-guard"
-DESCRIPTION = "Context warnings, task handoffs and delegation support for Genie"
+DESCRIPTION = "Context warnings, task BRIEFs and delegation support for Genie"
 DEVELOPER = "SyntaxisDev"
 CATEGORY = "Productivity"
 MANIFEST_FILE = ".codex-plugin/plugin.json"
@@ -49,7 +49,7 @@ def hook_groups(config: Mapping) -> dict[str, list[dict]]:
 
 
 def native_files(config: Mapping) -> dict[str, str]:
-    """Render the plugin's own files: the shipped skills.
+    """Render the plugin's own files: the shipped skills and the script that runs the BRIEF command.
 
     Args:
         config: Loaded Genie adapter configuration.
@@ -57,10 +57,10 @@ def native_files(config: Mapping) -> dict[str, str]:
     Returns:
         Text per path relative to the plugin root.
     """
+    skills = render.render_skills(mapping.runtime_mapping(config, render.packaged_brief_command()))
     return {
-        f"{SKILLS_DIR}/{name}/SKILL.md": text
-        for name, text in render.render_skills(mapping.runtime_mapping(config)).items()
-        if name not in UNSHIPPED_SKILLS
+        **{f"{SKILLS_DIR}/{name}/SKILL.md": text for name, text in skills.items() if name not in UNSHIPPED_SKILLS},
+        render.BRIEF_SCRIPT: package.brief_script(mapping.RUNTIME),
     }
 
 
@@ -87,7 +87,7 @@ def plugin_spec(config: Mapping) -> PluginSpec:
             "developerName": DEVELOPER,
             "category": CATEGORY,
             "capabilities": ["Interactive", "Write"],
-            "defaultPrompt": ["Show context status and active handoffs."],
+            "defaultPrompt": ["Show context status and open BRIEFs."],
         },
     }
     hook_file = {"hooks": hook_groups(config)}

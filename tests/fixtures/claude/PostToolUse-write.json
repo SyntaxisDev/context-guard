@@ -7,7 +7,7 @@
     "session_id": "c0092fd1-e9e0-036e-ef0c-cfa895348980",
     "tool_input": {
       "content": "<scrubbed>",
-      "file_path": "{HOME}/.context-guard/handoffs/file.md"
+      "file_path": "{HOME}/.context-guard/briefs/dir/file.md"
     },
     "tool_name": "Write",
     "tool_response": {

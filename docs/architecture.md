@@ -1,15 +1,15 @@
 # Architecture
 
-context-guard warns about growing chat context, keeps task handoffs, and guides agents in
+context-guard warns about growing chat context, keeps BRIEFs of the work, and guides agents in
 delegating work to the runtime's own subagents. One runtime-neutral core and one content source serve Grok Build, Codex,
 Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 
 ```text
 content/   policy, skills, defaults.json                             (what users receive)
            engineering/ principles, project foundations, skills/      (installed by the engineering component)
-core/      config, observation, policy, compose, briefs, brief_command, projects,     (runtime-neutral logic)
-           handoffs, state, events, render, install, install_spec, installation, instructions, kit,
-           package, deadline, processes
+core/      config, observation, policy, compose, briefs, brief_command, brief_context, (runtime-neutral logic)
+           brief_use, projects, access, state, events, render, install, install_spec, installation,
+           instructions, kit, package, deadline, processes
 adapters/<runtime>/  adapter.py, mapping.py, hooks.py, config.json, instructions.py, tests/
            (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py)
 cli.py     install | uninstall | doctor | status | package | update | config | brief
@@ -38,7 +38,7 @@ without hooks has:
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `observe(payload) -> Observation`                                | native payload to `Observation` (tokens, window, model, `is_subagent`, `compacted`, cwd, prompt, `ToolUse`). `ValueError` means fail open. |
 | `respond(decision) -> payload`                                   | `Decision` to the runtime's response shape; any error means pass.                                                                          |
-| `mapping.runtime_mapping`/render                                 | the runtime's values for shared text: names, handoff and transcript locations, runtime notes.                                                  |
+| `mapping.runtime_mapping`/render                                 | the runtime's values for shared text: names, the BRIEF store and command, runtime notes.                                                       |
 | `mapping.install_spec(home, kit, python, config) -> InstallSpec` | kit-owned files, JSON merges (hook events and matchers, `deadline.HOOK_TIMEOUT_SECONDS`), text edits, retired entries.                      |
 | `config.json`                                                    | runtime-specific telemetry, hook and subagent settings, where the runtime has any.                                                         |
 | `contribute(obs, state) -> Contribution`                         | optional adapter context for the composer: mandatory text, groups, keyed items, `settle`. It may update the locked state.                |
@@ -60,35 +60,22 @@ unknown tokens fail open.
 - **Advisory only.** Both tiers add a note for the model; neither stops a prompt or a tool call,
   however large the context. A prompt can be an automated result, notification or wake-up that
   nobody would send again, so stopping it would lose it.
-- **Prompt text** never reaches session state, the event log, the handoff path or hook messages.
+- **Prompt text** never reaches session state, the event log or hook messages.
 - **Re-arm.** Compaction (`compacted` or the `compact` event), or live context back under the
   note threshold, resets fired tiers. A zero token reading is unknown telemetry and never re-arms.
-- **Pass-through prompts.** `[context-guard]` prompts pass silently; handoff requests
-  (a prompt starting with `handoff`, "write/save/update a handoff", "wrap up", "start a new
-  chat") pass and log `handoff_requested`. A prompt that only mentions handoffs is an ordinary
-  prompt and still gets tier warnings.
-- **Handoff writes.** Any write into the handoff store, requested or not, credits the session:
-  it records the turn and the current tokens as the last handoff, adopts that file as the
-  session's handoff path and acknowledges a pending request. Writes are Codex and Genie `apply_patch` and shell or code-mode commands, and Claude `Write`/`Edit`/`MultiEdit`/
-  `NotebookEdit` and `Bash`; a shell command writes when the handoff is a `>` or `>>` target,
-  any `tee` operand (options such as `-a` allowed), or the destination (last operand) of `cp`,
-  `mv` or `install`; a write wins over a read in the same command. Notes ask for the write in the same turn and forbid claiming an update not written.
-- **Stop refresh.** At or above the note threshold, at most once per turn and never in a turn
-  that wrote the handoff. A turn whose note or handoff request got no write is refreshed at
-  once, saying the handoff was not written this turn and naming the saved path or first-save
-  pattern (`source: unwritten`). Otherwise the stop hook asks for an update when tokens grew by `refresh_tokens`
-  since the last write or refresh request and `min_seconds` passed since that request
-  (`source: refresh`), so an ignored refresh is not repeated without growth.
-- **Leaf mode** (`is_subagent`): no handoff list, notes, offers or refresh.
+- **Bookkeeping prompts.** A prompt that starts with `[context-guard]`, such as the message that wakes a Codex
+  parent, is not the user's: it gets no note and is not logged.
+- **BRIEF use.** Tool events record which BRIEFs a session reads and writes ([BRIEF use](#brief-use)).
+- **Leaf mode** (`is_subagent`): no BRIEF list, pointers, notes or offers; BRIEF use is still recorded.
 - **Result synthesis.** The orchestration entry makes the parent responsible for the integrated
   result and for keeping the user informed of consequential progress, decisions and blockers.
 
 | event                | decisions         | meaning                                                     |
 | -------------------- | ----------------- | ----------------------------------------------------------- |
-| `session`, `compact` | pass, context     | handoff list, notices and offers           |
+| `session`            | pass, context     | BRIEF list, notices and offers                              |
+| `compact`            | pass, context     | the BRIEFs the session was using, and offers                |
 | `prompt`             | pass, note        | note for the model                                          |
 | `tool`               | pass, note        | note for the model after a tool call                        |
-| `stop`               | pass, context     | bookkeeping follow-up                                       |
 
 ## Context composition
 
@@ -100,11 +87,11 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
   other prompt and tool notes. Both sit below each runtime's known per-output cap (the native
   limits and their evidence are in each runtime doc). Separators count.
 - **Selection.** Reserved text always appears: mandatory
-  text (the tier or refresh note, and any an adapter supplies) and each group's header, trailer and
+  text (the tier note, and any an adapter supplies) and each group's header, trailer and
   worst-case fallback line. Optional items fill the rest by priority
-  `recovery > handoff > notices and offers`; an item that does not fit whole is skipped and lower
-  priorities still try. A group's entries (handoffs) are kept as a contiguous ranked prefix and
-  the fallback line states the omitted count.
+  `recovery > BRIEFs > notices and offers`; an item that does not fit whole is skipped and lower
+  priorities still try. A group's entries (BRIEFs) are kept as a contiguous ranked prefix, and
+  its fallback line, where it has one, states the omitted count.
 - **Overflow.** When the reserved text alone exceeds the capacity, only that is emitted, no
   optional item is selected and one `context_overflow` event records bytes, capacity and the
   omitted count.
@@ -137,8 +124,12 @@ which an installed kit or plugin can also run as a script) works with it:
 
 Files are `paths.brief_dir` (`~/.context-guard/briefs`)`/<project>/brief-<12 hex digits>.md`. `<project>` is the
 directory's name and a short digest of its path, so projects of the same name stay apart; work without a project is
-in `general/`. A linked git worktree counts as its main checkout (`core.projects`), a submodule as its own project. Git does not record where the main checkout of a
-bare repository or of `git init --separate-git-dir` is, so linked worktrees of those belong to the git directory.
+in `general/`. A linked git worktree counts as its main checkout (`core.projects`), a submodule as its own project. Git
+does not record where the main checkout of a bare repository or of `git init --separate-git-dir` is, so linked
+worktrees of those belong to the git directory. Symbolic links inside the store are neither followed nor written through.
+
+Only `cli.py brief` accepts `--home`. The installed and packaged command always uses its own home and the runtime it was
+installed for, because a permission rule that lets a session run it (as on Claude Code) allows any arguments.
 
 The filename is the identity. It is generated, unused anywhere in the store, and never changes, so a reference
 (`REF`: the filename or any earlier path) still finds the file after a rename or move. Creation opens the file
@@ -146,34 +137,39 @@ exclusively and never replaces one. Commands and direct edits can be mixed: a fi
 header is still found, and `rename` and `move` change only the lines they own. Commands create the store's
 directories for their owner only and tighten existing ones, because the files hold the user's work.
 
-## Handoffs
+`doctor` reports a store whose mode lets other users in, with the command that makes it private. It does not read access
+control lists, which matter only for a `paths.brief_dir` inside a directory that hands them down.
 
-`core.handoffs.listing_group` ranks and never filters by relevance: entries whose `Workspace:` or
-optional `Project:` header matches the session first, with the likely match marked `(likely match)`, duplicates removed (path and identity),
-`Status: done` hidden, `handoff_list.limit` (5) candidates, each with a complete path and a
-display title bounded to 80 characters (shortened with `…`), then "N more in <dir>; search by
-keyword" for entries the capacity omits. Outside a git project, home or scratch directories a single pointer line replaces
-the list. Writes and reads inside the store are detected from tool events.
+### At session start
 
-**Naming.** Files live flat in `~/.context-guard/handoffs/` as `<task-slug>-<suffix>.md`. The suffix
-is the first 16 hex digits of the sha256 of the runtime name and session id. Until a file exists,
-the session's provisional path is the neutral `task-<suffix>.md`, derived from that identity alone,
-and note, firm and refresh messages present the pattern `<dir>/<task-slug>-<suffix>.md` with the
-first-save rule shared with the handoff policy and skill: the model chooses a 3–6-word lowercase
-slug describing the task, never copied from the opening prompt, keeps the directory and the
-exact suffix, and falls back to `task-<suffix>.md` when the subject is unclear. Once saved, messages
-name the saved path and ask to keep it. `saved_task_path` adopts the single regular file carrying
-the session's suffix whatever its slug, so a semantic first save is found by suffix and listed once;
-with two or more such files, the requested path is kept. A written store file becomes the session's
-handoff path while it exists; a remembered path with no file falls back to the provisional one.
+`core.brief_context` lists saved BRIEFs once, when a session starts. In a project it lists only that project's BRIEFs:
+those in its folder and those that name it in a `Project:` line. Elsewhere it lists the most recent ones in the whole store,
+with the projects they name. Open BRIEFs come first, at most `brief_list.limit` (5), then at most two concluded
+ones changed in the last 14 days, each part with the most recently changed first. An entry holds the title, state, date and
+projects, the path and the opening paragraph. A header says that these are background records rather than a request to
+resume work, and that the store holds others. There is no list when nothing qualifies or `brief_list.enabled` is false.
 
-**Project.** A handoff may carry `Project: <absolute path or name>` next to `Workspace:`. Ranking
-treats a matching project like the same workspace; without the header ranking uses `Workspace:`
-alone. An absolute path matches a session whose project root or working directory equals it or is
-inside it. A bare name (no `/`) matches only the final component of the session's git project root,
-so a worktree whose directory has another name does not match it, and two checkouts with the same
-folder name both do; use an absolute path to tell them apart. Relative and `~` paths, substrings and
-other paths sharing a basename never match.
+### After a compaction
+
+A compacted session does not get the list again. It gets the paths of the BRIEF it last wrote and the one it last read,
+with a reminder to reread before relying on them, and nothing when it used none.
+
+### BRIEF use
+
+`core.brief_use` recognises a read or write of a Markdown file in the store from file tools, patches, shell commands and
+runs of the `brief` command. A shell command writes when the BRIEF is a redirect target, a `tee` operand, the destination of
+`cp`, `mv` or `install`, or a file `sed` or `perl` edits in place; naming it to `echo`, `printf`, `ls` or `rm` counts as nothing.
+`create`, `rename` and `move` write, `show` reads and `find` does neither. A tool call counts as one use: its last write,
+or its last read when it wrote none. The session remembers the filename of the last BRIEF read and written, so the
+pointers after a compaction hold when the file has moved since.
+
+### Files of earlier versions
+
+BRIEFs replace the handoffs of earlier versions. Nothing reads, changes or removes `~/.context-guard/handoffs/`, and no
+command imports it: delete the directory when you no longer want its files. The settings `handoff_access`,
+`handoff_list`, `handoff_refresh` and `paths.handoff_dir` have no effect. A script install or an access command removes
+the access that an earlier one added for that directory, unless you edited it. On Codex and Genie, access to a
+directory you had chosen with `paths.handoff_dir` looks like an edit: it is kept, and the install asks you to remove it.
 
 ## Delegation
 
@@ -181,9 +177,7 @@ context-guard ships no agents, models or permissions of its own. The orchestrati
 delegate; the `delegation` skill says how to brief, coordinate and integrate the work of the runtime's
 own agents, whose tools, models and effort levels the runtime's spawn tool describes. No runtime's spawn
 tool sets permissions for one agent: an agent works under the parent session's, so a limit stated in a
-brief is advisory. The handoff
-procedure lives in the `handoff` skill; context-check procedures arrive in the hook
-notes. A mapping's `runtime_notes` fills the `delegation` skill's final section with the bullets for one
+brief is advisory. A mapping's `runtime_notes` fills the `delegation` skill's final section with the bullets for one
 runtime: its setting requirements, how an agent starts, and what happens to a running agent and its
 result when the parent's turn ends. Each adapter's `mapping.py` owns them. They state facts and give no
 advice on waiting or ending a turn. The text is fixed at install, while settings and hook trust can change
@@ -193,9 +187,9 @@ later, so the notes hold whatever those are.
 
 One entry, `content/policy/orchestration.md`, carries the orchestration and continuity guidance. It has no
 runtime slots and is delivered only through each runtime's native instructions; hooks inject no static
-guidance on any path. The procedure lives in the `delegation` and `handoff` skills, and hooks deliver only
-dynamic context within `context_budget`: ranked handoffs, warnings, notices and offers.
-Offers are low-priority keyed items that come after handoffs and are recorded only when delivered.
+guidance on any path. The procedure lives in the `delegation` and `brief` skills, and hooks deliver only
+dynamic context within `context_budget`: BRIEF lists and pointers, warnings, notices and offers.
+Offers are low-priority keyed items that come after BRIEFs and are recorded only when delivered.
 
 | runtime | location |
 | --- | --- |
@@ -260,7 +254,7 @@ Offers are low-priority keyed items that come after handoffs and are recorded on
 
 User `CLAUDE.md` and project `AGENTS.md` files are never edited; the engineering component adds a marked
 block to the Codex and Genie profile `AGENTS.md` ([Install engine](#install-engine)). Skills (`delegation`,
-`handoff`, `install-context-guard`) are native files owned through the installation record.
+`brief`, `install-context-guard`) are native files owned through the installation record.
 Formats, layout and CoWork limits are in [distribution.md](distribution.md).
 
 ### Build identity
@@ -297,7 +291,7 @@ pushes the tree `scripts/build_marketplace.py` extracts from the published asset
 `{ts, runtime, session, event, tokens, window, tier?, detail{}}` with `event` in `prompt`,
 `note`, `note_delivered` (a note's text was handed to the model in a native response),
 `context_overflow` (bytes, capacity and omitted count when reserved text alone exceeded the
-capacity), `handoff_requested` (source `user`, `refresh` or `unwritten`), `handoff_written`, `handoff_read`,
+capacity), `brief_read` and `brief_written` (the file's path),
 `subagent_spawn` (agent type, model
 and effort, each only when the native payload states it),
 `subagent_wake` (Codex: outcome `sent`, `skipped` or `failed`, reason, agent, name, matched, for
@@ -329,20 +323,23 @@ Precedence is unchanged. `--set` is accepted only by `package`.
 model-facing context; minimums and below-minimum behaviour are in
 [Context composition](#context-composition).
 
-`handoff_access.enabled` (default `true`) lets the agent write handoffs without a runtime
-approval: handoffs live in `paths.handoff_dir`, outside the workspace, where sandboxes and
-permission modes ask before writing. Codex and Genie get the directory in
-`[sandbox_workspace_write].writable_roots` of `config.toml`, Claude Code an `Edit(//<dir>/**)`
-allow rule in `settings.json`; the script install includes it, and plugin users get a one-time
-SessionStart offer of `adapters/<rt>/access.py install`. Only the handoff directory is granted,
-never `~/.context-guard` (which also holds the kit and hook code). With `false`,
-install adds nothing, no offer is made, and a reinstall or uninstall removes an unedited grant.
+`brief_list.enabled` (default `true`) and `brief_list.limit` (5 open BRIEFs) control the list
+[at session start](#at-session-start). `paths.brief_dir` (`~/.context-guard/briefs`) is the store; after changing it, move
+the files yourself and rerun `install` or the access command, so that the access and the skill name the new directory (Codex and Genie keep the old
+[sandbox entry](codex.md#brief-access) and ask you to add the new one).
 
-Copilot grants directories per workspace, so its install adds no handoff grant and no session
-offers one; `adapters/copilot/access.py install --workspace <dir>` adds it explicitly, honouring
-`handoff_access.enabled` in the same way ([copilot.md](copilot.md#handoff-access)). Grok Build has
-no boundary outside the workspace to open, so its install adds no grant; its approval mode decides handoff writes, and
-the default mode asks ([grok.md](grok.md#handoff-writes)).
+`brief_access.enabled` (default `true`) lets agents save BRIEFs without a runtime approval: the store is outside the
+workspace, where sandboxes and permission modes ask before writing. Only the store is opened, never the rest of
+`~/.context-guard`, which also holds the kit and hook code. The script install includes the access, and
+a plugin session offers `adapters/<rt>/access.py install` once. An install or access command that grants access also creates
+the store. With `false`, install adds nothing, no offer is made, and a reinstall or uninstall removes unedited access.
+
+| runtime | access |
+| --- | --- |
+| Claude Code | allow rules in `settings.json`: `Edit` and `Read` on the store, and `Bash` for the exact `brief` command ([claude-code.md](claude-code.md#brief-access)) |
+| Codex, Genie | the store in `[sandbox_workspace_write].writable_roots` of `config.toml` ([codex.md](codex.md#brief-access), [genie.md](genie.md#brief-access)) |
+| Copilot CLI | per workspace, only through `adapters/copilot/access.py install --home <home> --workspace <dir>`; neither the install nor a session offers it ([copilot.md](copilot.md#brief-access)) |
+| Grok Build | none to configure: its approval mode decides writes, and the default mode asks ([grok.md](grok.md#brief-writes)) |
 
 Hooks delete session state files in `paths.state_dir/<runtime>/` untouched for
 `paths.prune_days` (30) days; each state file's lock goes with its json, and an orphaned lock
@@ -351,7 +348,7 @@ of the same age goes too.
 Hooks resolve their home once in `main()` (`config.resolve_home`):
 `CONTEXT_GUARD_HOME`, else the home of the installed kit they run from
 (`<home>/.context-guard/kit`), else the user's home. A kit installed with `--home` into a
-sandbox therefore keeps its state, events and handoffs there even when the runtime runs with
+sandbox therefore keeps its state, events and BRIEFs there even when the runtime runs with
 the real `HOME`; a source checkout or plugin package uses `CONTEXT_GUARD_HOME` or the user's home.
 An installed kit whose `CONTEXT_GUARD_HOME` names a different home passes without touching
 state or events (`config.foreign_home`): the runtime fires every registered kit, so a sandbox
@@ -374,14 +371,14 @@ installed into a home, in three sections:
   default) and its `component` (`orchestration` or `engineering`). Each component of a profile is
   its own target, with its own ownership.
 - `helpers`: plugin helper integrations run through the plugin launcher (persistent guidance,
-  handoff access, workspace access). A helper is identified by
+  BRIEF access). A helper is identified by
   `(name, runtime, profile, workspace)`; `workspace` is null for profile-wide helpers.
 
 Every entry, and the kit section, records its ownership: `files` (owned path to the sha256 of what
 was written), `merges` (per shared JSON file: whether the install created it, its list `grants` and, for a
 merge of an earlier version, the entries it wrote in a shared object), `edits` (per shared text file: whether the install created it) and `dirs` (directories it
 created, pruned when empty on removal). A missing file means nothing is installed; the file is
-deleted once it holds no kit, target or helper. Handoffs, telemetry state and offer markers are
+deleted once it holds no kit, target or helper. BRIEFs, telemetry state and offer markers are
 shared by every target and are not part of the record.
 
 Mutating commands (`install`, `uninstall`, `update --apply` and every plugin helper) read the
@@ -403,7 +400,7 @@ decides it.
 
 Two states are not matched across spellings:
 
-- Without a kit, as when only plugin helpers ran, no home spelling is recorded. A Codex or Genie handoff access edit
+- Without a kit, as when only plugin helpers ran, no home spelling is recorded. A Codex or Genie BRIEF access edit
   written under another spelling is indistinguishable from one the user edited, so it is left alone and uninstall
   reports it and exits 1. A helper run in another letter case does not find the recorded profile and changes nothing.
   Uninstall with the spelling used to install. If a kit was installed later under another spelling, its spelling is
@@ -430,7 +427,7 @@ followed.
 
 ### Components and targets
 
-There are two components. `orchestration` is hooks, the orchestration entry, skills and handoff access.
+There are two components. `orchestration` is hooks, the orchestration entry, skills and BRIEF access.
 `engineering` is the engineering foundations: the kit's `content/engineering/` files and one
 native instruction entry that references them by absolute path and tells agents to read the
 applicable ones in full (`content/policy/engineering.md`, rendered by `core/render.py`). It adds no
@@ -503,7 +500,7 @@ with its recorded profile and component ([distribution.md](distribution.md#updat
    through `TextEdit.notice`; the plan prints it as `[<rt>] note: <path>: <message>`, which is not
    a conflict and does not change the exit code.
 3. **Grants** are single elements an install adds to a user-owned JSON list (Claude Code's
-   handoff allow rule, Copilot CLI's `allowed_directories`, Claude Code's engineering read rule). Each recorded grant states whether this entry added the element; an
+   BRIEF allow rules, Copilot CLI's `allowed_directories`, Claude Code's engineering read rule). Each recorded grant states whether this entry added the element; an
    element that was already present is recorded as not added and is never removed. Uninstall
    removes only the elements an entry added, plus the containers it created once they are empty.
    Uninstall and reinstall retire the recorded value even after configuration changed. When
@@ -582,14 +579,16 @@ An uninstall plans these removals as ordinary changes, so dry runs list them:
 - **Session state.** `paths.state_dir/<runtime>/` is removed when the run removes the runtime's
   last orchestration, no other profile of the runtime keeps orchestration, no plugin helper of
   the runtime is recorded, the directory is a real directory (not a symlink) inside
-  `~/.context-guard`, and neither the configured BRIEF store nor the handoff store equals, contains or lies inside
-  it. Otherwise it is left alone. Offer markers (`state/offers/`) are never removed. A plugin
+  `~/.context-guard`, the configured BRIEF store neither equals, contains nor lies inside
+  it, and it holds no Markdown file, which would be yours. Otherwise it is left alone. Offer markers (`state/offers/`) are never removed. A plugin
   used without a recorded helper is invisible to the record: its state is removed with the last
   script target and recreated on demand.
+- **BRIEF store.** The last orchestration target that uses a store removes its directory only when it is empty,
+  lies inside `~/.context-guard` and no plugin helper's runtime uses it. BRIEFs are never removed.
 - **Kit residue.** Removing the kit entry also removes `kit-update.log`, its lock and the
   `release-sources/` update staging directory.
 
-`config.json`, its lock, `briefs/` and `handoffs/` are never removed.
+`config.json` and its lock are never removed.
 
 ### Kit
 
@@ -600,7 +599,7 @@ One shared copy at `~/.context-guard/kit` (`core/`, `content/`, `adapters/`, `cl
 The kit is retained while any script target remains; helpers never retain it. Removing the last
 script target removes the kit files, the venv, bytecode caches, the update log and its lock, the
 `release-sources/` update staging directory and the `kit` section, and keeps `config.json`,
-`handoffs/`, `plugins/` and helper entries. Script installs run hooks from the kit; plugin helpers belong to an externally managed
+BRIEFs, `plugins/` and helper entries. Script installs run hooks from the kit; plugin helpers belong to an externally managed
 plugin, which `install` and `uninstall` never change.
 
 On the `session` event (not `compact`), unless `kit_check.enabled` is false,

@@ -4,6 +4,7 @@ A BRIEF's filename is its identity: generated once, unique in the store and unch
 title or the project changes, so a reference stays valid wherever the file is.
 """
 
+import datetime as dt
 import hashlib
 import os
 import re
@@ -27,6 +28,7 @@ CREATE_ATTEMPTS = 8
 MAX_SLUG_CHARS = 40
 MAX_TITLE_CHARS = 200
 LEADING_BLANK_LINES = re.compile(r"\A(?:[ \t]*\r?\n)+")
+MAX_LINE_CHARS = 240
 OWNER_ONLY = 0o700
 OTHERS = 0o077
 
@@ -225,6 +227,40 @@ def mentions(brief: Brief, words: Iterable[str]) -> bool:
     except OSError:
         return False
     return all(word.casefold() in text for word in words)
+
+
+def one_line(text: str, limit: int) -> str:
+    """Fit text on one line of printable characters.
+
+    Args:
+        text: The text.
+        limit: Maximum length.
+
+    Returns:
+        The text with whitespace collapsed, control characters dropped and any excess cut.
+    """
+    line = "".join(char for char in " ".join(text.split()) if char.isprintable())
+    return line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
+
+
+def describe(brief: Brief) -> str:
+    """Describe a BRIEF in a list.
+
+    Args:
+        brief: The BRIEF.
+
+    Returns:
+        Its title, state, date and projects, its path, and its summary when it has one.
+    """
+    changed = dt.datetime.fromtimestamp(brief.modified).astimezone().date().isoformat()
+    details = ", ".join([brief.state, changed, *(Path(project).name for project in brief.projects)])
+    lines = [
+        f"- {one_line(brief.title, MAX_LINE_CHARS)} ({one_line(details, MAX_LINE_CHARS)})",
+        f"  {brief.path}",
+    ]
+    if brief.summary:
+        lines.append(f"  {one_line(brief.summary, MAX_LINE_CHARS)}")
+    return "\n".join(lines)
 
 
 def locate(store: Path, reference: str) -> Path:

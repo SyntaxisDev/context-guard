@@ -16,14 +16,13 @@ if str(KIT) not in sys.path:
 
 from adapters.copilot import events, mapping, tools
 from core import config as config_mod, hook, instructions, policy, state as state_mod
-from core.observation import COMPACT, CONTEXT, PASS, PROMPT, SESSION, STOP, TOOL, Decision, Observation
+from core.observation import COMPACT, PASS, PROMPT, SESSION, TOOL, Decision, Observation
 
 RUNTIME = mapping.RUNTIME
 ADAPTER_CONFIG = Path(__file__).resolve().parent / "config.json"
 EVENTS = {
     mapping.SESSION_START: SESSION,
     mapping.PROMPT_SUBMITTED: PROMPT,
-    mapping.AGENT_STOP: STOP,
     mapping.POST_TOOL: TOOL,
 }
 TEXT_FIELDS = (
@@ -37,7 +36,6 @@ TEXT_FIELDS = (
     "parentAgentId",
     "toolName",
 )
-STOP_ACTIVE_KEYS = ("stop_hook_active", "stopHookActive")
 
 
 def check_payload(payload: dict[str, object]) -> None:
@@ -47,12 +45,8 @@ def check_payload(payload: dict[str, object]) -> None:
         payload: Decoded hook payload object.
 
     Raises:
-        ValueError: A known text field is not text or a stop guard is not a bool.
+        ValueError: A known text field is not text.
     """
-    for key in STOP_ACTIVE_KEYS:
-        if payload.get(key) is not None and type(payload[key]) is not bool:
-            msg = f"{key} must be a bool"
-            raise ValueError(msg)
     for field in TEXT_FIELDS:
         value = payload.get(field)
         if value is not None and not config_mod.valid_text(value):
@@ -70,7 +64,7 @@ def observe(event_name: str, payload: dict[str, object], config: dict, copilot_h
         payload: Decoded hook payload object.
         config: Loaded Copilot adapter configuration.
         copilot_home: The Copilot home directory that holds session state.
-        home: User home for handoff path expansion.
+        home: User home for BRIEF path expansion.
 
     Returns:
         The root or isolated child observation; tokens, window and model are None for a child and when
@@ -169,15 +163,12 @@ def respond(decision: Decision, event_name: str) -> dict[str, object]:
         event_name: Native event being answered.
 
     Returns:
-        An agentStop continuation (`decision: block` whose
-        reason becomes the next user message), `additionalContext` for sessionStart and
-        userPromptSubmitted, or `{}` when the event cannot carry the decision.
+        `additionalContext` for sessionStart, userPromptSubmitted and postToolUse, or `{}` when there is
+        nothing to say or the event cannot carry it.
     """
     message = decision.message
     if decision.kind == PASS or not message:
         return {}
-    if decision.kind == CONTEXT and event_name == mapping.AGENT_STOP:
-        return {"decision": "block", "reason": message}
     if event_name in (mapping.SESSION_START, mapping.PROMPT_SUBMITTED, mapping.POST_TOOL):
         return {"additionalContext": message}
     return {}
@@ -223,8 +214,7 @@ def handle(
         environ: Environment that may set COPILOT_HOME; None reads the process environment.
 
     Returns:
-        The native response; `{}` for unknown events, non-object payloads and agentStop
-        continuations already in progress.
+        The native response; `{}` for unknown events and non-object payloads.
     """
     if not isinstance(payload, dict):
         return {}
@@ -233,8 +223,6 @@ def handle(
         remember_agent(payload, config, home)
         return {}
     if event_name not in EVENTS:
-        return {}
-    if event_name == mapping.AGENT_STOP and any(payload.get(key) is True for key in STOP_ACTIVE_KEYS):
         return {}
     payload = with_identity(payload, config, home)
     copilot_home = mapping.profile_dir(home, os.environ if environ is None else environ)
@@ -248,7 +236,7 @@ def handle(
 def recovery_contribution(
     obs: Observation, state: dict, config: dict, home: Path, identity: str | None
 ) -> policy.Contribution:
-    """Offer native compaction recovery, the handoff listing, once per compaction.
+    """Point at the BRIEFs last read and written, once per native compaction.
 
     The compaction is recorded in the locked state, which is saved only when the response is built in time,
     so a failed or late hook leaves it for the next one.
@@ -257,20 +245,20 @@ def recovery_contribution(
         obs: Current root observation.
         state: Locked session state; records the compaction as recovered.
         config: Loaded configuration.
-        home: User home for handoff paths.
+        home: User home for BRIEF paths.
         identity: Newly evaluated compaction identity, or None.
 
     Returns:
-        The contribution; empty without a new compaction and on session start, whose own context
-        already lists the handoffs.
+        The contribution; empty without a new compaction and on session start, which
+        `evaluate` answers as the compaction itself.
     """
     if identity is None:
         return policy.Contribution()
     state.setdefault("adapter", {})["compaction"] = identity
     if obs.event == SESSION:
         return policy.Contribution()
-    ctx = policy.Context(config, config_mod.handoff_dir(config, home), home)
-    parts = policy.session_context(replace(obs, event=COMPACT, tokens=None, tool=None), ctx)
+    ctx = policy.Context(config, config_mod.brief_dir(config, home), home)
+    parts = policy.session_context(replace(obs, event=COMPACT, tokens=None, tool=None), state, ctx)
     return policy.Contribution(groups=parts.groups, recovery=True)
 
 

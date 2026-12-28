@@ -1,10 +1,10 @@
 """Every recorded payload, run through adapters/<rt>/hooks.py as a process, yields a valid native response.
 
-Three states per payload: no telemetry (fail open), telemetry above every tier with one
-open handoff (the decision the payload must produce), and every top-level string replaced by a
-number (fail open). A payload that never ends passes within the hook deadline. Any run must exit 0
-with exactly one JSON line on stdout and nothing on stderr: the hook boundary prints a stderr line
-only when it swallowed an unexpected exception.
+Three states per payload: no telemetry (fail open), telemetry above every tier with one open BRIEF, which a
+compacted session has read (the decision the payload must produce), and every top-level string replaced by a
+number (fail open). A payload that never ends passes within the hook deadline. Any run must exit 0 with
+exactly one JSON line on stdout and nothing on stderr: the hook boundary prints a stderr line only when it
+swallowed an unexpected exception.
 """
 
 import importlib
@@ -21,8 +21,7 @@ from core import deadline
 from tests import harness
 from tests.driver_support import load_driver
 
-PROMPT_EVENTS = ("UserPromptSubmit", "userPromptSubmitted")
-STOP_EVENTS = ("Stop", "agentStop")
+NOTE_OPENINGS = ("Your context has grown", "Your context is approaching")
 HUNG_EVENTS = {
     runtime: driver.event_name("prompt", driver.payload("prompt"))
     for runtime in harness.HOOK_RUNTIMES
@@ -34,11 +33,9 @@ ROOT_EXPECTED = {
     "UserPromptSubmit": "note",
     "postToolUse": "note",
     "PostToolUse": "note",
-    "Stop": "refresh",
     "PreCompact": "pass",
     "PostCompact": "pass",
     "userPromptSubmitted": "note",
-    "agentStop": "refresh",
     "subagentStart": "pass",
 }
 ROOT_TOKENS, LEAF_TOKENS, WINDOW = 195_000, 160_000, 200_000
@@ -56,11 +53,11 @@ def registered_events(runtime: str) -> set[str]:
 def expected(rec: harness.Recorded, state: str = "armed") -> str:
     """The decision class a recorded payload must produce in a state.
 
-    Without telemetry or open handoffs nothing speaks. Subagents get nothing, and an event the runtime does not
+    Without telemetry or open BRIEFs nothing speaks. Subagents get nothing, and an event the runtime does not
     register passes.
 
     Returns:
-        pass, block, note, refresh or context.
+        pass, block, note or context.
     """
     if state != "armed":
         return "pass"
@@ -69,16 +66,14 @@ def expected(rec: harness.Recorded, state: str = "armed") -> str:
     return "pass" if rec.subagent else ROOT_EXPECTED[rec.event]
 
 
-def classify(event: str, response: dict) -> str:
+def classify(response: dict) -> str:
     if response in ({}, {"continue": True}):
         return "pass"
-    if response.get("continue") is False or (response.get("decision") == "block" and event in PROMPT_EVENTS):
+    if response.get("continue") is False or response.get("decision") == "block":
         return "block"
     specific = response.get("hookSpecificOutput") or {}
-    text = response.get("additionalContext") or specific.get("additionalContext") or response.get("reason") or ""
-    if event in STOP_EVENTS and text.startswith("[context-guard]"):
-        return "refresh"
-    return "note" if text.startswith("Context check") else "context"
+    text = response.get("additionalContext") or specific.get("additionalContext") or ""
+    return "note" if text.startswith(NOTE_OPENINGS) else "context"
 
 
 def corrupt(payload: dict) -> dict:
@@ -92,8 +87,12 @@ def run_case(rec: harness.Recorded, state: str) -> tuple[harness.Recorded, str, 
         (project / ".git").mkdir(parents=True)
         data = harness.materialize(rec.payload, home, project)
         if state == "armed":
-            load_driver(rec.runtime, home, project, "recorded").arm_recorded(data, subagent=rec.subagent)
-            harness.seed_handoff(home, project)
+            driver = load_driver(rec.runtime, home, project, "recorded")
+            driver.arm_recorded(data, subagent=rec.subagent)
+            brief = harness.seed_brief(home, project)
+            if data.get("source") == "compact":
+                read = driver.payload("read", path=str(brief)) | {"session_id": data["session_id"]}
+                harness.run_hook(harness.source_hook(rec.runtime, driver.event_name("read", read)), read, home, project)
         elif state == "corrupt":
             data = corrupt(data)
         return rec, state, harness.run_hook(harness.source_hook(rec.runtime, rec.event), data, home, project)
@@ -155,13 +154,13 @@ class RecordedPayloadContractTests(unittest.TestCase):
             with self.subTest(runtime=rec.runtime, fixture=rec.name, state=state):
                 response = self.assert_native(rec, run)
                 if state != "armed":
-                    self.assertEqual(classify(rec.event, response), expected(rec, state))
+                    self.assertEqual(classify(response), expected(rec, state))
 
     def test_recorded_payloads_reach_their_decision_above_every_tier(self) -> None:
         for rec, state, run in self.runs:
             if state == "armed":
                 with self.subTest(runtime=rec.runtime, fixture=rec.name):
-                    self.assertEqual(classify(rec.event, self.assert_native(rec, run)), expected(rec), run.stdout)
+                    self.assertEqual(classify(self.assert_native(rec, run)), expected(rec), run.stdout)
 
     def test_unparseable_stdin_passes_for_every_registered_event(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -171,7 +170,7 @@ class RecordedPayloadContractTests(unittest.TestCase):
                     with self.subTest(runtime=runtime, event=event):
                         run = harness.run_hook(harness.source_hook(runtime, event), "{not json", home)
                         rec = harness.Recorded(runtime, "garbage", event, {}, "")
-                        self.assertEqual(classify(event, self.assert_native(rec, run)), "pass")
+                        self.assertEqual(classify(self.assert_native(rec, run)), "pass")
 
     def test_a_payload_that_never_ends_passes_within_the_hook_deadline(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -184,7 +183,7 @@ class RecordedPayloadContractTests(unittest.TestCase):
                     process.stdin.close()
                     run = harness.HookRun(returncode, process.stdout.read(), process.stderr.read())
                     rec = harness.Recorded(runtime, "hung", HUNG_EVENTS[runtime], {}, "")
-                    self.assertEqual(classify(rec.event, self.assert_native(rec, run)), "pass")
+                    self.assertEqual(classify(self.assert_native(rec, run)), "pass")
 
 
 class FixtureHygieneTests(unittest.TestCase):

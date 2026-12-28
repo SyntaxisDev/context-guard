@@ -1,4 +1,4 @@
-"""Policy contracts: dynamic tiers, once-per-tier, leaf mode and refresh timing."""
+"""Policy contracts: dynamic tiers, once-per-tier, leaf mode and BRIEFs in session context."""
 
 import functools
 import json
@@ -8,7 +8,7 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 
-from core import compose, config, deadline, events, handoffs, hook, policy, state as state_mod
+from core import briefs, compose, config, deadline, events, hook, policy, state as state_mod
 from core.observation import Decision, Observation, ToolUse
 
 KIT = Path(__file__).resolve().parent.parent
@@ -22,7 +22,7 @@ class PolicyFixture(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.home = Path(temporary.name).resolve()
         self.config = config.load_config(config.sources_for("test", self.home, None), {})
-        self.store = config.handoff_dir(self.config, self.home)
+        self.store = config.brief_dir(self.config, self.home)
         self.state = {}
         self.now = 1_000_000.0
 
@@ -53,9 +53,6 @@ class PolicyFixture(unittest.TestCase):
             self.state,
             self.ctx(),
         )
-
-    def stop(self, tokens: int | None, window: int | None = None) -> Decision:
-        return policy.decide(self.observe("stop", tokens, window), self.state, self.ctx())
 
     def names(self, decision: Decision) -> list[str]:
         return [entry["event"] for entry in decision.events]
@@ -125,7 +122,7 @@ class TierTests(PolicyFixture):
     def test_a_stored_tier_this_version_does_not_have_counts_as_none_fired(self) -> None:
         for event in ("prompt", "tool"):
             with self.subTest(event=event):
-                self.state = {"tier": "block", "turn": 3}
+                self.state = {"tier": "block"}
                 obs = self.observe(event, 300_000, prompt="next" if event == "prompt" else None)
                 decision = policy.decide(obs, self.state, self.ctx())
                 self.assertEqual((decision.kind, decision.tier), ("note", "firm"))
@@ -150,220 +147,92 @@ class TierTests(PolicyFixture):
         self.assertEqual(self.state["tier"], "firm")
         self.assertEqual(self.prompt("c", 160_000, 200_000).kind, "pass")
 
-    def test_bookkeeping_and_handoff_prompts_never_warn(self) -> None:
-        self.assertEqual(self.prompt("[context-guard] refresh", 300_000), Decision("pass"))
-        decision = self.prompt("please write a handoff", 300_000)
-        self.assertEqual(decision.kind, "pass")
-        self.assertEqual(self.names(decision), ["prompt", "handoff_requested"])
+    def test_bookkeeping_prompts_never_warn(self) -> None:
+        self.assertEqual(self.prompt("[context-guard] agent finished", 300_000), Decision("pass"))
 
-    def test_handoff_requests_are_recognised_by_phrasing(self) -> None:
-        for prompt in ("/handoff", "Handoff please", "update the handoff", "let's wrap it up", "start a new chat"):
-            with self.subTest(prompt=prompt):
-                self.assertTrue(handoffs.HANDOFF_REQUEST.search(prompt))
-
-    def test_prompts_that_only_mention_handoffs_still_warn(self) -> None:
-        decision = self.prompt("did you receive any handoffs on this chat? or wrote any?", 300_000)
-        self.assertEqual(decision.tier, "firm")
-        self.assertNotIn("handoff_requested", self.names(decision))
-        self.assertIsNone(handoffs.HANDOFF_REQUEST.search("check what's the most recent handoff"))
-        self.assertIsNone(handoffs.HANDOFF_REQUEST.search("is this a new chat?"))
+    def test_each_tier_has_its_agreed_text(self) -> None:
+        self.assertEqual(
+            self.prompt("a", 160_000).message,
+            "Your context has grown significantly. When appropriate, update the BRIEF and inform the user about the "
+            "potential cost of continuing with a large context. Proceed as you were.",
+        )
+        self.assertEqual(
+            self.prompt("b", 300_000).message,
+            "Your context is approaching compaction. When appropriate, update the BRIEF and inform the user about the "
+            "potential loss of detail. Proceed as you were.",
+        )
 
 
 class LeafTests(PolicyFixture):
     """Subagents get no listing and no tier notes on any event."""
 
     def test_subagents_get_no_listing_or_tier_notes(self) -> None:
-        self.store.mkdir(parents=True)
-        (self.store / "task-0123456789abcdef.md").write_text("# Task\nStatus: open\n")
+        briefs.create(self.store, "Task", ())
         session = self.observe("session", is_subagent=True, cwd=str(self.home))
         self.assertEqual(policy.decide(session, self.state, self.ctx()).kind, "pass")
         self.assertEqual(self.prompt("go", 300_000, is_subagent=True).kind, "pass")
-        for event in ("tool", "stop"):
-            with self.subTest(event=event):
-                observed = self.observe(event, 300_000, is_subagent=True)
-                self.assertEqual(policy.decide(observed, self.state, self.ctx()).kind, "pass")
-
-    def test_main_session_gets_the_listing_and_nothing_when_there_is_none(self) -> None:
-        for event in ("session", "compact"):
-            with self.subTest(event=event):
-                workspace = self.home / "project"
-                (workspace / ".git").mkdir(parents=True, exist_ok=True)
-                session = self.observe(event, cwd=str(workspace))
-                self.store.mkdir(parents=True, exist_ok=True)
-                handoff = self.store / "task-0123456789abcdef.md"
-                handoff.unlink(missing_ok=True)
-                self.assertEqual(policy.decide(session, self.state, self.ctx()).kind, "pass")
-                handoff.write_text(f"# Task\nStatus: open\nWorkspace: {workspace}\n")
-                decision = policy.decide(session, self.state, self.ctx())
-                self.assertEqual((decision.kind, decision.message), ("context", ""))
-                (listing,) = decision.groups
-                self.assertEqual(len(listing.entries), 1)
+        observed = self.observe("tool", 300_000, is_subagent=True)
+        self.assertEqual(policy.decide(observed, self.state, self.ctx()).kind, "pass")
 
 
-class HandoffNamingTests(PolicyFixture):
-    """Hook messages carry the first-save rule; no prompt text reaches paths, messages or state."""
+class SessionContextTests(PolicyFixture):
+    """A start lists saved BRIEFs; a compaction names only the ones the session was using."""
 
-    PROMPTS = (
-        "",
-        "   ",
-        "please could you maybe just fix the quokka billing thing for me",
-        "Пожалуйста исправь квокка счёт",
-        "שלום זברה תקן את החשבון",
-        "🦘🦘 kangaroo émoji ünïcode",
-        "<pasted-content>xylophone wrapper</pasted-content> $(rm -rf ~) `whoami` marmoset",
-        "longsentinel " + "y" * 5000,
-    )
-    SENTINELS = ("quokka", "квокка", "זברה", "🦘", "kangaroo", "xylophone", "pasted", "marmoset", "longsentinel")
+    def setUp(self) -> None:
+        super().setUp()
+        self.project = self.home / "project"
+        (self.project / ".git").mkdir(parents=True)
 
-    def test_no_prompt_text_reaches_paths_messages_or_persisted_state(self) -> None:
-        paths = set()
-        for prompt in self.PROMPTS:
-            with self.subTest(prompt=prompt[:40]):
-                self.state = {}
-                note = self.prompt(prompt, 160_000)
-                refresh = self.stop(165_000)
-                self.assertEqual((note.kind, refresh.kind), ("note", "context"))
-                persisted = json.dumps(state_mod.validated(self.state), ensure_ascii=False)
-                for text in (note.message, refresh.message, persisted):
-                    for sentinel in self.SENTINELS:
-                        self.assertNotIn(sentinel, text)
-                paths.add(self.state["handoff_path"])
-        self.assertEqual(len(paths), 1)
-        self.assertRegex(Path(paths.pop()).name, r"^task-[0-9a-f]{16}\.md$")
+    def context(self, event: str) -> str:
+        obs = self.observe(event, cwd=str(self.project))
+        decision = policy.decide(obs, self.state, self.ctx())
+        return policy.composed(obs, decision, 9000, policy.NO_CONTRIBUTION)[0].message
 
-    def test_note_firm_and_refresh_share_the_first_save_rule_until_a_file_is_saved(self) -> None:
-        note = self.prompt("a", 160_000).message
-        firm = self.prompt("b", 210_000).message
-        refresh = self.stop(211_000).message
-        suffix = Path(self.state["handoff_path"]).name.removeprefix("task-").removesuffix(".md")
-        rule = policy.handoff_target(self.state["handoff_path"], first_save=True)
-        for message in (note, firm, refresh):
-            self.assertIn(rule, message)
-            self.assertIn(f"{self.store}/<task-slug>-{suffix}.md", message)
-            self.assertIn(f"task-{suffix}.md if the subject is unclear", message)
-            self.assertNotIn(self.state["handoff_path"], message)
-        saved = self.store / f"invoice-rounding-fix-{suffix}.md"
-        saved.parent.mkdir(parents=True, exist_ok=True)
-        saved.write_text("# Invoice rounding\n")
-        self.state["turn"] += 1
-        self.now += 400
-        later = self.stop(400_000).message
-        self.assertIn(str(saved), later)
-        self.assertNotIn("<task-slug>", later)
+    def use(self, action: str, path: Path) -> list[str]:
+        obs = self.observe("tool", 1000, tool=ToolUse("Edit", action, str(path)))
+        return self.names(policy.decide(obs, self.state, self.ctx()))
 
-    def test_a_stale_remembered_path_falls_back_to_the_first_save_pattern_until_its_file_exists(self) -> None:
-        neutral = self.store / handoffs.task_filename("test\0session-1")
-        suffix = neutral.name.removeprefix("task-").removesuffix(".md")
-        stale = self.store / f"please-fix-the-quokka-billing-{suffix}.md"
-        self.state["handoff_path"] = str(stale)
-        note = self.prompt("b", 160_000).message
-        refresh = self.stop(165_000).message
-        for message in (note, refresh):
-            self.assertIn(f"{self.store}/<task-slug>-{suffix}.md", message)
-            self.assertNotIn("quokka", message)
-        self.assertEqual(self.state["handoff_path"], str(neutral))
-        stale.parent.mkdir(parents=True, exist_ok=True)
-        stale.write_text("# Billing\n")
-        self.state["handoff_path"] = str(stale)
-        self.state["turn"] += 1
-        self.now += 400
-        later = self.stop(400_000).message
-        self.assertIn(str(stale), later)
-        self.assertNotIn("<task-slug>", later)
-        self.assertEqual(self.state["handoff_path"], str(stale))
+    def test_a_start_lists_briefs_and_can_be_turned_off(self) -> None:
+        self.assertEqual(self.context("session"), "")
+        briefs.create(self.store, "Fix the login", (self.project,))
+        self.assertIn("Fix the login", self.context("session"))
+        self.config["brief_list"]["enabled"] = False
+        self.assertEqual(self.context("session"), "")
 
+    def test_a_compaction_never_lists_briefs_the_session_did_not_use(self) -> None:
+        briefs.create(self.store, "Someone else's work", (self.project,))
+        self.assertEqual(self.context("compact"), "")
 
-class RefreshTests(PolicyFixture):
-    """Stop-time refreshes follow unwritten handoffs, token growth and the throttle."""
+    def test_a_compaction_names_the_current_paths_of_the_last_briefs_used(self) -> None:
+        names = ("First", "Second", "Third")
+        first, second, third = (briefs.create(self.store, name, (self.project,)) for name in names)
+        self.assertEqual(self.use("write", first), ["brief_written"])
+        self.assertEqual(self.use("write", second), ["brief_written"])
+        self.assertEqual(self.use("read", third), ["brief_read"])
+        moved = briefs.move(self.store, second.name, ())
+        self.config["brief_list"]["enabled"] = False
+        text = self.context("compact")
+        self.assertIn(str(moved), text)
+        self.assertIn(str(third), text)
+        self.assertNotIn(first.name, text)
+        self.assertNotIn(str(second), text)
 
-    def write(self, tokens: int, name: str = "task-0123456789abcdef.md") -> Decision:
-        self.store.mkdir(parents=True, exist_ok=True)
-        tool = ToolUse("Write", "write", str(self.store / name))
-        return policy.decide(self.observe("tool", tokens, tool=tool), self.state, self.ctx())
+    def test_a_brief_both_written_and_read_is_named_once_and_a_removed_one_never(self) -> None:
+        path = briefs.create(self.store, "Only one", (self.project,))
+        self.use("write", path)
+        self.use("read", path)
+        self.assertEqual(self.context("compact").count(path.name), 1)
+        path.unlink()
+        self.assertEqual(self.context("compact"), "")
 
-    def test_a_note_turn_without_a_handoff_write_gets_one_refresh_naming_the_file(self) -> None:
-        self.assertEqual(self.prompt("a", 160_000).kind, "note")
-        refresh = self.stop(165_000)
-        self.assertEqual(refresh.kind, "context")
-        self.assertTrue(refresh.message.startswith("[context-guard]"))
-        suffix = Path(self.state["handoff_path"]).name.removeprefix("task-").removesuffix(".md")
-        self.assertIn(f"{self.store}/<task-slug>-{suffix}.md", refresh.message)
-        self.assertEqual(refresh.events[0]["detail"], {"source": "unwritten"})
-        self.assertEqual(self.stop(166_000).kind, "pass")
+    def test_only_filenames_are_remembered(self) -> None:
+        path = briefs.create(self.store, "Private title", (self.project,))
+        self.use("write", path)
+        self.assertEqual(state_mod.validated(self.state), {"brief_written": path.name})
 
-    def test_a_note_turn_with_a_handoff_write_gets_no_refresh(self) -> None:
-        self.assertEqual(self.prompt("a", 160_000).kind, "note")
-        self.write(161_000)
-        self.assertEqual(self.stop(250_000).kind, "pass")
-
-    def test_a_handoff_request_without_a_write_is_refreshed_and_with_one_is_not(self) -> None:
-        self.prompt("start", 150_000)
-        self.prompt("please write a handoff", 160_000)
-        self.assertEqual(self.stop(160_000).events[0]["detail"], {"source": "unwritten"})
-        self.prompt("handoff again", 161_000)
-        self.write(161_000)
-        self.assertEqual(self.stop(161_000).kind, "pass")
-
-    def test_a_write_to_an_existing_task_handoff_is_credited_and_adopted(self) -> None:
-        self.prompt("Ship the parser", 160_000)
-        provisional = self.state["handoff_path"]
-        existing = "parser-work-fedcba9876543210.md"
-        self.assertEqual(self.names(self.write(162_000, existing)), ["handoff_written"])
-        self.assertNotEqual(provisional, self.state["handoff_path"])
-        self.assertEqual(self.state["handoff_path"], str(self.store / existing))
-        self.assertEqual(self.state["handoff_at"], 162_000)
-        self.assertEqual(self.stop(163_000).kind, "pass")
-
-    def test_refresh_never_repeats_in_consecutive_turns_without_token_growth(self) -> None:
-        self.state.update(tier="firm", turn=1)
-        self.assertEqual(self.stop(200_000).kind, "context")
-        for turn in range(2, 5):
-            self.state["turn"] = turn
-            self.now += 400
-            self.assertEqual(self.stop(200_000 + turn * 1000).kind, "pass")
-        self.state["turn"] = 5
-        self.assertEqual(self.stop(260_000).kind, "context")
-
-    def test_refresh_needs_growth_and_respects_throttle(self) -> None:
-        self.state.update(tier="firm", turn=3)
-        self.assertEqual(self.stop(100_000).kind, "pass")
-        self.assertEqual(self.stop(200_000).kind, "context")
-        self.state["turn"] = 4
-        self.now += 10
-        self.assertEqual(self.stop(270_000).kind, "pass")
-        self.now += 400
-        self.assertEqual(self.stop(270_000).kind, "context")
-
-    def test_handoff_write_acknowledges_refresh_and_is_logged(self) -> None:
-        self.state.update(tier="firm", turn=1)
-        self.stop(200_000)
-        path = str(self.store / "task-0123456789abcdef.md")
-        self.store.mkdir(parents=True)
-        written = policy.decide(
-            self.observe("tool", 201_000, tool=ToolUse("Write", "write", path)),
-            self.state,
-            self.ctx(),
-        )
-        self.assertEqual(self.names(written), ["handoff_written"])
-        self.assertEqual(self.state["handoff_at"], 201_000)
-        self.assertEqual(self.state["handoff_path"], path)
-        self.state["turn"] = 2
-        self.now += 400
-        self.assertEqual(self.stop(230_000).kind, "pass")
-
-    def test_unrequested_handoff_write_counts_as_a_fresh_handoff(self) -> None:
-        self.state.update(tier="firm", turn=1)
-        self.store.mkdir(parents=True)
-        tool = ToolUse("Write", "write", str(self.store / "task-0123456789abcdef.md"))
-        policy.decide(self.observe("tool", 250_000, tool=tool), self.state, self.ctx())
-        self.assertEqual(self.state["handoff_at"], 250_000)
-        self.assertEqual(self.stop(280_000).kind, "pass")
-
-    def test_handoff_paths_expand_against_the_explicit_home(self) -> None:
-        self.state.update(tier="firm", turn=1)
-        tool = ToolUse("Write", "write", "~/.context-guard/handoffs/task-0123456789abcdef.md")
-        written = policy.decide(self.observe("tool", 250_000, tool=tool), self.state, self.ctx())
-        self.assertEqual(self.names(written), ["handoff_written"])
+    def test_paths_expand_against_the_explicit_home(self) -> None:
+        self.assertEqual(self.use("write", Path("~/.context-guard/briefs/general/brief-1.md")), ["brief_written"])
+        self.assertEqual(self.use("write", self.home / "notes.md"), [])
 
 
 class EventTests(PolicyFixture):

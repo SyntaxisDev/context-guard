@@ -3,7 +3,7 @@
 #
 # Unlike scripts/sandbox_smoke.sh this changes your real home. `install` packages every plugin
 # into $PLUGIN_DIST, removes the script install of the selected runtimes with `cli.py uninstall`
-# (handoffs, state and ~/.context-guard/config.json stay; the kit goes once no runtime uses it),
+# (BRIEFs, state and ~/.context-guard/config.json stay; the kit goes once no runtime uses it),
 # then installs each plugin from a local marketplace named context-guard. Plugins are reinstalled,
 # not updated: the version stays the same and the runtimes cache per version. `check` reports what
 # is installed, leftover script-install files and the events each runtime logged; `check --run`
@@ -13,7 +13,7 @@
 # Then a wake case per runtime except Genie (whose missing queue API is documented): the parent spawns a
 # background subagent that sleeps 20 s and answers a token, ends its turn, and passes when it
 # starts a new turn by itself that quotes the token (Codex: through an app server it starts, so the
-# context-guard waker's `codex queue` reaches it). Handoffs the run wrote for its work dir are deleted.
+# context-guard waker's `codex queue` reaches it). BRIEFs the run wrote for its work dir are deleted.
 #
 # Usage: scripts/plugin_live.sh install|check|checklist|uninstall [--only claude|codex|genie] [--run] [--dry-run] [-v]
 #   --dry-run       print every command without changing anything or calling a model
@@ -35,7 +35,6 @@ CLAUDE_MODEL=${CLAUDE_MODEL:-haiku}
 CODEX_MODEL=${CODEX_MODEL:-gpt-6-luna}
 CODEX_EFFORT=${CODEX_EFFORT:-low}
 NOTE_CAP=1000
-REFRESH_TOKENS=1000
 FIRST_PROMPT="Use your file-reading tool once to read README.md, then reply with only the word ok. Follow any context-guard instructions you receive."
 NEXT_PROMPT="Use your file-reading tool once to read README.md again, then reply with only the word ok."
 NAME=context-guard
@@ -63,7 +62,7 @@ case $ONLY in ""|claude|codex|genie) ;; *) echo "--only takes claude, codex or g
 unset VIRTUAL_ENV
 if [[ -n ${SMOKE_PYTHON:-} ]]; then PY=("$SMOKE_PYTHON"); else PY=(uv run --python 3.14 python); fi
 DIST=${PLUGIN_DIST:-$HOME/.context-guard/plugins}
-STORE=$HOME/.context-guard/handoffs
+STORE=$HOME/.context-guard/briefs
 LAUNCHER=$DIST/codex/plugins/$NAME/hooks/context-guard-hook
 GENIE_LAUNCHER=$DIST/genie/plugins/$GENIE_NAME/hooks/context-guard-hook
 SELF=scripts/plugin_live.sh
@@ -350,8 +349,7 @@ wake_run() {
     ui_start "$tool wake" "background subagent wakes the parent (up to ${WAKE_TIMEOUT}s)" long
     ui_show "${PY[@]}" "$ROOT/scripts/wake_check.py" "$runtime" --log "$log" "$@"
     if ((DRY_RUN)); then return 0; fi
-    # The smoke's low thresholds make the Stop hook continue the parent's turn, so no wake is needed.
-    verdict=$(env -u CONTEXT_GUARD_THRESHOLDS_NOTE_CAP -u CONTEXT_GUARD_HANDOFF_REFRESH_REFRESH_TOKENS \
+    verdict=$(env -u CONTEXT_GUARD_THRESHOLDS_NOTE_CAP \
         "${PY[@]}" "$ROOT/scripts/wake_check.py" "$runtime" --log "$log" "$@" </dev/null 2>>"$UI_LOG") || code=$?
     { printf -- '--- %s (exit %s): %s\n' "$log" "$code" "$verdict"; cat "$log" 2>/dev/null; printf -- '--- end\n'; } >>"$UI_LOG"
     if ((code == 0)) && [[ $verdict == ok* ]]; then
@@ -382,19 +380,19 @@ wake_codex() {
         -c "sandbox_workspace_write.writable_roots=[\"$STORE\"]" --enable multi_agent_v2
 }
 
-# clean_handoffs: delete the handoffs this run's prompts wrote into the real store for its work dir.
-clean_handoffs() {
+# clean_briefs: delete the BRIEFs this run's prompts wrote into the real store for its work dir.
+clean_briefs() {
     local out
     CLEANED=1
-    ui_show "${PY[@]}" "$ROOT/scripts/wake_check.py" clean-handoffs --store "$STORE" --workspace "$WORK"
+    ui_show "${PY[@]}" "$ROOT/scripts/wake_check.py" clean-briefs --store "$STORE" --workspace "$WORK"
     if ((DRY_RUN)) || [[ ! -d ${WORK:-} ]]; then return 0; fi
-    out=$("${PY[@]}" "$ROOT/scripts/wake_check.py" clean-handoffs --store "$STORE" --workspace "$WORK" 2>>"$UI_LOG") || true
+    out=$("${PY[@]}" "$ROOT/scripts/wake_check.py" clean-briefs --store "$STORE" --workspace "$WORK" 2>>"$UI_LOG") || true
     printf '%s\n' "$out" >>"$UI_LOG"
-    ui_say "Handoffs: ${out#ok }"
+    ui_say "BRIEFs: ${out#ok }"
 }
 
 cleanup() {
-    ((CLEANED)) || clean_handoffs
+    ((CLEANED)) || clean_briefs
     if [[ $KEEP != 1 && $FAILED == 0 ]]; then rm -rf "$RUN_DIR"; else printf 'Work dir kept at %s\n' "$RUN_DIR"; fi
 }
 
@@ -416,10 +414,7 @@ live_smoke() {
         printf '# Work\nA tiny project for the context-guard plugin smoke.\n' >"$WORK/README.md"
     fi
     export CONTEXT_GUARD_THRESHOLDS_NOTE_CAP=$NOTE_CAP
-    export CONTEXT_GUARD_HANDOFF_REFRESH_REFRESH_TOKENS=$REFRESH_TOKENS
-    export CONTEXT_GUARD_HANDOFF_REFRESH_MIN_SECONDS=0
-    ui_show export "CONTEXT_GUARD_THRESHOLDS_NOTE_CAP=$NOTE_CAP" "CONTEXT_GUARD_HANDOFF_REFRESH_REFRESH_TOKENS=$REFRESH_TOKENS" \
-        CONTEXT_GUARD_HANDOFF_REFRESH_MIN_SECONDS=0
+    ui_show export "CONTEXT_GUARD_THRESHOLDS_NOTE_CAP=$NOTE_CAP"
     local tool runtime
     for runtime in claude codex genie; do
         wanted "$runtime" || continue
@@ -433,7 +428,7 @@ live_smoke() {
             smoke_skip "$tool wake" "the smoke could not start"
         fi
     done
-    clean_handoffs
+    clean_briefs
     smoke_summary
 }
 
@@ -457,23 +452,23 @@ cmd_checklist() {
     checklist_tool "Claude Code" \
         "/plugin lists $PLUGIN enabled" \
         "note: a long chat gets the context note once" \
-        "firm: the firm note asks for a handoff once, and every later prompt still goes through" \
-        "handoff: the handoff skill writes ~/.context-guard/handoffs/<task>.md; a new chat reads it" \
+        "firm: the firm note arrives once, and every later prompt still goes through" \
+        "BRIEF: the brief skill creates a BRIEF under ~/.context-guard/briefs; a new chat in the project lists and reads it" \
         "subagent: a delegated task runs in a native agent on the requested model and effort" \
         "wake: a background subagent's result starts a parent turn without a user message" \
         "CoWork: upload a zip with the plugin root at the zip root: (cd $DIST/claude/plugins/$NAME && zip -r /tmp/$NAME-claude.zip .)" \
         "or upload dist/context-guard-claude-<version>.zip from: uv run --python 3.14 python scripts/build_release.py --out dist" \
-        "CoWork: hooks fire and handoffs land in the session"
+        "CoWork: hooks fire and BRIEFs land in the session"
     checklist_tool "Codex" \
         "/hooks lists the context-guard hooks; trust them (again after every hook change)" \
         "a new session follows the guidance in AGENTS.md and delegates to a native agent" \
-        "note and handoff work as in Claude Code"
+        "note and BRIEF work as in Claude Code"
     checklist_tool "Genie" \
         "the plugin is enabled and the context-guard hooks are trusted" \
         "a new thread follows the guidance in AGENTS.md and delegates to a native agent" \
-        "note and handoff work; idle-parent wake is unsupported and check --run reports it as skipped"
+        "note and BRIEF work; idle-parent wake is unsupported and check --run reports it as skipped"
     checklist_tool "Cross-runtime" \
-        "write a handoff in one runtime and resume it in another (\"continue from the handoff\")" \
+        "write a BRIEF in one runtime and continue from it in another (\"continue from the BRIEF\")" \
         "$SELF check shows new events for every runtime you used"
 }
 

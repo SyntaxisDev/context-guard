@@ -7,15 +7,16 @@ consent.
 from collections.abc import Mapping
 
 from adapters.claude import hooks, mapping
-from core import kit, render
+from core import kit, package, render
 from core.package import LAUNCHER, PLUGINS_DIR, PluginSpec
 
 NAME = hooks.PLUGIN_NAME
-DESCRIPTION = "Context warnings, task handoffs and delegation support for Claude Code and CoWork"
+DESCRIPTION = "Context warnings, task BRIEFs and delegation support for Claude Code and CoWork"
 MANIFEST_FILE = ".claude-plugin/plugin.json"
 MARKETPLACE_FILE = ".claude-plugin/marketplace.json"
 HOOKS_FILE = "hooks/hooks.json"
 ROOT_TOKEN = "${CLAUDE_PLUGIN_ROOT}"  # noqa: S105
+SKILL_TOKEN = "${CLAUDE_SKILL_DIR}"  # noqa: S105
 UNSHIPPED_SKILLS = {"install-context-guard"}
 
 
@@ -41,7 +42,7 @@ def hook_groups() -> dict[str, list[dict]]:
 
 
 def native_files(config: Mapping) -> dict[str, str]:
-    """Render the plugin's own files: the shipped skills.
+    """Render the plugin's own files: the shipped skills and the script that runs the BRIEF command.
 
     Args:
         config: Loaded Claude Code adapter configuration.
@@ -49,10 +50,10 @@ def native_files(config: Mapping) -> dict[str, str]:
     Returns:
         Text per path relative to the plugin root.
     """
+    skills = render.render_skills(mapping.runtime_mapping(config, render.packaged_brief_command(SKILL_TOKEN)))
     return {
-        f"skills/{name}/SKILL.md": text
-        for name, text in render.render_skills(mapping.runtime_mapping(config)).items()
-        if name not in UNSHIPPED_SKILLS
+        **{f"skills/{name}/SKILL.md": text for name, text in skills.items() if name not in UNSHIPPED_SKILLS},
+        render.BRIEF_SCRIPT: package.brief_script(mapping.RUNTIME),
     }
 
 
@@ -66,7 +67,7 @@ def plugin_spec(config: Mapping) -> PluginSpec:
         The manifest, hook file, root placeholder and native files for `core.package`.
     """
     manifest = {"name": NAME, "version": kit.source_version(), "description": DESCRIPTION}
-    hook_file = {"description": "context-guard context warnings and handoff listing", "hooks": hook_groups()}
+    hook_file = {"description": "context-guard context warnings and BRIEF listing", "hooks": hook_groups()}
     return PluginSpec(MANIFEST_FILE, manifest, HOOKS_FILE, hook_file, ROOT_TOKEN, native_files(config))
 
 

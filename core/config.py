@@ -166,19 +166,6 @@ def expand_path(value: str, home: Path) -> Path:
     return Path(value)
 
 
-def handoff_dir(config: dict, home: Path) -> Path:
-    """Return the configured handoff store.
-
-    Args:
-        config: Loaded configuration with `paths.handoff_dir`.
-        home: Home directory that `~` stands for.
-
-    Returns:
-        The expanded handoff directory.
-    """
-    return expand_path(config["paths"]["handoff_dir"], home)
-
-
 def brief_dir(config: dict, home: Path) -> Path:
     """Return the configured BRIEF store.
 
@@ -190,6 +177,18 @@ def brief_dir(config: dict, home: Path) -> Path:
         The expanded BRIEF directory.
     """
     return expand_path(config["paths"]["brief_dir"], home)
+
+
+def retired_store(home: Path) -> Path:
+    """The default handoff directory of earlier versions, whose files stay the user's.
+
+    Args:
+        home: Home directory of the user.
+
+    Returns:
+        The directory an earlier version's access grant names unless the user chose another.
+    """
+    return kit_root(home) / "handoffs"
 
 
 def state_dir(config: dict, home: Path, runtime: str) -> Path:

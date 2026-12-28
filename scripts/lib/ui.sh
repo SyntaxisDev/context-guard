@@ -229,11 +229,9 @@ for line in lines:
     except ValueError:
         continue
     if isinstance(entry, dict):
-        name = entry.get("event")
-        counts[(entry.get("detail") or {}).get("source") if name == "handoff_requested" else name] += 1
+        counts[entry.get("event")] += 1
 names = [("note_delivered", "note delivered", "notes delivered")] if counts["note_delivered"] else [("note", "note fired", "notes fired")]
-names += [("handoff_written", "handoff written", "handoffs written"), ("refresh", "refresh", "refreshes"),
-          ("unwritten", "unwritten handoff", "unwritten handoffs")]
+names += [("brief_written", "BRIEF written", "BRIEFs written")]
 print(sys.argv[3].join(f"{counts[n]} {many}" if counts[n] > 1 else one for n, one, many in names if counts[n]))
 PY
 }

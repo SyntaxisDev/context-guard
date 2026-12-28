@@ -16,9 +16,10 @@ INSTRUCTIONS_RULE = "rules/context-guard.md"
 ENGINEERING_RULE = "rules/context-guard-engineering.md"
 ENGINEERING_DIR = Path("content", "engineering")
 SETTINGS_FILE = f"{CLAUDE_DIR}/settings.json"
-PLUGIN_ACCESS = "claude-handoff-access"
+PLUGIN_ACCESS = "claude-brief-access"
+RETIRED_ACCESS = "claude-handoff-access"
 HOOK_SCRIPT = Path("adapters", RUNTIME, "hooks.py")
-HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "PreCompact", "PostCompact")
+HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "PostToolUse", "PreCompact", "PostCompact")
 MATCHED_EVENTS = {"PostToolUse": "*"}
 ALLOW_KEYS = ("permissions", "allow")
 RUNTIME_NOTES = (
@@ -31,9 +32,9 @@ RUNTIME_NOTES = (
     "- Consider the Workflow tool when it suits the work. Suggest it to the user and obtain the opt-in the tool "
     "requires before invoking it."
 )
-TRANSCRIPTS = (
-    "Claude Code keeps chat transcripts as JSONL files under `$CLAUDE_CONFIG_DIR/projects/` "
-    "(default `~/.claude/projects/`). Use the hook payload's `transcript_path` for the active session."
+BRIEF_NOTES = (
+    "BRIEFs are outside the project, so Claude Code asks before each save unless setup has allowed the directory. "
+    "`Write` replaces the whole file; update a BRIEF with `Edit`. `Explore` and `Plan` agents cannot save files."
 )
 
 
@@ -105,11 +106,12 @@ def profile_dir(home: Path, environ: Mapping[str, str] | None = None) -> Path:
     return install.profile_directory(root)
 
 
-def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
+def runtime_mapping(config: Mapping, command: str) -> render.RuntimeMapping:
     """Describe Claude Code's rendering of the shared content.
 
     Args:
         config: Loaded Claude Code adapter configuration.
+        command: Shell command that runs the BRIEF command.
 
     Returns:
         The runtime mapping the renderer uses for skills.
@@ -117,9 +119,10 @@ def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
     return render.RuntimeMapping(
         runtime=RUNTIME,
         runtime_name=RUNTIME_NAME,
-        handoff_dir=config["paths"]["handoff_dir"],
         runtime_notes=RUNTIME_NOTES,
-        transcripts=TRANSCRIPTS,
+        brief_dir=config["paths"]["brief_dir"],
+        brief_command=command,
+        brief_notes=BRIEF_NOTES,
     )
 
 
@@ -139,18 +142,6 @@ def hook_groups(command: Callable[[str], str]) -> dict[str, dict]:
     return groups
 
 
-def access_rule(root: Path) -> str:
-    """Build the permission rule that lets Edit, Write and MultiEdit change files in the handoff directory.
-
-    Args:
-        root: The absolute handoff directory.
-
-    Returns:
-        `Edit(//<root>/**)`; the leading `//` marks an absolute path.
-    """
-    return f"Edit(/{root.as_posix()}/**)"
-
-
 def read_rule(root: Path) -> str:
     """Build the permission rule that lets Read open files in one directory.
 
@@ -163,36 +154,60 @@ def read_rule(root: Path) -> str:
     return f"Read(/{root.as_posix()}/**)"
 
 
-def access_grants(settings: Path, root: Path, *, enabled: bool) -> list[Grant]:
-    """Declare the `permissions.allow` rule that lets edits reach the handoff directory.
+def access_rules(root: Path, command: str) -> tuple[str, ...]:
+    """Build the permission rules that let a session use the BRIEF store without a prompt.
+
+    Args:
+        root: The absolute BRIEF store.
+        command: Shell command that runs the BRIEF command, exactly as the skill names it.
+
+    Returns:
+        The rule for Edit, Write and MultiEdit, the rule for Read, and the rule for the command with any
+        arguments.
+    """
+    return f"Edit(/{root.as_posix()}/**)", read_rule(root), f"Bash({command} *)"
+
+
+def access_grants(settings: Path, root: Path, command: str, *, enabled: bool) -> list[Grant]:
+    """Declare the `permissions.allow` rules that give access to the BRIEF store.
 
     Args:
         settings: The profile's settings.json.
-        root: The absolute handoff directory.
-        enabled: The `handoff_access.enabled` setting.
+        root: The absolute BRIEF store.
+        command: Shell command that runs the BRIEF command, exactly as the skill names it.
+        enabled: The `brief_access.enabled` setting.
 
     Returns:
-        The rule's grant, or none when access is disabled (an earlier grant is then retired).
+        One grant per rule, or none when access is disabled (earlier grants are then retired).
     """
-    return [Grant(settings, ALLOW_KEYS, access_rule(root))] if enabled else []
+    return [Grant(settings, ALLOW_KEYS, rule) for rule in access_rules(root, command)] if enabled else []
 
 
 def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Path) -> InstallSpec:
-    """Plan the Claude Code files, hook registration and handoff access grant in one profile.
+    """Plan the Claude Code files, hook registration and BRIEF access grants in one profile.
 
     Args:
         home: User home that `~` in configured paths stands for.
         kit: Installed kit root.
-        python: Interpreter that runs the hook script.
+        python: Interpreter that runs the hook script and the BRIEF command.
         config: Loaded Claude Code adapter configuration.
         profile: The Claude Code configuration directory to render into, from `profile_dir`.
 
     Returns:
         The install spec for the shared installer.
     """
-    files = render.skill_files(profile, runtime_mapping(config)) | instruction_files(profile)
+    command = render.installed_brief_command(python, kit, RUNTIME)
+    files = render.skill_files(profile, runtime_mapping(config, command)) | instruction_files(profile)
     script = kit / HOOK_SCRIPT
     settings = profile / "settings.json"
     hooks = hookfile.group_merge(settings, hook_groups(partial(hookfile.hook_command, python, script)), script)
-    access = access_grants(settings, config_mod.handoff_dir(config, home), enabled=config["handoff_access"]["enabled"])
-    return InstallSpec(runtime=RUNTIME, files=files, json_merges=[hooks], grants=access)
+    access = access_grants(
+        settings, config_mod.brief_dir(config, home), command, enabled=config["brief_access"]["enabled"]
+    )
+    return InstallSpec(
+        runtime=RUNTIME,
+        files=files,
+        json_merges=[hooks],
+        grants=access,
+        retired_helper=InstallSpec(runtime=RETIRED_ACCESS),
+    )

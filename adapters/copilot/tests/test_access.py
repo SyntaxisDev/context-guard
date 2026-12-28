@@ -12,11 +12,12 @@ from pathlib import Path
 
 from adapters.copilot import access, hooks, plugin
 from core import install, installation, package
+from core.install_spec import Grant, InstallSpec
 from tests import harness
 
 
-class AccessTests(unittest.TestCase):
-    """Public helper behavior uses only temporary existing directories."""
+class AccessCase(unittest.TestCase):
+    """A temporary Copilot home and workspace, with no BRIEF store yet."""
 
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -26,8 +27,7 @@ class AccessTests(unittest.TestCase):
         self.workspace.mkdir()
         self.root = self.home / ".copilot"
         self.root.mkdir()
-        self.store = self.home / ".context-guard/handoffs"
-        self.store.mkdir(parents=True)
+        self.store = self.home / ".context-guard/briefs"
         self.path = self.root / "permissions-config.json"
 
     def run_helper(self, command: str, *args: str, workspace: Path | None = None, env: dict | None = None) -> int:
@@ -68,6 +68,22 @@ class AccessTests(unittest.TestCase):
         key = install.helper_key(access.HELPER, "copilot", self.root, workspace or self.workspace)
         return installation.find(installation.load(self.home), key)
 
+    def access_grants(self, workspace: Path | None = None) -> list[str]:
+        """Read a workspace's native directory grants.
+
+        Args:
+            workspace: The workspace, or None for the default one.
+
+        Returns:
+            The workspace's allowed directories, empty when it has none.
+        """
+        data = json.loads(self.path.read_text())
+        return data.get("locations", {}).get(str(workspace or self.workspace), {}).get("allowed_directories", [])
+
+
+class AccessTests(AccessCase):
+    """The workspace grant for the BRIEF store follows the setting and never touches what the user owns."""
+
     def test_roundtrip_restores_settings_and_preserves_existing_matching_grants(self) -> None:
         for data in (
             {},
@@ -88,10 +104,11 @@ class AccessTests(unittest.TestCase):
 
     def test_disabled_install_adds_nothing_and_says_how_to_enable(self) -> None:
         config = self.home / ".context-guard/config.json"
-        config.write_text('{"handoff_access": {"enabled": false}}')
+        config.parent.mkdir()
+        config.write_text('{"brief_access": {"enabled": false}}')
         self.path.write_text('{"other": true}')
-        missing_store = {"CONTEXT_GUARD_PATHS_HANDOFF_DIR": str(self.home / "missing")}
-        for args, env in (((), {}), (("--dry-run",), {}), ((), missing_store)):
+        other_store = {"CONTEXT_GUARD_PATHS_BRIEF_DIR": str(self.home / "other")}
+        for args, env in (((), {}), (("--dry-run",), {}), ((), other_store)):
             with self.subTest(args=args, env=env):
                 before = self.snapshot()
                 out = io.StringIO()
@@ -100,26 +117,29 @@ class AccessTests(unittest.TestCase):
                 )
                 self.assertEqual(code, 0)
                 self.assertEqual(self.snapshot(), before)
-                self.assertIn("handoff_access.enabled is false", out.getvalue())
+                self.assertFalse(self.store.exists() or (self.home / "other").exists())
+                self.assertIn("brief_access.enabled is false", out.getvalue())
                 self.assertIn(str(config), out.getvalue())
                 self.assertIn('"runtimes": {"copilot"', out.getvalue())
 
     def test_runtime_override_disables_install_even_when_the_shared_setting_is_true(self) -> None:
-        (self.home / ".context-guard/config.json").write_text(
-            '{"handoff_access": {"enabled": true}, "runtimes": {"copilot": {"handoff_access": {"enabled": false}}}}'
+        config = self.home / ".context-guard/config.json"
+        config.parent.mkdir()
+        config.write_text(
+            '{"brief_access": {"enabled": true}, "runtimes": {"copilot": {"brief_access": {"enabled": false}}}}'
         )
         out = io.StringIO()
         code = access.main(["install", "--home", str(self.home), "--workspace", str(self.workspace)], {}, out)
         self.assertEqual(code, 0)
         self.assertFalse(self.path.exists())
-        self.assertIn("handoff_access.enabled is false", out.getvalue())
+        self.assertIn("brief_access.enabled is false", out.getvalue())
 
     def test_disabled_install_retires_owned_grant_and_keeps_user_entries(self) -> None:
         original = json.dumps({"locations": {"/foreign": {"allowed_directories": ["/foreign/store"]}}})
         self.path.write_text(original)
         self.assertEqual(self.run_helper("install"), 0)
         self.assertEqual(self.access_grants(), [str(self.store)])
-        disabled = {"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "false"}
+        disabled = {"CONTEXT_GUARD_BRIEF_ACCESS_ENABLED": "false"}
         self.assertEqual(self.run_helper("install", env=disabled), 0)
         self.assertEqual(json.loads(self.path.read_text()), json.loads(original))
         self.assertIsNone(self.entry())
@@ -136,13 +156,13 @@ class AccessTests(unittest.TestCase):
             The exit status and output.
         """
         out = io.StringIO()
-        env = {"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "false"}
+        env = {"CONTEXT_GUARD_BRIEF_ACCESS_ENABLED": "false"}
         code = access.main(["install", "--home", str(self.home), "--workspace", str(self.workspace), *args], env, out)
         return code, out.getvalue()
 
     def test_disabled_install_without_owned_grant_claims_no_retirement(self) -> None:
         _, text = self.disabled_install_output()
-        self.assertIn("handoff_access.enabled is false", text)
+        self.assertIn("brief_access.enabled is false", text)
         self.assertNotIn("retire", text)
 
     def test_disabled_install_reports_retirement_of_owned_grant(self) -> None:
@@ -172,7 +192,7 @@ class AccessTests(unittest.TestCase):
                 self.assertNotIn("was retired", text)
                 self.assertNotIn("would retire", text)
                 self.assertEqual(self.path.exists(), dry_run)
-                self.run_helper("uninstall", env={"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "false"})
+                self.run_helper("uninstall", env={"CONTEXT_GUARD_BRIEF_ACCESS_ENABLED": "false"})
 
     def test_disabled_install_conflict_states_grant_was_not_retired(self) -> None:
         self.assertEqual(self.run_helper("install"), 0)
@@ -187,18 +207,9 @@ class AccessTests(unittest.TestCase):
 
     def test_uninstall_while_disabled_retires_the_grant(self) -> None:
         self.assertEqual(self.run_helper("install"), 0)
-        self.assertEqual(self.run_helper("uninstall", env={"CONTEXT_GUARD_HANDOFF_ACCESS_ENABLED": "false"}), 0)
+        self.assertEqual(self.run_helper("uninstall", env={"CONTEXT_GUARD_BRIEF_ACCESS_ENABLED": "false"}), 0)
         self.assertFalse(self.path.exists())
         self.assertIsNone(self.entry())
-
-    def access_grants(self) -> list[str]:
-        """Read this workspace's native directory grants.
-
-        Returns:
-            The workspace's allowed directories, empty when it has none.
-        """
-        data = json.loads(self.path.read_text())
-        return data.get("locations", {}).get(str(self.workspace), {}).get("allowed_directories", [])
 
     def test_dryrun_install_and_uninstall_write_nothing(self) -> None:
         for installed in (False, True):
@@ -208,6 +219,7 @@ class AccessTests(unittest.TestCase):
             for command in ("install", "uninstall"):
                 self.assertEqual(self.run_helper(command, "--dry-run"), 0)
                 self.assertEqual(self.snapshot(), before)
+                self.assertEqual(self.store.exists(), installed)
 
     def test_two_workspaces_survive_either_uninstall_order(self) -> None:
         other = self.home / "other"
@@ -262,8 +274,7 @@ class AccessTests(unittest.TestCase):
 
     def test_configured_store_and_environment_override(self) -> None:
         custom = self.home / "custom"
-        custom.mkdir()
-        env = {"CONTEXT_GUARD_PATHS_HANDOFF_DIR": str(custom)}
+        env = {"CONTEXT_GUARD_PATHS_BRIEF_DIR": str(custom)}
         self.assertEqual(self.run_helper("install", env=env), 0)
         self.assertEqual(
             json.loads(self.path.read_text())["locations"][str(self.workspace)], {"allowed_directories": [str(custom)]}
@@ -271,12 +282,11 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.run_helper("uninstall"), 0)
         self.assertFalse(self.path.exists())
 
-    def test_reinstall_with_a_changed_handoff_directory_retires_the_old_grant_and_adds_the_new(self) -> None:
+    def test_reinstall_with_a_changed_brief_directory_retires_the_old_grant_and_adds_the_new(self) -> None:
         self.path.write_text(json.dumps({"locations": {str(self.workspace): {"allowed_directories": ["/user"]}}}))
         self.assertEqual(self.run_helper("install"), 0)
         custom = self.home / "custom"
-        custom.mkdir()
-        self.assertEqual(self.run_helper("install", env={"CONTEXT_GUARD_PATHS_HANDOFF_DIR": str(custom)}), 0)
+        self.assertEqual(self.run_helper("install", env={"CONTEXT_GUARD_PATHS_BRIEF_DIR": str(custom)}), 0)
         self.assertEqual(self.access_grants(), ["/user", str(custom)])
         self.assertEqual(self.run_helper("uninstall"), 0)
         self.assertEqual(self.access_grants(), ["/user"])
@@ -292,11 +302,27 @@ class AccessTests(unittest.TestCase):
             self.assertEqual(self.run_helper("install"), 1)
             self.assertEqual(self.path.read_bytes(), before)
 
-    def test_missing_directories_and_relative_native_profile_fail(self) -> None:
+    def test_install_creates_a_private_store_that_uninstall_keeps(self) -> None:
+        self.assertEqual(self.run_helper("install"), 0)
+        self.assertEqual(self.store.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.run_helper("uninstall"), 0)
+        self.assertTrue(self.store.is_dir())
+
+    def test_a_linked_store_is_granted_by_its_real_path(self) -> None:
+        real = self.home / "real"
+        self.store.parent.mkdir()
+        self.store.symlink_to(real)
+        self.assertEqual(self.run_helper("install"), 0)
+        self.assertEqual(self.access_grants(), [str(real)])
+        self.assertTrue(real.is_dir())
+
+    def test_unusable_directories_and_relative_native_profile_fail(self) -> None:
+        occupied = self.home / "occupied"
+        occupied.write_text("the user's file")
         for env in (
             {"COPILOT_HOME": "relative"},
             {"COPILOT_HOME": str(self.home / "missing")},
-            {"CONTEXT_GUARD_PATHS_HANDOFF_DIR": str(self.home / "missing")},
+            {"CONTEXT_GUARD_PATHS_BRIEF_DIR": str(occupied)},
         ):
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(self.run_helper("install", env=env), 2)
@@ -355,3 +381,68 @@ class AccessTests(unittest.TestCase):
                 self.path.write_text(json.dumps({"locations": {workspace: {"allowed_directories": [str(self.store)]}}}))
                 self.assertEqual(self.run_helper("uninstall"), 0)
                 self.assertIsNone(self.entry())
+
+
+class RetirementTests(AccessCase):
+    """Both commands reverse the handoff directory grant an earlier version recorded for the workspace."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.handoffs = str(self.home / ".context-guard/handoffs")
+        self.original = json.dumps({"locations": {str(self.workspace): {"allowed_directories": ["/user"]}}}, indent=4)
+
+    def install_earlier(self, workspace: Path) -> tuple:
+        """Record a workspace's grant as the earlier helper did.
+
+        Args:
+            workspace: The workspace.
+
+        Returns:
+            The earlier helper's record key.
+        """
+        name = "copilot-workspace-access"
+        key = install.helper_key(name, "copilot", self.root, workspace)
+        keys = ("locations", str(workspace), "allowed_directories")
+        spec = InstallSpec(name, grants=[Grant(self.path, keys, self.handoffs)])
+        install.run_helper(self.home, lambda record: install.plan(spec, record, key, self.home), dry_run=False)
+        return key
+
+    def test_install_replaces_the_earlier_grant_and_uninstall_restores_the_settings(self) -> None:
+        self.path.write_text(self.original)
+        key = self.install_earlier(self.workspace)
+        self.assertEqual(self.access_grants(), ["/user", self.handoffs])
+        self.assertEqual(self.run_helper("install"), 0)
+        self.assertEqual(self.access_grants(), ["/user", str(self.store)])
+        self.assertIsNone(installation.find(installation.load(self.home), key))
+        self.assertEqual(self.run_helper("uninstall"), 0)
+        self.assertEqual(self.access_grants(), ["/user"])
+        self.assertFalse(installation.record_path(self.home).exists())
+
+    def test_uninstall_and_a_disabled_install_remove_the_earlier_grant(self) -> None:
+        for command, env in (("uninstall", {}), ("install", {"CONTEXT_GUARD_BRIEF_ACCESS_ENABLED": "false"})):
+            with self.subTest(command=command):
+                self.install_earlier(self.workspace)
+                self.assertEqual(self.run_helper(command, env=env), 0)
+                self.assertFalse(self.path.exists())
+                self.assertFalse(installation.record_path(self.home).exists())
+
+    def test_a_dry_run_and_another_workspace_leave_the_earlier_grant(self) -> None:
+        other = self.home / "other"
+        other.mkdir()
+        key = self.install_earlier(other)
+        self.install_earlier(self.workspace)
+        before = self.snapshot()
+        for command in ("install", "uninstall"):
+            self.assertEqual(self.run_helper(command, "--dry-run"), 0)
+            self.assertEqual(self.snapshot(), before)
+        self.assertEqual(self.run_helper("install"), 0)
+        self.assertEqual(self.access_grants(other), [self.handoffs])
+        self.assertIsNotNone(installation.find(installation.load(self.home), key))
+
+    def test_an_earlier_grant_that_cannot_be_reversed_is_reported_and_kept(self) -> None:
+        key = self.install_earlier(self.workspace)
+        malformed = json.dumps({"locations": []})
+        self.path.write_text(malformed)
+        self.assertEqual(self.run_helper("uninstall"), 1)
+        self.assertEqual(self.path.read_text(), malformed)
+        self.assertIsNotNone(installation.find(installation.load(self.home), key))

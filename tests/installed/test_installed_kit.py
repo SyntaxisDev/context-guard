@@ -6,6 +6,7 @@ settings.json run as the runtime would run them, fed recorded payloads, with tel
 """
 
 import json
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,9 @@ import unittest
 import uuid
 from pathlib import Path
 
-from core import installation, state
+from adapters.claude import mapping as claude
+from core import briefs, install, installation, state
+from core.install_spec import Grant, InstallSpec
 from tests import harness
 from tests.driver_support import load_driver
 
@@ -60,8 +63,11 @@ USER_FILES = {
 # User data in the context-guard home that uninstall keeps.
 KEPT_FILES = {
     ".context-guard/config.json": '{"events": {"max_lines": 10}}\n',
-    ".context-guard/handoffs/keep.md": "user handoff\n",
+    ".context-guard/briefs/general/brief-0123456789ab.md": "# User BRIEF\n\nState: open\n",
 }
+NOTE_TEXT = "Your context has grown significantly."
+FIRM_TEXT = "Your context is approaching compaction."
+WALK = ["note", "note_delivered", "note", "note_delivered"]
 
 
 def cli(home: Path, *args: str) -> subprocess.CompletedProcess:
@@ -140,8 +146,8 @@ class InstalledCase(unittest.TestCase):
     def ids(self) -> dict:
         return {}
 
-    def handoff_file(self) -> Path:
-        return harness.seed_handoff(self.home, self.project, f"Installed {self.runtime} task {self.session[:8]}")
+    def brief_file(self) -> Path:
+        return harness.seed_brief(self.home, self.project, f"Installed {self.runtime} task {self.session[:8]}")
 
     def walked(self) -> list[str]:
         return [
@@ -212,23 +218,10 @@ class InstallTests(unittest.TestCase):
         ).stdout.strip()
         self.assertEqual(version, "True")
         expected = {
-            "codex": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SubagentStop"},
-            "genie": {"SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"},
-            "copilot": {
-                "sessionStart",
-                "userPromptSubmitted",
-                "agentStop",
-                "postToolUse",
-                "subagentStart",
-            },
-            "claude": {
-                "SessionStart",
-                "UserPromptSubmit",
-                "PostToolUse",
-                "Stop",
-                "PreCompact",
-                "PostCompact",
-            },
+            "codex": {"SessionStart", "UserPromptSubmit", "PostToolUse", "SubagentStop"},
+            "genie": {"SessionStart", "UserPromptSubmit", "PostToolUse"},
+            "copilot": {"sessionStart", "userPromptSubmitted", "postToolUse", "subagentStart"},
+            "claude": {"SessionStart", "UserPromptSubmit", "PostToolUse", "PreCompact", "PostCompact"},
         }
         for runtime, events in expected.items():
             with self.subTest(runtime=runtime):
@@ -237,18 +230,24 @@ class InstallTests(unittest.TestCase):
 
     def test_user_hooks_and_settings_survive_install(self) -> None:
         claude = json.loads((Kit.home / ".claude/settings.json").read_text())
-        handoffs = Kit.home / ".context-guard" / "handoffs"
-        foundations = Kit.home / ".context-guard" / "kit" / "content" / "engineering"
-        allow = ["Bash(ls:*)", f"Edit(/{handoffs}/**)", f"Read(/{foundations}/**)"]
+        store, kit = Kit.home / ".context-guard" / "briefs", Kit.home / ".context-guard" / "kit"
+        command = shlex.join([str(kit / ".venv/bin/python"), str(kit / "core/brief_command.py"), "--runtime", "claude"])
+        allow = [
+            "Bash(ls:*)",
+            f"Edit(/{store}/**)",
+            f"Read(/{store}/**)",
+            f"Bash({command} *)",
+            f"Read(/{kit}/content/engineering/**)",
+        ]
         self.assertEqual((claude["model"], claude["permissions"]), ("sonnet", {"allow": allow}))
         for name in (".grok/AGENTS.md", ".grok/config.toml", ".grok/rules/mine.md"):
             self.assertEqual((Kit.home / name).read_text(), USER_FILES[name])
         codex_config = (Kit.home / ".codex/config.toml").read_text()
         self.assertTrue(codex_config.startswith(USER_FILES[".codex/config.toml"]))
-        self.assertEqual(tomllib.loads(codex_config)["sandbox_workspace_write"]["writable_roots"], [str(handoffs)])
+        self.assertEqual(tomllib.loads(codex_config)["sandbox_workspace_write"]["writable_roots"], [str(store)])
         genie_config = (Kit.home / ".genie/config.toml").read_text()
         self.assertTrue(genie_config.startswith(USER_FILES[".genie/config.toml"]))
-        self.assertEqual(tomllib.loads(genie_config)["sandbox_workspace_write"]["writable_roots"], [str(handoffs)])
+        self.assertEqual(tomllib.loads(genie_config)["sandbox_workspace_write"]["writable_roots"], [str(store)])
         self.assertEqual((Kit.home / ".claude/CLAUDE.md").read_text(), USER_FILES[".claude/CLAUDE.md"])
         for name in (".codex/AGENTS.md", ".genie/AGENTS.md"):
             text = (Kit.home / name).read_text()
@@ -267,13 +266,13 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(
             sorted(result.stdout.splitlines()),
             sorted(
-                ["[kit] ok", *(f"[{t['runtime']} {t['component']} {t['profile']}] ok" for t in targets)],
+                ["[kit] ok", "[briefs] ok", *(f"[{t['runtime']} {t['component']} {t['profile']}] ok" for t in targets)],
             ),
         )
 
 
 class CodexInstalledTests(InstalledCase):
-    """The installed Codex hooks walk note, refresh and firm note."""
+    """The installed Codex hooks walk the note and the firm note."""
 
     runtime = "codex"
 
@@ -290,23 +289,22 @@ class CodexInstalledTests(InstalledCase):
     def context(self, response: dict) -> str:
         return response["hookSpecificOutput"]["additionalContext"]
 
-    def test_registered_commands_list_note_refresh_and_firm_note(self) -> None:
-        handoff = self.handoff_file()
+    def test_registered_commands_list_briefs_and_walk_both_reminders(self) -> None:
+        brief = self.brief_file()
         context = self.context(self.fire("SessionStart-startup"))
-        self.assertIn(str(handoff), context)
+        self.assertIn(str(brief), context)
         self.assertNotIn("# Orchestration", context)
         self.tokens(160_000)
-        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith("Context check"))
+        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith(NOTE_TEXT))
         self.assertEqual(self.fire("PostToolUse-bash", tool_input={"command": "echo done"}), {})
-        self.assertTrue(self.fire("Stop-root")["reason"].startswith("[context-guard]"))
         self.tokens(250_000)
-        self.assertIn("250k", self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
+        self.assertIn(FIRM_TEXT, self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
         self.assertEqual(self.fire("UserPromptSubmit-root", prompt="Next step"), {})
-        self.assertEqual(self.walked(), ["note", "note_delivered", "handoff_requested", "note", "note_delivered"])
+        self.assertEqual(self.walked(), WALK)
 
 
 class GenieInstalledTests(InstalledCase):
-    """The installed Genie hooks walk note, refresh and firm note."""
+    """The installed Genie hooks walk the note and the firm note."""
 
     runtime = "genie"
 
@@ -323,23 +321,22 @@ class GenieInstalledTests(InstalledCase):
     def context(self, response: dict) -> str:
         return response["hookSpecificOutput"]["additionalContext"]
 
-    def test_registered_commands_list_note_refresh_and_firm_note(self) -> None:
-        handoff = self.handoff_file()
+    def test_registered_commands_list_briefs_and_walk_both_reminders(self) -> None:
+        brief = self.brief_file()
         context = self.context(self.fire("SessionStart-startup"))
-        self.assertIn(str(handoff), context)
+        self.assertIn(str(brief), context)
         self.assertNotIn("# Orchestration", context)
         self.tokens(160_000)
-        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith("Context check"))
+        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith(NOTE_TEXT))
         self.assertEqual(self.fire("PostToolUse-exec", tool_input="text('done')"), {})
-        self.assertTrue(self.fire("Stop-root")["reason"].startswith("[context-guard]"))
         self.tokens(250_000)
-        self.assertIn("250k", self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
+        self.assertIn(FIRM_TEXT, self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
         self.assertEqual(self.fire("UserPromptSubmit-root", prompt="Next step"), {})
-        self.assertEqual(self.walked(), ["note", "note_delivered", "handoff_requested", "note", "note_delivered"])
+        self.assertEqual(self.walked(), WALK)
 
 
 class ClaudeInstalledTests(InstalledCase):
-    """The installed Claude Code hooks walk note, refresh and firm note."""
+    """The installed Claude Code hooks walk the note and the firm note."""
 
     runtime = "claude"
 
@@ -356,39 +353,140 @@ class ClaudeInstalledTests(InstalledCase):
     def context(self, response: dict) -> str:
         return response["hookSpecificOutput"]["additionalContext"]
 
-    def test_registered_commands_list_note_refresh_and_firm_note(self) -> None:
-        self.assertIn(str(self.handoff_file()), self.context(self.fire("SessionStart-startup")))
+    def test_registered_commands_list_briefs_and_walk_both_reminders(self) -> None:
+        self.assertIn(str(self.brief_file()), self.context(self.fire("SessionStart-startup")))
         self.tokens(120_000)
-        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith("Context check"))
+        self.assertTrue(self.context(self.fire("UserPromptSubmit-root", prompt="Ship it")).startswith(NOTE_TEXT))
         self.assertEqual(self.fire("PostToolUse-bash", tool_input={"command": "echo done"}), {})
-        self.assertTrue(self.fire("Stop-root")["reason"].startswith("[context-guard]"))
         self.tokens(190_000)
-        self.assertIn("190k", self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
+        self.assertIn(FIRM_TEXT, self.context(self.fire("UserPromptSubmit-root", prompt="Next step")))
         self.assertEqual(self.fire("UserPromptSubmit-root", prompt="Next step"), {})
         self.assertEqual(self.fire("PreCompact-auto"), {})
         self.assertEqual(self.fire("PostCompact-auto"), {})
-        self.assertEqual(self.walked(), ["note", "note_delivered", "handoff_requested", "note", "note_delivered"])
+        self.assertEqual(self.walked(), WALK)
 
 
 class CopilotInstalledTests(InstalledCase):
-    """Exact installed Copilot commands deliver context and walk note, refresh and firm note."""
+    """Exact installed Copilot commands deliver context and walk the note and the firm note."""
 
     runtime = "copilot"
 
-    def test_registered_commands_list_note_refresh_and_firm_note(self) -> None:
+    def test_registered_commands_list_briefs_and_walk_both_reminders(self) -> None:
         driver = load_driver(self.runtime, self.home, self.project, self.session)
         driver.commands = Kit.commands[self.runtime]
-        handoff = self.handoff_file()
-        self.assertIn(str(handoff), driver.fire("start").text)
+        brief = self.brief_file()
+        self.assertIn(str(brief), driver.fire("start").text)
         driver.tokens(160_000)
-        self.assertIn("Context check", driver.fire("prompt", prompt="Ship it").text)
-        self.assertIn("[context-guard]", driver.fire("stop").text)
+        self.assertIn(NOTE_TEXT, driver.fire("prompt", prompt="Ship it").text)
         driver.tokens(265_000)
         firm = driver.fire("prompt", prompt="Next step")
         self.assertFalse(firm.blocked)
-        self.assertIn("265k", firm.text)
+        self.assertIn(FIRM_TEXT, firm.text)
         self.assertEqual(driver.fire("prompt", prompt="Next step").raw, {})
-        self.assertEqual(self.walked(), ["note", "note_delivered", "handoff_requested", "note", "note_delivered"])
+        self.assertEqual(self.walked(), WALK)
+
+
+class BriefCommandTests(unittest.TestCase):
+    """The command each installed skill names works from a project and shares one store."""
+
+    def commands(self) -> dict[str, str]:
+        """Read the command each runtime's installed skill gives the agent.
+
+        Returns:
+            Per runtime, the shell text before the action.
+        """
+        found = {}
+        for runtime in harness.RUNTIMES:
+            skills = load_driver(runtime, Kit.home, Kit.project, "command").installed_skills()
+            text = next(path for path in skills if path.parent.name == "brief").read_text()
+            found[runtime] = next(
+                line.removesuffix(" find <words>") for line in text.splitlines() if line.endswith(" find <words>")
+            )
+        return found
+
+    def run_command(self, command: str) -> str:
+        result = subprocess.run(
+            ["/bin/sh", "-c", command],
+            cwd=Kit.project,
+            capture_output=True,
+            text=True,
+            env=harness.hook_env(Kit.home),
+            timeout=60,
+            check=False,
+        )
+        self.assertEqual((result.returncode, result.stderr), (0, ""), command)
+        return result.stdout.strip()
+
+    def test_a_brief_created_in_one_runtime_is_shown_in_every_other(self) -> None:
+        commands = self.commands()
+        for runtime, command in commands.items():
+            with self.subTest(runtime=runtime):
+                body = f"Written from {runtime}."
+                path = Path(self.run_command(f"{command} create 'Shared work' --stdin <<'BRIEF'\n{body}\nBRIEF"))
+                self.assertTrue(briefs.belongs(briefs.read_brief(path), Kit.project))
+                for other in commands.values():
+                    self.assertIn(body, self.run_command(f"{other} show {path.name}"))
+
+
+class OldHandoffTests(unittest.TestCase):
+    """Handoff files from earlier versions are the user's: no command reads, changes or removes them."""
+
+    def snapshot(self, root: Path) -> dict[str, tuple[int, int, bytes]]:
+        """Record what a change to any file or directory would alter.
+
+        Args:
+            root: The handoff directory.
+
+        Returns:
+            Per path, its mode, modification time and, for a file, its bytes.
+        """
+        return {
+            str(path): (path.stat().st_mode, path.stat().st_mtime_ns, path.read_bytes() if path.is_file() else b"")
+            for path in (root, *root.rglob("*"))
+        }
+
+    def test_handoff_files_survive_every_command_unchanged(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        home = Path(temporary.name).resolve()
+        store = home / ".context-guard" / "handoffs"
+        old = {"task-0123456789abcdef.md": "# Task\nStatus: open\nWorkspace: /tmp\n", "notes/keep.txt": "mine\n"}
+        seed(store, old)
+        before = self.snapshot(store)
+        project = home / "dev" / "project"
+        (project / ".git").mkdir(parents=True)
+        for command in ("install", "install", "doctor", "status", "uninstall"):
+            result = cli(home, command, "--runtime", "all")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("handoffs", result.stdout + result.stderr)
+            self.assertEqual(self.snapshot(store), before, command)
+            for runtime, commands in registered(home).items():
+                driver = load_driver(runtime, home, project, "old-data")
+                driver.commands = commands or None
+                self.assertNotIn("0123456789abcdef", driver.fire("start").text)
+            self.assertEqual(self.snapshot(store), before, command)
+
+
+class EarlierPluginAccessTests(unittest.TestCase):
+    """A script install also reverses the access that an earlier version's Claude Code plugin helper recorded."""
+
+    def test_only_the_recorded_rule_goes(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        home = Path(temporary.name).resolve()
+        settings = home / claude.CLAUDE_DIR / "settings.json"
+        old = f"Edit(/{home}/.context-guard/handoffs/**)"
+        seed(home, {f"{claude.CLAUDE_DIR}/settings.json": json.dumps({"permissions": {"allow": ["Bash(ls)"]}})})
+        key = install.helper_key(claude.RETIRED_ACCESS, claude.RUNTIME, settings.parent)
+        spec = InstallSpec(runtime=claude.RETIRED_ACCESS, grants=[Grant(settings, claude.ALLOW_KEYS, old)])
+        install.apply(install.plan(spec, installation.load(home), key, home), home)
+        self.assertIn(old, settings.read_text())
+        result = cli(home, "install", "--runtime", "claude")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        allowed = json.loads(settings.read_text())["permissions"]["allow"]
+        self.assertIn("Bash(ls)", allowed)
+        self.assertNotIn(old, allowed)
+        self.assertIsNone(installation.find(installation.load(home), key))
 
 
 class UninstallTests(unittest.TestCase):
@@ -450,6 +548,7 @@ class UninstallTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         home = Path(temporary.name).resolve()
         seed(home, {**USER_FILES, **KEPT_FILES})
+        (home / ".context-guard/briefs").chmod(0o700)
         engineering = ("--runtime", "all", "--component", "engineering")
         result = cli(home, "install", *engineering)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

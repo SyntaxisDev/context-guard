@@ -1,22 +1,21 @@
 """Codex hook payload contracts, rollout telemetry, leaf mode and logged events."""
 
 import json
-import math
 import os
+import shlex
 import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from adapters.codex import hooks, rollout
-from core import state
+from core import briefs, policy, state
 from tests import harness
 
 RECORDED = {
     "SessionStart": "SessionStart-startup",
     "UserPromptSubmit": "UserPromptSubmit-root",
     "PostToolUse": "PostToolUse-bash",
-    "Stop": "Stop-root",
 }
 WINDOW = 258400
 SESSION = "01a112b2-session-one"
@@ -53,6 +52,17 @@ class HookCase(harness.RuntimeHookCase):
         )
         return hooks.run(name, payload, self.home)
 
+    def brief(self, title: str) -> Path:
+        return briefs.create(self.store, title, (self.project,), "")
+
+    def brief_events(self) -> list[tuple[str, str]]:
+        found = [record for record in self.logged() if record["event"].startswith("brief_")]
+        return [(record["event"], record["detail"]["path"]) for record in found]
+
+    def assert_tier(self, tier: str, response: dict, event: str = "UserPromptSubmit") -> None:
+        """The response carries exactly the tier's note."""
+        self.assertEqual(self.context(response, event), policy.NOTES[tier])
+
     def context(self, response: dict, event: str) -> str:
         self.assertEqual(set(response), {"hookSpecificOutput"})
         self.assertEqual(response["hookSpecificOutput"]["hookEventName"], event)
@@ -60,35 +70,38 @@ class HookCase(harness.RuntimeHookCase):
 
 
 class SessionStartTests(HookCase):
-    """SessionStart lists ranked open handoffs and leaves persistent guidance to the native instructions."""
+    """SessionStart lists the project's BRIEFs; after a compaction it names only the ones in use."""
 
-    def test_startup_lists_ranked_handoffs_without_persistent_guidance(self) -> None:
-        self.store.mkdir(parents=True)
-        (self.store / "invoice-rounding-0123456789abcdef.md").write_text(
-            f"# Invoice rounding\nStatus: open · Workspace: {self.project}\n"
-        )
-        (self.store / "finished-fedcba9876543210.md").write_text("# Finished\nStatus: done\n")
-        text = self.context(self.event("SessionStart", source="startup"), "SessionStart")
-        self.assertTrue(text.startswith("Open handoffs in "), text)
-        self.assertNotIn("# Orchestration", text)
-        self.assertIn("Invoice rounding", text)
-        self.assertIn("(likely match)", text)
-        self.assertNotIn("Finished", text)
-        self.assertLessEqual(math.ceil(len(text.encode()) / 4), 6000)
+    def test_a_new_session_lists_the_projects_briefs_without_persistent_guidance(self) -> None:
+        self.brief("Invoice rounding")
+        finished = self.brief("Finished")
+        finished.write_text(finished.read_text().replace("State: open", "State: concluded"))
+        os.utime(finished, (1_000_000_000,) * 2)
+        for source in ("startup", "resume"):
+            with self.subTest(source=source):
+                text = self.context(self.event("SessionStart", source=source), "SessionStart")
+                self.assertTrue(text.startswith("Saved BRIEFs."), text)
+                self.assertIn("Invoice rounding", text)
+                self.assertNotIn("Finished", text)
+                self.assertNotIn("# Orchestration", text)
 
-    def test_compact_source_lists_handoffs_again_and_resets_fired_tiers(self) -> None:
-        self.write_rollout(self.rollout, 160000)
-        self.assertIn(
-            "Context check", self.context(self.event("UserPromptSubmit", prompt="fix it"), "UserPromptSubmit")
-        )
-        self.assertEqual(self.event("UserPromptSubmit", prompt="more"), {})
-        self.store.mkdir(parents=True)
-        (self.store / "invoice-rounding-0123456789abcdef.md").write_text(
-            f"# Invoice rounding\nStatus: open · Workspace: {self.project}\n"
-        )
+    def test_after_a_compaction_only_the_briefs_in_use_are_named(self) -> None:
+        written, read, other = self.brief("Written"), self.brief("Read"), self.brief("Other")
+        self.assertEqual(self.event("SessionStart", source="compact"), {})
+        patch = f"*** Begin Patch\n*** Update File: {written}\n@@\n+Done\n*** End Patch\n"
+        self.event("PostToolUse", tool_name="apply_patch", tool_input={"command": patch})
+        self.event("PostToolUse", tool_name="Bash", tool_input={"command": f"cat {read}"})
         text = self.context(self.event("SessionStart", source="compact"), "SessionStart")
-        self.assertIn("Invoice rounding", text)
-        self.assertIn("Context check", self.context(self.event("UserPromptSubmit", prompt="again"), "UserPromptSubmit"))
+        self.assertIn(str(written), text)
+        self.assertIn(str(read), text)
+        self.assertNotIn(str(other), text)
+
+    def test_a_compaction_resets_fired_tiers(self) -> None:
+        self.write_rollout(self.rollout, 160000)
+        self.assert_tier("note", self.event("UserPromptSubmit", prompt="fix it"))
+        self.assertEqual(self.event("UserPromptSubmit", prompt="more"), {})
+        self.event("SessionStart", source="compact")
+        self.assert_tier("note", self.event("UserPromptSubmit", prompt="again"))
 
 
 class PromptAndToolTests(HookCase):
@@ -96,13 +109,11 @@ class PromptAndToolTests(HookCase):
 
     def test_note_then_silence_until_next_tier(self) -> None:
         self.write_rollout(self.rollout, 160000)
-        text = self.context(self.event("UserPromptSubmit", prompt="Fix invoice rounding"), "UserPromptSubmit")
-        self.assertIn("160k", text)
-        self.assertIn("258k", text)
+        self.assert_tier("note", self.event("UserPromptSubmit", prompt="Fix invoice rounding"))
         self.assertEqual(self.event("UserPromptSubmit", prompt="next"), {})
         self.assertEqual(self.event("PostToolUse", tool_name="Bash", tool_input={"command": "ls"}), {})
         self.write_rollout(self.rollout, 200000)
-        self.assertIn("200k", self.context(self.event("PostToolUse", tool_name="Bash"), "PostToolUse"))
+        self.assert_tier("firm", self.event("PostToolUse", tool_name="Bash"), "PostToolUse")
         self.assertEqual([r["tier"] for r in self.logged() if r["event"] == "note"], ["note", "firm"])
         self.assertEqual([r["tier"] for r in self.logged() if r["event"] == "note_delivered"], ["note", "firm"])
 
@@ -113,34 +124,6 @@ class PromptAndToolTests(HookCase):
         self.context(response, "PostToolUse")
 
 
-class StopTests(HookCase):
-    """Stop requests a handoff refresh at most once per turn."""
-
-    def test_refresh_continues_once_per_turn(self) -> None:
-        self.write_rollout(self.rollout, 160000)
-        result = self.event("Stop", stop_hook_active=False)
-        self.assertEqual(set(result), {"decision", "reason"})
-        self.assertTrue(result["reason"].startswith("[context-guard]"))
-        self.assertEqual(self.event("Stop", stop_hook_active=True), {})
-        self.assertEqual(self.event("Stop", stop_hook_active=False), {})
-
-    def test_a_note_turn_refreshes_only_when_the_handoff_was_not_written(self) -> None:
-        self.write_rollout(self.rollout, 160000)
-        self.context(self.event("UserPromptSubmit", prompt="task"), "UserPromptSubmit")
-        self.store.mkdir(parents=True)
-        handoff = self.store / "existing-task-0123456789abcdef.md"
-        handoff.write_text("# T\n")
-        self.event("PostToolUse", tool_name="exec_command", tool_input={"cmd": f"cat > {handoff} <<'EOF'\n# T\nEOF"})
-        self.assertEqual(self.event("Stop", stop_hook_active=False), {})
-        self.write_rollout(self.rollout, 200000)
-        self.context(self.event("UserPromptSubmit", prompt="next"), "UserPromptSubmit")
-        reason = self.event("Stop", stop_hook_active=False)["reason"]
-        self.assertIn(str(handoff), reason)
-        self.assertEqual(
-            [r["detail"] for r in self.logged() if r["event"] == "handoff_requested"], [{"source": "unwritten"}]
-        )
-
-
 class TelemetryTests(HookCase):
     """Missing, stale or invalid rollout telemetry and invalid payloads pass."""
 
@@ -148,7 +131,6 @@ class TelemetryTests(HookCase):
         self.rollout.unlink()
         self.assertEqual(self.event("UserPromptSubmit", prompt="implement feature"), {})
         self.assertEqual(self.event("PostToolUse", tool_name="Bash"), {})
-        self.assertEqual(self.event("Stop", stop_hook_active=False), {})
         self.assertEqual(self.event("UserPromptSubmit", prompt="x", transcript_path=None), {})
 
     def test_compaction_after_latest_count_disables_it(self) -> None:
@@ -205,9 +187,7 @@ class TelemetryTests(HookCase):
         )
         with mock.patch.dict(os.environ, {"CONTEXT_GUARD_ROLLOUT_TAIL_BYTES": "0"}):
             self.assertEqual(self.event("UserPromptSubmit", prompt="implement feature"), {})
-        self.assertIn(
-            "250k", self.context(self.event("UserPromptSubmit", prompt="implement feature"), "UserPromptSubmit")
-        )
+        self.assert_tier("firm", self.event("UserPromptSubmit", prompt="implement feature"))
 
     def test_invalid_payloads_pass(self) -> None:
         self.write_rollout(self.rollout, 250000)
@@ -215,6 +195,7 @@ class TelemetryTests(HookCase):
             ("UserPromptSubmit", None),
             ("UserPromptSubmit", []),
             ("Unknown", {}),
+            ("Stop", {"session_id": SESSION, "stop_hook_active": False}),
             ("UserPromptSubmit", {"session_id": SESSION, "prompt": "a\0b"}),
             ("UserPromptSubmit", {"session_id": SESSION, "hook_event_name": "Stop"}),
             ("UserPromptSubmit", {"prompt": "no session"}),
@@ -234,11 +215,11 @@ class LeafTests(HookCase):
     def test_parent_tokens_and_state_stay_with_the_parent(self) -> None:
         self.assertEqual(self.event("UserPromptSubmit", agent_id=AGENT, prompt="go"), {})
         self.assertEqual(self.event("PostToolUse", agent_id=AGENT, tool_name="Bash"), {})
-        self.assertIn("250k", self.context(self.event("UserPromptSubmit", prompt="parent prompt"), "UserPromptSubmit"))
+        self.assert_tier("firm", self.event("UserPromptSubmit", prompt="parent prompt"))
 
 
 class EventLogTests(HookCase):
-    """Spawn and handoff read/write events are logged."""
+    """Spawn and BRIEF read/write events are logged."""
 
     def test_spawn_records_what_the_call_states(self) -> None:
         stated = {"agent_type": "explorer", "model": "gpt-6.1-sol", "reasoning_effort": "high"}
@@ -254,57 +235,74 @@ class EventLogTests(HookCase):
         )
 
     def test_relative_shell_writes_resolve_against_the_workdir(self) -> None:
-        self.store.mkdir(parents=True)
+        brief = self.brief("Task")
         self.event(
             "PostToolUse",
             tool_name="exec_command",
-            tool_input={"cmd": "printf x > task-0123456789abcdef.md", "workdir": str(self.store)},
+            tool_input={"cmd": f"printf x > {brief.name}", "workdir": str(brief.parent)},
         )
-        self.assertEqual(
-            [(r["event"], r["detail"]["path"]) for r in self.logged()],
-            [("handoff_written", str(self.store / "task-0123456789abcdef.md"))],
-        )
+        self.assertEqual(self.brief_events(), [("brief_written", str(brief))])
 
-    def test_handoff_write_and_read_detection(self) -> None:
-        self.store.mkdir(parents=True)
-        handoff = self.store / "invoice-rounding-0123456789abcdef.md"
-        patch = f"*** Begin Patch\n*** Add File: {handoff}\n+# Invoice rounding\n*** End Patch\n"
+    def test_patches_and_shell_reads_of_a_brief_are_recorded(self) -> None:
+        brief = self.brief("Invoice rounding")
+        patch = f"*** Begin Patch\n*** Update File: {brief}\n@@\n+Done\n*** End Patch\n"
         self.event("PostToolUse", tool_name="apply_patch", tool_input={"command": patch})
-        self.event("PostToolUse", tool_name="Bash", tool_input={"command": f"sed -n '1,40p' '{handoff}'"})
-        self.event("PostToolUse", tool_name="Bash", tool_input={"command": "cat ~/.context-guard/handoffs/x.md"})
+        self.event("PostToolUse", tool_name="Bash", tool_input={"command": f"sed -n '1,40p' '{brief}'"})
+        self.event("PostToolUse", tool_name="Bash", tool_input={"command": "cat ~/.context-guard/briefs/general/x.md"})
         self.event("PostToolUse", tool_name="Bash", tool_input={"command": f"cat README.md {self.project}/x.md"})
-        found = [
-            (record["event"], record["detail"]["path"])
-            for record in self.logged()
-            if record["event"].startswith("handoff_")
-        ]
         self.assertEqual(
-            found,
+            self.brief_events(),
             [
-                ("handoff_written", str(handoff)),
-                ("handoff_read", str(handoff)),
-                ("handoff_read", str(self.store / "x.md")),
+                ("brief_written", str(brief)),
+                ("brief_read", str(brief)),
+                ("brief_read", str(self.store / "general" / "x.md")),
             ],
         )
         session = json.loads((self.state_dir / f"{state.session_key('codex', SESSION)}.json").read_text())
-        self.assertEqual(session["handoff_path"], str(handoff))
+        self.assertEqual(session["brief_written"], brief.name)
 
-    def test_exec_and_shell_tool_names_detect_handoff_access(self) -> None:
-        self.store.mkdir(parents=True)
-        handoff = self.store / "parser-0123456789abcdef.md"
-        patch = json.dumps(f"*** Begin Patch\n*** Add File: {handoff}\n+# Parser\n*** End Patch\n")
+    def test_exec_and_shell_tool_names_detect_brief_access(self) -> None:
+        brief = self.brief("Parser")
+        patch = json.dumps(f"*** Begin Patch\n*** Update File: {brief}\n@@\n+Done\n*** End Patch\n")
         self.event("PostToolUse", tool_name="exec", tool_input=f"text(await tools.apply_patch({patch}));\n")
-        read = json.dumps(f"sed -n '1,40p' {handoff}")
+        read = json.dumps(f"sed -n '1,40p' {brief}")
         self.event(
             "PostToolUse",
             tool_name="exec",
             tool_input={"input": f'text(await tools.exec_command({{cmd:{read},"max_output_tokens":3000}}));'},
         )
-        self.event("PostToolUse", tool_name="exec_command", tool_input={"cmd": f"cat {handoff}"})
-        self.event("PostToolUse", tool_name="shell", tool_input={"command": ["cat", str(handoff)]})
+        self.event("PostToolUse", tool_name="exec_command", tool_input={"cmd": f"cat {brief}"})
+        self.event("PostToolUse", tool_name="shell", tool_input={"command": ["cat", str(brief)]})
         self.event("PostToolUse", tool_name="exec", tool_input='text(await tools.exec_command({cmd:"ls"}));')
-        found = [record["event"] for record in self.logged() if record["event"].startswith("handoff_")]
-        self.assertEqual(found, ["handoff_written", "handoff_read", "handoff_read", "handoff_read"])
+        self.assertEqual([name for name, _ in self.brief_events()], ["brief_written", *["brief_read"] * 3])
+
+    def test_a_created_brief_is_known_from_what_the_command_printed(self) -> None:
+        brief = self.brief("Created")
+        command = 'sh "/plugin/skills/brief/brief" create "Created" --project .'
+        script = f"text(await tools.exec_command({{cmd:{json.dumps(command)}}}));"
+        framed = f"Wall time: 0.1 seconds\nProcess exited with code 0\nOutput:\n{brief}\n"
+        result = json.dumps({"exit_code": 0, "output": f"{brief}\n"})
+        items = [{"type": "input_text", "text": "Script completed\nOutput:\n"}, {"type": "input_text", "text": result}]
+        for tool, tool_input, response in (
+            ("Bash", {"command": command}, f"{brief}\n"),
+            ("exec_command", {"cmd": command}, framed),
+            ("shell", {"command": shlex.split(command)}, result),
+            ("exec", script, items),
+            ("exec", script, {"output": framed}),
+        ):
+            with self.subTest(tool=tool, response=response):
+                before = len(self.brief_events())
+                self.event("PostToolUse", tool_name=tool, tool_input=tool_input, tool_response=response)
+                self.assertEqual(self.brief_events()[before:], [("brief_written", str(brief))])
+
+    def test_output_without_a_brief_records_nothing(self) -> None:
+        command = {"command": 'sh "/plugin/skills/brief/brief" create "Task"'}
+        for response in (None, 3, [], [None], {"output": 3}, "context-guard: no project", "[" * 200_000):
+            with self.subTest(response=str(response)[:30]):
+                self.assertEqual(
+                    self.event("PostToolUse", tool_name="Bash", tool_input=command, tool_response=response), {}
+                )
+        self.assertEqual(self.brief_events(), [])
 
 
 class EntryPointTests(harness.HookBoundaryChecks, HookCase):

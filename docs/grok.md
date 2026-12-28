@@ -3,7 +3,7 @@
 context-guard supports the `grok` CLI through files Grok Build loads by itself: global rules and
 skills. It registers no hooks, because Grok Build gives a hook neither the context size nor a way
 to put text into a session or prompt. The guidance and the skills are therefore supported;
-context warnings and automatic handoff refreshes are not ([Gaps](#gaps)).
+context warnings and the BRIEF list are not ([Gaps](#gaps)).
 
 ## Installed files
 
@@ -12,7 +12,7 @@ context warnings and automatic handoff refreshes are not ([Gaps](#gaps)).
 | file | component | loaded by |
 | --- | --- | --- |
 | `rules/context-guard.md` (the orchestration entry, [persistent guidance](architecture.md#persistent-guidance)) | orchestration | every session, parent and subagents ([limits](#evidence-and-limits)) |
-| `skills/{delegation,handoff,install-context-guard}/SKILL.md` | orchestration | the parent session |
+| `skills/{delegation,brief,install-context-guard}/SKILL.md` | orchestration | the parent session |
 | `rules/context-guard-engineering.md` | engineering | every session, parent and subagents |
 | `skills/{investigation,design,verification,review}/SKILL.md` | engineering | the parent session, on demand |
 
@@ -34,32 +34,36 @@ uninstalling.
 `grok inspect` lists the rules and skills a session would load. There is no plugin package: a
 Grok Build plugin cannot carry rules, so it could not deliver the persistent guidance.
 
-## Handoffs
+## BRIEFs
 
-The `handoff` skill writes and resumes handoffs when you ask or when the persistent guidance calls for it. No list
-of open handoffs is delivered at session start; the skill searches the handoff directory instead.
+The `brief` skill creates, finds and maintains BRIEFs, with the same files and `brief` command as on every runtime
+([the store](architecture.md#brief-store)). Grok Build delivers no BRIEF list at session start, no reminders and no
+pointers after a compaction, so the skill tells the agent to search the store itself and to save as it goes. Subagents
+get no skill listing: the skill asks for its own path in the brief of an agent that should keep a BRIEF.
 
-Chat transcripts, for resuming a chat without a handoff, are JSONL files at
+Chat transcripts, for resuming a chat without a BRIEF, are JSONL files at
 `$GROK_HOME/agent-host/projects/<workspace>/agent-transcripts/<session>/<session>.jsonl`; subagent
 transcripts are in the `subagents/` directory beside each. Headless runs with a real model left only the
 subagent transcripts there; `grok export <session>` prints the parent's messages and tool calls.
 
-### Handoff writes
+### BRIEF writes
 
 Grok Build has no separate boundary for files outside the workspace: reads there always work, and the
 approval mode decides a write as it does inside the workspace. The auto and always-approve modes write
-handoffs without asking. The default and accept-edits modes ask, and a headless run in them is refused.
-The install does not change permissions. To allow only handoff writes, add this to
+BRIEFs without asking. The default and accept-edits modes ask, and a headless run in them is refused. The `brief` command
+is a shell call, which the same mode decides.
+The install does not change permissions. To allow edits of BRIEF files only, add this to
 `$GROK_HOME/config.toml`:
 
 ```toml
 [permission]
-allow = ["Edit(~/.context-guard/handoffs/**)"]
+allow = ["Edit(~/.context-guard/briefs/**)"]
 ```
 
 The pattern is compared literally, so name the path without symlinks and use your own directory if you
-changed `paths.handoff_dir`. With context-guard also installed for Claude Code, the imported permission
-rules include its handoff allow rule; whether Grok Build honours it was not tested. `handoff_access.enabled` has no effect for Grok Build. The sandbox is off
+changed `paths.brief_dir`. With context-guard also installed for Claude Code, the imported permission
+rules include its BRIEF allow rules; whether Grok Build honours them was not tested. `brief_access.enabled` has no effect
+for Grok Build. The sandbox is off
 by default; if you use a profile that limits writes, add the directory to its `read_write` list.
 
 ## Gaps
@@ -67,7 +71,7 @@ by default; if you use a profile that limits writes, add the directory to its `r
 ### No context measurements
 
 Hook payloads and transcripts carry no token usage, so a hook has nothing to compare with a threshold.
-Prompt and tool warnings and handoff refreshes are unavailable.
+Prompt and tool warnings are unavailable.
 Threshold settings have no effect for Grok Build. The vendor documents a context size for the
 status line, but that shows text to you, not to the model.
 
@@ -80,7 +84,7 @@ the next request after both manual and automatic compaction, so there is nothing
 
 Output of `SessionStart`, `UserPromptSubmit`, `SubagentStart`, `PreCompact` and `PostCompact` hooks
 never reached the model in Grok Build 2.0.25, although the vendor documents it for some of them. Only `PreToolUse`, `PostToolUse`, `Stop` and `SubagentStop` can add context.
-The guidance is a rule for this reason, and ranked handoffs are unavailable.
+The guidance is a rule for this reason, and the BRIEF list is unavailable.
 
 ### Background agents
 
@@ -149,19 +153,18 @@ context-guard) showed:
 
 - Engineering foundations: the parent read the relevant files before editing in all three coding tasks, and
   a reviewer subagent began reading them too.
-- Skills: the parent loaded `delegation` before spawning and `handoff` before saving, without being told to.
+- Skills: the parent loaded `delegation` before spawning, without being told to.
 - Delegation: the parent ended its turn after a background spawn and a new turn started when the agent
   finished. In a design, implement and review task it implemented the change itself and delegated only the
   review.
-- Handoffs: two were written to the handoff directory without a prompt, one on request and one on the
-  model's own initiative before the review.
+- Permissions: two files were written under `~/.context-guard` without a prompt.
 
 These points are not established:
 
 - The orchestration entry reaching a real model or a subagent, and its presence after compaction. Rule files
   in the same directory load in both, and `grok inspect` lists this one.
-- A completed independent review, resuming a handoff in a new session, and handoff writes in the default
-  mode with a real model.
+- A completed independent review.
+- A real model using the `brief` skill or command, and BRIEF writes in the default mode with one.
 - The tool set with other tool names that the vendor documents for some models.
 - Sandbox profiles, which come from the vendor documentation.
 - The desktop app, which was read and not run, and Windows and Linux.

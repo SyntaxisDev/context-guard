@@ -1,13 +1,13 @@
 """Shared subagents contracts, composed only by the scenario suite."""
 
-from tests.conformance.base import HIGH_TOKENS
+from tests.conformance.base import FIRM_TEXT, HIGH_TOKENS
 
 
 class SubagentContracts:
     """Runtime-neutral subagents assertions using the isolated scenario driver."""
 
     def test_tool_warning_skips_subagents(self) -> None:
-        self.driver.handoff()
+        self.driver.brief()
         self.driver.tokens(HIGH_TOKENS)
         self.driver.tokens(HIGH_TOKENS, leaf=True)
         outcome = self.driver.fire("leaf")
@@ -15,7 +15,7 @@ class SubagentContracts:
         self.assertFalse(outcome.blocked)
         self.assertNotIn("note", self.names())
         self.assertNotIn("note_delivered", self.names())
-        self.assertIn("Context check", self.driver.fire("tool").text)
+        self.assertIn(FIRM_TEXT, self.driver.fire("tool").text)
 
     def test_background_wake(self) -> None:
         evidence = self.driver.wake()

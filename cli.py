@@ -17,6 +17,7 @@ installation bookkeeping lives in the installation record and is never part of i
 import argparse
 import datetime as dt
 import importlib
+import shlex
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,7 @@ from typing import TextIO
 from adapters.registry import discover
 from core import (
     brief_command,
+    briefs,
     build_info,
     config,
     events,
@@ -41,6 +43,7 @@ from core import (
     releases,
     settings,
 )
+from core.features import Feature
 from core.install_spec import InstallSpec
 from core.state import directory_lock, file_lock, read_json, write_json
 
@@ -254,6 +257,35 @@ def runtime_config(ctx: Context, runtime: str) -> dict:
     return config.load_config(runtime_sources(ctx, runtime))
 
 
+def brief_store(ctx: Context, runtime: str) -> Path:
+    """Locate the BRIEF store one runtime is configured to use.
+
+    Args:
+        ctx: The command context.
+        runtime: The runtime name.
+
+    Returns:
+        The BRIEF directory.
+    """
+    return config.brief_dir(runtime_config(ctx, runtime), ctx.home)
+
+
+def create_stores(ctx: Context, targets: list[Target]) -> None:
+    """Create the BRIEF store of every orchestration target that is given access to it.
+
+    A grant to a missing directory is unusable in some runtimes.
+
+    Args:
+        ctx: The command context.
+        targets: The targets being installed.
+    """
+    for target in targets:
+        if target.component != installation.ORCHESTRATION or Feature.BRIEF_ACCESS in discover()[target.runtime].gaps:
+            continue
+        if runtime_config(ctx, target.runtime)["brief_access"]["enabled"]:
+            briefs.ensure_directory(brief_store(ctx, target.runtime))
+
+
 def runtime_spec(ctx: Context, runtime: str, profile: Path, component: str) -> InstallSpec:
     """Render one component's install spec for a runtime profile through the adapter mapping.
 
@@ -446,6 +478,7 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
         return EXIT_ISSUES if conflicts else EXIT_OK
     install.apply(plans[0], ctx.home)
     python = kit.create_kit_venv(ctx.kit, base, ctx.toolchain) if base else kit.venv_python(ctx.kit)
+    create_stores(ctx, targets)
     conflicts = apply_in_turn(ctx, planners, plans) or conflicts
     names = ", ".join(dict.fromkeys(target.runtime for target in targets))
     if any(target.component == installation.ORCHESTRATION and registers_hooks(target.runtime) for target in targets):
@@ -543,7 +576,8 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
 
     The state goes only when the plan removes an orchestration target completely, no other profile of
     the runtime keeps orchestration, no plugin helper of the runtime is recorded, and the state is a
-    real directory inside the context-guard directory that neither holds nor lies in the BRIEF or handoff store.
+    real directory inside the context-guard directory that neither holds nor lies in the BRIEF store and
+    holds no Markdown file, which is the user's, such as a handoff of an earlier version.
 
     Args:
         ctx: The command context.
@@ -559,20 +593,40 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
         item["runtime"] == runtime for item in record[installation.HELPERS]
     ):
         return
-    settings = runtime_config(ctx, runtime)
-    state = config.state_dir(settings, ctx.home, runtime)
-    real = state.resolve()
-    stores = [path(settings, ctx.home).resolve() for path in (config.brief_dir, config.handoff_dir)]
+    state = config.state_dir(runtime_config(ctx, runtime), ctx.home, runtime)
+    real, store = state.resolve(), brief_store(ctx, runtime).resolve()
     if state.is_symlink() or not state.is_dir() or config.kit_root(ctx.home).resolve() not in real.parents:
         return
-    if any(store.is_relative_to(real) or real.is_relative_to(store) for store in stores):
+    if store.is_relative_to(real) or real.is_relative_to(store) or any(real.rglob("*.md")):
         return
     plan.changes.append(install.Change(install.REMOVE_TREE, state, reason="session state"))
     plan.prune.append(str(state.parent))
 
 
+def retire_store(ctx: Context, record: dict, entry: dict, plan: install.Plan) -> None:
+    """Let an uninstall plan remove an empty BRIEF store that no other install uses.
+
+    A store outside the context-guard directory is one the user chose, and stays.
+
+    Args:
+        ctx: The command context.
+        record: The installation record as loaded.
+        entry: The target's record entry before this run.
+        plan: The target's uninstall plan; changed in place.
+    """
+    orchestration = installation.ORCHESTRATION
+    if entry["component"] != orchestration or plan.entry is not None:
+        return
+    store = brief_store(ctx, entry["runtime"])
+    if config.kit_root(ctx.home) not in store.parents:
+        return
+    others = [item for item in installation.targets(record) if item["component"] == orchestration and item != entry]
+    if all(brief_store(ctx, item["runtime"]) != store for item in (*others, *record[installation.HELPERS])):
+        plan.prune.append(str(store))
+
+
 def target_uninstall(ctx: Context, target: Target) -> Callable[[dict], install.Plan]:
-    """Build the planner of one target's removal, with its runtime's session state when it is the last user.
+    """Build the planner of one target's removal, with the session state and empty BRIEF store it used last.
 
     Args:
         ctx: The command context.
@@ -588,6 +642,7 @@ def target_uninstall(ctx: Context, target: Target) -> Callable[[dict], install.P
         entry = installation.find(record, target.key)
         if entry is not None:
             retire_state(ctx, record, entry, plan)
+            retire_store(ctx, record, entry, plan)
         return plan
 
     return build
@@ -691,6 +746,24 @@ def stale_kit_problem(ctx: Context, entry: dict) -> str | None:
     )
 
 
+def store_problems(ctx: Context, runtimes: tuple[str, ...]) -> list[str]:
+    """Report BRIEF stores that users other than their owner can access.
+
+    Args:
+        ctx: The command context.
+        runtimes: The runtimes whose configured stores are checked.
+
+    Returns:
+        One message per such store, with the command that makes it private.
+    """
+    stores = dict.fromkeys(brief_store(ctx, runtime) for runtime in runtimes)
+    return [
+        f"other users can access {store}; make it private with: {shlex.join(['chmod', '700', str(store)])}"
+        for store in stores
+        if store.is_dir() and store.stat().st_mode & briefs.OTHERS
+    ]
+
+
 def helper_lines(record: dict, runtimes: tuple[str, ...]) -> list[str]:
     """Describe the recorded plugin helpers of the given runtimes.
 
@@ -711,17 +784,17 @@ def helper_lines(record: dict, runtimes: tuple[str, ...]) -> list[str]:
 
 
 def cmd_doctor(ctx: Context, runtimes: tuple[str, ...]) -> int:
-    """Report drift between the rendered install and the home for the kit and every recorded target.
+    """Report drift between the rendered install and the home, and BRIEF stores others can access.
 
     Args:
         ctx: The command context.
-        runtimes: The runtimes whose recorded targets (in every profile) are checked.
+        runtimes: The runtimes whose recorded targets (in every profile) and BRIEF stores are checked.
 
     Returns:
         EXIT_ISSUES when none is installed or any problem was found, otherwise EXIT_OK.
     """
     record = installation.load(ctx.home)
-    found = {kit.KIT_RUNTIME: kit_problems(ctx, record)}
+    found = {kit.KIT_RUNTIME: kit_problems(ctx, record), "briefs": store_problems(ctx, runtimes)}
     installed = [target for target in recorded_targets(record) if target.runtime in runtimes]
     ctx.say(*(f"[{rt}] not installed" for rt in runtimes if all(t.runtime != rt for t in installed)))
     for target in installed:
@@ -1619,7 +1692,7 @@ def main(
     """
     words = sys.argv[1:] if argv is None else argv
     if words[:1] == [BRIEF_COMMAND]:
-        return brief_command.main(words[1:], out)
+        return brief_command.main(words[1:], out, any_home=True)
     arguments = parser()
     args = arguments.parse_intermixed_args(words)
     if args.command not in {"update", "config"} and not args.runtime and not args.release_update:

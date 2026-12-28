@@ -46,16 +46,16 @@ class ReleaseUpdateTests(unittest.TestCase):
         record = installation.load(self.home)
         self.helper = {
             **body(),
-            "name": "handoff-access",
+            "name": "brief-access",
             "runtime": "claude",
             "profile": str(self.helper_file.parent),
             "files": {str(self.helper_file): "0" * 64},
         }
         installation.put(record, installation.entry_key(installation.HELPERS, self.helper), self.helper)
         installation.save(self.home, record)
-        self.handoff = self.home / ".context-guard" / "handoffs" / "keep.md"
-        self.handoff.parent.mkdir(exist_ok=True)
-        self.handoff.write_text("user handoff\n")
+        self.brief = self.home / ".context-guard" / "briefs" / "keep.md"
+        self.brief.parent.mkdir(exist_ok=True)
+        self.brief.write_text("user brief\n")
         self.publish("0.3.0")
         # Leave the recorded source checkout at the installed commit; update runs from the installed kit.
         git(self.source, "checkout", "--detach", "v0.2.1")
@@ -141,7 +141,7 @@ class ReleaseUpdateTests(unittest.TestCase):
             {("grok", component) for component in cli.COMPONENTS},
         )
         self.assertFalse((self.home / ".codex").exists())
-        self.assertEqual(self.handoff.read_text(), "user handoff\n")
+        self.assertEqual(self.brief.read_text(), "user brief\n")
         self.assertEqual(
             self.run_cli("update", "--apply"), (0, "No newer stable Context Guard release is available.\n")
         )

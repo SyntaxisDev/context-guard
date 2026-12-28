@@ -22,9 +22,9 @@ the installed hooks and the plugin hooks would both fire.
 Some plugin features need one extra command, run by the user through the packaged launcher,
 because the runtime cannot load them from a plugin: the orchestration and continuity entry on every
 packaged runtime (`adapters/<rt>/instructions.py`, offered once with consent; see
-[Persistent guidance](architecture.md#persistent-guidance)) and handoff write access for Codex,
-Genie and Claude Code (`adapters/<rt>/access.py`, see [codex.md](codex.md#handoff-write-access),
-[genie.md](genie.md#handoff-write-access) and [claude-code.md](claude-code.md#handoff-write-access)). Each
+[Persistent guidance](architecture.md#persistent-guidance)) and BRIEF access for Codex,
+Genie and Claude Code (`adapters/<rt>/access.py`, see [codex.md](codex.md#brief-access),
+[genie.md](genie.md#brief-access) and [claude-code.md](claude-code.md#brief-access)). Each
 keeps its own helper entry in the installation record and reverses cleanly; helpers never keep the
 script kit installed. Install, verification, update and removal
 steps per runtime are on the runtime pages ([claude-code.md](claude-code.md#plugin) for Claude).
@@ -80,7 +80,7 @@ marketplace-level version. Versions follow semantic versioning within `0.x`:
 
 - The minor version increments for a significant new capability and, below 1.0, for a breaking
   change to a compatibility contract. The contracts are user configuration keys and their
-  precedence, the handoff format and location, the installation record (an older install must still
+  precedence, the BRIEF format and location, the installation record (an older install must still
   uninstall cleanly), registered hook commands, and plugin and marketplace names.
 - The patch version increments for every other change to shipped files: compatible fixes,
   incremental improvements, performance work and releasable refactoring.
@@ -205,7 +205,7 @@ Installs made before `installation.json` existed are not read and cannot be upda
 earlier version's `update --apply` cannot perform the transition. Uninstall them first with the
 version that installed them (script installs with its `cli.py uninstall`, plugin helpers with
 their own `uninstall`), then install this version. Uninstalling
-keeps `config.json` and the handoffs. Marketplace
+keeps `config.json` and the BRIEFs. Marketplace
 plugins use their host's update mechanism. Open a new session to load the updated hooks.
 
 `update` writes nothing. It reports a pending release update, a recorded source checkout whose
@@ -669,10 +669,10 @@ marketplace.
 - Codex and Genie require hook trust: plugin hooks are untrusted after install, and Codex reported
   them `modified` after a content change, so review `/hooks` after every update. Whether a trusted
   hook becomes `modified` after an update from the marketplace branch, for Codex or Genie, is
-  unverified. The handoff access commands remain as on the runtime pages.
+  unverified. The BRIEF access commands remain as on the runtime pages.
 - Skill discovery is verified for Codex (`context-guard:<skill>`), Genie
   (`context-guard-genie:<skill>`) and Claude Code 2.1.332, whose session start lists
-  `context-guard:delegation` and `context-guard:handoff` without a model call. Whether a Claude model
+  plugin skills as `context-guard:<skill>` without a model call. Whether a Claude model
   activates a skill is unverified, and so are Copilot CLI's runtime-loaded skills (it lists the plugin).
 - Role agents that 0.6.0 or earlier set up through a plugin helper on Codex and Genie, and Copilot CLI's
   preferences for them, stay until `instructions.py install` or `uninstall` removes them; a session offers it once
@@ -686,9 +686,10 @@ marketplace.
 | file                                         | role                                                                                                                                                                                                                                                                                                                                         |
 | -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `.claude-plugin/plugin.json`                 | `name`, `version`, `description`.                                                                                                                                                                                                                                                                                                            |
-| `hooks/hooks.json`                           | `SessionStart`, `UserPromptSubmit`, `PostToolUse` (`*`), `Stop`, `PreCompact`, `PostCompact`, each `sh "${CLAUDE_PLUGIN_ROOT}/hooks/context-guard-hook" adapters/claude/hooks.py <event>`.                                                                                                                                                   |
+| `hooks/hooks.json`                           | `SessionStart`, `UserPromptSubmit`, `PostToolUse` (`*`), `PreCompact`, `PostCompact`, each `sh "${CLAUDE_PLUGIN_ROOT}/hooks/context-guard-hook" adapters/claude/hooks.py <event>`.                                                                                                                                                   |
 | `hooks/context-guard-hook`                   | POSIX launcher, invoked through `sh` so a copy that lost its executable bit still runs. Not in `bin/`: claude.ai rejects uploaded plugins with a top-level `bin/`, which the CLI would add to `PATH`.                                                                                                                                        |
 | `skills/<name>/SKILL.md`                     | Rendered like the installer's. Claude namespaces each one, as in `context-guard:delegation`. The `install-context-guard` skill is not shipped: it drives the script installer, which a plugin user does not need.                                                                                                                  |
+| `skills/brief/brief`                         | POSIX launcher of the `brief` command, run with `sh`; it finds Python like the hook launcher. Without Python it prints one line to stderr and exits 1. |
 | `core/`, `content/`, `adapters/claude/`      | Vendored code; no tests, caches or venv.                                                                                                                                                                                                                                                                                                     |
 
 The launcher resolves the package root from its own path, then finds Python 3.14+ with
@@ -712,12 +713,13 @@ there: CoWork does not load the file it writes.
 
 Limits:
 
-- Hooks run on the host, so state and the handoff listing use `~/.context-guard` as in the CLI,
+- Hooks run on the host, so state and the BRIEF list use `~/.context-guard` as in the CLI,
   provided the host process keeps the user's `HOME` (not yet observed directly).
 - The model's shell runs in a Linux VM with its own home; `~/.context-guard` is not visible from it.
   The file tools run on the host but need permission outside the folders the user selected. To let the
-  model write handoffs without prompts, bake a handoff directory inside a selected folder with
-  `package --set paths.handoff_dir=/path/to/selected/folder/handoffs`.
+  model save BRIEFs without prompts, bake a store inside a selected folder with
+  `package --set paths.brief_dir=/path/to/selected/folder/briefs`. The `brief` command run in that
+  shell looks for the host's path inside the VM and so does not reach the store; agents there use the file tools.
 - `${CLAUDE_PLUGIN_DATA}` lives under the per-session configuration directory and does not persist
   across CoWork sessions, so it is not used for state.
 

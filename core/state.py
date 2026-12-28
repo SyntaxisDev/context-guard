@@ -4,7 +4,6 @@ import contextlib
 import fcntl
 import hashlib
 import json
-import math
 import os
 import re
 import tempfile
@@ -16,14 +15,8 @@ from core import deadline
 
 SCHEMA = {
     "tier": str,
-    "turn": int,
-    "asked_turn": int,
-    "handoff_turn": int,
-    "refresh_turn": int,
-    "handoff_path": str,
-    "handoff_at": int,
-    "pending_handoff_tokens": int,
-    "handoff_requested_at": float,
+    "brief_read": str,
+    "brief_written": str,
     "learned_window": int,
     "adapter": dict,
 }
@@ -116,18 +109,13 @@ def valid_field(value: object, kind: type) -> bool:
         kind: The field's type from SCHEMA.
 
     Returns:
-        True for exact bools, non-negative ints, finite non-negative numbers for floats, strings
-        without NUL characters, and instances of any other type.
+        True for exact bools, non-negative ints, strings without NUL characters
+        and instances of any other type.
     """
     if kind is bool:
         return type(value) is bool
     if kind is int:
         return type(value) is int and value >= 0
-    if kind is float:
-        try:
-            return type(value) in (int, float) and value >= 0 and math.isfinite(value)
-        except OverflowError:
-            return False
     if kind is str:
         return isinstance(value, str) and "\0" not in value
     return isinstance(value, kind)

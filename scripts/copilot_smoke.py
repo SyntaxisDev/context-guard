@@ -14,6 +14,13 @@ from contextlib import ExitStack
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core import briefs  # noqa: E402
+
+NOTE_TEXT = "Your context has grown significantly"
+FIRM_TEXT = "Your context is approaching compaction"
 
 
 def invoke(command: list[str], *, env: dict[str, str], cwd: Path, timeout: int) -> subprocess.CompletedProcess[str]:
@@ -233,19 +240,14 @@ def native_command(cli: str, *, resume: str | None, prompt: str, output: Path) -
     return [*command, "-p", prompt]
 
 
-def configure(home: Path, handoff: Path, *, firm: bool = False) -> None:
-    """Write isolated thresholds and handoff settings to the temporary user config.
+def configure(home: Path, *, firm: bool = False) -> None:
+    """Write isolated thresholds to the temporary user config.
 
     Args:
         home: Temporary context-guard home.
-        handoff: Temporary handoff directory.
         firm: Whether the highest threshold should be lowered for the next prompt.
     """
-    values = {
-        "thresholds": {"note_cap": 1, "firm_cap": 1 if firm else 999999},
-        "paths": {"handoff_dir": str(handoff)},
-        "handoff_refresh": {"enabled": False},
-    }
+    values = {"thresholds": {"note_cap": 1, "firm_cap": 1 if firm else 999999}}
     (home / ".context-guard").mkdir(parents=True, exist_ok=True)
     (home / ".context-guard" / "config.json").write_text(json.dumps(values))
 
@@ -291,7 +293,7 @@ def copy_account_selection(runtime: Path) -> None:
 
 
 def main() -> int:
-    """Run offline hooks, or prove blind native handoff and note delivery and an answered high-usage prompt.
+    """Run offline hooks, or prove blind native BRIEF list and note delivery and an answered high-usage prompt.
 
     Returns:
         Process exit code.
@@ -343,12 +345,9 @@ def run_smoke(args: argparse.Namespace, directory_fd: int) -> int:
             path.mkdir(parents=True, exist_ok=True)
         git_init = invoke(["git", "init", "-q"], env=env, cwd=work, timeout=15)
         require(git_init.returncode == 0, "unable to initialize isolated smoke project")
-        title = f"blind-handoff-{uuid.uuid4().hex[:8]}"
-        handoffs = home / ".context-guard" / "handoffs"
-        handoffs.mkdir(parents=True, exist_ok=True)
-        handoff = handoffs / f"{title}.md"
-        handoff.write_text(f"# {title}\n\nWorkspace: {work}\nStatus: open\n\n## Goal\nReport the title exactly.\n")
-        configure(home, handoffs)
+        title = f"blind-brief-{uuid.uuid4().hex[:8]}"
+        briefs.create(home / ".context-guard" / "briefs", title, (work,), "Report the title exactly.")
+        configure(home)
         install = invoke(
             [sys.executable, str(ROOT / "cli.py"), "install", "--runtime", "copilot", "--home", str(home)],
             env=env,
@@ -358,9 +357,9 @@ def run_smoke(args: argparse.Namespace, directory_fd: int) -> int:
         require(install.returncode == 0, f"temporary install failed: {install.stderr[-500:]}")
         record["install_exit"] = install.returncode
         if args.dry_run:
-            record["offline"] = offline_check(home, runtime, work, handoffs, env)
+            record["offline"] = offline_check(home, runtime, work, env)
         else:
-            record.update(native_check(args, env, runtime, home, work, handoffs, title))
+            record.update(native_check(args, env, runtime, home, work, title))
         record["status"] = "pass"
     except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
         record["status"] = "fail"
@@ -376,14 +375,13 @@ def run_smoke(args: argparse.Namespace, directory_fd: int) -> int:
     return 0 if record["status"] == "pass" else 1
 
 
-def offline_check(home: Path, runtime: Path, work: Path, handoffs: Path, env: dict[str, str]) -> dict:
+def offline_check(home: Path, runtime: Path, work: Path, env: dict[str, str]) -> dict:
     """Verify exact installed commands against temporary native telemetry.
 
     Args:
         home: Context-guard sandbox home.
         runtime: Copilot configuration root.
         work: Isolated project directory.
-        handoffs: Isolated handoff store.
         env: Sanitised sandbox environment.
 
     Returns:
@@ -410,7 +408,7 @@ def offline_check(home: Path, runtime: Path, work: Path, handoffs: Path, env: di
     start = installed_hook(
         runtime, "sessionStart", {"sessionId": "offline", "cwd": str(work), "source": "new"}, work, env
     )
-    configure(home, handoffs, firm=True)
+    configure(home, firm=True)
     prompt = installed_hook(
         runtime,
         "userPromptSubmitted",
@@ -420,7 +418,7 @@ def offline_check(home: Path, runtime: Path, work: Path, handoffs: Path, env: di
     )
     require(bool(start.get("additionalContext")), "installed sessionStart did not return context")
     require("decision" not in prompt, "installed prompt hook refused a prompt above every threshold")
-    require("Context check" in prompt.get("additionalContext", ""), "installed prompt hook did not return the note")
+    require(FIRM_TEXT in prompt.get("additionalContext", ""), "installed prompt hook did not return the note")
     return {"session_context": True, "note": True}
 
 
@@ -430,7 +428,6 @@ def native_check(
     runtime: Path,
     home: Path,
     work: Path,
-    handoffs: Path,
     title: str,
 ) -> dict:
     """Verify blind context delivery and native warnings that leave a high-usage prompt answered.
@@ -441,8 +438,7 @@ def native_check(
         runtime: Copilot configuration root.
         home: Context-guard sandbox home.
         work: Isolated project directory.
-        handoffs: Isolated handoff store.
-        title: Blind handoff title withheld from the user prompt.
+        title: Blind BRIEF title withheld from the user prompt.
 
     Returns:
         Native version, session and independently asserted delivery observations.
@@ -458,8 +454,8 @@ def native_check(
     record["cli_version"] = version.stdout.strip()
     session, transcript = native_turn(args, env, runtime, work, title, None, args.output, blind_title=title)
     record["session"] = session
-    record["handoff_transcript"] = transcript
-    configure(home, handoffs)
+    record["brief_transcript"] = transcript
+    configure(home)
     _, note = native_turn(
         args,
         env,
@@ -469,14 +465,14 @@ def native_check(
         session,
         args.output,
     )
-    assert_native_delivery(runtime, home, session, "note_delivered", "userPromptSubmitted", note, "Context check")
-    configure(home, handoffs, firm=True)
+    assert_native_delivery(runtime, home, session, "note_delivered", "userPromptSubmitted", note, NOTE_TEXT)
+    configure(home, firm=True)
     question = "What is 2+2? Reply with only the number."
     _, answer = native_turn(args, env, runtime, work, question, session, args.output)
     require("4" in answer, "prompt above every threshold did not produce a final model response")
     _, delivered = evidence(runtime, home, session, "note_delivered")
     require(any(row.get("tier") == "firm" for row in delivered), "shared firm note delivery missing")
-    record["native"] = {"handoff": True, "note": True, "high_usage_answered": True}
+    record["native"] = {"brief": True, "note": True, "high_usage_answered": True}
     record["usage"] = native_usage(runtime)
     return record
 
@@ -511,7 +507,7 @@ def native_turn(
     *,
     blind_title: str | None = None,
 ) -> tuple[str, str]:
-    """Run a native prompt and assert blind handoff delivery or return its response.
+    """Run a native prompt and assert blind BRIEF delivery or return its response.
 
     Args:
         args: Parsed CLI options.
@@ -521,13 +517,13 @@ def native_turn(
         prompt: Native user prompt.
         resume: Existing session to resume.
         output: Retained evidence directory.
-        blind_title: Expected secret handoff title for the first native turn.
+        blind_title: Expected secret BRIEF title for the first native turn.
 
     Returns:
         Session ID and final model output.
     """
     command_prompt = (
-        "Report the most relevant open handoff title visible in your injected context. No tools."
+        "Report the most relevant open BRIEF title visible in your injected context. No tools."
         if blind_title
         else prompt
     )
@@ -554,12 +550,10 @@ def native_turn(
             if record.get("type") == "hook.end" and record.get("data", {}).get("hookType") == "sessionStart"
         ]
         require(bool(session_ends), "sessionStart hook did not end in native journal")
-        require(blind_title is not None, "the blind handoff assertion title is missing")
+        require(blind_title is not None, "the blind BRIEF assertion title is missing")
         end_output = session_ends[-1].get("data", {}).get("output", {})
-        require(blind_title in str(end_output), "native sessionStart hook output omitted the blind handoff title")
-        require(
-            blind_title is not None and blind_title in result.stdout, "model did not return the blind handoff title"
-        )
+        require(blind_title in str(end_output), "native sessionStart hook output omitted the blind BRIEF title")
+        require(blind_title is not None and blind_title in result.stdout, "model did not return the blind BRIEF title")
     return session, result.stdout
 
 

@@ -3,11 +3,12 @@
 import importlib
 import json
 import re
+import shlex
 import unittest
 from pathlib import Path
 
 from adapters.registry import discover
-from core import config as config_mod, kit, render
+from core import brief_command, config as config_mod, kit, render
 from core.render import RenderError, RuntimeMapping
 
 
@@ -15,9 +16,10 @@ def fake_mapping(name: str) -> RuntimeMapping:
     return RuntimeMapping(
         runtime=name,
         runtime_name=f"Runtime-{name}",
-        handoff_dir=f"/stores/{name}/handoffs",
         runtime_notes=f"- Pass `{name}` to the spawn tool.",
-        transcripts=f"{name} keeps transcripts somewhere.",
+        brief_dir=f"/stores/{name}/briefs",
+        brief_command=f"/{name}/python /{name}/brief_command.py",
+        brief_notes=f"{name} asks before each save.",
     )
 
 
@@ -36,7 +38,7 @@ def shipped() -> list[tuple[str, RuntimeMapping, dict[str, str]]]:
         config = json.loads((render.CONTENT_DIR / "defaults.json").read_text())
         if (adapter / "config.json").is_file():
             config_mod.deep_merge(config, json.loads((adapter / "config.json").read_text()))
-        mapping = importlib.import_module(f"adapters.{name}.mapping").runtime_mapping(config)
+        mapping = importlib.import_module(f"adapters.{name}.mapping").runtime_mapping(config, "sh brief")
         has_plugin = (adapter / "plugin.py").is_file()
         packaged = importlib.import_module(f"adapters.{name}.plugin").native_files(config) if has_plugin else {}
         found.append((name, mapping, packaged))
@@ -61,7 +63,7 @@ class ParityTests(unittest.TestCase):
         self.assertEqual(masked[0], masked[1])
         self.assertEqual(masked[0], masked[2])
         self.assertNotEqual(outputs[0], outputs[1])
-        self.assertEqual(set(outputs[0]), {"delegation", "handoff", "install-context-guard"})
+        self.assertEqual(set(outputs[0]), {"brief", "delegation", "install-context-guard"})
 
     def test_content_uses_only_declared_slots_and_renders_without_other_runtimes(self) -> None:
         for path in render.CONTENT_DIR.rglob("*.md"):
@@ -69,13 +71,21 @@ class ParityTests(unittest.TestCase):
                 tokens = {match[1] for match in render.TOKEN.finditer(path.read_text())}
                 self.assertLessEqual(tokens, render.RUNTIME_SLOTS | {render.ENGINEERING_SLOT})
 
-    def test_handoff_authorization_reaches_the_handoff_skill(self) -> None:
+    def test_the_brief_skill_names_the_store_the_command_and_the_runtime_notes(self) -> None:
         for mapping in MAPPINGS:
             with self.subTest(runtime=mapping.runtime):
-                text = render.render_skills(mapping)["handoff"]
-                self.assertIn("Routine task handoff saves have standing user authorization", text)
-                self.assertIn("Save them without requesting permission again", text)
-                self.assertIn("Respect enforced filesystem approval decisions", text)
+                text = render.render_skills(mapping)["brief"]
+                for value in (mapping.brief_dir, f"{mapping.brief_command} create ", mapping.brief_notes):
+                    self.assertIn(value, text)
+
+    def test_the_brief_skill_uses_commands_and_options_the_command_accepts(self) -> None:
+        skill = render.render_skills(MAPPINGS[0])["brief"]
+        prefix = f"{MAPPINGS[0].brief_command} "
+        shown = [shlex.split(line.removeprefix(prefix)) for line in skill.splitlines() if line.startswith(prefix)]
+        self.assertEqual({words[0] for words in shown}, {"find", "show", "create", "rename", "move"})
+        for words in shown:
+            with self.subTest(words=words):
+                brief_command.parser(any_home=False).parse_args([word for word in words if not word.startswith("<<")])
 
     def test_rendered_skills_fill_every_slot_and_name_no_other_runtime(self) -> None:
         for mapping in MAPPINGS:
@@ -122,8 +132,8 @@ class ShippedContentTests(unittest.TestCase):
     def test_shipped_skill_sizes_and_named_references_hold_on_every_runtime(self) -> None:
         for name, mapping, packaged in shipped():
             skills = render.render_skills(mapping)
-            cited = set(re.findall(r"`(delegation|handoff)` skill", render.orchestration_entry()))
-            self.assertEqual(cited, {"delegation", "handoff"})
+            cited = set(re.findall(r"`(delegation|brief)` skill", render.orchestration_entry()))
+            self.assertEqual(cited, {"delegation", "brief"})
             for skill in cited:
                 with self.subTest(runtime=name, skill=skill):
                     self.assertLessEqual(len(skills[skill].encode()), 8_000)
@@ -145,7 +155,7 @@ class ShippedContentTests(unittest.TestCase):
                 self.assertTrue(frontmatter["description"].strip())
         entry = render.render_engineering(root)
         self.assertEqual(set(re.findall(r"^- `(\w+)` ", entry, re.MULTILINE)), set(names))
-        self.assertEqual(set(render.render_skills(MAPPINGS[0])), {"delegation", "handoff", "install-context-guard"})
+        self.assertEqual(set(render.render_skills(MAPPINGS[0])), {"brief", "delegation", "install-context-guard"})
 
     def test_engineering_entry_references_every_foundation_the_kit_ships(self) -> None:
         root = render.CONTENT_DIR.parent

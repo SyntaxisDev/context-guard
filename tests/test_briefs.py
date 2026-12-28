@@ -39,7 +39,7 @@ class StoreCase(unittest.TestCase):
         """
         out, errors = io.StringIO(), io.StringIO()
         with mock.patch("sys.stdin", io.StringIO(stdin)), contextlib.redirect_stderr(errors):
-            code = brief_command.main([arguments[0], "--home", str(self.home), *arguments[1:]], out)
+            code = brief_command.main(["--home", str(self.home), *arguments], out, any_home=True)
         return code, out.getvalue(), errors.getvalue()
 
     def created(self, title: str = "Fix the login", *arguments: str, stdin: str = "") -> Path:
@@ -296,10 +296,18 @@ class FindTest(StoreCase):
         (self.store / "general" / "link.md").symlink_to(outside)
         self.assertNotIn("Secret", self.brief("find")[1])
 
+    def test_the_installed_command_keeps_to_its_home_and_runtime(self) -> None:
+        for selection in (["--home", str(self.home)], ["--runtime", "claude", "--runtime", "codex"]):
+            with self.subTest(selection=selection[0]), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as stopped:
+                    brief_command.main([*selection, "create", "Elsewhere", "--general"], io.StringIO())
+                self.assertEqual(stopped.exception.code, brief_command.EXIT_ERROR)
+        self.assertFalse(self.store.exists())
+
     def test_the_main_command_line_offers_the_same_command(self) -> None:
         path = self.created()
         out = io.StringIO()
-        self.assertEqual(cli.main(["brief", "find", "--home", str(self.home), "login"], out=out), 0)
+        self.assertEqual(cli.main(["brief", "--home", str(self.home), "find", "login"], out=out), 0)
         self.assertIn(str(path), out.getvalue())
 
 

@@ -1,9 +1,10 @@
 import copy
+import shlex
 from pathlib import Path
 from unittest import mock
 
 from adapters.copilot import hooks, mapping
-from core import config as config_mod, deadline, state as state_mod
+from core import deadline, policy, render, state as state_mod
 from tests import harness
 
 
@@ -66,14 +67,6 @@ class HookTests(harness.RuntimeHookCase):
             record["agentId"] = child
         harness.append_transcript(self.transcript, record)
 
-    def logged(self) -> list[dict]:
-        """Read policy event records.
-
-        Returns:
-            Events recorded by hooks in the temporary home.
-        """
-        return harness.events(self.home, "copilot")
-
     def test_native_child_registration_protects_parent_policy(self) -> None:
         start = self.payload("subagentStart-general-purpose", agentId="child", parentAgentId="root")
         self.fire("subagentStart", start)
@@ -84,98 +77,113 @@ class HookTests(harness.RuntimeHookCase):
         self.usage(270000, "child")
         self.assertEqual(self.fire("postToolUse", tool), {})
         response = self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root"))
-        self.assertIn("Context check", response["additionalContext"])
+        self.assertEqual(response, {"additionalContext": policy.NOTES["firm"]})
 
     def test_child_session_start_receives_no_root_context(self) -> None:
-        harness.seed_handoff(self.home, self.project)
+        harness.seed_brief(self.home, self.project)
         payload = self.payload("sessionStart-new", agentId="child", parentAgentId="root")
         self.assertEqual(self.fire("sessionStart", payload), {})
 
-    def test_root_session_start_lists_handoffs_without_persistent_guidance(self) -> None:
+    def test_root_session_start_lists_briefs_without_persistent_guidance(self) -> None:
         payload = self.payload("sessionStart-new")
         self.assertEqual(self.fire("sessionStart", payload), {})
-        harness.seed_handoff(self.home, self.project)
+        path = harness.seed_brief(self.home, self.project)
         text = self.fire("sessionStart", payload)["additionalContext"]
-        self.assertTrue(text.startswith("Open handoffs in "), text)
+        self.assertTrue(text.startswith("Saved BRIEFs. "), text)
+        self.assertIn(str(path), text)
         self.assertNotIn("# Orchestration", text)
 
-    def test_spawn_details_and_successful_shell_write_credit(self) -> None:
-        self.usage(170000)
-        self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root"))
-        path = config_mod.handoff_dir(self.config, self.home) / "task.md"
-        payload = self.payload("postToolUse-bash-subagent")
-        payload["toolArgs"] = {"command": f"printf x > '{path}'"}
-        self.fire("postToolUse", payload)
-        self.assertEqual(self.fire("agentStop", self.payload("agentStop-root")), {})
+    def shell(self, command: str, output: str = "") -> dict:
+        """Materialize a recorded shell call with this command and output.
+
+        Args:
+            command: The shell command.
+            output: What it printed.
+
+        Returns:
+            Native postToolUse input.
+        """
+        payload = self.payload("postToolUse-bash-root")
+        payload["toolArgs"]["command"] = command
+        payload["toolResult"]["textResultForLlm"] = output
+        return payload
+
+    def test_spawns_are_logged_with_what_the_call_names(self) -> None:
         spawn = self.payload("postToolUse-task-root")
         spawn["toolArgs"]["reasoning_effort"] = "high"
         self.fire("postToolUse", spawn)
-        logged = self.logged()
-        self.assertIn("handoff_written", {entry["event"] for entry in logged})
-        detail = next(entry["detail"] for entry in logged if entry["event"] == "subagent_spawn")
-        self.assertEqual(detail["agent"], "plugin-child")
-        self.assertEqual(detail["model"], "gpt-6-luna")
-        self.assertEqual(detail["effort"], "high")
+        [entry] = self.logged()
+        self.assertEqual(entry["event"], "subagent_spawn")
+        self.assertEqual(entry["detail"], {"agent": "plugin-child", "model": "gpt-6-luna", "effort": "high"})
 
-    def test_recorded_patch_add_and_update_credit_handoff_writes(self) -> None:
-        self.usage(170000)
+    def test_recorded_patch_add_and_update_are_brief_writes(self) -> None:
+        path = str(harness.seed_brief(self.home, self.project))
         for fixture in ("postToolUse-apply_patch-add", "postToolUse-apply_patch-update"):
-            with self.subTest(fixture=fixture):
-                self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root"))
-                payload = self.payload(fixture)
-                path = config_mod.handoff_dir(self.config, self.home) / "task.md"
-                payload["toolArgs"] = payload["toolArgs"].replace("<scrubbed>", str(path), 1)
-                self.fire("postToolUse", payload)
-                self.assertEqual(self.fire("agentStop", self.payload("agentStop-root")), {})
-        self.assertEqual(sum(entry["event"] == "handoff_written" for entry in self.logged()), 2)
+            payload = self.payload(fixture)
+            payload["toolArgs"] = payload["toolArgs"].replace("<scrubbed>", path, 1)
+            self.fire("postToolUse", payload)
+        self.assertEqual([(e["event"], e["detail"]) for e in self.logged()], [("brief_written", {"path": path})] * 2)
 
-    def test_failed_patch_and_patch_outside_store_never_credit_handoff(self) -> None:
-        payload = self.payload("postToolUse-apply_patch-add")
-        self.fire("postToolUse", payload)
-        path = config_mod.handoff_dir(self.config, self.home) / "task.md"
-        payload["toolArgs"] = payload["toolArgs"].replace("<scrubbed>", str(path), 1)
-        payload["toolResult"]["resultType"] = "failure"  # Never-produced failure variant.
-        self.fire("postToolUse", payload)
-        self.assertNotIn("handoff_written", {entry["event"] for entry in self.logged()})
+    def test_failed_calls_and_paths_outside_the_store_are_no_brief_use(self) -> None:
+        path = str(harness.seed_brief(self.home, self.project))
+        patched = self.payload("postToolUse-apply_patch-add")
+        self.fire("postToolUse", patched)
+        patched["toolArgs"] = patched["toolArgs"].replace("<scrubbed>", path, 1)
+        for payload in (patched, self.shell(f"printf x > '{path}'")):
+            payload["toolResult"]["resultType"] = "failure"  # Never-produced failure variant.
+            self.fire("postToolUse", payload)
+        self.assertEqual(self.logged(), [])
 
-    def test_failed_shell_call_never_credits_a_write(self) -> None:
-        payload = self.payload("postToolUse-bash-subagent")
-        payload["toolArgs"] = {"command": f"printf x > '{config_mod.handoff_dir(self.config, self.home) / 'task.md'}'"}
-        payload["toolResult"]["resultType"] = "failure"  # Never-produced result variant.
-        self.fire("postToolUse", payload)
-        self.assertNotIn("handoff_written", {entry["event"] for entry in self.logged()})
+    def test_view_and_shell_commands_are_brief_reads_and_writes(self) -> None:
+        path = harness.seed_brief(self.home, self.project)
+        view = self.payload("postToolUse-view-root")
+        view["toolArgs"]["path"] = str(path)
+        command = render.packaged_brief_command("/plugin/skills/brief")
+        cases = [
+            (view, "brief_read"),
+            (self.shell(f"cat '{path}'"), "brief_read"),
+            (self.shell(f"{command} show {path.name}"), "brief_read"),
+            (self.shell(f"printf x > '{path}'"), "brief_written"),
+            (self.shell(f"{command} rename {path.name} 'New title'"), "brief_written"),
+        ]
+        for payload, _event in cases:
+            self.fire("postToolUse", payload)
+        logged = [(entry["event"], entry["detail"]) for entry in self.logged()]
+        self.assertEqual(logged, [(event, {"path": str(path)}) for _, event in cases])
 
-    def test_completed_compaction_relists_handoffs_once_and_rearms_warning(self) -> None:
+    def test_a_brief_made_with_either_command_is_known_from_its_output(self) -> None:
+        packaged = render.packaged_brief_command("/plugin/skills/brief")
+        installed = render.installed_brief_command(Path("/python"), Path("/kit"), "copilot")
+        for command in (packaged, installed):
+            path = harness.seed_brief(self.home, self.project)
+            create = f"{command} create {shlex.quote("Don't guess")} --project . <<'EOF'\nIt's saved.\nEOF"
+            self.fire("postToolUse", self.shell(create, f"{path}\n<exited with exit code 0>"))
+            entry = self.logged()[-1]
+            self.assertEqual((entry["event"], entry["detail"]), ("brief_written", {"path": str(path)}))
+
+    def test_completed_compaction_names_the_brief_read_once_and_rearms_warning(self) -> None:
         prompt = self.payload("userPromptSubmitted-root")
+        path = str(harness.seed_brief(self.home, self.project))
+        self.fire("postToolUse", self.shell(f"cat '{path}'"))
         self.usage(170000)
         self.fire("userPromptSubmitted", prompt)
         complete = copy.deepcopy(harness.read_fixture("copilot", "events-compaction-complete")["record"])
         complete["id"] = "compaction-1"
         harness.append_transcript(self.transcript, complete)
-        harness.seed_handoff(self.home, self.project)
-        self.assertIn("Recorded fixture task", self.fire("userPromptSubmitted", prompt)["additionalContext"])
+        self.assertIn(f"last read: {path}", self.fire("userPromptSubmitted", prompt)["additionalContext"])
         self.assertEqual(self.fire("userPromptSubmitted", prompt), {})
         self.usage(170000)
-        self.assertIn("Context check", self.fire("userPromptSubmitted", prompt)["additionalContext"])
+        self.assertEqual(self.fire("userPromptSubmitted", prompt), {"additionalContext": policy.NOTES["note"]})
         self.assertEqual(self.fire("userPromptSubmitted", prompt), {})
 
-    def test_view_and_shell_reads_credit_a_handoff_read(self) -> None:
-        root = self.payload("postToolUse-view-root")
-        root["toolArgs"]["path"] = str(config_mod.handoff_dir(self.config, self.home) / "task.md")
-        self.fire("postToolUse", root)
-        self.assertIn("handoff_read", {entry["event"] for entry in self.logged()})
-        shell = self.payload("postToolUse-bash-subagent")
-        shell["toolArgs"] = {"command": f"cat '{root['toolArgs']['path']}'"}
-        self.fire("postToolUse", shell)
-        self.assertEqual(sum(entry["event"] == "handoff_read" for entry in self.logged()), 2)
-
-    def test_stop_loop_guard_rejects_non_boolean_variants(self) -> None:
-        self.usage(170000)
-        payload = self.payload("agentStop-root")
-        for key in hooks.STOP_ACTIVE_KEYS:
-            for value in (True, 1, "false"):
-                self.assertEqual(hooks.run("agentStop", {**payload, key: value}, self.home, {}), {})
-        self.assertIn("reason", hooks.run("agentStop", {**payload, "stop_hook_active": False}, self.home, {}))
+    def test_a_tool_call_delivers_the_briefs_in_use_after_a_compaction(self) -> None:
+        path = str(harness.seed_brief(self.home, self.project))
+        self.fire("postToolUse", self.shell(f"cat '{path}'"))
+        complete = copy.deepcopy(harness.read_fixture("copilot", "events-compaction-complete")["record"])
+        complete["id"] = "compaction-1"
+        harness.append_transcript(self.transcript, complete)
+        self.assertIn(path, self.fire("postToolUse", self.shell("true"))["additionalContext"])
+        self.assertEqual(self.fire("postToolUse", self.shell("true")), {})
 
     def test_relative_runtime_home_is_explicitly_invalid(self) -> None:
         with self.assertRaisesRegex(ValueError, "absolute"):
@@ -184,8 +192,9 @@ class HookTests(harness.RuntimeHookCase):
     def test_recovery_is_recorded_before_the_policy_commit(self) -> None:
         complete = copy.deepcopy(harness.read_fixture("copilot", "events-compaction-complete")["record"])
         complete["id"] = "compaction-1"
+        path = str(harness.seed_brief(self.home, self.project))
+        self.fire("postToolUse", self.shell(f"cat '{path}'"))
         harness.append_transcript(self.transcript, complete)
-        harness.seed_handoff(self.home, self.project)
         committed = False
         original_lock, original_commit = state_mod.session_state, deadline.commit
 
@@ -204,5 +213,5 @@ class HookTests(harness.RuntimeHookCase):
             mock.patch.object(deadline, "commit", side_effect=commit),
         ):
             response = self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root"))
-        self.assertIn("Recorded fixture task", response["additionalContext"])
+        self.assertIn(path, response["additionalContext"])
         self.assertTrue(committed)
