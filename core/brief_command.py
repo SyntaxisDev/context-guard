@@ -188,7 +188,7 @@ def run(store: Path, args: argparse.Namespace, home: Path, out: TextIO) -> int:
         return cmd_find(store, args, home, out)
     if args.command == "show":
         path = briefs.locate(store, args.reference)
-        print(f"{path}\n\n{path.read_text(errors='replace')}", end="", file=out)
+        print(f"{path}\n\n{path.read_text(encoding='utf-8', errors='replace')}", end="", file=out)
         return EXIT_OK
     if args.command == "create":
         body = sys.stdin.read() if args.stdin else ""
@@ -212,7 +212,11 @@ def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
         EXIT_OK, EXIT_NONE or EXIT_ERROR.
     """
     args = parser().parse_args(argv)
-    home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(KIT)
+    try:
+        home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(KIT)
+    except RuntimeError as exc:
+        print(f"context-guard: {exc}", file=sys.stderr)
+        return EXIT_ERROR
     adapter = KIT / "adapters" / args.runtime / "config.json" if args.runtime else None
     settings = config_mod.load_config(config_mod.sources_for(args.runtime, home, adapter))
     try:

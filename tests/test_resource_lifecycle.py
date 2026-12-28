@@ -146,6 +146,27 @@ class SessionStateTests(ResourceCase):
                 self.assertEqual((store / "task.md").read_text(), "notes")
                 self.run_cli("config", "unset", setting)
 
+    def test_another_runtimes_store_inside_the_state_keeps_the_state(self) -> None:
+        store = self.guard / "state" / "grok" / "briefs"
+        self.run_cli("install", "--runtime", "grok")
+        store.mkdir(parents=True)
+        (store / "task.md").write_text("notes")
+        (self.guard / "config.json").write_text(
+            json.dumps({"runtimes": {"claude": {"paths": {"brief_dir": str(store)}}}})
+        )
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
+        self.assertEqual((store / "task.md").read_text(), "notes")
+
+    def test_a_link_to_the_store_inside_the_state_keeps_the_state(self) -> None:
+        store, target = self.guard / "state" / "grok" / "briefs", self.home.parent / "target"
+        self.run_cli("config", "set", "paths.brief_dir", str(store))
+        self.run_cli("install", "--runtime", "grok")
+        target.mkdir()
+        store.parent.mkdir(parents=True)
+        store.symlink_to(target)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
+        self.assertTrue(store.is_symlink())
+
     def test_conflicting_uninstall_keeps_state_and_record(self) -> None:
         self.run_cli("install", "--runtime", "grok")
         self.seed_state("grok")

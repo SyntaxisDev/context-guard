@@ -137,13 +137,16 @@ which an installed kit or plugin can also run as a script) works with it:
 
 Files are `paths.brief_dir` (`~/.context-guard/briefs`)`/<project>/brief-<12 hex digits>.md`. `<project>` is the
 directory's name and a short digest of its path, so projects of the same name stay apart; work without a project is
-in `general/`. A linked git worktree counts as its main checkout (`core.projects`), a submodule as its own project. Git does not record where the main checkout of a
-bare repository or of `git init --separate-git-dir` is, so linked worktrees of those belong to the git directory.
+in `general/`. A linked git worktree counts as its main checkout (`core.projects`), a submodule as its own project. Git
+does not record where the main checkout of `git init --separate-git-dir` is and a bare repository has none, so linked
+worktrees of those belong to the git directory, or to the directory holding it when it is named `.git`.
 
 The filename is the identity. It is generated, unused anywhere in the store, and never changes, so a reference
 (`REF`: the filename or any earlier path) still finds the file after a rename or move. Creation opens the file
 exclusively and never replaces one. Commands and direct edits can be mixed: a file without the generated name or
-header is still found, and `rename` and `move` change only the lines they own. Commands create the store's
+header is still found, and `rename` and `move` change only the lines they own. They refuse a file that was saved
+while they worked, but editors take no lock, so a save in the instant before the replacement can be lost. An
+interrupted `move` is completed by running it again. Commands create the store's
 directories for their owner only and tighten existing ones, because the files hold the user's work.
 
 ## Handoffs
