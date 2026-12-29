@@ -1,5 +1,6 @@
 """Recognize the project a directory belongs to, the same one from every git worktree of it."""
 
+import os
 import re
 from pathlib import Path
 
@@ -9,6 +10,18 @@ SCRATCH_DIRS = ("", "Documents", "Desktop", "Downloads")
 GIT_ENTRY = ".git"
 GITDIR_PREFIX = "gitdir:"
 RECORDED_CHECKOUT = re.compile(r"^[ \t]*worktree[ \t]*=[ \t]*(.+?)[ \t]*$", re.MULTILINE)
+
+
+def git_text(file: Path) -> str:
+    """Read a git metadata file, decoding the paths in it as the file system does in any locale.
+
+    Args:
+        file: The metadata file.
+
+    Returns:
+        Its text. Unreadable files raise.
+    """
+    return os.fsdecode(file.read_bytes())
 
 
 def linked_git_dir(checkout: Path) -> Path | None:
@@ -23,7 +36,7 @@ def linked_git_dir(checkout: Path) -> Path | None:
     entry = checkout / GIT_ENTRY
     if not entry.is_file():
         return None
-    text = entry.read_text().strip()
+    text = git_text(entry).strip()
     return checkout / text.removeprefix(GITDIR_PREFIX).strip() if text.startswith(GITDIR_PREFIX) else None
 
 
@@ -41,7 +54,7 @@ def shared_git_dir(checkout: Path) -> Path | None:
         gitdir = linked_git_dir(checkout)
         if gitdir is None:
             return None
-        return (gitdir / (gitdir / "commondir").read_text().strip()).resolve()
+        return (gitdir / git_text(gitdir / "commondir").strip()).resolve()
     except OSError, UnicodeError, RuntimeError, ValueError:
         return None
 
@@ -57,7 +70,7 @@ def pointing_checkout(shared: Path) -> Path | None:
     Returns:
         The checkout, or None when neither place points back. Unreadable files raise.
     """
-    recorded = RECORDED_CHECKOUT.search((shared / "config").read_text())
+    recorded = RECORDED_CHECKOUT.search(git_text(shared / "config"))
     for candidate in (shared.parent, *([(shared / recorded[1]).resolve()] if recorded else [])):
         named = linked_git_dir(candidate)
         if named is not None and named.resolve() == shared:

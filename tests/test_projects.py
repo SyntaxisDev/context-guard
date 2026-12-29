@@ -1,6 +1,8 @@
 """Project recognition contracts, checked against repositories git itself creates."""
 
+import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -32,6 +34,14 @@ class ProjectRootTest(unittest.TestCase):
         git(self.main, "commit", "-q", "--allow-empty", "-m", "start")
 
     def root(self, directory: Path) -> Path | None:
+        """Find the project of a directory in the temporary home.
+
+        Args:
+            directory: The directory.
+
+        Returns:
+            The project root, or None outside a project.
+        """
         return projects.project_root(str(directory), self.home)
 
     def test_a_subdirectory_belongs_to_its_checkout(self) -> None:
@@ -42,6 +52,20 @@ class ProjectRootTest(unittest.TestCase):
         git(self.main, "worktree", "add", "-q", str(worktree))
         (worktree / "src").mkdir()
         self.assertEqual(self.root(worktree / "src"), self.main)
+
+    def test_a_worktree_of_a_checkout_with_a_non_ascii_name_is_recognized_in_any_locale(self) -> None:
+        main, worktree = self.home / "dev" / "caf\u00e9", self.home / "elsewhere" / "feature"
+        self.main.rename(main)
+        git(main, "worktree", "add", "-q", str(worktree))
+        environ = {**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+        environ["PYTHONPATH"] = str(Path(projects.__file__).parents[1])
+        program = (
+            "import os, pathlib, sys; from core import projects; "
+            "print(ascii(os.fsencode(projects.project_root(sys.argv[1], pathlib.Path(sys.argv[2])))))"
+        )
+        command = [sys.executable, "-c", program, str(worktree), str(self.home)]
+        result = subprocess.run(command, env=environ, capture_output=True, encoding="utf-8", check=False)
+        self.assertEqual(result.stdout.strip(), ascii(os.fsencode(main)), result.stderr)
 
     def test_a_worktree_of_a_bare_repository_belongs_to_that_repository(self) -> None:
         for name in ("app.git", ".app.git"):
