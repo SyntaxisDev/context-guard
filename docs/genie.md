@@ -46,7 +46,8 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/genie/access.py install   #
 
 The helper records its own `genie-brief-access` helper entry in the installation record, creates the store, supports
 `--dry-run` and `--home`, and is offered once by `SessionStart` when access is missing. With `brief_access.enabled` false
-nothing is added or offered, and rerunning the install removes the access.
+nothing is added or offered, and rerunning the install removes the access unless you edited it. Edited access stays;
+the install reports it, and you remove it yourself.
 
 ## Persistent guidance
 

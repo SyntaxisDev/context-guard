@@ -171,8 +171,10 @@ pointers after a compaction hold when the file has moved since.
 
 ### Files of earlier versions
 
-BRIEFs replace the handoffs of earlier versions. Nothing reads, changes or removes `~/.context-guard/handoffs/`, and no
-command imports it: delete the directory when you no longer want its files. The settings `handoff_access`,
+BRIEFs replace the handoffs of earlier versions. With the default store, nothing reads, changes or removes
+`~/.context-guard/handoffs/`, and no command imports it: delete the directory when you no longer want its files. If you
+set `paths.brief_dir` to a directory that holds `handoffs/`, such as `~/.context-guard`, the Markdown files directly in
+`handoffs/` count as part of the store. The settings `handoff_access`,
 `handoff_list`, `handoff_refresh` and `paths.handoff_dir` have no effect. A script install or an access command removes
 the access that an earlier one added for that directory, unless you edited it. On Codex and Genie, access to a
 directory you had chosen with `paths.handoff_dir` looks like an edit: it is kept, and the install asks you to remove it.
