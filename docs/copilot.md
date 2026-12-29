@@ -54,7 +54,7 @@ and `note_delivered` are checked; native probes separately established model-fac
 
 Manual `preCompact` and `session.compaction_start` / `session.compaction_complete` records
 are captured. A successful, applied completion is consumed once using its native event ID.
-The next prompt/tool hook rearms warnings and delivers the BRIEFs the session was using,
+The next prompt/tool hook rearms warnings and points at the BRIEFs the session was using,
 composed within `session_bytes`. Setup
 offers are recorded only when delivered.
 `sessionStart` context is lost on compaction (`github/copilot-cli#5225`) and re-injection by the
