@@ -720,7 +720,8 @@ Limits:
   model save BRIEFs without prompts, bake a store inside a selected folder with
   `package --set paths.brief_dir=/path/to/selected/folder/briefs`. `paths.brief_dir` in
   `~/.context-guard/config.json` or in the environment (`CONTEXT_GUARD_PATHS_BRIEF_DIR`) overrides the baked store, so
-  leave it unset or give it the same directory. The `brief` command run in that
+  leave it unset or give it the same directory. Unset, the other runtimes keep using the default store and do not
+  see these BRIEFs; set to the same directory, every runtime shares it. The `brief` command run in that
   shell looks for the host's path inside the VM and so does not reach the store; agents there use the file tools.
 - `${CLAUDE_PLUGIN_DATA}` lives under the per-session configuration directory and does not persist
   across CoWork sessions, so it is not used for state.

@@ -326,6 +326,12 @@ class ConfigCommandTests(CliCase):
         self.assertEqual(self.user_config(), {"events": {"enabled": False}})
         self.assertEqual(self.origin("events.max_lines"), "default")
 
+    def test_no_adapter_ships_a_store_that_the_brief_command_would_not_know(self) -> None:
+        for runtime in cli.RUNTIMES:
+            with self.subTest(runtime=runtime):
+                _, listed, _ = self.run_cli("config", "list", "--runtime", runtime, source=cli.ROOT)
+                self.assertIn('paths.brief_dir="~/.context-guard/briefs"  # default\n', listed)
+
     def test_a_store_in_a_runtime_section_is_ignored_and_can_be_unset(self) -> None:
         own = {runtime: {"paths": {"brief_dir": "~/own", "prune_days": 5}} for runtime in cli.RUNTIMES}
         self.user_file.parent.mkdir()
@@ -575,6 +581,16 @@ class BriefStoreTests(CliCase):
         self.run_cli("config", "set", "brief_access.enabled", "false", source=cli.ROOT)
         self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
         self.assertFalse(self.store.exists())
+
+    def test_the_store_is_created_when_any_installed_runtime_is_given_access(self) -> None:
+        for denied in ("codex", "claude"):
+            with self.subTest(denied=denied):
+                self.run_cli("config", "set", "brief_access.enabled", "false", "--runtime", denied, source=cli.ROOT)
+                self.run_cli("install", "--runtime", "codex", "--runtime", "claude")
+                self.assertTrue(self.store.is_dir())
+                self.run_cli("uninstall", "--runtime", "codex", "--runtime", "claude")
+                self.assertFalse(self.store.exists())
+                self.run_cli("config", "unset", "brief_access.enabled", "--runtime", denied, source=cli.ROOT)
 
     def test_the_empty_store_goes_with_the_last_install_that_uses_it(self) -> None:
         self.run_cli("install", "--runtime", "codex", "--runtime", "claude")
