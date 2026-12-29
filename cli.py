@@ -270,6 +270,20 @@ def brief_store(ctx: Context, runtime: str) -> Path:
     return config.brief_dir(runtime_config(ctx, runtime), ctx.home)
 
 
+def brief_stores(ctx: Context, runtimes: tuple[str, ...]) -> list[Path]:
+    """Locate the shared BRIEF store and those of the given runtimes.
+
+    Args:
+        ctx: The command context.
+        runtimes: The runtime names.
+
+    Returns:
+        Each configured directory once, first the one the `brief` command uses without a runtime.
+    """
+    shared = config.load_config(config.sources_for("", ctx.home, None))
+    return list(dict.fromkeys([config.brief_dir(shared, ctx.home), *(brief_store(ctx, name) for name in runtimes)]))
+
+
 def create_stores(ctx: Context, targets: list[Target]) -> None:
     """Create the BRIEF store of every orchestration target that is given access to it.
 
@@ -590,7 +604,7 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
     The state goes only when the plan removes an orchestration target completely, no other profile of
     the runtime keeps orchestration, no plugin helper of the runtime is recorded, and the state is a
     real directory inside the context-guard directory that neither holds nor lies in a configured BRIEF
-    store and holds no Markdown file, which is the user's, such as a handoff of an earlier version.
+    store or the handoff directory of earlier versions and holds no Markdown file, which is the user's.
 
     Args:
         ctx: The command context.
@@ -610,8 +624,7 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
     real = state.resolve()
     if state.is_symlink() or not state.is_dir() or config.kit_root(ctx.home).resolve() not in real.parents:
         return
-    shared = config.load_config(config.sources_for("", ctx.home, None))
-    stores = [config.brief_dir(shared, ctx.home), *(brief_store(ctx, name) for name in RUNTIMES)]
+    stores = [config.retired_store(ctx.home), *brief_stores(ctx, RUNTIMES)]
     if any(overlap(state, store) or overlap(real, store.resolve()) for store in stores) or any(real.rglob("*.md")):
         return
     plan.changes.append(install.Change(install.REMOVE_TREE, state, reason="session state"))
@@ -621,7 +634,8 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
 def retire_store(ctx: Context, record: dict, entry: dict, plan: install.Plan) -> None:
     """Let an uninstall plan remove an empty BRIEF store that no other install uses.
 
-    A store outside the context-guard directory is one the user chose, and stays.
+    A store whose real place is outside the context-guard directory is one the user chose, and stays; so does a
+    link, which pruning never removes.
 
     Args:
         ctx: The command context.
@@ -633,10 +647,11 @@ def retire_store(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
     if entry["component"] != orchestration or plan.entry is not None:
         return
     store = brief_store(ctx, entry["runtime"])
-    if config.kit_root(ctx.home) not in store.parents:
+    real = store.resolve()
+    if config.kit_root(ctx.home).resolve() not in real.parents:
         return
     others = [item for item in installation.targets(record) if item["component"] == orchestration and item != entry]
-    if all(brief_store(ctx, item["runtime"]) != store for item in (*others, *record[installation.HELPERS])):
+    if all(brief_store(ctx, item["runtime"]).resolve() != real for item in (*others, *record[installation.HELPERS])):
         plan.prune.append(str(store))
 
 
@@ -762,19 +777,18 @@ def stale_kit_problem(ctx: Context, entry: dict) -> str | None:
 
 
 def store_problems(ctx: Context, runtimes: tuple[str, ...]) -> list[str]:
-    """Report BRIEF stores that users other than their owner can access.
+    """Report BRIEF stores, the shared one included, that users other than their owner can access.
 
     Args:
         ctx: The command context.
-        runtimes: The runtimes whose configured stores are checked.
+        runtimes: The runtimes whose configured stores are checked too.
 
     Returns:
         One message per such store, with the command that makes it private.
     """
-    stores = dict.fromkeys(brief_store(ctx, runtime) for runtime in runtimes)
     return [
         f"other users can access {store}; make it private with: {shlex.join(['chmod', '700', str(store)])}"
-        for store in stores
+        for store in brief_stores(ctx, runtimes)
         if store.is_dir() and store.stat().st_mode & briefs.OTHERS
     ]
 
