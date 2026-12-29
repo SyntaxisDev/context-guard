@@ -168,8 +168,9 @@ states; validate at the boundary that owns each guarantee.
 
 ## Milestones
 
-Product outcomes in intended order. They are not pull request boundaries or a schedule; active
-milestones and their work are tracked as GitHub milestones and issues.
+Product outcomes, in intended order except that behavioural evaluation (8) comes before runtime
+modernization (7), so that its evidence can inform it. They are not pull request boundaries or a schedule;
+active milestones and their work are tracked as GitHub milestones and issues.
 
 1. **Authoritative engineering foundations.** The engineering principles and project foundations
    live in `content/`, and context-guard's contributor guidance reads them directly.
@@ -192,12 +193,13 @@ milestones and their work are tracked as GitHub milestones and issues.
    unproven; evaluation is deferred ([Engineering capabilities](#engineering-capabilities)).
 6. **Continuity and lifecycle.** BRIEFs, resuming work (including native transcript exports as a
    source), advisory context management and the lifecycle of operational data, with technical debt and
-   deferred-work management and agent guidance review.
+   deferred-work management and agent guidance review. BRIEFs are delivered, and the `brief` skill also brings
+   a person up to speed when they invoke it; technical debt management comes next, then agent guidance review.
 7. **Runtime modernization and operational acceptance.** Each adapter uses current native interfaces,
    justifies its complexity, reaches the best practical parity and is accepted in real use, with
    capabilities the runtime fulfils natively distinguished from missing functionality.
 8. **Behavioural evaluation.** Evidence on whether the shipped guidance improves agent behaviour, and a
-   regression capability that stays maintainable as models change
+   regression capability that stays maintainable as models change.
    ([#61](https://github.com/SyntaxisDev/context-guard/issues/61)).
 9. **Product review and v1 readiness.** A final independent product review, simplification and
    readiness for v1.

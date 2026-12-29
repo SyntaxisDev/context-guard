@@ -23,6 +23,10 @@ def fake_mapping(name: str) -> RuntimeMapping:
     )
 
 
+# The path lengths of a real script install, because the command counts towards a skill's size.
+KIT = "/Users/firstname.lastname/.context-guard/kit"
+INSTALLED_COMMAND = f"{KIT}/.venv/bin/python {KIT}/core/brief_command.py"
+
 MAPPINGS = (fake_mapping("alpha"), fake_mapping("beta"), fake_mapping("gamma"))
 
 
@@ -38,7 +42,7 @@ def shipped() -> list[tuple[str, RuntimeMapping, dict[str, str]]]:
         config = json.loads((render.CONTENT_DIR / "defaults.json").read_text())
         if (adapter / "config.json").is_file():
             config_mod.deep_merge(config, json.loads((adapter / "config.json").read_text()))
-        mapping = importlib.import_module(f"adapters.{name}.mapping").runtime_mapping(config, "sh brief")
+        mapping = importlib.import_module(f"adapters.{name}.mapping").runtime_mapping(config, INSTALLED_COMMAND)
         has_plugin = (adapter / "plugin.py").is_file()
         packaged = importlib.import_module(f"adapters.{name}.plugin").native_files(config) if has_plugin else {}
         found.append((name, mapping, packaged))
@@ -81,7 +85,9 @@ class ParityTests(unittest.TestCase):
     def test_the_brief_skill_uses_commands_and_options_the_command_accepts(self) -> None:
         skill = render.render_skills(MAPPINGS[0])["brief"]
         prefix = f"{MAPPINGS[0].brief_command} "
-        shown = [shlex.split(line.removeprefix(prefix)) for line in skill.splitlines() if line.startswith(prefix)]
+        lines = [line.removeprefix(prefix) for line in skill.splitlines() if line.startswith(prefix)]
+        inline = re.findall(r"`((?:find|show|create|rename|move) [^`]+)`", skill)
+        shown = [shlex.split(usage) for usage in lines + inline]
         self.assertEqual({words[0] for words in shown}, {"find", "show", "create", "rename", "move"})
         for words in shown:
             with self.subTest(words=words):
