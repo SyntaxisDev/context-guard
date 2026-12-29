@@ -589,7 +589,7 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
 
     The state goes only when the plan removes an orchestration target completely, no other profile of
     the runtime keeps orchestration, no plugin helper of the runtime is recorded, and the state is a
-    real directory inside the context-guard directory that neither holds nor lies in any runtime's BRIEF
+    real directory inside the context-guard directory that neither holds nor lies in a configured BRIEF
     store and holds no Markdown file, which is the user's, such as a handoff of an earlier version.
 
     Args:
@@ -610,7 +610,8 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
     real = state.resolve()
     if state.is_symlink() or not state.is_dir() or config.kit_root(ctx.home).resolve() not in real.parents:
         return
-    stores = [brief_store(ctx, name) for name in RUNTIMES]
+    shared = config.load_config(config.sources_for("", ctx.home, None))
+    stores = [config.brief_dir(shared, ctx.home), *(brief_store(ctx, name) for name in RUNTIMES)]
     if any(overlap(state, store) or overlap(real, store.resolve()) for store in stores) or any(real.rglob("*.md")):
         return
     plan.changes.append(install.Change(install.REMOVE_TREE, state, reason="session state"))
