@@ -77,7 +77,7 @@ class ConfigurationTests(unittest.TestCase):
         self.write("user.json", {"context_budget": {"session_bytes": 100, "note_bytes": 3000}})
         loaded = config.load_config(self.sources(defaults), {"CONTEXT_GUARD_CONTEXT_BUDGET_NOTE_BYTES": "999"})
         self.assertEqual(loaded["context_budget"], {"session_bytes": 9000, "note_bytes": 3000})
-        minimum = str(config.minimum("context_budget", "session_bytes"))
+        minimum = str(config.MINIMUMS["context_budget"]["session_bytes"])
         loaded = config.load_config(self.sources(defaults), {"CONTEXT_GUARD_CONTEXT_BUDGET_SESSION_BYTES": minimum})
         self.assertEqual(loaded["context_budget"]["session_bytes"], int(minimum))
 

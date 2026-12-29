@@ -348,7 +348,9 @@ like a lower budget.
 `brief_list.enabled` (default `true`) and `brief_list.limit` (5 open BRIEFs) control the list
 [at session start](#at-session-start). `paths.brief_dir` (`~/.context-guard/briefs`) is the store of all runtimes: it is
 read from the top level of the user file or `CONTEXT_GUARD_PATHS_BRIEF_DIR`, a value in a `runtimes.<rt>` section is
-ignored, and `config set --runtime` refuses it. When neither is set, a package built with
+ignored, and `config set --runtime` refuses it. It is an absolute path or starts with `~/`, so that it never depends on
+the working directory: `config set` and `package --set` refuse any other value, and one in the user file or environment
+is ignored. When neither is set, a package built with
 [`package --set paths.brief_dir=<directory>`](distribution.md) uses that directory, apart from the other runtimes. After changing the setting, move
 the files yourself and rerun `install` or the access command, so that the access and the installed skill name the new
 directory (Codex and Genie keep the old [sandbox entry](codex.md#brief-access) and ask you to add the new one). A
