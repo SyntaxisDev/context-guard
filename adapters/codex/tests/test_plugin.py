@@ -284,7 +284,8 @@ class BriefAccessTests(PackagedSessionCase):
 
     def test_first_main_session_offers_the_absolute_command_once_and_records_the_offer(self) -> None:
         context = self.session_context()
-        self.assertIn(f"`sh {self.root}/{package.LAUNCHER} adapters/codex/access.py install`", context)
+        launcher = shlex.quote(str(self.root / package.LAUNCHER))
+        self.assertIn(f"`sh {launcher} adapters/codex/access.py install`", context)
         self.assertTrue(self.marker.is_file())
         self.assertFalse(self.offered())
 
