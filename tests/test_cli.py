@@ -17,7 +17,7 @@ from typing import Never
 from unittest import mock
 
 import cli
-from core import briefs, events, install, installation, kit, releases
+from core import briefs, config, events, install, installation, kit, releases
 from core.install_spec import InstallSpec
 from tests.test_install import fake_spec, snapshot
 from tests.test_kit_staleness import git
@@ -266,6 +266,9 @@ class ConfigCommandTests(CliCase):
             (("context_budget.note_bytes", "999"), "must be at least"),
             (("transcript.tail_bytes", "5", "--runtime", "grok"), "unknown setting"),
             (("paths.brief_dir", "/briefs", "--runtime", "grok"), "shared by all runtimes"),
+            (("paths.brief_dir", "briefs"), "must be an absolute path or start with ~/, got 'briefs'"),
+            (("paths.brief_dir", ""), "must be an absolute path"),
+            (("paths.brief_dir", "~other/briefs"), "must be an absolute path"),
         )
         for argv, message in cases:
             with self.subTest(argv=argv):
@@ -348,6 +351,20 @@ class ConfigCommandTests(CliCase):
         self.run_cli("config", "unset", "paths.brief_dir", "--runtime", "grok", source=cli.ROOT)
         self.assertEqual(self.user_config()["runtimes"], own | {"grok": {"paths": {"prune_days": 5}}})
 
+    def test_a_store_that_depends_on_the_working_directory_is_ignored(self) -> None:
+        self.user_file.parent.mkdir()
+        name = "CONTEXT_GUARD_PATHS_BRIEF_DIR"
+        for value in ("briefs", "./briefs", "", "~", "~other/briefs"):
+            for user, environ, store, origin in (
+                (value, {}, "~/.context-guard/briefs", "default"),
+                ("~/chosen", {name: value}, "~/chosen", "user"),
+            ):
+                with self.subTest(value=value, origin=origin), mock.patch.dict(os.environ, environ):
+                    self.user_file.write_text(json.dumps({"paths": {"brief_dir": user}}))
+                    self.assertEqual(config.brief_store(self.home), self.home / store[2:])
+                    _, listed, _ = self.run_cli("config", "list", "--runtime", "grok", source=cli.ROOT)
+                    self.assertIn(f'paths.brief_dir="{store}"  # {origin}\n', listed)
+
     def test_unset_of_an_absent_setting_succeeds_and_changes_nothing(self) -> None:
         self.run_cli("config", "set", "events.enabled", "false", source=cli.ROOT)
         before = self.user_file.read_bytes()
@@ -383,9 +400,11 @@ class ConfigCommandTests(CliCase):
                 self.assertIn("config set", err)
         out = self.home / "dist"
         base = ("package", "--runtime", "claude", "--out", str(out), "--dry-run")
-        code, _, err = self.run_cli(*base, "--set", "events.max_lines=many", source=cli.ROOT)
-        self.assertEqual(code, cli.EXIT_ERROR)
-        self.assertIn("expects int", err)
+        for value, message in (("events.max_lines=many", "expects int"), ("paths.brief_dir=briefs", "absolute path")):
+            with self.subTest(value=value):
+                code, _, err = self.run_cli(*base, "--set", value, source=cli.ROOT)
+                self.assertEqual(code, cli.EXIT_ERROR)
+                self.assertIn(message, err)
         self.assertEqual(self.run_cli(*base, "--set", "events.max_lines=10", source=cli.ROOT)[0], cli.EXIT_OK)
         self.assertFalse(self.user_file.exists())
 

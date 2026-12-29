@@ -182,7 +182,7 @@ The settings for BRIEFs:
 | `brief_access.enabled` | `true` | Installs set up saving BRIEFs without an approval prompt, and plugin sessions offer it once. Reinstall after changing it. |
 | `brief_list.enabled` | `true` | A new session lists recent BRIEFs. |
 | `brief_list.limit` | `5` | Most open BRIEFs listed; at most two recently concluded ones follow. |
-| `paths.brief_dir` | `~/.context-guard/briefs` | Where BRIEFs are kept, for all runtimes: a `runtimes.<name>` section cannot set it. After changing it, move the files and reinstall. |
+| `paths.brief_dir` | `~/.context-guard/briefs` | Where BRIEFs are kept, for all runtimes: an absolute path or one starting with `~/`. A `runtimes.<name>` section cannot set it. After changing it, move the files and reinstall. |
 
 `cli.py config` inspects and edits that file by dotted setting name (`events.max_lines`):
 
@@ -198,8 +198,8 @@ uv run --python 3.14 python cli.py config unset reminders.growth_tokens --runtim
 `get --show-origin` does the same for one value; the layer is one of:
 `default`, `adapter`, `user`, `user runtimes.<runtime>` or `env <VARIABLE>`. `set` and
 `unset` write the shared top level, or `runtimes.<runtime>` with `--runtime`. A value is JSON, otherwise
-a plain string; `set` rejects an unknown name, a wrong type or a value below its minimum and writes
-nothing. `unset` removes the key so the lower layer applies again. Precedence is unchanged.
+a plain string; `set` rejects an unknown name, a wrong type or a value the setting cannot hold, such as one below its minimum, and
+writes nothing. `unset` removes the key so the lower layer applies again. Precedence is unchanged.
 
 State, events and BRIEFs live under `~/.context-guard/` (layout in
 [docs/architecture.md](docs/architecture.md)). Hooks keep state in the home of the kit they run from (`<home>/.context-guard/kit`, so a kit
