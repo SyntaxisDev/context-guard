@@ -24,6 +24,7 @@ TITLE_PREFIX = "# "
 FIELD = re.compile(r"(State|Project):[ \t]*(.*?)[ \t]*$")
 HEAD_BYTES = 65536
 ID_BYTES = 6
+NAME = re.compile(rf"brief-[0-9a-f]{{{2 * ID_BYTES}}}")
 CREATE_ATTEMPTS = 8
 MAX_SLUG_CHARS = 40
 MAX_TITLE_CHARS = 200

@@ -86,7 +86,7 @@ class SessionStartTests(HookCase):
                 self.assertNotIn("# Orchestration", text)
 
     def test_after_a_compaction_only_the_briefs_in_use_are_named(self) -> None:
-        written, read, other = self.brief("Written"), self.brief("Read"), self.brief("Other")
+        written, read, other = self.brief("Written"), harness.aged(self.brief("Read")), self.brief("Other")
         self.assertEqual(self.event("SessionStart", source="compact"), {})
         patch = f"*** Begin Patch\n*** Update File: {written}\n@@\n+Done\n*** End Patch\n"
         self.event("PostToolUse", tool_name="apply_patch", tool_input={"command": patch})
@@ -235,47 +235,28 @@ class EventLogTests(HookCase):
             spawns, [{"agent": "explorer", "model": "gpt-6.1-sol", "effort": "high"}, {"model": "gpt-6-luna"}, {}]
         )
 
-    def test_relative_shell_writes_resolve_against_the_workdir(self) -> None:
-        brief = self.brief("Task")
-        self.event(
-            "PostToolUse",
-            tool_name="exec_command",
-            tool_input={"cmd": f"printf x > {brief.name}", "workdir": str(brief.parent)},
-        )
-        self.assertEqual(self.brief_events(), [("brief_written", str(brief))])
-
-    def test_patches_and_shell_reads_of_a_brief_are_recorded(self) -> None:
-        brief = self.brief("Invoice rounding")
-        patch = f"*** Begin Patch\n*** Update File: {brief}\n@@\n+Done\n*** End Patch\n"
-        self.event("PostToolUse", tool_name="apply_patch", tool_input={"command": patch})
-        self.event("PostToolUse", tool_name="Bash", tool_input={"command": f"sed -n '1,40p' '{brief}'"})
-        self.event("PostToolUse", tool_name="Bash", tool_input={"command": "cat ~/.context-guard/briefs/general/x.md"})
+    def test_briefs_used_by_patches_shell_commands_and_scripts_are_recorded(self) -> None:
+        written, read = self.brief("Written"), harness.aged(self.brief("Read"))
+        patch = f"*** Begin Patch\n*** Update File: {written}\n@@\n+Done\n*** End Patch\n"
+        script = json.dumps(f"sed -n '1,40p' {read}")
+        for tool, data, expected in (
+            ("apply_patch", {"command": patch}, ("brief_written", written)),
+            ("exec", f"text(await tools.apply_patch({json.dumps(patch)}));\n", ("brief_written", written)),
+            ("exec", {"input": f"text(await tools.exec_command({{cmd:{script}}}));"}, ("brief_read", read)),
+            ("Bash", {"command": f"cat '{read}'"}, ("brief_read", read)),
+            ("exec_command", {"cmd": f"cat {read.name}", "workdir": str(read.parent)}, ("brief_read", read)),
+            ("shell", {"command": ["cat", str(read)]}, ("brief_read", read)),
+        ):
+            with self.subTest(tool=tool, data=data):
+                before = len(self.brief_events())
+                self.event("PostToolUse", tool_name=tool, tool_input=data)
+                self.assertEqual(self.brief_events()[before:], [(expected[0], str(expected[1]))])
+        before = self.brief_events()
         self.event("PostToolUse", tool_name="Bash", tool_input={"command": f"cat README.md {self.project}/x.md"})
-        self.assertEqual(
-            self.brief_events(),
-            [
-                ("brief_written", str(brief)),
-                ("brief_read", str(brief)),
-                ("brief_read", str(self.store / "general" / "x.md")),
-            ],
-        )
-        session = json.loads((self.state_dir / f"{state.session_key('codex', SESSION)}.json").read_text())
-        self.assertEqual(session["brief_written"], brief.name)
-
-    def test_exec_and_shell_tool_names_detect_brief_access(self) -> None:
-        brief = self.brief("Parser")
-        patch = json.dumps(f"*** Begin Patch\n*** Update File: {brief}\n@@\n+Done\n*** End Patch\n")
-        self.event("PostToolUse", tool_name="exec", tool_input=f"text(await tools.apply_patch({patch}));\n")
-        read = json.dumps(f"sed -n '1,40p' {brief}")
-        self.event(
-            "PostToolUse",
-            tool_name="exec",
-            tool_input={"input": f'text(await tools.exec_command({{cmd:{read},"max_output_tokens":3000}}));'},
-        )
-        self.event("PostToolUse", tool_name="exec_command", tool_input={"cmd": f"cat {brief}"})
-        self.event("PostToolUse", tool_name="shell", tool_input={"command": ["cat", str(brief)]})
         self.event("PostToolUse", tool_name="exec", tool_input='text(await tools.exec_command({cmd:"ls"}));')
-        self.assertEqual([name for name, _ in self.brief_events()], ["brief_written", *["brief_read"] * 3])
+        self.assertEqual(self.brief_events(), before)
+        session = json.loads((self.state_dir / f"{state.session_key('codex', SESSION)}.json").read_text())
+        self.assertEqual((session["brief_written"], session["brief_read"]), (written.name, read.name))
 
     def test_a_created_brief_is_known_from_what_the_command_printed(self) -> None:
         brief = self.brief("Created")
@@ -295,17 +276,6 @@ class EventLogTests(HookCase):
                 before = len(self.brief_events())
                 self.event("PostToolUse", tool_name=tool, tool_input=tool_input, tool_response=response)
                 self.assertEqual(self.brief_events()[before:], [("brief_written", str(brief))])
-
-    def test_a_script_that_creates_one_brief_and_shows_another_wrote_the_created_one(self) -> None:
-        created, shown = self.brief("Created"), self.brief("Shown")
-        command = 'sh "/plugin/skills/brief/brief"'
-        script = "".join(
-            f"text(await tools.exec_command({{cmd:{json.dumps(f'{command} {arguments}')}}}));"
-            for arguments in ('create "Created" --project .', f"show {shown.name}")
-        )
-        output = f"{created}\n{shown}\n\n# Shown\n"
-        self.event("PostToolUse", tool_name="exec", tool_input=script, tool_response={"output": output})
-        self.assertEqual(self.brief_events(), [("brief_written", str(created))])
 
     def test_output_without_a_brief_records_nothing(self) -> None:
         command = {"command": 'sh "/plugin/skills/brief/brief" create "Task"'}

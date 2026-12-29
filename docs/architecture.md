@@ -168,14 +168,15 @@ with a reminder to reread before relying on them, and nothing when it used none.
 
 ### BRIEF use
 
-`core.brief_use` recognises a read or write of a Markdown file in the store from file tools, patches, shell commands and
-runs of the `brief` command. A shell command writes when the BRIEF is a redirect target, a `tee` operand, the destination of
-`cp`, `mv` or `install`, or a file `sed` or `perl` edits in place; naming it to `echo`, `printf`, `ls` or `rm` counts as nothing.
-A `cd` to one directory applies to the relative paths in the rest of that shell command. After any other `cd`, `pushd` or
-`popd` the directory is unknown, and relative paths count as nothing.
-`create`, `rename` and `move` write, `show` reads and `find` does neither. A tool call counts as one use: its last write,
-or its last read when it wrote none. The session remembers the filename of the last BRIEF read and written, so the
-pointers after a compaction hold when the file has moved since.
+`core.brief_use` decides which BRIEF a tool call used. A native file tool names its path, and is itself a read or a write. A
+shell command, patch or script is searched for generated BRIEF names (`brief-<12 hex digits>`, with or without `.md`), and
+each is looked up in the store. A run of the `brief` command also uses the BRIEFs whose paths it prints on a line of their
+own, which is how a new one is known; the results of `find` are indented and do not count. A BRIEF whose file changed in
+the last ten seconds counts as written, any other as read. How the text uses a name is not analysed, so a mention can count as a
+read, or a read as a write: that only changes the label on a pointer. A Markdown file you named yourself is recognised only
+through file tools. A call counts as one use: the last BRIEF written, or the last read when none was. The session
+remembers its filename, so the pointers after a compaction hold when the file has moved since. A subagent's use is logged
+under its own session and leaves the parent's pointers alone.
 
 ### Files of earlier versions
 

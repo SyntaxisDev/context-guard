@@ -46,8 +46,8 @@ Usage-output files use different cache accounting and are not this telemetry sou
 Tool hook inputs are recorded for `view`, `task`, `skill`, root and child `bash`, and successful
 `apply_patch` Add/Update operations. Patch arguments are strings; other recorded tool arguments
 are objects. Successful patch and shell calls record BRIEF reads and writes, and task
-calls log spawns. Failed tools record nothing. Unobserved patch delete/move operations are
-ignored. Tool warnings return `additionalContext` without blocking. Both returned text
+calls log spawns. Failed tools record nothing.
+Tool warnings return `additionalContext` without blocking. Both returned text
 and `note_delivered` are checked; native probes separately established model-facing delivery.
 
 ## Compaction

@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from core import briefs
+from tests import harness
 
 
 class BriefContracts:
@@ -37,6 +38,7 @@ class BriefContracts:
 
     def test_compaction_pointers(self) -> None:
         read, written, unused = (briefs.create(self.store(), title, (self.project,)) for title in ("A", "B", "C"))
+        harness.aged(read)
         self.driver.fire("write", path=str(written))
         self.driver.fire("read", path=str(read))
         text = self.driver.fire("compact").text
@@ -48,26 +50,26 @@ class BriefContracts:
         path = self.driver.brief()
         self.assertNotIn(str(path), self.driver.fire("compact").text)
 
-    def tracked(self, action: str, event: str) -> None:
+    def tracked(self, action: str, event: str, path: Path) -> None:
         """Require one event naming the BRIEF an action used.
 
         Args:
             action: Semantic action that reads or writes the file.
             event: Expected shared event.
+            path: The BRIEF, last changed as the action implies.
         """
-        path = self.driver.brief()
         self.driver.fire(action, path=str(path))
         details = [record["detail"] for record in self.driver.events() if record["event"] == event]
         self.assertEqual(details, [{"path": str(path)}])
 
     def test_event_brief_written(self) -> None:
-        self.tracked("write", "brief_written")
+        self.tracked("write", "brief_written", self.driver.brief())
 
     def test_event_brief_written_by_shell(self) -> None:
-        self.tracked("shell_write", "brief_written")
+        self.tracked("shell_write", "brief_written", self.driver.brief())
 
     def test_event_brief_read(self) -> None:
-        self.tracked("read", "brief_read")
+        self.tracked("read", "brief_read", harness.aged(self.driver.brief()))
 
     def test_event_outside_store(self) -> None:
         self.driver.fire("write", path=str(self.project / "README.md"))
