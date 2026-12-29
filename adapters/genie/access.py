@@ -77,7 +77,8 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
         home = install.locate(home)
         profile = mapping.profile_dir(home, environment)
         config = hooks.load_config(home, environment)
-        spec, store = access_spec(home, config, profile), config_mod.brief_dir(config, home)
+        spec = access_spec(home, config, profile)
+        store = config_mod.brief_dir(config, home) if config["brief_access"]["enabled"] else None
         plans = access.change(home, args.command, spec, mapping.RUNTIME, profile, store, dry_run=args.dry_run)
         if not args.dry_run and args.command == install.INSTALL:
             install.record_offer(home, install.offer_key(HELPER, profile, home / mapping.GENIE_DIR))

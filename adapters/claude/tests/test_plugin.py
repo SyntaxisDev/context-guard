@@ -396,6 +396,18 @@ class BriefAccessTests(PluginTestCase):
         self.assertEqual(json.loads(self.settings.read_text()), json.loads(original))
         self.assertFalse(installation.record_path(self.home).exists())
 
+    def test_a_disabled_install_withdraws_access_whatever_became_of_the_store(self) -> None:
+        self.settings.parent.mkdir(parents=True)
+        self.settings.write_text('{"model": "opus"}')
+        argv, environ = ["install", "--home", str(self.home)], {"HOME": str(self.home)}
+        access.main(argv, environ, io.StringIO())
+        store = self.home / ".context-guard" / "briefs"
+        store.rmdir()
+        store.write_text("a file")
+        (store.parent / "config.json").write_text('{"brief_access": {"enabled": false}}')
+        self.assertEqual(access.main(argv, environ, io.StringIO()), access.EXIT_OK)
+        self.assertEqual(json.loads(self.settings.read_text()), {"model": "opus"})
+
     def test_installing_access_removes_the_handoff_rule_an_earlier_version_added(self) -> None:
         old = f"Edit(/{self.home}/.context-guard/handoffs/**)"
         self.settings.parent.mkdir(parents=True)
