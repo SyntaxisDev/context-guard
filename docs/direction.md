@@ -193,8 +193,9 @@ active milestones and their work are tracked as GitHub milestones and issues.
    unproven; evaluation is deferred ([Engineering capabilities](#engineering-capabilities)).
 6. **Continuity and lifecycle.** BRIEFs, resuming work (including native transcript exports as a
    source), advisory context management and the lifecycle of operational data, with technical debt and
-   deferred-work management and agent guidance review. BRIEFs are delivered, and the `brief` skill also brings
-   a person up to speed when they invoke it; technical debt management comes next, then agent guidance review.
+   deferred-work management and agent guidance review. BRIEFs are delivered, and the `brief` skill also asks the
+   agent to bring a person up to speed when they invoke it; whether agents do so is unproven until milestone 8.
+   Technical debt management comes next, then agent guidance review.
 7. **Runtime modernization and operational acceptance.** Each adapter uses current native interfaces,
    justifies its complexity, reaches the best practical parity and is accepted in real use, with
    capabilities the runtime fulfils natively distinguished from missing functionality.
