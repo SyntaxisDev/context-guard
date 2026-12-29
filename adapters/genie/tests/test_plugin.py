@@ -342,6 +342,15 @@ class BriefAccessTests(PackagedSessionCase):
             self.assertEqual(self.access_cli("install")[0], access.EXIT_ERROR)
         self.assertEqual(self.config_toml.read_text(), 'model = "mine"\n')
 
+    def test_a_disabled_install_withdraws_access_whatever_became_of_the_store(self) -> None:
+        self.config_toml.write_text('model = "mine"\n')
+        self.access_cli("install")
+        self.root_dir.rmdir()
+        self.root_dir.write_text("a file")
+        (self.root_dir.parent / "config.json").write_text('{"brief_access": {"enabled": false}}')
+        self.assertEqual(self.access_cli("install")[0], access.EXIT_OK)
+        self.assertEqual(self.config_toml.read_text(), 'model = "mine"\n')
+
     def helpers(self) -> list[str]:
         return [entry["name"] for entry in installation.load(self.home)[installation.HELPERS]]
 

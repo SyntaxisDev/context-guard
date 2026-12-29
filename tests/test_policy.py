@@ -163,6 +163,12 @@ class SessionContextTests(PolicyFixture):
         path.unlink()
         self.assertEqual(self.context("compact"), "")
 
+    def test_a_brief_used_through_a_link_is_named_after_a_compaction(self) -> None:
+        path, link = briefs.create(self.store, "Linked", (self.project,)), self.project / "alias.md"
+        link.symlink_to(path)
+        self.assertEqual(self.use("read", link), ["brief_read"])
+        self.assertIn(str(path), self.context("compact"))
+
     def test_only_filenames_are_remembered(self) -> None:
         path = briefs.create(self.store, "Private title", (self.project,))
         self.use("write", path)

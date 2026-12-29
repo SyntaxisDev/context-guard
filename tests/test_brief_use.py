@@ -1,5 +1,6 @@
 """Recognizing BRIEF use in shell commands: plain files and the BRIEF command itself."""
 
+import contextlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,7 +19,7 @@ class ShellAccessTests(unittest.TestCase):
         self.brief = briefs.create(self.store, "Fix the login", (self.home / "project",))
 
     def access(self, command: str, output: str = "", cwd: str = "") -> tuple[str, str] | None:
-        return brief_use.shell_access(command, cwd, self.home, self.store, output)
+        return brief_use.shell_access([command], cwd, self.home, self.store, output)
 
     def test_tee_options_and_copy_destinations_are_writes(self) -> None:
         brief = str(self.brief)
@@ -58,6 +59,31 @@ class ShellAccessTests(unittest.TestCase):
     def test_relative_paths_resolve_against_the_working_directory(self) -> None:
         self.assertEqual(self.access(f"cat {self.brief.name}", cwd=str(self.brief.parent)), ("read", str(self.brief)))
         self.assertIsNone(self.access(f"cat {self.brief.name}", cwd=str(self.home)))
+
+    def test_a_cd_with_one_directory_moves_the_rest_of_the_command_line(self) -> None:
+        folder, name = self.brief.parent, self.brief.name
+        for command, cwd in (
+            (f"cd {folder} && cat {name}", str(self.home)),
+            (f"cd '{folder}'; cat < /dev/null {name}", ""),
+            (f"cd ~/.context-guard && cd briefs/{folder.name} && cat {name}", str(self.home)),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self.access(command, cwd=cwd), ("read", str(self.brief)))
+
+    def test_no_relative_path_counts_after_leaving_the_store_or_for_an_unknown_directory(self) -> None:
+        name, folder = self.brief.name, str(self.brief.parent)
+        for change in (f"cd {self.home}", "cd", "cd -", "cd $ELSEWHERE", "cd ~other", "pushd /tmp", "popd"):
+            with self.subTest(change=change), contextlib.chdir(folder):
+                self.assertIsNone(self.access(f"{change} && cat {name}", cwd=folder))
+
+    def test_a_cd_ends_with_its_command_line(self) -> None:
+        name, folder = self.brief.name, str(self.brief.parent)
+        for commands, cwd, expected in (
+            ((f"cd {folder}", f"cat {name}"), str(self.home), None),
+            ((f"cd {self.home}", f"cat {name}"), folder, ("read", str(self.brief))),
+        ):
+            with self.subTest(commands=commands):
+                self.assertEqual(brief_use.shell_access(commands, cwd, self.home, self.store), expected)
 
     def test_the_last_brief_among_a_patchs_targets_is_found(self) -> None:
         folder, name = str(self.brief.parent), self.brief.name

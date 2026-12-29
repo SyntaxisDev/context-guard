@@ -145,8 +145,7 @@ def code_mode_access(source: str, cwd: str, home: Path, store: Path, output: str
     written = brief_use.store_path(targets, cwd, home, store)
     if written is not None:
         return WRITE, written
-    accesses = (brief_use.shell_access(command, cwd, home, store, output) for command in js_strings(JS_COMMAND, source))
-    return brief_use.latest(accesses)
+    return brief_use.shell_access(js_strings(JS_COMMAND, source), cwd, home, store, output)
 
 
 def is_spawn(name: str) -> bool:
@@ -188,7 +187,7 @@ def classify(payload: Mapping[str, object], cwd: str, home: Path, store: Path) -
     access, response = None, payload.get("tool_response")
     if name in SHELL_TOOLS:
         directory = shell_cwd(tool_input, cwd)
-        access = brief_use.shell_access(command_text(tool_input), directory, home, store, output_text(response))
+        access = brief_use.shell_access([command_text(tool_input)], directory, home, store, output_text(response))
     elif name == CODE_MODE_TOOL:
         access = code_mode_access(command_text(tool_input), cwd, home, store, output_text(response))
     return ToolUse(name, access[0], access[1]) if access is not None else ToolUse(name, OTHER)

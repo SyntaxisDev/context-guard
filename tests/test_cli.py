@@ -583,6 +583,15 @@ class BriefStoreTests(CliCase):
         subprocess.run(shlex.split(command), check=True)
         self.assertEqual(self.run_cli("doctor", "--runtime", "codex")[0], cli.EXIT_OK)
 
+    def test_doctor_checks_the_shared_store_when_the_runtime_has_its_own(self) -> None:
+        self.run_cli("install", "--runtime", "codex")
+        own = {"codex": {"paths": {"brief_dir": "~/own"}}}
+        (self.home / ".context-guard" / "config.json").write_text(json.dumps({"runtimes": own}))
+        self.store.chmod(0o755)
+        code, out, _ = self.run_cli("doctor", "--runtime", "codex")
+        self.assertEqual(code, cli.EXIT_ISSUES)
+        self.assertIn(f"other users can access {self.store}", out)
+
 
 class RecordLifecycleTests(CliCase):
     """The installation record drives multi-profile uninstall, kit retention, update and refusal of unreadable data."""

@@ -148,8 +148,9 @@ while they worked, but editors take no lock, so a save in the instant before the
 interrupted `move` is completed by running it again. Commands create the store's
 directories for their owner only and tighten existing ones, because the files hold the user's work.
 
-`doctor` reports a store whose mode lets other users in, with the command that makes it private. It does not read access
-control lists, which matter only for a `paths.brief_dir` inside a directory that hands them down.
+`doctor` checks the shared store and those of the selected runtimes. It reports one whose mode lets other users in, with
+the command that makes it private. It does not read access control lists, which matter only for a `paths.brief_dir`
+inside a directory that hands them down.
 
 ### At session start
 
@@ -170,14 +171,18 @@ with a reminder to reread before relying on them, and nothing when it used none.
 `core.brief_use` recognises a read or write of a Markdown file in the store from file tools, patches, shell commands and
 runs of the `brief` command. A shell command writes when the BRIEF is a redirect target, a `tee` operand, the destination of
 `cp`, `mv` or `install`, or a file `sed` or `perl` edits in place; naming it to `echo`, `printf`, `ls` or `rm` counts as nothing.
+A `cd` to one directory applies to the relative paths in the rest of that shell command. After any other `cd`, `pushd` or
+`popd` the directory is unknown, and relative paths count as nothing.
 `create`, `rename` and `move` write, `show` reads and `find` does neither. A tool call counts as one use: its last write,
 or its last read when it wrote none. The session remembers the filename of the last BRIEF read and written, so the
 pointers after a compaction hold when the file has moved since.
 
 ### Files of earlier versions
 
-BRIEFs replace the handoffs of earlier versions. Nothing reads, changes or removes `~/.context-guard/handoffs/`, and no
-command imports it: delete the directory when you no longer want its files. The settings `handoff_access`,
+BRIEFs replace the handoffs of earlier versions. With the default store, nothing reads, changes or removes
+`~/.context-guard/handoffs/`, and no command imports it: delete the directory when you no longer want its files. If you
+set `paths.brief_dir` to a directory that holds `handoffs/`, such as `~/.context-guard`, the Markdown files directly in
+`handoffs/` count as part of the store. The settings `handoff_access`,
 `handoff_list`, `handoff_refresh` and `paths.handoff_dir` have no effect. A script install or an access command removes
 the access that an earlier one added for that directory, unless you edited it. On Codex and Genie, access to a
 directory you had chosen with `paths.handoff_dir` looks like an edit: it is kept, and the install asks you to remove it.
@@ -593,12 +598,12 @@ An uninstall plans these removals as ordinary changes, so dry runs list them:
 - **Session state.** `paths.state_dir/<runtime>/` is removed when the run removes the runtime's
   last orchestration, no other profile of the runtime keeps orchestration, no plugin helper of
   the runtime is recorded, the directory is a real directory (not a symlink) inside
-  `~/.context-guard`, the configured BRIEF store neither equals, contains nor lies inside
+  `~/.context-guard`, neither a configured BRIEF store nor `~/.context-guard/handoffs/` equals, contains or lies inside
   it, and it holds no Markdown file, which would be yours. Otherwise it is left alone. Offer markers (`state/offers/`) are never removed. A plugin
   used without a recorded helper is invisible to the record: its state is removed with the last
   script target and recreated on demand.
 - **BRIEF store.** The last orchestration target that uses a store removes its directory only when it is empty,
-  lies inside `~/.context-guard` and no plugin helper's runtime uses it. BRIEFs are never removed.
+  really lies inside `~/.context-guard`, with links followed, and no plugin helper's runtime uses it. BRIEFs are never removed.
 - **Kit residue.** Removing the kit entry also removes `kit-update.log`, its lock and the
   `release-sources/` update staging directory.
 

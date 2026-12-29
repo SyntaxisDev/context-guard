@@ -109,7 +109,7 @@ no `settings.json` to edit; see [distribution.md](distribution.md#claude-cowork)
 
 To opt out, set `"brief_access": {"enabled": false}` in `~/.context-guard/config.json`, then run
 `access.py uninstall` (plugin) or rerun `cli.py install --runtime claude` (script install), or
-delete the rules by hand.
+delete the rules by hand. A rule you edited, or that was there before the install, stays until you delete it.
 
 ## Persistent guidance
 

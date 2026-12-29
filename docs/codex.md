@@ -121,7 +121,8 @@ profile, and the marker
 
 To opt out, set `"brief_access": {"enabled": false}` in `~/.context-guard/config.json`, then run
 `access.py uninstall` (plugin) or rerun `cli.py install --runtime codex` (script install), or
-delete the owned block or line by hand.
+delete the owned block or line by hand. Either command leaves an edited block or line in place and reports it; remove
+it yourself.
 
 ## Persistent guidance
 

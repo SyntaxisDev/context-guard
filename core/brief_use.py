@@ -21,10 +21,12 @@ BRIEF_FILES = (f"/{BRIEF_MODULE}", f"/{BRIEF_SCRIPT}")
 VALUE_OPTIONS = {"--home", "--runtime", "--project"}
 REFERENCE_ACTIONS = {"show": READ, "rename": WRITE, "move": WRITE}
 CREATE = "create"
+CHANGE_DIRECTORY = "cd"
+DIRECTORY_COMMANDS = {CHANGE_DIRECTORY, "pushd", "popd"}
 
 
-def in_store(path: str | None, directory: Path, home: Path) -> bool:
-    """Tell whether a path is a Markdown file in the BRIEF store or one of its folders.
+def stored_file(path: str | None, directory: Path, home: Path) -> Path | None:
+    """Resolve a path that names a Markdown file in the BRIEF store or one of its folders.
 
     Args:
         path: Candidate path; `~` expands against `home`.
@@ -32,15 +34,16 @@ def in_store(path: str | None, directory: Path, home: Path) -> bool:
         home: Home directory that `~` stands for.
 
     Returns:
-        True for a resolved path directly in the resolved store or one folder below; False when it cannot be resolved.
+        The resolved path when it is directly in the resolved store or one folder below, else None, also when it
+        cannot be resolved.
     """
     if not path or not path.endswith(".md"):
-        return False
+        return None
     try:
         resolved, store = expand_path(path, home).resolve(), directory.resolve()
     except OSError, RuntimeError, ValueError:
-        return False
-    return store in (resolved.parent, resolved.parent.parent)
+        return None
+    return resolved if store in (resolved.parent, resolved.parent.parent) else None
 
 
 def resolve(path: str, cwd: str, home: Path) -> str:
@@ -71,7 +74,7 @@ def store_path(paths: list[str], cwd: str, home: Path, store: Path) -> str | Non
         The absolute path, or None when none is in the store.
     """
     resolved = [resolve(path, cwd, home) for path in reversed(paths)]
-    return next((path for path in resolved if in_store(path, store, home)), None)
+    return next((path for path in resolved if stored_file(path, store, home)), None)
 
 
 def shell_words(command: str) -> list[str]:
@@ -193,12 +196,12 @@ def created_path(output: str, home: Path, store: Path, others: Iterable[str]) ->
         output: What the shell command printed.
         home: Home directory that `~` stands for.
         store: The BRIEF store.
-        others: The path each other BRIEF command of the same shell command used and printed once.
+        others: The path each other BRIEF command of the same tool call used and printed once.
 
     Returns:
         The last further line that is a BRIEF's path, or None; search results are indented, so they never count.
     """
-    printed = [line for line in output.splitlines() if Path(line).is_absolute() and in_store(line, store, home)]
+    printed = [line for line in output.splitlines() if Path(line).is_absolute() and stored_file(line, store, home)]
     printed.reverse()
     for path in others:
         if path in printed:
@@ -241,7 +244,48 @@ def file_access(arguments: list[str], targets: list[str], cwd: str, home: Path, 
     named = [
         (kind, resolve(word, cwd, home)) for kind, word in segment_accesses(arguments, targets) if word.endswith(".md")
     ]
-    return [(kind, path) for kind, path in named if in_store(path, store, home)]
+    return [(kind, path) for kind, path in named if Path(path).is_absolute() and stored_file(path, store, home)]
+
+
+def directory_after(arguments: list[str], cwd: str, home: Path) -> str:
+    """The working directory for what follows a simple command.
+
+    Args:
+        arguments: The simple command's arguments.
+        cwd: Its working directory, or empty when unknown.
+        home: Home directory that `~` stands for.
+
+    Returns:
+        The directory that `cd` with one operand names; empty, for unknown, after any other `cd`, `pushd` or `popd`
+        or when there is no such directory; else `cwd`.
+    """
+    words = command_words(arguments)
+    if not words or words[0] not in DIRECTORY_COMMANDS:
+        return cwd
+    [name, *operands] = words
+    target = resolve(operands[0], cwd, home) if name == CHANGE_DIRECTORY and len(operands) == 1 else ""
+    return target if Path(target).is_dir() else ""
+
+
+def simple_commands(commands: Iterable[str], cwd: str, home: Path) -> list[tuple[list[str], list[str], str]]:
+    """Split the shell commands of one tool call into simple commands, each with the directory it runs in.
+
+    Args:
+        commands: The shell command lines.
+        cwd: The directory each command line starts in, or empty when unknown.
+        home: Home directory that `~` stands for.
+
+    Returns:
+        The arguments, the redirect targets and the working directory of each simple command. A subshell's `cd`
+        counts for what follows the subshell too.
+    """
+    found = []
+    for command in commands:
+        directory = cwd
+        for arguments, targets in command_segments(shell_words(command)):
+            found.append((arguments, targets, directory))
+            directory = directory_after(arguments, directory, home)
+    return found
 
 
 def latest(accesses: Iterable[tuple[str, str] | None]) -> tuple[str, str] | None:
@@ -258,28 +302,30 @@ def latest(accesses: Iterable[tuple[str, str] | None]) -> tuple[str, str] | None
     return (writes or found or [None])[-1]
 
 
-def shell_access(command: str, cwd: str, home: Path, store: Path, output: str = "") -> tuple[str, str] | None:
-    """Classify the BRIEF a finished shell command used.
+def shell_access(
+    commands: Iterable[str], cwd: str, home: Path, store: Path, output: str = ""
+) -> tuple[str, str] | None:
+    """Classify the BRIEF that the finished shell commands of one tool call used.
 
     Args:
-        command: The shell command line.
-        cwd: The command's working directory, or empty when unknown.
+        commands: The shell command lines, in order; a tool call has several when it is a script that runs them.
+        cwd: The directory each command line starts in, or empty when unknown.
         home: Home directory that `~` stands for.
         store: The BRIEF store.
-        output: What it printed; a BRIEF created with the BRIEF command is known only from here.
+        output: What they printed together; a BRIEF created with the BRIEF command is known only from here.
 
     Returns:
-        The `latest` access, or None when it used no BRIEF.
+        The `latest` access, or None when they used no BRIEF.
     """
-    segments = [(words, targets, command_arguments(words)) for words, targets in command_segments(shell_words(command))]
-    named = [None if arguments is None else command_access(arguments, store) for _, _, arguments in segments]
+    runs = [(*run, command_arguments(run[0])) for run in simple_commands(commands, cwd, home)]
+    named = [None if arguments is None else command_access(arguments, store) for *_, arguments in runs]
     created = created_path(output, home, store, [access[1] for access in named if access is not None])
     found: list[tuple[str, str] | None] = []
-    for (words, targets, arguments), access in zip(segments, named, strict=True):
+    for (words, targets, directory, arguments), access in zip(runs, named, strict=True):
         if arguments is None:
-            found += file_access(words, targets, cwd, home, store)
+            found += file_access(words, targets, directory, home, store)
             continue
         if created is not None and arguments[:1] == [CREATE]:
             found.append((WRITE, created))
-        found += [access, *file_access([], targets, cwd, home, store)]
+        found += [access, *file_access([], targets, directory, home, store)]
     return latest(found)

@@ -163,6 +163,37 @@ class SessionStateTests(ResourceCase):
                 self.run_cli("uninstall", "--runtime", "codex")
                 self.assertEqual(store.exists(), store == chosen)
 
+    def test_an_empty_store_that_only_seems_to_be_inside_the_context_guard_directory_stays(self) -> None:
+        self.guard.mkdir()
+        (self.home / "elsewhere").mkdir()
+        (self.guard / "link").symlink_to(self.home / "elsewhere")
+        for written, real in (("../notes", "notes"), ("link/briefs", "elsewhere/briefs")):
+            with self.subTest(written=written):
+                self.run_cli("config", "set", "paths.brief_dir", f"~/.context-guard/{written}")
+                self.run_cli("install", "--runtime", "codex")
+                self.assertEqual(self.run_cli("uninstall", "--runtime", "codex")[0], cli.EXIT_OK)
+                self.assertTrue((self.home / real).is_dir())
+
+    def test_a_store_another_install_names_by_a_different_path_stays(self) -> None:
+        self.guard.mkdir()
+        (self.guard / "alias").symlink_to(self.guard)
+        own = {"codex": {"paths": {"brief_dir": "~/.context-guard/alias/briefs"}}}
+        (self.guard / "config.json").write_text(json.dumps({"runtimes": own}))
+        self.run_cli("install", "--runtime", "claude", "--runtime", "codex")
+        self.run_cli("uninstall", "--runtime", "claude")
+        self.assertTrue((self.guard / "briefs").is_dir())
+        self.run_cli("uninstall", "--runtime", "codex")
+        self.assertFalse((self.guard / "briefs").exists())
+
+    def test_state_inside_the_handoff_directory_of_earlier_versions_is_kept(self) -> None:
+        kept = self.guard / "handoffs" / "grok" / "notes.txt"
+        self.run_cli("config", "set", "paths.state_dir", str(self.guard / "handoffs"))
+        self.run_cli("install", "--runtime", "grok")
+        kept.parent.mkdir(parents=True)
+        kept.write_text("notes")
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
+        self.assertEqual(kept.read_text(), "notes")
+
     def test_another_runtimes_store_inside_the_state_keeps_the_state(self) -> None:
         store = self.guard / "state" / "grok" / "briefs"
         self.run_cli("install", "--runtime", "grok")
