@@ -539,7 +539,7 @@ def kit_removal(ctx: Context, record: dict) -> install.Plan | None:
 
 
 def configured_stores(ctx: Context) -> list[Path]:
-    """List the BRIEF and handoff stores that any runtime's configuration names.
+    """List the BRIEF and handoff stores that the shared or any runtime's configuration names.
 
     Args:
         ctx: The command context.
@@ -547,7 +547,8 @@ def configured_stores(ctx: Context) -> list[Path]:
     Returns:
         The stores as configured, without resolving links; they may be missing.
     """
-    settings = [runtime_config(ctx, runtime) for runtime in RUNTIMES]
+    shared = config.load_config(config.sources_for("", ctx.home, None))
+    settings = [shared, *(runtime_config(ctx, runtime) for runtime in RUNTIMES)]
     return [path(each, ctx.home) for each in settings for path in (config.brief_dir, config.handoff_dir)]
 
 
@@ -569,7 +570,7 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
 
     The state goes only when the plan removes an orchestration target completely, no other profile of
     the runtime keeps orchestration, no plugin helper of the runtime is recorded, and the state is a
-    real directory inside the context-guard directory that neither holds nor lies in any runtime's BRIEF or
+    real directory inside the context-guard directory that neither holds nor lies in a configured BRIEF or
     handoff store.
 
     Args:
