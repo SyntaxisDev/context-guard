@@ -179,6 +179,19 @@ def handoff_dir(config: dict, home: Path) -> Path:
     return expand_path(config["paths"]["handoff_dir"], home)
 
 
+def brief_dir(config: dict, home: Path) -> Path:
+    """Return the configured BRIEF store.
+
+    Args:
+        config: Loaded configuration with `paths.brief_dir`.
+        home: Home directory that `~` stands for.
+
+    Returns:
+        The expanded BRIEF directory.
+    """
+    return expand_path(config["paths"]["brief_dir"], home)
+
+
 def state_dir(config: dict, home: Path, runtime: str) -> Path:
     """Return one runtime's session state directory.
 
