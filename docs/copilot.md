@@ -118,12 +118,10 @@ once they are empty; dry runs write nothing. If the configured store changes, re
 replaces the recorded directory with the new one, and uninstall removes the recorded directory. Either command first
 removes the handoff-directory grant that an earlier version's helper added for the workspace.
 
-The helper honours `brief_access.enabled`. With `false`, `install` adds nothing, retires a
-grant its helper entry owns for that workspace, prints that the setting is false, whether an owned grant was retired (or would be, on a dry run)
-and how to enable it (including the `runtimes.copilot` override and the environment override, which take
-precedence over the top-level setting), and exits 0 like the other runtimes' access helpers; if
-retiring the grant reports a conflict, such as a malformed `allowed_directories`, it exits 1 and
-keeps ownership for a retry. `uninstall` works whatever the setting.
+The helper honours `brief_access.enabled`. With `false`, `install` adds nothing, retires a grant its helper entry owns
+for that workspace, prints how to enable the setting (the `runtimes.copilot` and environment overrides take
+precedence over the top-level setting) and exits 0. If the grant cannot be retired, for example because
+`allowed_directories` is malformed, it exits 1 and keeps ownership for a retry. `uninstall` works whatever the setting.
 
 The grant covers the store and no directory beside it, and later sessions in the workspace keep it. A headless run with
 file edits approved reads and changes BRIEFs with the grant and is denied without it.

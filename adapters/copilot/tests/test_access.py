@@ -140,70 +140,22 @@ class AccessTests(AccessCase):
         self.assertEqual(self.run_helper("install"), 0)
         self.assertEqual(self.access_grants(), [str(self.store)])
         disabled = {"CONTEXT_GUARD_BRIEF_ACCESS_ENABLED": "false"}
+        before = self.snapshot()
+        self.assertEqual(self.run_helper("install", "--dry-run", env=disabled), 0)
+        self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.run_helper("install", env=disabled), 0)
         self.assertEqual(json.loads(self.path.read_text()), json.loads(original))
         self.assertIsNone(self.entry())
         self.assertEqual(self.run_helper("install"), 0)
         self.assertEqual(self.access_grants(), [str(self.store)])
 
-    def disabled_install_output(self, *args: str) -> tuple[int, str]:
-        """Run a disabled install, returning its exit status and printed text.
-
-        Args:
-            *args: Additional CLI arguments.
-
-        Returns:
-            The exit status and output.
-        """
-        out = io.StringIO()
-        env = {"CONTEXT_GUARD_BRIEF_ACCESS_ENABLED": "false"}
-        code = access.main(["install", "--home", str(self.home), "--workspace", str(self.workspace), *args], env, out)
-        return code, out.getvalue()
-
-    def test_disabled_install_without_owned_grant_claims_no_retirement(self) -> None:
-        _, text = self.disabled_install_output()
-        self.assertIn("brief_access.enabled is false", text)
-        self.assertNotIn("retire", text)
-
-    def test_disabled_install_reports_retirement_of_owned_grant(self) -> None:
-        self.assertEqual(self.run_helper("install"), 0)
-        code, text = self.disabled_install_output()
-        self.assertEqual(code, 0)
-        self.assertIn("the grant this helper owned was retired", text)
-        self.assertFalse(self.path.exists())
-
-    def test_disabled_dry_run_with_owned_grant_only_previews_retirement(self) -> None:
-        self.assertEqual(self.run_helper("install"), 0)
-        before = self.snapshot()
-        code, text = self.disabled_install_output("--dry-run")
-        self.assertEqual(code, 0)
-        self.assertEqual(self.snapshot(), before)
-        self.assertIn("would retire the grant this helper owned", text)
-        self.assertNotIn("was retired", text)
-
-    def test_disabled_install_with_grant_already_removed_claims_no_retirement(self) -> None:
-        for dry_run in (False, True):
-            with self.subTest(dry_run=dry_run):
-                self.assertEqual(self.run_helper("install"), 0)
-                self.path.write_text("{}")
-                code, text = self.disabled_install_output(*(("--dry-run",) if dry_run else ()))
-                self.assertEqual(code, 0)
-                self.assertIn("already absent", text)
-                self.assertNotIn("was retired", text)
-                self.assertNotIn("would retire", text)
-                self.assertEqual(self.path.exists(), dry_run)
-                self.run_helper("uninstall", env={"CONTEXT_GUARD_BRIEF_ACCESS_ENABLED": "false"})
-
-    def test_disabled_install_conflict_states_grant_was_not_retired(self) -> None:
+    def test_disabled_install_that_cannot_retire_its_grant_fails_and_keeps_ownership(self) -> None:
         self.assertEqual(self.run_helper("install"), 0)
         malformed = json.dumps({"locations": {str(self.workspace): {"allowed_directories": "broken"}}})
         self.path.write_text(malformed)
-        code, text = self.disabled_install_output()
-        self.assertEqual(code, 1)
+        self.assertEqual(self.run_helper("install", env={"CONTEXT_GUARD_BRIEF_ACCESS_ENABLED": "false"}), 1)
         self.assertEqual(self.path.read_text(), malformed)
-        self.assertIn("could not be retired", text)
-        self.assertNotIn("was retired", text)
-        self.assertNotIn("would retire", text)
+        self.assertIsNotNone(self.entry())
 
     def test_uninstall_while_disabled_retires_the_grant(self) -> None:
         self.assertEqual(self.run_helper("install"), 0)

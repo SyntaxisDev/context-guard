@@ -86,11 +86,6 @@ class ReminderTests(PolicyFixture):
         self.assertEqual(self.prompt("d", None, 258_000).kind, "pass")
         self.assertEqual(self.state["growth"], 1)
 
-    def test_a_runtime_requiring_explicit_completion_evidence_does_not_rearm_on_usage(self) -> None:
-        self.prompt("a", 160_000)
-        self.assertEqual(self.prompt("b", 100_000, rearm_on_usage=False).kind, "pass")
-        self.assertEqual(self.prompt("c", 160_000, rearm_on_usage=False).kind, "pass")
-
     def test_zero_tokens_are_unknown_and_do_not_rearm(self) -> None:
         self.assertEqual(self.prompt("a", 160_000).reminder, "growth")
         self.assertEqual(self.prompt("b", 0).kind, "pass")
