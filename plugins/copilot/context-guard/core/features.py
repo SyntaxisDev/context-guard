@@ -12,12 +12,10 @@ class Feature(Enum):
     PERSISTENT_GUIDANCE = "persistent_guidance"
     SESSION_CONTEXT = "session_context"
     PROMPT_WARNING = "prompt_warning"
-    PROMPT_BLOCK = "prompt_block"
     TOOL_WARNING = "tool_warning"
-    HANDOFF_REFRESH = "handoff_refresh"
     COMPACTION_RECOVERY = "compaction_recovery"
     BACKGROUND_RESULT_WAKE = "background_result_wake"
-    HANDOFF_ACCESS = "handoff_access"
+    BRIEF_ACCESS = "brief_access"
 
 
 @unique
@@ -35,7 +33,7 @@ class Guarantee(Enum):
 HOOK_FEATURES = frozenset(Feature) - {
     Feature.PERSISTENT_GUIDANCE,
     Feature.BACKGROUND_RESULT_WAKE,
-    Feature.HANDOFF_ACCESS,
+    Feature.BRIEF_ACCESS,
 }
 """Capabilities only hooks can provide; an adapter without hooks must declare each one as a gap."""
 
@@ -77,6 +75,8 @@ class Adapter:
         mapping: Import path of the runtime installation and rendering module.
         gaps: Unsupported capabilities with reasons and documentation.
         page: Repository path of the runtime's documentation page; empty means `docs/<name>.md`.
+        state_files: Patterns of the files, relative to its state directory, that the adapter writes besides
+            sessions and events. Uninstall removes only files it recognises.
     """
 
     name: str
@@ -84,6 +84,7 @@ class Adapter:
     mapping: str
     gaps: Mapping[Feature, Gap]
     page: str = ""
+    state_files: tuple[str, ...] = ()
 
     @property
     def documentation(self) -> str:

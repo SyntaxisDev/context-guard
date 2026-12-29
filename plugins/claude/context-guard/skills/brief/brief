@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs the BRIEF command with Python >= 3.14: sh brief create|find|show|rename|move ...
+case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+root=$(CDPATH= cd -- "$here/../.." && pwd) || exit 1
+script=$root/core/brief_command.py
+# Desktop hosts start commands with a minimal PATH, so common install directories are searched too;
+# CONTEXT_GUARD_SEARCH_PATH replaces that list.
+search=${CONTEXT_GUARD_SEARCH_PATH-$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin}
+PATH=${PATH:-}${PATH:+${search:+:}}$search
+if uv=$(command -v uv 2>/dev/null); then
+    python=$("$uv" python find --system --no-project --no-python-downloads '>=3.14' </dev/null 2>/dev/null) \
+        && [ -x "$python" ] && exec "$python" "$script" "$@"
+fi
+for name in python3 python3.15 python3.14; do
+    python=$(command -v "$name" 2>/dev/null) || continue
+    "$python" -c 'import sys; sys.exit(sys.version_info < (3, 14))' </dev/null >/dev/null 2>&1 \
+        && exec "$python" "$script" "$@"
+done
+echo "context-guard: the BRIEF command needs Python 3.14 or later, or uv to find it" >&2
+exit 1

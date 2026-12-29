@@ -36,6 +36,6 @@ registrations where the runtime has them, skills, and each component's instructi
 `~/.context-guard/installation.json`; an install made by a version without that file must first
 be uninstalled with that version. User instruction files and unrelated hooks and settings are preserved.
 User configuration lives in `~/.context-guard/config.json` (optional
-`runtimes.<runtime>` section); handoffs stay in `{{handoff_dir}}`.
+`runtimes.<runtime>` section); BRIEFs stay in `{{brief_dir}}`.
 
 Use `--home <temporary dir>` for checks; never test against a live home.

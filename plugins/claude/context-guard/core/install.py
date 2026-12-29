@@ -40,7 +40,7 @@ from core.state import directory_lock
 
 OFFERS_DIR = "offers"
 DIFF_LINES = 40
-WRITE, REMOVE, REMOVE_TREE = "write", "remove", "remove-tree"
+WRITE, REMOVE, REMOVE_FILES, REMOVE_TREE = "write", "remove", "remove-files", "remove-tree"
 SECTIONS = installation.SECTIONS
 OWNERSHIP = (*SECTIONS, "dirs", "installed_at")
 LONE_SEPARATORS = ("\n", "\r\n")
@@ -218,11 +218,12 @@ class Change:
     """One planned file system change.
 
     Attributes:
-        kind: WRITE, REMOVE or REMOVE_TREE.
-        path: The path changed.
+        kind: WRITE, REMOVE, REMOVE_FILES or REMOVE_TREE.
+        path: The path changed; for REMOVE_FILES, the directory that holds the files.
         text: The full new text for WRITE, None otherwise.
         reason: Why the change is planned, shown in the report.
         diff: A diff shown with the change, empty for none.
+        files: The files removed by REMOVE_FILES, reported as one change.
     """
 
     kind: str
@@ -230,6 +231,7 @@ class Change:
     text: str | None = None
     reason: str = ""
     diff: str = ""
+    files: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -617,6 +619,23 @@ def grant_record(keys: tuple[str, ...], value: str, *, added: bool, created: int
         The record held in a merge entry's `grants`.
     """
     return {"keys": list(keys), "value": value, "added": added, "created": created}
+
+
+def share_creation(grants: list[dict]) -> list[dict]:
+    """Let every element one entry holds in a list carry the containers any of them created.
+
+    Whichever element is removed last then removes the containers.
+
+    Args:
+        grants: The grants an entry records for a file.
+
+    Returns:
+        The grants, each with the highest `created` recorded for its list.
+    """
+    return [
+        {**grant, "created": max(other["created"] for other in grants if other["keys"] == grant["keys"])}
+        for grant in grants
+    ]
 
 
 def same_grant(grant: dict, keys: Iterable[str], value: str) -> bool:
@@ -1115,6 +1134,7 @@ class InstallPlanner(Planner):
 
         A container of a list with the wrong type raises ValueError from `grant_list`.
         """
+        held = share_creation(held)
         elements = list(dict.fromkeys((grant.keys, grant.value) for grant in wanted))
         retired = [
             self.retire(data, path, grant, file_created=file_created)
@@ -1273,7 +1293,8 @@ class UninstallPlanner(Planner):
         """
         restored = item.unmerge(copy.deepcopy(current)) if item else copy.deepcopy(current)
         kept = self.withdraw(restored, path, held)
-        retired = [self.retire(restored, path, grant, file_created=held["created"]) for grant in held.get("grants", [])]
+        grants = share_creation(held.get("grants", []))
+        retired = [self.retire(restored, path, grant, file_created=held["created"]) for grant in grants]
         return restored, [transfer for transfer in retired if transfer], kept
 
     def edits(self) -> None:
@@ -1381,7 +1402,8 @@ def apply_change(change: Change) -> list[str]:
     if change.kind == REMOVE_TREE:
         shutil.rmtree(change.path)
     else:
-        change.path.unlink(missing_ok=True)
+        for path in change.files if change.kind == REMOVE_FILES else (change.path,):
+            path.unlink(missing_ok=True)
     return []
 
 
@@ -1681,7 +1703,12 @@ def describe(plan: Plan, *, dry_run: bool) -> list[str]:
     """
     prefix = f"[{plan.runtime}]"
     verb = "would " if dry_run else ""
-    labels = {WRITE: "write", REMOVE: "remove", REMOVE_TREE: "remove directory"}
+    labels = {
+        WRITE: "write",
+        REMOVE: "remove",
+        REMOVE_FILES: "remove context-guard's files in",
+        REMOVE_TREE: "remove directory",
+    }
     lines = [
         f"{prefix} {verb}{labels[c.kind]} {c.path} ({c.reason})" + (f"\n{c.diff}" if c.diff else "")
         for c in plan.changes

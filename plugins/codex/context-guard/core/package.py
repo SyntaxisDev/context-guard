@@ -25,17 +25,9 @@ LAUNCHER = "hooks/context-guard-hook"
 BUILD_INFO = "build-info.json"
 VENDORED = ("core", "content")
 LICENSE_FILES = ("LICENSE", "NOTICE")
-ADAPTER_CONFIG = "config.json"
 STAGING_SUFFIX = ".staging"
-LAUNCHER_TEXT = r"""#!/bin/sh
-# Runs a context-guard hook with Python >= 3.14; without one it prints nothing and exits 0.
-# Usage: context-guard-hook <script relative to the package root> <hook arguments...>
-# Desktop hosts start hooks with a minimal PATH, so common install directories are searched too;
+RUN_PYTHON = r"""# Desktop hosts start commands with a minimal PATH, so common install directories are searched too;
 # CONTEXT_GUARD_SEARCH_PATH replaces that list.
-root=$(CDPATH= cd -- "${0%/*}/.." 2>/dev/null && pwd) || exit 0
-script=$root/${1:-}
-[ -n "${1:-}" ] && [ -f "$script" ] || exit 0
-shift
 search=${CONTEXT_GUARD_SEARCH_PATH-$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin}
 PATH=${PATH:-}${PATH:+${search:+:}}$search
 if uv=$(command -v uv 2>/dev/null); then
@@ -47,8 +39,34 @@ for name in python3 python3.15 python3.14; do
     "$python" -c 'import sys; sys.exit(sys.version_info < (3, 14))' </dev/null >/dev/null 2>&1 \
         && exec "$python" "$script" "$@"
 done
-exit 0
 """
+"""Shell lines that replace the shell with a Python >= 3.14 running `$script`; they fall through without one."""
+
+LAUNCHER_TEXT = (
+    r"""#!/bin/sh
+# Runs a context-guard hook with Python >= 3.14; without one it prints nothing and exits 0.
+# Usage: context-guard-hook <script relative to the package root> <hook arguments...>
+root=$(CDPATH= cd -- "${0%/*}/.." 2>/dev/null && pwd) || exit 0
+script=$root/${1:-}
+[ -n "${1:-}" ] && [ -f "$script" ] || exit 0
+shift
+"""
+    + RUN_PYTHON
+    + "exit 0\n"
+)
+BRIEF_TEXT = (
+    r"""#!/bin/sh
+# Runs the BRIEF command with Python >= 3.14: sh brief create|find|show|rename|move ...
+case $0 in */*) here=${0%/*} ;; *) here=. ;; esac
+root=$(CDPATH= cd -- "$here/../.." && pwd) || exit 1
+script=$root/@module@
+""".replace("@module@", render.BRIEF_MODULE)
+    + RUN_PYTHON
+    + """echo "context-guard: the BRIEF command needs Python 3.14 or later, or uv to find it" >&2
+exit 1
+"""
+)
+"""The script a plugin ships at `render.BRIEF_SCRIPT`, run with `sh`: the vendored BRIEF command."""
 
 
 class PackageError(ValueError):
@@ -182,7 +200,8 @@ def plan(
         source: The source checkout to vendor from.
         runtime: The adapter to vendor.
         spec: The plugin.
-        overrides: Settings baked into the vendored adapter config; None or empty keeps it as shipped.
+        overrides: Settings baked into the vendored defaults, which the BRIEF command reads, and adapter config, which
+            wins over them in the hooks; None or empty keeps both as shipped.
         identity: The build identity written to BUILD_INFO, or None for `build_info.identify(source)`.
 
     Returns:
@@ -193,9 +212,9 @@ def plan(
         PackageError: A rendered file would replace vendored code, or `validate` rejects the spec.
     """
     files = vendored_files(source, runtime)
-    adapter_config = f"adapters/{runtime}/{ADAPTER_CONFIG}"
     if overrides:
-        files[adapter_config] = dump_json(deep_merge(read_json(source / adapter_config), overrides))
+        for path in ("content/defaults.json", f"adapters/{runtime}/config.json"):
+            files[path] = dump_json(deep_merge(read_json(source / path), overrides))
     rendered = rendered_files(spec, build_info.identify(source) if identity is None else identity)
     clashes = sorted(rendered.keys() & files.keys())
     if clashes:

@@ -1,7 +1,7 @@
 """User-facing settings: dotted names, value parsing, validation against the shipped schema and rendering.
 
 A setting is named by a dotted path (`events.max_lines`). The schema is
-`content/defaults.json` merged with adapter configs; validation reuses the loader's type and minimum
+`content/defaults.json` merged with adapter configs; validation reuses the loader's type and value
 rules (`core.config`), so a value is accepted exactly when the loader would honour it.
 """
 
@@ -79,7 +79,7 @@ def check_setting(schema: dict, path: tuple[str, ...], value: object) -> None:
 
     Raises:
         SettingError: The setting is unknown, is a section rather than a value, or the value has the wrong type
-            or is below its minimum.
+            or is one the setting cannot hold.
     """
     node: object = schema
     for depth, key in enumerate(path):
@@ -97,8 +97,9 @@ def check_setting(schema: dict, path: tuple[str, ...], value: object) -> None:
     if not config.valid_override(value, node):
         msg = f"{name} expects {type(node).__name__}, got {value!r}"
         raise SettingError(msg)
-    if len(path) == MIN_PARTS and config.below_minimum(*path, value):
-        msg = f"{name} must be at least {config.minimum(*path)}, got {value!r}"
+    problem = config.value_problem(*path, value) if len(path) == MIN_PARTS else None
+    if problem:
+        msg = f"{name} {problem}, got {value!r}"
         raise SettingError(msg)
 
 

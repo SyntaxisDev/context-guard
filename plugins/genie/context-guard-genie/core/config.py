@@ -5,7 +5,8 @@ content/defaults.json, then the adapter's config.json, then the user's
 then CONTEXT_GUARD_<SECTION>_<KEY> environment variables. User and environment
 values must match the type of the shipped value they replace and respect its
 minimum (MINIMUMS); malformed or below-minimum values are ignored. Unknown keys
-are kept.
+are kept. The BRIEF store (BRIEF_DIR) belongs to the whole home: a runtimes.<runtime>
+section cannot set it, and a value that depends on the working directory is ignored.
 """
 
 import copy
@@ -14,6 +15,7 @@ import math
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from core import compose
@@ -24,11 +26,13 @@ KIT_DIRNAME = ".context-guard"
 KIT_NAME = "kit"
 HOME_ENV = "CONTEXT_GUARD_HOME"
 RUNTIMES_KEY = "runtimes"
+BRIEF_DIR = ("paths", "brief_dir")
 MISSING = object()
 TRUE_WORDS = {"1", "true", "yes", "on"}
 FALSE_WORDS = {"0", "false", "no", "off"}
 MINIMUMS = {
     "context_budget": {"session_bytes": compose.MIN_SESSION_BYTES, "note_bytes": compose.MIN_NOTE_BYTES},
+    "reminders": {"growth_tokens": 1},
 }
 
 
@@ -166,17 +170,42 @@ def expand_path(value: str, home: Path) -> Path:
     return Path(value)
 
 
-def handoff_dir(config: dict, home: Path) -> Path:
-    """Return the configured handoff store.
+def brief_dir(config: dict, home: Path) -> Path:
+    """Return the BRIEF store in a loaded configuration, the same one whichever runtime it was loaded for.
 
     Args:
-        config: Loaded configuration with `paths.handoff_dir`.
+        config: Loaded configuration with `paths.brief_dir`.
         home: Home directory that `~` stands for.
 
     Returns:
-        The expanded handoff directory.
+        The expanded BRIEF directory.
     """
-    return expand_path(config["paths"]["handoff_dir"], home)
+    section, key = BRIEF_DIR
+    return expand_path(config[section][key], home)
+
+
+def brief_store(home: Path) -> Path:
+    """Locate the home's BRIEF store for callers that act for no runtime.
+
+    Args:
+        home: Home directory holding the user file.
+
+    Returns:
+        The BRIEF directory that the hooks of every runtime use.
+    """
+    return brief_dir(load_config(sources_for("", home, None)), home)
+
+
+def retired_store(home: Path) -> Path:
+    """The default handoff directory of earlier versions, whose files stay the user's.
+
+    Args:
+        home: Home directory of the user.
+
+    Returns:
+        The directory an earlier version's access grant names unless the user chose another.
+    """
+    return kit_root(home) / "handoffs"
 
 
 def state_dir(config: dict, home: Path, runtime: str) -> Path:
@@ -262,21 +291,8 @@ def valid_override(value: object, default: object) -> bool:
     return type(value) is type(default)
 
 
-def minimum(section: str, key: str) -> int | None:
-    """Return the smallest value a setting accepts.
-
-    Args:
-        section: The setting's section.
-        key: The setting's key.
-
-    Returns:
-        The minimum, or None when the setting has none.
-    """
-    return MINIMUMS.get(section, {}).get(key)
-
-
-def below_minimum(section: str, key: str, value: object) -> bool:
-    """Tell whether a value is under its setting's minimum.
+def value_problem(section: str, key: str, value: object) -> str | None:
+    """Explain why a setting cannot hold a value of the right type.
 
     Args:
         section: The setting's section.
@@ -284,28 +300,33 @@ def below_minimum(section: str, key: str, value: object) -> bool:
         value: The candidate value.
 
     Returns:
-        True when the setting has a minimum and `value` is a number below it.
+        What the setting requires, when `value` is below its minimum or names a BRIEF store that would depend on the
+        working directory; otherwise None.
     """
-    floor = minimum(section, key)
-    return floor is not None and type(value) in (int, float) and value < floor
+    floor = MINIMUMS.get(section, {}).get(key)
+    if floor is not None and type(value) in (int, float) and value < floor:
+        return f"must be at least {floor}"
+    if (section, key) == BRIEF_DIR and isinstance(value, str) and not value.startswith(("/", "~/")):
+        return "must be an absolute path or start with ~/"
+    return None
 
 
-def keeping_minimums(config: dict, apply: Callable[[], None]) -> None:
-    """Apply one override layer, then restore any value it set below its minimum.
+def keeping_valid(config: dict, apply: Callable[[], None]) -> None:
+    """Apply one override layer, then restore any value it set that `value_problem` rejects.
 
     Args:
         config: Configuration the layer updates in place.
         apply: Applies the layer.
     """
+    limited = [BRIEF_DIR, *((section, key) for section, keys in MINIMUMS.items() for key in keys)]
     before = {
         (section, key): config[section][key]
-        for section, keys in MINIMUMS.items()
-        for key in keys
+        for section, key in limited
         if isinstance(config.get(section), dict) and key in config[section]
     }
     apply()
     for (section, key), value in before.items():
-        if isinstance(config.get(section), dict) and below_minimum(section, key, config[section].get(key)):
+        if isinstance(config.get(section), dict) and value_problem(section, key, config[section].get(key)):
             config[section][key] = value
 
 
@@ -437,6 +458,28 @@ def read_user_file(path: Path) -> tuple[dict, bool]:
     return (data, False) if isinstance(data, dict) else ({}, True)
 
 
+def read_user_layers(sources: ConfigSources) -> tuple[dict, dict]:
+    """Read the settings a user file holds for one runtime.
+
+    All runtimes share one BRIEF store, so a store in the runtime's section is left out.
+
+    Args:
+        sources: The files; only the user file is read.
+
+    Returns:
+        The shared top level and the runtime's own section, each empty when missing or malformed.
+    """
+    shared, _ = read_user_file(sources.user)
+    runtimes = shared.pop(RUNTIMES_KEY, None)
+    own = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
+    if not isinstance(own, dict):
+        return shared, {}
+    section, key = BRIEF_DIR
+    if isinstance(own.get(section), dict):
+        own[section].pop(key, None)
+    return shared, own
+
+
 def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None) -> dict:
     """Load one runtime's configuration in precedence order.
 
@@ -453,13 +496,9 @@ def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None
     if sources.adapter is not None:
         deep_merge(config, read_json(sources.adapter))
     schema = copy.deepcopy(config)
-    user, _ = read_user_file(sources.user)
-    runtimes = user.pop(RUNTIMES_KEY, None)
-    keeping_minimums(config, lambda: merge_user_overrides(config, user))
-    section = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
-    if isinstance(section, dict):
-        keeping_minimums(config, lambda: merge_user_overrides(config, section))
-    keeping_minimums(config, lambda: apply_env(config, schema, os.environ if environ is None else environ))
+    for layer in read_user_layers(sources):
+        keeping_valid(config, partial(merge_user_overrides, config, layer))
+    keeping_valid(config, lambda: apply_env(config, schema, os.environ if environ is None else environ))
     return config
 
 
@@ -528,12 +567,10 @@ def effective_settings(sources: ConfigSources, environ: Mapping[str, str] | None
     defaults = read_json(sources.defaults)
     adapter = read_json(sources.adapter) if sources.adapter is not None else {}
     schema = deep_merge(copy.deepcopy(defaults), adapter)
-    user, _ = read_user_file(sources.user)
-    runtimes = user.pop(RUNTIMES_KEY, None)
-    section = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
+    user, section = read_user_layers(sources)
     layers = (
         ("env", env_overrides(schema, env)),
-        (f"user {RUNTIMES_KEY}.{sources.runtime}", section if isinstance(section, dict) else {}),
+        (f"user {RUNTIMES_KEY}.{sources.runtime}", section),
         ("user", user),
         ("adapter", adapter),
         ("default", defaults),

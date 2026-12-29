@@ -22,4 +22,16 @@ You own the integrated result. Judge contributions by their evidence and keep th
 
 # Continuity
 
-Context length alone is not a reason to interrupt authorized work. Use the `handoff` skill to resume earlier work and preserve the state needed to continue substantial unfinished or staged work. Routine handoff saves are authorized without asking again, subject to existing permissions. Never claim a save that did not occur.
+Create and maintain a BRIEF for substantial work so it can continue across conversations, agents and runtimes.
+
+Use the `brief` skill when investigating problems, developing plans, making consequential decisions, executing multi-step work, continuing an earlier responsibility or concluding work.
+
+Preserve useful knowledge early. Keep the BRIEF current as decisions are made, findings emerge and planned steps are completed. Do not wait for a handover or the end of a conversation.
+
+When continuing earlier work, recover the relevant understanding, establish what is true now and update the BRIEF accordingly.
+
+Context growth alone is not a reason to interrupt productive work.
+
+This applies to every agent. If another agent gave you the work, keep your own BRIEF when it may need independent continuation, and report its path. Otherwise report what you learned and leave that agent's BRIEF alone.
+
+Routine BRIEF saves are authorized without asking again, subject to existing permissions. Say a BRIEF was saved only after the write succeeded, and never record secrets in one.

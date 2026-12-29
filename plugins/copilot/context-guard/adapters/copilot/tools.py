@@ -1,12 +1,9 @@
-"""Classify recorded Copilot tool calls for handoff credit and spawn logging."""
+"""Classify recorded Copilot tool calls as BRIEF reads, BRIEF writes and spawns."""
 
-import re
 from pathlib import Path
 
-from core import config as config_mod, handoffs
-from core.observation import READ, SPAWN, WRITE, ToolUse
-
-PATCH_TARGET = re.compile(r"^\*\*\* (?:Add|Update) File: (.+?)\s*$", re.MULTILINE)
+from core import brief_use, config as config_mod
+from core.observation import READ, SPAWN, ToolUse
 
 
 def text(value: object) -> str | None:
@@ -43,29 +40,22 @@ def tool_use(payload: dict, config: dict, home: Path) -> ToolUse | None:
     Args:
         payload: Native postToolUse input.
         config: Loaded configuration.
-        home: Home used to resolve handoff paths.
+        home: Home used to resolve BRIEF paths.
 
     Returns:
-        Spawn, view read, patch write, shell handoff access or an unclassified tool; None for failed calls.
+        Spawn, view read, a BRIEF a patch or shell command used, or an unclassified tool; None for failed calls.
     """
     name = text(payload.get("toolName"))
     result = payload.get("toolResult")
     if not name or not isinstance(result, dict) or result.get("resultType") != "success":
         return None
     data = payload.get("toolArgs")
-    if name == "apply_patch" and isinstance(data, str):
-        path = handoffs.store_path(
-            PATCH_TARGET.findall(data), payload.get("cwd") or "", home, config_mod.handoff_dir(config, home)
-        )
-        return ToolUse(name, WRITE, path)
-    if not isinstance(data, dict):
-        return ToolUse(name)
+    arguments = data if isinstance(data, dict) else {}
     if name == "task":
-        return ToolUse(name, SPAWN, detail=spawn_detail(data))
+        return ToolUse(name, SPAWN, detail=spawn_detail(arguments))
     if name == "view":
-        return ToolUse(name, READ, text(data.get("path")))
-    command = text(data.get("command")) if name == "bash" else None
-    access = command and handoffs.shell_access(
-        command, payload.get("cwd") or "", home, config_mod.handoff_dir(config, home)
-    )
+        return ToolUse(name, READ, text(arguments.get("path")))
+    used = {"apply_patch": data, "bash": arguments.get("command")}.get(name)
+    output = text(result.get("textResultForLlm")) or ""
+    access = brief_use.text_access(text(used) or "", output, config_mod.brief_dir(config, home))
     return ToolUse(name, *access) if access else ToolUse(name)

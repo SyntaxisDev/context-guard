@@ -33,17 +33,6 @@
           }
         ]
       }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"${PLUGIN_ROOT}/hooks/context-guard-hook\" adapters/genie/hooks.py Stop",
-            "timeout": 5
-          }
-        ]
-      }
     ]
   }
 }

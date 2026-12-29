@@ -1,1 +1,1 @@
-"""Runtime-neutral configuration, policy, handoffs, state and installation."""
+"""Runtime-neutral configuration, policy, BRIEFs, state and installation."""

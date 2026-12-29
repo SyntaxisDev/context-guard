@@ -26,7 +26,7 @@ if str(KIT) not in sys.path:
 
 from adapters.codex import mapping, rollout  # noqa: E402
 from core import config as config_mod, events, policy, processes  # noqa: E402
-from core.observation import STOP, Observation  # noqa: E402
+from core.observation import PROMPT, Observation  # noqa: E402
 from core.state import file_lock, read_json, write_json  # noqa: E402
 from core.tail import tail_lines  # noqa: E402
 
@@ -509,7 +509,7 @@ def record_event(job: Job, result: Outcome) -> None:
         "name": result.name,
         "matched": result.matched,
     }
-    obs = Observation(RUNTIME, job.root, STOP)
+    obs = Observation(RUNTIME, job.root, PROMPT)
     policy.log_events({"events": job.events}, Path(job.state_dir), [events.record("subagent_wake", obs, detail=detail)])
 
 

@@ -1,15 +1,13 @@
 """Genie native mapping: skills, the hooks.json merge and the config.toml and AGENTS.md edits."""
 
 import dataclasses
-import json
 import os
-import re
-import tomllib
 from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
 
-from core import config as config_mod, hookfile, install, instructions, registrations, render
+from core import hookfile, install, instructions, registrations, render, writable_roots
+from core.access import AccessHelper
 from core.deadline import HOOK_TIMEOUT_SECONDS
 from core.install_spec import InstallSpec, TextEdit
 from core.render import RuntimeMapping
@@ -22,17 +20,11 @@ INSTRUCTIONS_FILE = "AGENTS.md"
 INSTRUCTIONS_OVERRIDE = "AGENTS.override.md"
 HOOK_SCRIPT = "adapters/genie/hooks.py"
 SESSION_START = "SessionStart"
-HOOK_EVENTS = (SESSION_START, "UserPromptSubmit", "PostToolUse", "Stop")
-TABLE_HEADER = re.compile(r"^[ \t]*\[", re.MULTILINE)
-PLUGIN_ACCESS = "genie-handoff-access"
+HOOK_EVENTS = (SESSION_START, "UserPromptSubmit", "PostToolUse")
+PLUGIN_ACCESS = "genie-brief-access"
+RETIRED_ACCESS = "genie-handoff-access"
+ACCESS = AccessHelper(PLUGIN_ACCESS, RUNTIME, RUNTIME_NAME, GENIE_DIR)
 RETIRED_HELPER = "genie-agents"
-SANDBOX_TABLE = "sandbox_workspace_write"
-ROOTS_KEY = "writable_roots"
-ACCESS_BEGIN = "# BEGIN context-guard handoff access"
-ACCESS_END = "# END context-guard handoff access"
-ACCESS_BLOCK = install.marked_section(ACCESS_BEGIN, ACCESS_END)
-ACCESS_COMMENT = "# context-guard handoff access"
-SANDBOX_HEADER = re.compile(r"^[ \t]*\[[ \t]*" + SANDBOX_TABLE + r"[ \t]*\][ \t]*(?:#[^\r\n]*)?(?=\r?$)", re.MULTILINE)
 RUNTIME_NOTES = (
     "- When your instructions include the orchestration entry, it is the user's standing request to choose "
     "`model` and `reasoning_effort` for "
@@ -42,28 +34,18 @@ RUNTIME_NOTES = (
     "still running when your turn ends continue, and their results arrive during a later turn, possibly after your "
     "first response in it."
 )
-TRANSCRIPTS = (
-    "Genie keeps session JSONL rollouts under `$GENIE_HOME/sessions/<yyyy>/<mm>/<dd>/` (default `~/.genie/sessions/`)."
+BRIEF_NOTES = (
+    "BRIEFs are outside the workspace, so the sandbox blocks saves unless setup has made the directory writable. "
+    "In a patch, `Add File` replaces an existing file without warning; `Update File` edits it."
 )
 
 
-def toml_string(value: str) -> str:
-    """Quote text as a TOML basic string.
-
-    Args:
-        value: Text to quote.
-
-    Returns:
-        The quoted string; JSON escapes are valid TOML basic-string escapes.
-    """
-    return json.dumps(value, ensure_ascii=False)
-
-
-def runtime_mapping(config: dict) -> RuntimeMapping:
+def runtime_mapping(config: dict, command: str) -> RuntimeMapping:
     """Describe Genie's rendering of the shared content.
 
     Args:
         config: Loaded Genie adapter configuration.
+        command: How the skill runs the BRIEF command: the installed kit's or the plugin's script.
 
     Returns:
         The runtime mapping.
@@ -71,9 +53,10 @@ def runtime_mapping(config: dict) -> RuntimeMapping:
     return RuntimeMapping(
         runtime=RUNTIME,
         runtime_name=RUNTIME_NAME,
-        handoff_dir=config["paths"]["handoff_dir"],
         runtime_notes=RUNTIME_NOTES,
-        transcripts=TRANSCRIPTS,
+        brief_dir=config["paths"]["brief_dir"],
+        brief_command=command,
+        brief_notes=BRIEF_NOTES,
     )
 
 
@@ -97,263 +80,11 @@ def hook_groups(command: Callable[[str], str], context_limit: int) -> dict[str, 
     return groups
 
 
-def parse_toml(text: str, label: str) -> dict:
-    """Parse config.toml text.
-
-    Args:
-        text: TOML text.
-        label: Which version of the file this is, for the error message.
-
-    Returns:
-        The parsed document.
-
-    Raises:
-        ValueError: The text is not valid TOML.
-    """
-    try:
-        return tomllib.loads(text)
-    except tomllib.TOMLDecodeError as error:
-        msg = f"config.toml {label} is not valid TOML: {error}"
-        raise ValueError(msg) from error
-
-
-def roots_line(root: Path) -> str:
-    """Render a `writable_roots` assignment holding only the handoff directory.
-
-    Args:
-        root: The absolute handoff directory.
-
-    Returns:
-        The TOML line without a newline.
-    """
-    return f"{ROOTS_KEY} = [{toml_string(str(root))}]"
-
-
-def access_block(root: Path) -> str:
-    """Render the marked block that creates `[sandbox_workspace_write]` with the handoff directory.
-
-    Args:
-        root: The absolute handoff directory.
-
-    Returns:
-        The block, ending with a newline.
-    """
-    return f"{ACCESS_BEGIN}\n[{SANDBOX_TABLE}]\n{roots_line(root)}\n{ACCESS_END}\n"
-
-
-def owned_line(root: Path) -> str:
-    """Render the marked `writable_roots` line added to an existing `[sandbox_workspace_write]` table.
-
-    Args:
-        root: The absolute handoff directory.
-
-    Returns:
-        The line without a newline.
-    """
-    return f"{roots_line(root)}  {ACCESS_COMMENT}"
-
-
-def has_root(parsed: dict, root: Path) -> bool:
-    """Tell whether a parsed config.toml already lets the sandbox write the handoff directory.
-
-    Args:
-        parsed: Parsed config.toml.
-        root: The absolute handoff directory.
-
-    Returns:
-        True when `[sandbox_workspace_write].writable_roots` is a list holding `root`.
-    """
-    table = parsed.get(SANDBOX_TABLE)
-    roots = table.get(ROOTS_KEY) if isinstance(table, dict) else None
-    return isinstance(roots, list) and str(root) in roots
-
-
-def evict_access_tables(text: str, root: Path) -> str:
-    """Move tables Genie inserted inside our access block, when it ends the file, to just after it.
-
-    Args:
-        text: Current config.toml text.
-        root: The absolute handoff directory.
-
-    Returns:
-        The text with foreign tables after the block, or unchanged when there are none.
-    """
-    match = ACCESS_BLOCK.search(text)
-    if match is None:
-        return text
-    owned = f"[{SANDBOX_TABLE}]\n{roots_line(root)}\n"
-    body = install.marked_body(match[0], ACCESS_BEGIN, ACCESS_END)
-    rest = body.removeprefix(owned.replace("\n", "\r\n") if body.startswith(owned.replace("\n", "\r\n")) else owned)
-    if rest == body or not TABLE_HEADER.match(rest.lstrip("\r\n")):
-        return text
-    return text[: match.start()] + access_block(root) + "\n" + rest.strip("\r\n") + "\n" + text[match.end() :]
-
-
-def insert_block(text: str, block: str) -> str:
-    """Append the access block after a blank line.
-
-    Args:
-        text: Current config.toml text.
-        block: The rendered access block.
-
-    Returns:
-        The text with the block.
-    """
-    if text and not text.endswith("\n"):
-        return text + "\n\n" + block[:-1]
-    return text + ("\n" if text else "") + block
-
-
-def remove_block(text: str) -> str:
-    """Remove the access block and the blank line that separated it, inverting `insert_block`.
-
-    Args:
-        text: config.toml text.
-
-    Returns:
-        The text without the block, or unchanged when it has none.
-    """
-    match = ACCESS_BLOCK.search(text)
-    if match is None:
-        return text
-    before = text[: match.start()]
-    separator = "\r\n" if before.endswith("\r\n\r\n") else "\n"
-    if before.endswith(separator * 2):
-        before = before[: -len(separator)] if match[0].endswith("\n") else before[: -2 * len(separator)]
-    return before + text[match.end() :]
-
-
-def only_root_added(before: dict, result: str, root: Path) -> bool:
-    """Check that an access edit changed nothing but `writable_roots`.
-
-    Args:
-        before: Parsed config.toml before the edit.
-        result: config.toml text after the edit.
-        root: The absolute handoff directory.
-
-    Returns:
-        True when `result` parses to `before` with `writable_roots = [root]` added.
-    """
-    try:
-        after = tomllib.loads(result)
-    except tomllib.TOMLDecodeError:
-        return False
-    table = before.get(SANDBOX_TABLE, {})
-    return after == {**before, SANDBOX_TABLE: {**table, ROOTS_KEY: [str(root)]}}
-
-
-def apply_access(text: str, root: Path) -> str:
-    """Let the workspace-write sandbox write the handoff directory.
-
-    Without `[sandbox_workspace_write]` a marked block creates it; a table without
-    `writable_roots` gets one marked line after its header. Any other shape is left alone and
-    reported by `access_notice`. Invalid TOML raises ValueError from `parse_toml`.
-
-    Args:
-        text: Current config.toml text.
-        root: The absolute handoff directory.
-
-    Returns:
-        The edited text, or the text unchanged when the directory is present or the shape is foreign.
-    """
-    text = evict_access_tables(text, root)
-    parsed = parse_toml(text, "before install")
-    if has_root(parsed, root):
-        return text
-    table = parsed.get(SANDBOX_TABLE)
-    headers = list(SANDBOX_HEADER.finditer(text))
-    if table is None:
-        result = insert_block(text, access_block(root))
-    elif isinstance(table, dict) and ROOTS_KEY not in table and len(headers) == 1:
-        boundary = headers[0].end()
-        newline = "\r\n" if text[boundary:].startswith("\r\n") else "\n"
-        result = text[:boundary] + newline + owned_line(root) + text[boundary:]
-    else:
-        return text
-    return result if only_root_added(parsed, result, root) else text
-
-
-def strip_access(text: str, root: Path) -> str:
-    """Remove our access block or line where it is exactly as installed; edited ones stay.
-
-    Args:
-        text: config.toml text.
-        root: The absolute handoff directory.
-
-    Returns:
-        The text without our unedited access edit.
-    """
-    text = evict_access_tables(text, root)
-    match = ACCESS_BLOCK.search(text)
-    if match is not None and install.same_section(match[0].rstrip("\r\n"), access_block(root).rstrip("\n")):
-        text = remove_block(text)
-    return re.sub(r"\r?\n" + re.escape(owned_line(root)) + r"(?=\r?\n|$)", "", text, count=1)
-
-
-def revert_access(text: str, root: Path) -> str:
-    """Remove our access edit from config.toml text on uninstall.
-
-    Args:
-        text: config.toml text.
-        root: The absolute handoff directory.
-
-    Returns:
-        The text without the access edit, or unchanged when it has none.
-
-    Raises:
-        ValueError: The block or line differs from the installed one, i.e. the user edited it.
-    """
-    stripped = strip_access(text, root)
-    if ACCESS_BEGIN in stripped or ACCESS_COMMENT in stripped:
-        msg = "config.toml context-guard handoff access was edited; remove it by hand"
-        raise ValueError(msg)
-    return stripped
-
-
-def access_notice(text: str, root: Path) -> str:
-    """Tell the user to add the handoff directory when `apply_access` left a foreign shape alone.
-
-    Args:
-        text: config.toml text after the install's edit.
-        root: The absolute handoff directory.
-
-    Returns:
-        The note, or an empty string when the directory is present or the text does not parse.
-    """
-    try:
-        if has_root(tomllib.loads(text), root):
-            return ""
-    except tomllib.TOMLDecodeError:
-        return ""
-    return (
-        f"[{SANDBOX_TABLE}] {ROOTS_KEY} was left as is; add {toml_string(str(root))} to it yourself so "
-        "handoff writes skip sandbox approval, or set handoff_access.enabled to false"
-    )
-
-
-def access_edit(path: Path, root: Path, *, enabled: bool) -> TextEdit:
-    """Build the config.toml edit that grants (or, when disabled, withdraws) handoff write access.
-
-    Args:
-        path: The config.toml file.
-        root: The absolute handoff directory.
-        enabled: The `handoff_access.enabled` setting.
-
-    Returns:
-        The edit; uninstall always removes an unedited access edit, and only an enabled edit has notes.
-    """
-    if not enabled:
-        return TextEdit(path, partial(strip_access, root=root), partial(revert_access, root=root))
-    return TextEdit(
-        path, partial(apply_access, root=root), partial(revert_access, root=root), partial(access_notice, root=root)
-    )
-
-
 def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Path) -> InstallSpec:
     """Plan the Genie install: the skills, the hooks.json merge and the config.toml edit.
 
-    With `handoff_access.enabled`, the config.toml edit adds the handoff directory to the
-    workspace-write sandbox's writable roots. It also removes the agent registrations of earlier versions.
+    With `brief_access.enabled`, the config.toml edit adds the BRIEF directory to the workspace-write
+    sandbox's writable roots. It also removes the agent registrations and the access of earlier versions.
 
     Args:
         home: User home that `~` in configured paths stands for.
@@ -366,13 +97,11 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
         The install spec for the shared installer.
     """
     script = kit / HOOK_SCRIPT
-    access = access_edit(
-        profile / "config.toml", config_mod.handoff_dir(config, home), enabled=config["handoff_access"]["enabled"]
-    )
+    access = writable_roots.profile_edit(home, config, profile)
     entry = instructions_spec(profile)
     return InstallSpec(
         runtime=RUNTIME,
-        files=render.skill_files(profile, runtime_mapping(config)),
+        files=render.skill_files(profile, runtime_mapping(config, render.installed_brief_command(python, kit))),
         json_merges=[
             hookfile.group_merge(
                 profile / "hooks.json",

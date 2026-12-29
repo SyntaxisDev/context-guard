@@ -1,11 +1,10 @@
 """Claude Code hooks: `hooks.py <HookEvent>` reads the hook payload on stdin and prints the response.
 
 Payloads carrying agent_id come from subagents: they run in leaf mode, without reading usage or
-touching the parent session. The context window is the learned auto-compaction point when known,
-else the configured window for the model.
+touching the parent session. The context window is the one Claude Code last reported, else the
+configured window of the model.
 """
 
-import contextlib
 import json
 import os
 import sys
@@ -19,38 +18,36 @@ if str(KIT_ROOT) not in sys.path:
 
 from adapters.claude import mapping, transcript
 from core import (
+    access,
+    brief_use,
     config as config_mod,
-    handoffs,
     hook,
-    install,
-    installation,
     instructions,
+    offers,
     policy,
+    render,
     state as state_mod,
 )
 from core.compose import NOTICE, Item
 from core.observation import (
-    BLOCK,
     COMPACT,
     PASS,
     PROMPT,
     READ,
     SESSION,
     SPAWN,
-    STOP,
     TOOL,
     WRITE,
     Decision,
     Observation,
     ToolUse,
 )
-from core.package import LAUNCHER
 
 RUNTIME = "claude"
 ADAPTER_CONFIG = Path(__file__).resolve().parent / "config.json"
-OBSERVED = {"SessionStart": SESSION, "UserPromptSubmit": PROMPT, "PostToolUse": TOOL, "Stop": STOP}
-BOOKKEEPING = ("PreCompact", "PostCompact")
-HOOK_EVENTS = (*OBSERVED, *BOOKKEEPING)
+OBSERVED = {"SessionStart": SESSION, "UserPromptSubmit": PROMPT, "PostToolUse": TOOL}
+POST_COMPACT = "PostCompact"
+HOOK_EVENTS = (*OBSERVED, POST_COMPACT)
 LEAF_EVENTS = ("UserPromptSubmit", "PostToolUse")
 COMPACT_SOURCE = "compact"
 SPAWN_TOOL = "Agent"
@@ -71,14 +68,12 @@ TEXT_FIELDS = (
 FOREIGN_HOST_KEYS = ("cursor_version",)
 FOREIGN_HOST_ENV = "GROK_HOOK_EVENT"
 WINDOW_ENTRY_SIZE = 2
-LEARNED_FILE = Path("learned", "windows.json")
 PLUGIN_NAME = "context-guard"
-ACCESS_SCRIPT = "adapters/claude/access.py install"
 ACCESS_OFFER = (
-    "context-guard: handoffs are written outside the project, so Claude Code asks before each handoff "
-    "write. In your reply, offer the user once to run `{command}`, which allows edits in the handoff "
-    "directory only (an `Edit` allow rule in {settings}) so handoff writes skip that prompt; "
-    "a new session loads it. This note is not shown again."
+    "context-guard: BRIEFs are kept outside the project, so Claude Code asks before each save. In your "
+    "reply, offer the user once to run `{command}`, which allows reading and editing the BRIEF directory "
+    "and running the BRIEF command (allow rules in {settings}) without that prompt; a new session loads "
+    "it. This note is not shown again."
 )
 
 
@@ -106,14 +101,11 @@ def valid_payload(payload: object) -> bool:
         payload: Decoded stdin JSON of the hook call.
 
     Returns:
-        True for an object without another host's marker whose known text fields are text
-        and whose `stop_hook_active` is absent or a bool.
+        True for an object without another host's marker whose known text fields are text.
     """
     if not isinstance(payload, dict) or any(key in payload for key in FOREIGN_HOST_KEYS):
         return False
-    if any(payload.get(key) is not None and not config_mod.valid_text(payload[key]) for key in TEXT_FIELDS):
-        return False
-    return payload.get("stop_hook_active") is None or type(payload["stop_hook_active"]) is bool
+    return all(payload.get(key) is None or config_mod.valid_text(payload[key]) for key in TEXT_FIELDS)
 
 
 def foreign_host(environ: Mapping[str, str] | None = None) -> bool:
@@ -160,16 +152,28 @@ def spawn_detail(data: dict[str, object]) -> dict[str, str | None]:
     }
 
 
+def shell_output(response: object) -> str:
+    """Read what a Bash call printed.
+
+    Args:
+        response: The payload's `tool_response`: an object with `stdout`, or plain text in subagents.
+
+    Returns:
+        The printed text; empty when it is missing or has another shape.
+    """
+    return text(response.get("stdout") if isinstance(response, dict) else response) or ""
+
+
 def tool_use(payload: dict[str, object], config: dict, home: Path) -> ToolUse | None:
     """Classify the tool of a PostToolUse payload.
 
     Args:
         payload: Validated hook payload.
         config: Loaded Claude Code adapter configuration.
-        home: Home directory that the handoff store resolves against.
+        home: Home directory that the BRIEF store resolves against.
 
     Returns:
-        A spawn, a read or write of the tool's path, a handoff a Bash command names, or an
+        A spawn, a read or write of the tool's path, a BRIEF a Bash command used, or an
         unclassified tool use; None without a tool name.
     """
     name = text(payload.get("tool_name"))
@@ -183,9 +187,8 @@ def tool_use(payload: dict[str, object], config: dict, home: Path) -> ToolUse | 
     if name in WRITE_TOOLS:
         return ToolUse(name, WRITE, text(data.get(WRITE_TOOLS[name])))
     command = text(data.get("command")) if name == SHELL_TOOL else None
-    access = command and handoffs.shell_access(
-        command, payload.get("cwd") or "", home, config_mod.handoff_dir(config, home)
-    )
+    output = shell_output(payload.get("tool_response"))
+    access = command and brief_use.text_access(command, output, config_mod.brief_dir(config, home))
     return ToolUse(name, *access) if access else ToolUse(name)
 
 
@@ -213,75 +216,18 @@ def configured_window(models: tuple[str | None, ...], patterns: list[object]) ->
     return None
 
 
-def learned_window(directory: Path, model: str | None, minimum: int) -> int | None:
-    """Look up the auto-compaction point learned for a model.
+def reported_window(payload: dict[str, object]) -> int | None:
+    """Read the context window Claude Code reports, from 2.1.345 on tool events but not on prompts.
 
     Args:
-        directory: Claude Code state directory.
-        model: The session's model, or None when unknown.
-        minimum: Smallest window that counts as learned.
+        payload: Validated hook payload.
 
     Returns:
-        The learned window, or None when unknown or below the minimum.
+        The window of the model in use, or None when it is missing or malformed.
     """
-    value = state_mod.read_json(directory / LEARNED_FILE).get(model) if model else None
-    return value if type(value) is int and value >= minimum else None
-
-
-def remember_window(directory: Path, model: str, tokens: int) -> None:
-    """Store a model's learned window under the learned-windows lock.
-
-    Args:
-        directory: Claude Code state directory.
-        model: Model the compaction happened on.
-        tokens: Tokens at the automatic compaction.
-    """
-    path = directory / LEARNED_FILE
-    with state_mod.file_lock(path.with_name(path.name + ".lock")):
-        data = state_mod.read_json(path)
-        data[model] = tokens
-        state_mod.write_json(path, data)
-
-
-def learn(session: dict, directory: Path, model: str | None, tokens: int | None, config: dict) -> None:
-    """Make an automatic compaction point this session's and this model's window.
-
-    Counts below the configured minimum and repeats of the session's window are ignored.
-
-    Args:
-        session: Mutable session state.
-        directory: Claude Code state directory.
-        model: Model the compaction happened on, or None when unknown.
-        tokens: Tokens at the automatic compaction, or None when unknown.
-        config: Loaded Claude Code adapter configuration.
-    """
-    if tokens is None or tokens < config["transcript"]["min_learned_window"] or session.get("learned_window") == tokens:
-        return
-    session["learned_window"] = tokens
-    if model:
-        remember_window(directory, model, tokens)
-
-
-def window(session: dict, model: str | None, directory: Path, config: dict) -> int | None:
-    """Pick the context window of the main session.
-
-    Args:
-        session: Session state; its `adapter` section must exist.
-        model: The session's latest model, or None when unknown.
-        directory: Claude Code state directory.
-        config: Loaded Claude Code adapter configuration.
-
-    Returns:
-        The session's learned window, else the model's learned window, else the configured
-        window for the start or latest model, else None.
-    """
-    minimum = config["transcript"]["min_learned_window"]
-    if session.get("learned_window", 0) >= minimum:
-        return session["learned_window"]
-    start = session["adapter"].get("start_model")
-    return learned_window(directory, model, minimum) or configured_window(
-        (text(start), model), config["context_windows"]
-    )
+    reported = payload.get("context_window")
+    size = reported.get("context_window_size") if isinstance(reported, dict) else None
+    return size if type(size) is int and size > 0 else None
 
 
 def read_main(payload: dict[str, object], adapter: dict, config: dict) -> transcript.Reading:
@@ -321,14 +267,14 @@ def observed_event(event: str, payload: dict[str, object]) -> str:
 
 
 def observe_main(event: str, payload: dict[str, object], config: dict, directory: Path, home: Path) -> Observation:
-    """Observe the main session, updating its model, learned window and compaction reset.
+    """Observe the main session, updating its model and compaction reset.
 
     Args:
         event: Native observed event.
         payload: Validated hook payload with a session_id.
         config: Loaded Claude Code adapter configuration.
         directory: Claude Code state directory.
-        home: Home directory that the handoff store resolves against.
+        home: Home directory that the BRIEF store resolves against.
 
     Returns:
         The observation of the main session.
@@ -342,15 +288,17 @@ def observe_main(event: str, payload: dict[str, object], config: dict, directory
         if reading.model:
             adapter["model"] = reading.model
         model = text(adapter.get("model"))
-        learn(session, directory, model, reading.compaction, config)
         compacted = adapter.pop("reset", False) is True
-        size = window(session, model, directory, config)
+        models = (text(adapter.get("start_model")), model)
+        if reported := reported_window(payload):
+            adapter["window"] = reported
+        window = adapter.get("window") or configured_window(models, config["context_windows"])
     return Observation(
         RUNTIME,
         session_id,
         observed_event(event, payload),
         tokens=reading.tokens,
-        window=size,
+        window=window,
         model=model,
         compacted=compacted,
         cwd=payload.get("cwd") or "",
@@ -366,7 +314,7 @@ def observe_leaf(event: str, payload: dict[str, object], config: dict, home: Pat
         event: Native leaf event.
         payload: Validated subagent hook payload with an agent_id.
         config: Loaded Claude Code adapter configuration.
-        home: Home directory that the handoff store resolves against.
+        home: Home directory that the BRIEF store resolves against.
 
     Returns:
         The subagent's observation, keyed by its agent id, with no tokens, window or model.
@@ -382,26 +330,10 @@ def observe_leaf(event: str, payload: dict[str, object], config: dict, home: Pat
     )
 
 
-def on_precompact(payload: dict[str, object], config: dict, directory: Path) -> None:
-    """Learn the window from an automatic compaction about to happen; manual ones are ignored.
-
-    Args:
-        payload: Validated PreCompact payload with a session_id.
-        config: Loaded Claude Code adapter configuration.
-        directory: Claude Code state directory.
-    """
-    if payload.get("trigger") != transcript.AUTO_TRIGGER:
-        return
-    with state_mod.session_state(directory, RUNTIME, payload["session_id"]) as session:
-        adapter = session.setdefault("adapter", {})
-        reading = read_main(payload, adapter, config)
-        learn(session, directory, reading.model or text(adapter.get("model")), reading.tokens, config)
-
-
 def on_postcompact(payload: dict[str, object], directory: Path) -> None:
     """Mark the transcript up to now as compacted.
 
-    Usage recorded before the compaction is obsolete; the next observation resets fired tiers.
+    Usage recorded before the compaction is obsolete; the next observation rearms the reminders.
 
     Args:
         payload: Validated PostCompact payload with a session_id.
@@ -421,18 +353,15 @@ def respond(decision: Decision, event: str) -> dict[str, object]:
         event: Native event being answered.
 
     Returns:
-        `decision: block` for blocks and Stop continuations, the composed additional context
-        otherwise, or `{}` for a pass.
+        The composed additional context, or `{}` for a pass.
     """
     if decision.kind == PASS or not decision.message:
         return {}
-    if decision.kind == BLOCK or event == "Stop":
-        return {"decision": "block", "reason": decision.message}
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": decision.message}}
 
 
 def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = None) -> bool:
-    """Tell whether settings.json lacks the handoff allow rule where it could be added.
+    """Tell whether settings.json lacks a BRIEF allow rule where it could be added.
 
     Args:
         config: Loaded Claude Code adapter configuration.
@@ -440,8 +369,8 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = N
         environ: Environment to read; None reads the process environment.
 
     Returns:
-        True when settings.json is missing or has no rule and no foreign `permissions.allow`;
-        False when it holds the rule or cannot be read or parsed.
+        True when settings.json is missing or lacks one of the rules and has no foreign `permissions.allow`;
+        False when it holds them all or cannot be read or parsed.
     """
     try:
         data = json.loads((mapping.profile_dir(home, environ) / "settings.json").read_text())
@@ -451,16 +380,16 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = N
         return False
     permissions = data.get("permissions", {}) if isinstance(data, dict) else None
     allow = permissions.get("allow", []) if isinstance(permissions, dict) else None
-    return isinstance(allow, list) and mapping.access_rule(config_mod.handoff_dir(config, home)) not in allow
+    command = render.packaged_brief_command(f"{KIT_ROOT}/skills/brief")
+    rules = mapping.access_rules(config_mod.brief_dir(config, home), command)
+    return isinstance(allow, list) and any(rule not in allow for rule in rules)
 
 
 def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = None) -> Item | None:
-    """Offer the handoff write access once ever per profile; eligibility is read-only and fails closed.
+    """Offer BRIEF access once ever per profile; eligibility is read-only and fails closed.
 
-    No offer is made when `handoff_access.enabled` is false, the profile cannot be resolved, the
-    installation record shows a script target with orchestration or the access helper for the
-    profile (or cannot be read), the offer marker exists, or settings.json already allows it or
-    cannot be read. The marker is written by `settle_offer` once the offer was delivered.
+    No offer is made when `brief_access.enabled` is false, the profile cannot be resolved,
+    `access.offerable` rules it out, or settings.json already allows it or cannot be read.
 
     Args:
         config: Loaded Claude Code adapter configuration.
@@ -470,55 +399,16 @@ def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = N
     Returns:
         The notice keyed by the profile's offer identity, naming the absolute command, or None.
     """
-    if not config["handoff_access"]["enabled"]:
+    if not config["brief_access"]["enabled"]:
         return None
     try:
         profile = mapping.profile_dir(home, environ)
     except ValueError:
         return None
-    identity = install.offer_key(mapping.PLUGIN_ACCESS, profile, home / mapping.CLAUDE_DIR)
-    record = installation.peek(home)
-    if (
-        installation.has_setup(record, RUNTIME, profile, mapping.PLUGIN_ACCESS, installation.ORCHESTRATION) is not False
-        or install.offer_marker(home, identity).exists()
-        or not lacks_access(config, home, environ)
-    ):
+    if not access.offerable(home, mapping.ACCESS, profile) or not lacks_access(config, home, environ):
         return None
-    command = f'sh "{KIT_ROOT}/{LAUNCHER}" {ACCESS_SCRIPT}'
-    text = ACCESS_OFFER.format(command=command, settings=profile / "settings.json")
-    return Item(NOTICE, text, key=identity)
-
-
-def settle_offer(home: Path, selected: frozenset[str]) -> None:
-    """Record each delivered offer so it is never made again; an unwritable marker repeats it.
-
-    Args:
-        home: Home directory of the context-guard install.
-        selected: Keys of the offers that were delivered.
-    """
-    for identity in selected:
-        with contextlib.suppress(OSError):
-            install.record_offer(home, identity)
-
-
-def offers(obs: Observation, config: dict, home: Path, environ: Mapping[str, str] | None) -> policy.Contribution:
-    """Contribute the access offer on a main session start of a packaged plugin.
-
-    Args:
-        obs: The observation being answered.
-        config: Loaded Claude Code adapter configuration.
-        home: Home directory of the context-guard install.
-        environ: Environment to read; None reads the process environment.
-
-    Returns:
-        The offer and its settlement, or nothing outside a plugin's session or compaction context.
-    """
-    if obs.is_subagent or obs.event not in (SESSION, COMPACT) or not (KIT_ROOT / LAUNCHER).is_file():
-        return policy.Contribution()
-    offer = access_offer(config, home, environ)
-    if offer is None:
-        return policy.Contribution()
-    return policy.Contribution(items=(offer,), settle=lambda selected: settle_offer(home, selected))
+    text = ACCESS_OFFER.format(command=mapping.ACCESS.command(KIT_ROOT), settings=profile / "settings.json")
+    return Item(NOTICE, text, key=mapping.ACCESS.offer_key(home, profile))
 
 
 def observed(event: str, payload: dict[str, object], config: dict, home: Path) -> Observation | None:
@@ -538,13 +428,8 @@ def observed(event: str, payload: dict[str, object], config: dict, home: Path) -
     if not payload.get("session_id"):
         return None
     directory = config_mod.state_dir(config, home, RUNTIME)
-    if event == "PreCompact":
-        on_precompact(payload, config, directory)
-        return None
-    if event == "PostCompact":
+    if event == POST_COMPACT:
         on_postcompact(payload, directory)
-        return None
-    if event == "Stop" and payload.get("stop_hook_active"):
         return None
     return observe_main(event, payload, config, directory, home)
 
@@ -562,7 +447,7 @@ def handle(
         environ: Environment to read; None reads the process environment.
 
     Returns:
-        The native response; `{}` for unknown events, other hosts, invalid payloads and bookkeeping events.
+        The native response; `{}` for unknown events, other hosts, invalid payloads and PostCompact.
     """
     if event not in HOOK_EVENTS or foreign_host(environ) or not valid_payload(payload):
         return {}
@@ -578,7 +463,7 @@ def handle(
         lambda response: "hookSpecificOutput" in response,
         lambda _obs, _state: policy.joined(
             instructions.contribution(obs, home, KIT_ROOT, lambda: mapping.instructions_entry(home, profile)),
-            offers(obs, config, home, environ),
+            offers.contribution(obs, home, KIT_ROOT, lambda: [access_offer(config, home, environ)]),
         ),
     )
 

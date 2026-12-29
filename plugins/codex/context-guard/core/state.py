@@ -4,32 +4,25 @@ import contextlib
 import fcntl
 import hashlib
 import json
-import math
 import os
 import re
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 from core import deadline
 
 SCHEMA = {
-    "tier": str,
-    "turn": int,
-    "asked_turn": int,
-    "handoff_turn": int,
-    "refresh_turn": int,
-    "blocked_prompt": str,
-    "handoff_path": str,
-    "handoff_at": int,
-    "pending_handoff_tokens": int,
-    "handoff_requested_at": float,
-    "learned_window": int,
+    "growth": int,
+    "compaction": bool,
+    "brief_read": str,
+    "brief_written": str,
     "adapter": dict,
 }
 KEY_LENGTH = 24
 SESSION_FILE = re.compile(rf"[0-9a-f]{{{KEY_LENGTH}}}\.(?:json|lock)")
+TEMPORARY = re.compile(r"\.\w+\.tmp$")
 
 
 @contextlib.contextmanager
@@ -117,18 +110,13 @@ def valid_field(value: object, kind: type) -> bool:
         kind: The field's type from SCHEMA.
 
     Returns:
-        True for exact bools, non-negative ints, finite non-negative numbers for floats, strings
-        without NUL characters, and instances of any other type.
+        True for exact bools, non-negative ints, strings without NUL characters
+        and instances of any other type.
     """
     if kind is bool:
         return type(value) is bool
     if kind is int:
         return type(value) is int and value >= 0
-    if kind is float:
-        try:
-            return type(value) in (int, float) and value >= 0 and math.isfinite(value)
-        except OverflowError:
-            return False
     if kind is str:
         return isinstance(value, str) and "\0" not in value
     return isinstance(value, kind)
@@ -209,3 +197,21 @@ def prune(directory: Path, days: float, now: float | None = None) -> None:
                 entry.with_suffix(".lock").unlink(missing_ok=True)
         except OSError:
             continue
+
+
+def own_files(directory: Path, others: Iterable[str]) -> tuple[Path, ...]:
+    """List the files context-guard wrote in a runtime's state directory, without following links below it.
+
+    Args:
+        directory: The runtime's state directory.
+        others: Patterns of the relative paths written besides session state.
+
+    Returns:
+        The files recognized by name, including temporary files an interrupted write left behind.
+    """
+    names = re.compile("|".join([SESSION_FILE.pattern, *others]))
+    return tuple(
+        path
+        for path in sorted(directory.rglob("*"))
+        if names.fullmatch(TEMPORARY.sub("", path.relative_to(directory).as_posix())) and path.is_file()
+    )

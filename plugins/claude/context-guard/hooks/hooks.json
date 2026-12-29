@@ -1,5 +1,5 @@
 {
-  "description": "context-guard context warnings and handoff listing",
+  "description": "context-guard context warnings and BRIEF listing",
   "hooks": {
     "SessionStart": [
       {
@@ -30,28 +30,6 @@
           {
             "type": "command",
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/context-guard-hook\" adapters/claude/hooks.py PostToolUse",
-            "timeout": 5
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/context-guard-hook\" adapters/claude/hooks.py Stop",
-            "timeout": 5
-          }
-        ]
-      }
-    ],
-    "PreCompact": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/context-guard-hook\" adapters/claude/hooks.py PreCompact",
             "timeout": 5
           }
         ]

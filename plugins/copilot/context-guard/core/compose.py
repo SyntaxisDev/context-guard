@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 RECOVERY = 0
-HANDOFF = 1
+BRIEFS = 1
 NOTICE = 2
 MIN_SESSION_BYTES = 1500
 MIN_NOTE_BYTES = 1000
@@ -48,7 +48,7 @@ class Item:
     """One complete optional unit of context.
 
     Attributes:
-        priority: Lower values are filled first (RECOVERY, HANDOFF, NOTICE).
+        priority: Lower values are filled first (RECOVERY, BRIEFS, NOTICE).
         text: The complete text; it is emitted whole or not at all.
         key: Opaque once-only identity owned by the contributor; None when not once-only.
     """

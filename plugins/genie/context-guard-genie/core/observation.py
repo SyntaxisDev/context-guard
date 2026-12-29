@@ -8,9 +8,8 @@ from core.compose import Group, Item
 SESSION = "session"
 PROMPT = "prompt"
 TOOL = "tool"
-STOP = "stop"
 COMPACT = "compact"
-OBSERVED_EVENTS = (SESSION, PROMPT, TOOL, STOP, COMPACT)
+OBSERVED_EVENTS = (SESSION, PROMPT, TOOL, COMPACT)
 
 READ = "read"
 WRITE = "write"
@@ -20,9 +19,8 @@ TOOL_ACTIONS = (READ, WRITE, SPAWN, OTHER)
 
 PASS = "pass"  # noqa: S105
 NOTE = "note"
-BLOCK = "block"
 CONTEXT = "context"
-DECISION_KINDS = (PASS, NOTE, BLOCK, CONTEXT)
+DECISION_KINDS = (PASS, NOTE, CONTEXT)
 
 
 def optional_count(name: str, value: object) -> None:
@@ -78,7 +76,6 @@ class Observation:
         model: Model name, if reported.
         is_subagent: True when the event comes from a subagent.
         compacted: True when the runtime reports the context was compacted.
-        rearm_on_usage: Whether falling usage alone may reset warning tiers.
         cwd: Working directory of the session, or empty when unknown.
         prompt: The user prompt on prompt events.
         tool: The completed tool call on tool events.
@@ -95,7 +92,6 @@ class Observation:
     model: str | None = None
     is_subagent: bool = False
     compacted: bool = False
-    rearm_on_usage: bool = True
     cwd: str = ""
     prompt: str | None = None
     tool: ToolUse | None = None
@@ -116,11 +112,10 @@ class Decision:
     """What policy asks the adapter to answer for one observation.
 
     Attributes:
-        kind: PASS, NOTE (context for the model), BLOCK (stop the prompt) or CONTEXT. CONTEXT is
-            session or compaction text on session and compact events, and a bookkeeping follow-up on
-            stop events.
-        message: Text for the model or the user; empty for a plain pass.
-        tier: The context tier that fired, if any.
+        kind: PASS, NOTE (context for the model) or CONTEXT. CONTEXT is
+            session or compaction text.
+        message: Text for the model; empty for a plain pass.
+        reminder: The context reminder given, if any.
         events: Complete event records to append to the event log.
         groups: Context groups still to be composed with `message`; empty once composed.
         items: Optional context items still to be composed with `message`; empty once composed.
@@ -131,7 +126,7 @@ class Decision:
 
     kind: str = PASS
     message: str = ""
-    tier: str | None = None
+    reminder: str | None = None
     events: list[dict] = field(default_factory=list)
     groups: tuple[Group, ...] = ()
     items: tuple[Item, ...] = ()

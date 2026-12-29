@@ -1,6 +1,7 @@
 """Render the shipped content for one runtime from mapping data the adapter supplies."""
 
 import re
+import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,13 +13,16 @@ ENGINEERING_END = "<!-- END context-guard engineering -->"
 ORCHESTRATION_BEGIN = "<!-- BEGIN context-guard orchestration (managed by context-guard install) -->"
 ORCHESTRATION_END = "<!-- END context-guard orchestration -->"
 ENGINEERING_SLOT = "engineering_dir"
+BRIEF_MODULE = "core/brief_command.py"
+BRIEF_SCRIPT = "skills/brief/brief"
+SKILL_DIRECTORY = "<directory of this skill>"
 RUNTIME_SLOTS = frozenset(
     {
         "runtime_name",
-        "handoff_dir",
         "runtime_notes",
-        "transcripts",
-        "handoff_rules",
+        "brief_dir",
+        "brief_command",
+        "brief_notes",
     }
 )
 
@@ -34,16 +38,44 @@ class RuntimeMapping:
     Attributes:
         runtime: Runtime id used in errors and manifests.
         runtime_name: Display name filled into the content.
-        handoff_dir: Handoff directory shown in the content.
         runtime_notes: The runtime's notes for the delegation skill, as bullets.
-        transcripts: Where the runtime keeps past chats, as shown in the content.
+        brief_dir: BRIEF directory shown in the content.
+        brief_command: Shell command that runs the BRIEF command, from `installed_brief_command` or
+            `packaged_brief_command`.
+        brief_notes: The runtime's notes for the brief skill.
     """
 
     runtime: str
     runtime_name: str
-    handoff_dir: str
     runtime_notes: str
-    transcripts: str
+    brief_dir: str
+    brief_command: str
+    brief_notes: str
+
+
+def installed_brief_command(python: Path, kit: Path) -> str:
+    """Build the shell command that runs an installed kit's BRIEF command.
+
+    Args:
+        python: Interpreter that runs it.
+        kit: Installed kit root.
+
+    Returns:
+        The command, ready for a subcommand.
+    """
+    return shlex.join([str(python), str(kit / BRIEF_MODULE)])
+
+
+def packaged_brief_command(skill: str = SKILL_DIRECTORY) -> str:
+    """Build the shell command that runs a plugin's BRIEF script.
+
+    Args:
+        skill: The brief skill's directory as the runtime's shell or model can resolve it.
+
+    Returns:
+        The command, ready for a subcommand.
+    """
+    return f'sh "{skill}/{BRIEF_SCRIPT.rpartition("/")[2]}"'
 
 
 def render(template: str, values: Mapping[str, str]) -> str:
@@ -66,25 +98,22 @@ def render(template: str, values: Mapping[str, str]) -> str:
     return TOKEN.sub(lambda match: values[match[1]], template)
 
 
-def slot_values(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> dict[str, str]:
-    """Compute the value of every runtime slot, including the rendered handoff rules.
+def slot_values(mapping: RuntimeMapping) -> dict[str, str]:
+    """Compute the value of every runtime slot.
 
     Args:
         mapping: The runtime mapping.
-        content: The content directory.
 
     Returns:
         Slot names (RUNTIME_SLOTS) mapped to their text.
     """
-    values = {
+    return {
         "runtime_name": mapping.runtime_name,
-        "handoff_dir": mapping.handoff_dir,
         "runtime_notes": mapping.runtime_notes,
-        "transcripts": mapping.transcripts,
+        "brief_dir": mapping.brief_dir,
+        "brief_command": mapping.brief_command,
+        "brief_notes": mapping.brief_notes,
     }
-    fragment = read_text(content / "policy" / "handoff.md")
-    values["handoff_rules"] = render(fragment, values).strip()
-    return values
 
 
 def read_text(path: Path) -> str:
@@ -196,7 +225,7 @@ def render_skills(mapping: RuntimeMapping, content: Path = CONTENT_DIR) -> dict[
     Returns:
         Skill directory names mapped to their rendered SKILL.md text, sorted by name.
     """
-    values = slot_values(mapping, content)
+    values = slot_values(mapping)
     return {
         path.parent.name: render(read_text(path), values) for path in sorted((content / "skills").glob("*/SKILL.md"))
     }

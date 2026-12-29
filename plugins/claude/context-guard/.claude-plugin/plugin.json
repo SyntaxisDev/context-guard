@@ -1,5 +1,5 @@
 {
   "name": "context-guard",
-  "version": "0.7.0",
-  "description": "Context warnings, task handoffs and delegation support for Claude Code and CoWork"
+  "version": "0.8.0",
+  "description": "Context warnings, task BRIEFs and delegation support for Claude Code and CoWork"
 }
