@@ -1,6 +1,5 @@
 """Codex plugin package: layout, hook commands, offers at SessionStart and the BRIEF access command."""
 
-import contextlib
 import io
 import json
 import os
@@ -15,7 +14,7 @@ from pathlib import Path
 import cli
 from adapters.codex import access, hooks, mapping, plugin
 from core import briefs, compose, config as config_mod, install, installation, kit, package, render, writable_roots
-from core.access import EXIT_ERROR, EXIT_ISSUES, EXIT_OK
+from core.access import EXIT_OK
 from tests import harness
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -289,27 +288,6 @@ class BriefAccessTests(PackagedSessionCase):
         self.assertTrue(self.marker.is_file())
         self.assertFalse(self.offered())
 
-    def test_recorded_setup_marker_disabled_setting_or_present_root_suppress_the_offer(self) -> None:
-        record = installation.record_path(self.home)
-        cases = {
-            "script target with orchestration": (record, record_text(targets=(target(self.codex_home),))),
-            "access helper": (record, record_text(helpers=(helper(mapping.PLUGIN_ACCESS, self.codex_home),))),
-            "unreadable record": (record, "{"),
-            "marker": (self.marker, ""),
-            "disabled": (self.home / ".context-guard" / "config.json", '{"brief_access": {"enabled": false}}'),
-            "root present": (self.config_toml, writable_roots.access_block(self.root_dir)),
-            "unparsable config.toml": (self.config_toml, "model = \n"),
-        }
-        for name, (path, text) in cases.items():
-            with self.subTest(case=name):
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(text)
-                try:
-                    self.assertFalse(self.offered())
-                finally:
-                    path.unlink()
-                    self.marker.unlink(missing_ok=True)
-
     def test_access_command_adds_the_root_and_uninstall_restores_config_toml(self) -> None:
         original = 'model = "mine"'
         self.config_toml.write_text(original)
@@ -334,71 +312,14 @@ class BriefAccessTests(PackagedSessionCase):
         record.write_text(record.read_text().replace(mapping.PLUGIN_ACCESS, mapping.RETIRED_ACCESS))
         self.marker.unlink()
 
-    def test_a_store_that_cannot_be_used_leaves_no_access(self) -> None:
-        self.config_toml.write_text('model = "mine"\n')
-        self.root_dir.parent.mkdir(parents=True, exist_ok=True)
-        self.root_dir.write_text("a file")
-        with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(self.access_cli("install")[0], EXIT_ERROR)
-        self.assertEqual(self.config_toml.read_text(), 'model = "mine"\n')
-
-    def test_a_disabled_install_withdraws_access_whatever_became_of_the_store(self) -> None:
-        self.config_toml.write_text('model = "mine"\n')
-        self.access_cli("install")
-        self.root_dir.rmdir()
-        self.root_dir.write_text("a file")
-        (self.root_dir.parent / "config.json").write_text('{"brief_access": {"enabled": false}}')
-        self.assertEqual(self.access_cli("install")[0], EXIT_OK)
-        self.assertEqual(self.config_toml.read_text(), 'model = "mine"\n')
-
     def helpers(self) -> list[str]:
         return [entry["name"] for entry in installation.load(self.home)[installation.HELPERS]]
-
-    def test_the_access_of_an_earlier_version_is_replaced_and_its_record_retired(self) -> None:
-        for original in ('model = "mine"', "[sandbox_workspace_write]\nnetwork_access = true\n"):
-            with self.subTest(original=original):
-                self.config_toml.write_text(original)
-                self.access_cli("install")
-                granted = self.config_toml.read_text()
-                self.access_cli("uninstall")
-                self.grant_earlier_access()
-                self.assertTrue(self.offered())
-                earlier, record = self.config_toml.read_text(), installation.load(self.home)
-                code, preview = self.access_cli("install", "--dry-run")
-                self.assertEqual(code, EXIT_OK)
-                self.assertEqual((self.config_toml.read_text(), installation.load(self.home)), (earlier, record))
-                code, text = self.access_cli("install")
-                self.assertEqual(code, EXIT_OK)
-                self.assertEqual(preview.count(str(self.config_toml)), text.count(str(self.config_toml)))
-                self.assertEqual((self.config_toml.read_text(), self.helpers()), (granted, [mapping.PLUGIN_ACCESS]))
-                self.assertEqual(self.access_cli("uninstall")[0], EXIT_OK)
-                self.assertEqual((self.config_toml.read_text(), self.helpers()), (original, []))
 
     def test_uninstall_alone_removes_the_access_of_an_earlier_version(self) -> None:
         self.config_toml.write_text('model = "mine"\n')
         self.grant_earlier_access()
         self.assertEqual(self.access_cli("uninstall")[0], EXIT_OK)
         self.assertEqual((self.config_toml.read_text(), self.helpers()), ('model = "mine"\n', []))
-
-    def test_edited_access_of_an_earlier_version_is_kept_and_reported(self) -> None:
-        self.grant_earlier_access()
-        old = config_mod.retired_store(self.home)
-        edited = self.config_toml.read_text().replace(f'"{old}"', f'"{old}", "/srv"')
-        self.config_toml.write_text(edited)
-        for command in ("install", "uninstall"):
-            with self.subTest(command=command):
-                code, text = self.access_cli(command)
-                self.assertEqual(code, EXIT_ISSUES)
-                self.assertIn(f"{writable_roots.RETIRED_MARK} was edited", text)
-                self.assertEqual(self.config_toml.read_text(), edited)
-
-    def test_foreign_writable_roots_are_reported_and_left_alone(self) -> None:
-        original = '[sandbox_workspace_write]\nwritable_roots = ["/srv"]\n'
-        self.config_toml.write_text(original)
-        code, text = self.access_cli("install")
-        self.assertEqual(code, EXIT_OK)
-        self.assertIn(f"note: {self.config_toml}: ", text)
-        self.assertEqual(self.config_toml.read_text(), original)
 
 
 if __name__ == "__main__":

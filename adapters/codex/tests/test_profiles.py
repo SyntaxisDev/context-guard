@@ -68,3 +68,12 @@ class ProfileTests(unittest.TestCase):
         self.assertNotEqual(offer.key, mapping.PLUGIN_ACCESS)
         install.record_offer(self.home, offer.key)
         self.assertIsNone(hooks.access_offer(self.config, self.home, self.environ))
+
+    def test_the_users_disabled_setting_stops_the_offer_and_the_access(self) -> None:
+        self.assertIsNotNone(hooks.access_offer(self.config, self.home, self.environ))
+        settings = self.home / ".context-guard" / "config.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text('{"brief_access": {"enabled": false}}')
+        self.assertIsNone(hooks.access_offer(hooks.load_config(self.home, {}), self.home, self.environ))
+        self.assertEqual(access.main(["install", "--home", str(self.home)], self.environ, io.StringIO()), 0)
+        self.assertFalse((self.profile / "config.toml").exists())

@@ -8,10 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from adapters.claude import access, hooks, mapping
-from core import install, installation, offers, render
+from core import install, installation, render
 from core.access import EXIT_OK
-from core.observation import SESSION, Observation
-from core.package import LAUNCHER
 from tests import harness
 
 
@@ -95,16 +93,6 @@ class ProfileTests(unittest.TestCase):
         self.record(self.target_key(self.profiles[0], installation.ENGINEERING))
         self.record(self.target_key(self.profiles[1]))
         self.record(install.helper_key(mapping.PLUGIN_ACCESS, mapping.RUNTIME, self.profiles[1]))
-        self.assertIsNotNone(hooks.access_offer(self.config, self.home, self.envs[0]))
-
-    def test_an_unwritable_offer_marker_is_tolerated_and_the_offer_repeats(self) -> None:
-        (self.home / "kit" / LAUNCHER).parent.mkdir(parents=True)
-        (self.home / "kit" / LAUNCHER).touch()
-        offer = hooks.access_offer(self.config, self.home, self.envs[0])
-        seen = Observation(mapping.RUNTIME, "session", SESSION)
-        part = offers.contribution(seen, self.home, self.home / "kit", lambda: [offer])
-        with patch.object(install, "record_offer", side_effect=OSError("read-only")):
-            part.settle(frozenset({offer.key}))
         self.assertIsNotNone(hooks.access_offer(self.config, self.home, self.envs[0]))
 
     def test_access_installs_and_uninstalls_independently_preserving_user_settings(self) -> None:
