@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.8.0](https://github.com/SyntaxisDev/context-guard/compare/v0.7.0...v0.8.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **policy:** the `thresholds.*` settings are replaced by `reminders.growth_tokens` and `reminders.compaction_fraction`, and events carry `reminder` instead of `tier`.
+* the `handoff` skill, the `handoff_*` settings, `paths.handoff_dir` and the refresh at the end of a turn are removed. Files in `~/.context-guard/handoffs` stay where they are and nothing reads them.
+* **policy:** the thresholds.block_fraction and thresholds.block_cap settings, the block and resend events and the prompt_block capability are removed; context size no longer blocks a prompt.
+
+### Features
+
+* **briefs:** add the BRIEF store and its command ([#81](https://github.com/SyntaxisDev/context-guard/issues/81)) ([6f0bc2d](https://github.com/SyntaxisDev/context-guard/commit/6f0bc2df5b82fb6b4148b0b9411e2930d8930f8b))
+* **policy:** simplify context reminders ([#83](https://github.com/SyntaxisDev/context-guard/issues/83)) ([4916f5b](https://github.com/SyntaxisDev/context-guard/commit/4916f5b074993519405112916507c7ef1d3c7bb8))
+* **policy:** stop blocking prompts because of context size ([#79](https://github.com/SyntaxisDev/context-guard/issues/79)) ([dbcae6a](https://github.com/SyntaxisDev/context-guard/commit/dbcae6a854c1f4c171cf311759b41e3f0faed3bd))
+* replace handoffs with BRIEFs ([#82](https://github.com/SyntaxisDev/context-guard/issues/82)) ([5f6f484](https://github.com/SyntaxisDev/context-guard/commit/5f6f484e44c76bdd09829e1a8371ea29b31fe3a1))
+
+
+### Bug Fixes
+
+* **access:** quote the offered command and keep strings that hold the marker ([#90](https://github.com/SyntaxisDev/context-guard/issues/90)) ([aa89c3a](https://github.com/SyntaxisDev/context-guard/commit/aa89c3a94506e40c7109f1d14b4aaee9ae8acd60))
+* **briefs:** keep the BRIEF store independent of the working directory ([#91](https://github.com/SyntaxisDev/context-guard/issues/91)) ([5b7e774](https://github.com/SyntaxisDev/context-guard/commit/5b7e7749b7d3439105dd57a906863441dffdaa60))
+
+
+### Code Refactoring
+
+* **access:** give BRIEF access one implementation ([#89](https://github.com/SyntaxisDev/context-guard/issues/89)) ([42f009f](https://github.com/SyntaxisDev/context-guard/commit/42f009f0e3680f27ab3964670ef7279864f200e6))
+* **briefs:** share one store across runtimes ([#88](https://github.com/SyntaxisDev/context-guard/issues/88)) ([44b4c8c](https://github.com/SyntaxisDev/context-guard/commit/44b4c8ccd1bc09d4305399af3d27442acf663082))
+* **briefs:** simplify activity tracking and uninstall ([#85](https://github.com/SyntaxisDev/context-guard/issues/85)) ([1e26504](https://github.com/SyntaxisDev/context-guard/commit/1e26504e73d8cfea17c98e3430dc58de40dbd39d))
+
 ## [0.7.0](https://github.com/SyntaxisDev/context-guard/compare/v0.6.0...v0.7.0) (2026-12-27)
 
 
