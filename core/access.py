@@ -8,6 +8,7 @@ record that the step was offered.
 
 import argparse
 import os
+import shlex
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -59,7 +60,8 @@ class AccessHelper:
         Returns:
             The absolute shell command.
         """
-        return f'sh "{kit}/{LAUNCHER}" adapters/{self.runtime}/access.py {install.INSTALL}'
+        launcher = shlex.quote(str(kit / LAUNCHER))
+        return f"sh {launcher} adapters/{self.runtime}/access.py {install.INSTALL}"
 
 
 def offerable(home: Path, helper: AccessHelper, profile: Path) -> bool:
