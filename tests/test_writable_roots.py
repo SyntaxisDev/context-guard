@@ -129,6 +129,14 @@ class EditTests(RootsCase):
         rewritten = installed.replace(writable_roots.ACCESS_END, notes + writable_roots.ACCESS_END)
         self.assertEqual(self.edit.apply(rewritten), rewritten)
 
+    def test_a_nan_in_another_setting_does_not_stop_the_edit(self) -> None:
+        original = "score = nan\n"
+        installed = self.assert_round_trip(original)
+        self.assertEqual(self.roots(installed), [str(self.root)])
+        trust = '[projects."/work"]\ntrust_level = "trusted"\n'
+        rewritten = installed.replace(writable_roots.ACCESS_END, trust + writable_roots.ACCESS_END)
+        self.assertTrue(self.edit.apply(rewritten).startswith(installed))
+
     def test_crlf_foreign_table_after_blank_line_inside_access_block_survives_uninstall(self) -> None:
         installed = self.edit.apply(USER_CONFIG).replace("\n", "\r\n")
         foreign = '\r\n[profiles.extra]\r\nmodel = "x"\r\n'

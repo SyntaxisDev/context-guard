@@ -159,10 +159,11 @@ def other_settings(text: str) -> dict | None:
         text: config.toml text.
 
     Returns:
-        The other settings, without `[sandbox_workspace_write]` when nothing is left of it; None for invalid TOML.
+        The other settings, with floats as written, without `[sandbox_workspace_write]` when nothing is left of it;
+        None for invalid TOML.
     """
     try:
-        parsed = tomllib.loads(text)
+        parsed = tomllib.loads(text, parse_float=str)  # a parsed nan never equals itself
     except tomllib.TOMLDecodeError:
         return None
     if isinstance(parsed.get(SANDBOX_TABLE), dict):
