@@ -182,7 +182,7 @@ The settings for BRIEFs:
 | `brief_access.enabled` | `true` | Installs set up saving BRIEFs without an approval prompt, and plugin sessions offer it once. Reinstall after changing it. |
 | `brief_list.enabled` | `true` | A new session lists recent BRIEFs. |
 | `brief_list.limit` | `5` | Most open BRIEFs listed; at most two recently concluded ones follow. |
-| `paths.brief_dir` | `~/.context-guard/briefs` | Where BRIEFs are kept. After changing it, move the files and reinstall. |
+| `paths.brief_dir` | `~/.context-guard/briefs` | Where BRIEFs are kept, for all runtimes: a `runtimes.<name>` section cannot set it. After changing it, move the files and reinstall. |
 
 `cli.py config` inspects and edits that file by dotted setting name (`events.max_lines`):
 

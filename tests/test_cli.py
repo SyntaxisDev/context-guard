@@ -251,11 +251,11 @@ class ConfigCommandTests(CliCase):
 
     def test_set_writes_the_shared_scope_and_the_runtime_scope(self) -> None:
         self.assertEqual(self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)[0], cli.EXIT_OK)
-        code, _, _ = self.run_cli("config", "set", "paths.brief_dir", "/briefs", "--runtime", "grok", source=cli.ROOT)
+        code, _, _ = self.run_cli("config", "set", "events.enabled", "false", "--runtime", "grok", source=cli.ROOT)
         self.assertEqual(code, cli.EXIT_OK)
         self.assertEqual(
             self.user_config(),
-            {"events": {"max_lines": 10}, "runtimes": {"grok": {"paths": {"brief_dir": "/briefs"}}}},
+            {"events": {"max_lines": 10}, "runtimes": {"grok": {"events": {"enabled": False}}}},
         )
 
     def test_invalid_settings_are_rejected_and_write_nothing(self) -> None:
@@ -265,6 +265,7 @@ class ConfigCommandTests(CliCase):
             (("custom.flag", "true"), "unknown setting"),
             (("context_budget.note_bytes", "999"), "must be at least"),
             (("transcript.tail_bytes", "5", "--runtime", "grok"), "unknown setting"),
+            (("paths.brief_dir", "/briefs", "--runtime", "grok"), "shared by all runtimes"),
         )
         for argv, message in cases:
             with self.subTest(argv=argv):
@@ -292,11 +293,11 @@ class ConfigCommandTests(CliCase):
             self.assertIn("events.max_lines=30  # env CONTEXT_GUARD_EVENTS_MAX_LINES\n", listed)
 
     def test_get_prints_the_bare_value_and_list_prints_every_setting(self) -> None:
-        self.run_cli("config", "set", "paths.brief_dir", "/briefs", "--runtime", "grok", source=cli.ROOT)
+        self.run_cli("config", "set", "paths.brief_dir", "/briefs", source=cli.ROOT)
         _, out, _ = self.run_cli("config", "get", "paths.brief_dir", "--runtime", "grok", source=cli.ROOT)
         self.assertEqual(out, "/briefs\n")
         _, listed, _ = self.run_cli("config", "list", "--runtime", "grok", source=cli.ROOT)
-        self.assertIn('paths.brief_dir="/briefs"  # user runtimes.grok\n', listed)
+        self.assertIn('paths.brief_dir="/briefs"  # user\n', listed)
         self.assertIn("events.enabled=true  # default\n", listed)
         for name in ("events", "events.nothing"):
             with self.subTest(name=name):
@@ -324,6 +325,28 @@ class ConfigCommandTests(CliCase):
         self.run_cli("config", "unset", "events.max_lines", source=cli.ROOT)
         self.assertEqual(self.user_config(), {"events": {"enabled": False}})
         self.assertEqual(self.origin("events.max_lines"), "default")
+
+    def test_no_adapter_ships_a_store_that_the_brief_command_would_not_know(self) -> None:
+        for runtime in cli.RUNTIMES:
+            with self.subTest(runtime=runtime):
+                _, listed, _ = self.run_cli("config", "list", "--runtime", runtime, source=cli.ROOT)
+                self.assertIn('paths.brief_dir="~/.context-guard/briefs"  # default\n', listed)
+
+    def test_a_store_in_a_runtime_section_is_ignored_and_can_be_unset(self) -> None:
+        own = {runtime: {"paths": {"brief_dir": "~/own", "prune_days": 5}} for runtime in cli.RUNTIMES}
+        self.user_file.parent.mkdir()
+        for shared in ("~/shared", "~/own"):
+            self.user_file.write_text(json.dumps({"paths": {"brief_dir": shared}, "runtimes": own}))
+            out = io.StringIO()
+            cli.main(["brief", "--home", str(self.home), "find"], out=out)
+            self.assertIn(f"in {self.home / shared[2:]}.", out.getvalue())
+            for runtime in cli.RUNTIMES:
+                with self.subTest(shared=shared, runtime=runtime):
+                    _, listed, _ = self.run_cli("config", "list", "--runtime", runtime, source=cli.ROOT)
+                    self.assertIn(f'paths.brief_dir="{shared}"  # user\n', listed)
+                    self.assertIn(f"paths.prune_days=5  # user runtimes.{runtime}\n", listed)
+        self.run_cli("config", "unset", "paths.brief_dir", "--runtime", "grok", source=cli.ROOT)
+        self.assertEqual(self.user_config()["runtimes"], own | {"grok": {"paths": {"prune_days": 5}}})
 
     def test_unset_of_an_absent_setting_succeeds_and_changes_nothing(self) -> None:
         self.run_cli("config", "set", "events.enabled", "false", source=cli.ROOT)
@@ -559,6 +582,16 @@ class BriefStoreTests(CliCase):
         self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
         self.assertFalse(self.store.exists())
 
+    def test_the_store_is_created_when_any_installed_runtime_is_given_access(self) -> None:
+        for denied in ("codex", "claude"):
+            with self.subTest(denied=denied):
+                self.run_cli("config", "set", "brief_access.enabled", "false", "--runtime", denied, source=cli.ROOT)
+                self.run_cli("install", "--runtime", "codex", "--runtime", "claude")
+                self.assertTrue(self.store.is_dir())
+                self.run_cli("uninstall", "--runtime", "codex", "--runtime", "claude")
+                self.assertFalse(self.store.exists())
+                self.run_cli("config", "unset", "brief_access.enabled", "--runtime", denied, source=cli.ROOT)
+
     def test_the_empty_store_goes_with_the_last_install_that_uses_it(self) -> None:
         self.run_cli("install", "--runtime", "codex", "--runtime", "claude")
         self.run_cli("uninstall", "--runtime", "codex")
@@ -582,15 +615,6 @@ class BriefStoreTests(CliCase):
         command = out.partition("make it private with: ")[2].splitlines()[0]
         subprocess.run(shlex.split(command), check=True)
         self.assertEqual(self.run_cli("doctor", "--runtime", "codex")[0], cli.EXIT_OK)
-
-    def test_doctor_checks_the_shared_store_when_the_runtime_has_its_own(self) -> None:
-        self.run_cli("install", "--runtime", "codex")
-        own = {"codex": {"paths": {"brief_dir": "~/own"}}}
-        (self.home / ".context-guard" / "config.json").write_text(json.dumps({"runtimes": own}))
-        self.store.chmod(0o755)
-        code, out, _ = self.run_cli("doctor", "--runtime", "codex")
-        self.assertEqual(code, cli.EXIT_ISSUES)
-        self.assertIn(f"other users can access {self.store}", out)
 
 
 class RecordLifecycleTests(CliCase):

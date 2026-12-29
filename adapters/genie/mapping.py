@@ -411,9 +411,7 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
     entry = instructions_spec(profile)
     return InstallSpec(
         runtime=RUNTIME,
-        files=render.skill_files(
-            profile, runtime_mapping(config, render.installed_brief_command(python, kit, RUNTIME))
-        ),
+        files=render.skill_files(profile, runtime_mapping(config, render.installed_brief_command(python, kit))),
         json_merges=[
             hookfile.group_merge(
                 profile / "hooks.json",

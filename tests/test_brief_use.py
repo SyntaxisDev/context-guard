@@ -49,7 +49,7 @@ class TextAccessTests(unittest.TestCase):
         self.assertEqual(self.access(f"tee {self.new}; tee {last}"), ("write", str(last)))
 
     def test_a_created_brief_is_known_from_the_path_the_command_printed(self) -> None:
-        for command in (COMMAND, render.installed_brief_command("/usr/bin/python3", Path("/my kit"), "claude")):
+        for command in (COMMAND, render.installed_brief_command("/usr/bin/python3", Path("/my kit"))):
             text = f"{command} create \"Don't guess\" --general <<'EOF'\nFollows {self.old.stem}.\nEOF"
             with self.subTest(command=command):
                 self.assertEqual(self.access(text, f"{self.new}\n"), ("write", str(self.new)))

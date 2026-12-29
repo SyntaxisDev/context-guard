@@ -232,7 +232,7 @@ class InstallTests(unittest.TestCase):
     def test_user_hooks_and_settings_survive_install(self) -> None:
         claude = json.loads((Kit.home / ".claude/settings.json").read_text())
         store, kit = Kit.home / ".context-guard" / "briefs", Kit.home / ".context-guard" / "kit"
-        command = shlex.join([str(kit / ".venv/bin/python"), str(kit / "core/brief_command.py"), "--runtime", "claude"])
+        command = shlex.join([str(kit / ".venv/bin/python"), str(kit / "core/brief_command.py")])
         allow = [
             "Bash(ls:*)",
             f"Edit(/{store}/**)",

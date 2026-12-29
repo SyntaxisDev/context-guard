@@ -257,35 +257,8 @@ def runtime_config(ctx: Context, runtime: str) -> dict:
     return config.load_config(runtime_sources(ctx, runtime))
 
 
-def brief_store(ctx: Context, runtime: str) -> Path:
-    """Locate the BRIEF store one runtime is configured to use.
-
-    Args:
-        ctx: The command context.
-        runtime: The runtime name.
-
-    Returns:
-        The BRIEF directory.
-    """
-    return config.brief_dir(runtime_config(ctx, runtime), ctx.home)
-
-
-def brief_stores(ctx: Context, runtimes: tuple[str, ...]) -> list[Path]:
-    """Locate the shared BRIEF store and those of the given runtimes.
-
-    Args:
-        ctx: The command context.
-        runtimes: The runtime names.
-
-    Returns:
-        Each configured directory once, first the one the `brief` command uses without a runtime.
-    """
-    shared = config.load_config(config.sources_for("", ctx.home, None))
-    return list(dict.fromkeys([config.brief_dir(shared, ctx.home), *(brief_store(ctx, name) for name in runtimes)]))
-
-
-def create_stores(ctx: Context, targets: list[Target]) -> None:
-    """Create the BRIEF store of every orchestration target that is given access to it.
+def create_store(ctx: Context, targets: list[Target]) -> None:
+    """Create the BRIEF store when an orchestration target is given access to it.
 
     A grant to a missing directory is unusable in some runtimes.
 
@@ -297,7 +270,8 @@ def create_stores(ctx: Context, targets: list[Target]) -> None:
         if target.component != installation.ORCHESTRATION or Feature.BRIEF_ACCESS in discover()[target.runtime].gaps:
             continue
         if runtime_config(ctx, target.runtime)["brief_access"]["enabled"]:
-            briefs.ensure_directory(brief_store(ctx, target.runtime))
+            briefs.ensure_directory(config.brief_store(ctx.home))
+            return
 
 
 def runtime_spec(ctx: Context, runtime: str, profile: Path, component: str) -> InstallSpec:
@@ -492,7 +466,7 @@ def install_targets(ctx: Context, record: dict, targets: list[Target], *, dry_ru
         return EXIT_ISSUES if conflicts else EXIT_OK
     install.apply(plans[0], ctx.home)
     python = kit.create_kit_venv(ctx.kit, base, ctx.toolchain) if base else kit.venv_python(ctx.kit)
-    create_stores(ctx, targets)
+    create_store(ctx, targets)
     conflicts = apply_in_turn(ctx, planners, plans) or conflicts
     names = ", ".join(dict.fromkeys(target.runtime for target in targets))
     if any(target.component == installation.ORCHESTRATION and registers_hooks(target.runtime) for target in targets):
@@ -603,9 +577,9 @@ def still_used(record: dict, entry: dict, runtime: str | None = None) -> bool:
 
 
 def retire_data(ctx: Context, record: dict, entry: dict, plan: install.Plan) -> None:
-    """Add to an uninstall plan the session state and empty BRIEF stores that nothing may need any more.
+    """Add to an uninstall plan the session state and empty BRIEF store that nothing may need any more.
 
-    A runtime's state goes with its last use, the stores with the last use in the home. Only files context-guard
+    A runtime's state goes with its last use, the store with the last use in the home. Only files context-guard
     wrote are removed, then the directories left empty. What really lies outside the context-guard directory is a
     place the user chose, and stays.
 
@@ -625,11 +599,13 @@ def retire_data(ctx: Context, record: dict, entry: dict, plan: install.Plan) -> 
             plan.changes.append(install.Change(install.REMOVE_FILES, state, reason="session state", files=files))
         plan.prune += [str(path) for path in (state.parent, state, *(file.parent for file in files))]
     if not still_used(record, entry):
-        plan.prune += [str(store) for store in brief_stores(ctx, RUNTIMES) if root in store.resolve().parents]
+        store = config.brief_store(ctx.home)
+        if root in store.resolve().parents:
+            plan.prune.append(str(store))
 
 
 def target_uninstall(ctx: Context, target: Target) -> Callable[[dict], install.Plan]:
-    """Build the planner of one target's removal, with the session state and empty BRIEF stores it used last.
+    """Build the planner of one target's removal, with the session state and empty BRIEF store it used last.
 
     Args:
         ctx: The command context.
@@ -748,21 +724,19 @@ def stale_kit_problem(ctx: Context, entry: dict) -> str | None:
     )
 
 
-def store_problems(ctx: Context, runtimes: tuple[str, ...]) -> list[str]:
-    """Report BRIEF stores, the shared one included, that users other than their owner can access.
+def store_problems(ctx: Context) -> list[str]:
+    """Report a BRIEF store that users other than its owner can access.
 
     Args:
         ctx: The command context.
-        runtimes: The runtimes whose configured stores are checked too.
 
     Returns:
-        One message per such store, with the command that makes it private.
+        At most one message, with the command that makes the store private.
     """
-    return [
-        f"other users can access {store}; make it private with: {shlex.join(['chmod', '700', str(store)])}"
-        for store in brief_stores(ctx, runtimes)
-        if store.is_dir() and store.stat().st_mode & briefs.OTHERS
-    ]
+    store = config.brief_store(ctx.home)
+    if not store.is_dir() or not store.stat().st_mode & briefs.OTHERS:
+        return []
+    return [f"other users can access {store}; make it private with: {shlex.join(['chmod', '700', str(store)])}"]
 
 
 def helper_lines(record: dict, runtimes: tuple[str, ...]) -> list[str]:
@@ -785,17 +759,17 @@ def helper_lines(record: dict, runtimes: tuple[str, ...]) -> list[str]:
 
 
 def cmd_doctor(ctx: Context, runtimes: tuple[str, ...]) -> int:
-    """Report drift between the rendered install and the home, and BRIEF stores others can access.
+    """Report drift between the rendered install and the home, and a BRIEF store others can access.
 
     Args:
         ctx: The command context.
-        runtimes: The runtimes whose recorded targets (in every profile) and BRIEF stores are checked.
+        runtimes: The runtimes whose recorded targets (in every profile) are checked.
 
     Returns:
         EXIT_ISSUES when none is installed or any problem was found, otherwise EXIT_OK.
     """
     record = installation.load(ctx.home)
-    found = {kit.KIT_RUNTIME: kit_problems(ctx, record), "briefs": store_problems(ctx, runtimes)}
+    found = {kit.KIT_RUNTIME: kit_problems(ctx, record), "briefs": store_problems(ctx)}
     installed = [target for target in recorded_targets(record) if target.runtime in runtimes]
     ctx.say(*(f"[{rt}] not installed" for rt in runtimes if all(t.runtime != rt for t in installed)))
     for target in installed:
@@ -1060,6 +1034,9 @@ def config_set(ctx: Context, runtime: str | None, name: str, raw: str) -> None:
         CliError: The setting is invalid for the scope or the user file cannot be updated.
     """
     path = config_path(name)
+    if runtime and path == config.BRIEF_DIR:
+        msg = f"{name} is shared by all runtimes; set it without --runtime"
+        raise CliError(msg)
     keys = scoped_keys(runtime, path)
     value = settings.parse_value(raw)
     try:

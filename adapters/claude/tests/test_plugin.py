@@ -149,6 +149,12 @@ class LayoutTests(PluginTestCase):
         self.assertEqual(vendored["paths"]["state_dir"], "/persistent/state")
         self.assertFalse((self.home / ".context-guard").exists())
 
+    def test_without_baked_settings_the_shipped_configuration_is_unchanged(self) -> None:
+        root = self.build()
+        for name in ("content/defaults.json", "adapters/claude/config.json"):
+            with self.subTest(name=name):
+                self.assertEqual((root / name).read_bytes(), (ROOT / name).read_bytes())
+
 
 class WriteTests(PluginTestCase):
     """Packaging replaces only its own output, honours dry runs and rejects hooks outside the package."""
@@ -284,6 +290,28 @@ class BriefScriptTests(PluginTestCase):
         self.assertEqual(shown.returncode, 0, shown.stderr)
         self.assertIn("# Don't guess", shown.stdout)
         self.assertIn("Keep it simple.", shown.stdout)
+
+    def test_every_part_of_a_package_uses_its_baked_store_until_the_user_sets_another(self) -> None:
+        (self.bin / "python3").symlink_to(sys.executable)
+        baked, chosen = self.base / "selected" / "briefs", self.base / "chosen"
+        root = self.build("--set", f"paths.brief_dir={baked}")
+        env = {"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "CONTEXT_GUARD_SEARCH_PATH": ""}
+        payload = {"cwd": str(self.project), "source": "startup", "model": "claude-haiku-5-5"}
+        self.assertIn(f"`{baked}`", (root / "skills" / "brief" / "SKILL.md").read_text())
+        for store in (baked, chosen):
+            with self.subTest(store=store.name):
+                if store == chosen:
+                    config = self.home / ".context-guard" / "config.json"
+                    config.write_text(json.dumps({"paths": {"brief_dir": str(chosen)}}))
+                granted = self.launch(root, ["adapters/claude/access.py", "install"], {}, env)
+                self.assertEqual(granted.returncode, 0, granted.stderr)
+                allowed = json.loads((self.home / mapping.SETTINGS_FILE).read_text())["permissions"]["allow"]
+                self.assertIn(f"Edit(/{store}/**)", allowed)
+                created = self.run_script("create", "Agreed", "--project", ".")
+                self.assertTrue(Path(created.stdout.strip()).is_relative_to(store), created)
+                session = payload | {"session_id": store.name}
+                started = self.launch(root, ["adapters/claude/hooks.py", "SessionStart"], session, env)
+                self.assertIn(created.stdout.strip(), started.stdout)
 
     def test_it_finds_its_package_from_its_own_directory(self) -> None:
         (self.bin / "python3").symlink_to(sys.executable)

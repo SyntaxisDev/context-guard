@@ -97,6 +97,6 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
         The install spec for the shared installer.
     """
     del home
-    command = render.installed_brief_command(python, kit, RUNTIME)
+    command = render.installed_brief_command(python, kit)
     entry = {profile / INSTRUCTIONS_RULE: render.orchestration_entry()}
     return InstallSpec(RUNTIME, files=render.skill_files(profile, runtime_mapping(config, command)) | entry)

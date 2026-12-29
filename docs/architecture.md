@@ -137,8 +137,9 @@ does not record where the main checkout of `git init --separate-git-dir` is and 
 worktrees of those belong to the git directory, or to the directory holding it when it is named `.git`. Symbolic links
 inside the store are neither followed nor written through.
 
-`cli.py brief` also takes `--home DIR`, and `--runtime` for the runtime whose settings choose the store. The installed and
-packaged command always uses its own home and the runtime it was installed for, because a permission rule that lets a session run it (as on Claude Code) allows any arguments.
+All runtimes share the one store, so work continues in whichever is used next. `cli.py brief` also takes `--home DIR`. The
+installed and packaged command always uses its own home, because a permission rule that lets a session run it (as on
+Claude Code) allows any arguments.
 
 The filename is the identity. It is generated, unused anywhere in the store, and never changes, so a reference
 (`REF`: the filename or any earlier path) still finds the file after a rename or move. Creation opens the file
@@ -148,7 +149,7 @@ while they worked, but editors take no lock, so a save in the instant before the
 interrupted `move` is completed by running it again. Commands create the store's
 directories for their owner only and tighten existing ones, because the files hold the user's work.
 
-`doctor` checks the shared store and those of the selected runtimes. It reports one whose mode lets other users in, with
+`doctor` reports a store whose mode lets other users in, with
 the command that makes it private. It does not read access control lists, which matter only for a `paths.brief_dir`
 inside a directory that hands them down.
 
@@ -345,7 +346,10 @@ model-facing context; minimums and below-minimum behaviour are in
 like a lower budget.
 
 `brief_list.enabled` (default `true`) and `brief_list.limit` (5 open BRIEFs) control the list
-[at session start](#at-session-start). `paths.brief_dir` (`~/.context-guard/briefs`) is the store; after changing it, move
+[at session start](#at-session-start). `paths.brief_dir` (`~/.context-guard/briefs`) is the store of all runtimes: it is
+read from the top level of the user file or `CONTEXT_GUARD_PATHS_BRIEF_DIR`, a value in a `runtimes.<rt>` section is
+ignored, and `config set --runtime` refuses it. When neither is set, a package built with
+[`package --set paths.brief_dir=<directory>`](distribution.md) uses that directory, apart from the other runtimes. After changing the setting, move
 the files yourself and rerun `install` or the access command, so that the access and the installed skill name the new
 directory (Codex and Genie keep the old [sandbox entry](codex.md#brief-access) and ask you to add the new one). A
 plugin's skill keeps naming the directory it was packaged with, while its hooks and `brief` command follow the setting:
@@ -605,7 +609,7 @@ An uninstall plans these removals as ordinary changes, so dry runs list them:
   what the adapter declares in `state_files`, each recognised by name. Every other file stays, such as a BRIEF store
   placed there. Offer markers (`state/offers/`) are never removed. A plugin used without a recorded helper is
   invisible to the record: its state is removed with the last script target and recreated on demand.
-- **BRIEF stores.** BRIEFs are never removed. The configured stores go when they are empty, with the last orchestration
+- **BRIEF store.** BRIEFs are never removed. The configured store goes when it is empty, with the last orchestration
   target of the home and only when no plugin helper is recorded.
 - **Kit residue.** Removing the kit entry also removes `kit-update.log`, its lock and the
   `release-sources/` update staging directory.

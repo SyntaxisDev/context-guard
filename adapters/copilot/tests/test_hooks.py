@@ -148,7 +148,7 @@ class HookTests(harness.RuntimeHookCase):
 
     def test_a_brief_made_with_either_command_is_known_from_its_output(self) -> None:
         packaged = render.packaged_brief_command("/plugin/skills/brief")
-        installed = render.installed_brief_command(Path("/python"), Path("/kit"), "copilot")
+        installed = render.installed_brief_command(Path("/python"), Path("/kit"))
         for command in (packaged, installed):
             path = harness.seed_brief(self.home, self.project)
             create = f"{command} create {shlex.quote("Don't guess")} --project . <<'EOF'\nIt's saved.\nEOF"

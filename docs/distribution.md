@@ -47,9 +47,9 @@ uv run --python 3.14 python cli.py package --runtime <rt|all> --out dist [--mark
   other plugins' entries and the listing's own fields are kept. A file that is not a JSON object
   with a `plugins` list is an error and nothing is written.
 - `--set` is accepted only by `package`. Its values are validated like `config set`'s and baked into the
-  package's `adapters/<rt>/config.json`; they are never written to a user config (`cli.py config set`
+  package's `content/defaults.json` and `adapters/<rt>/config.json`; they are never written to a user config (`cli.py config set`
   edits that, see [Configuration](architecture.md#configuration)). Precedence inside a
-  package is therefore: shipped defaults, adapter config with baked values, the user's
+  package is therefore: shipped defaults, adapter config, baked values, the user's
   `~/.context-guard/config.json`, then `CONTEXT_GUARD_<SECTION>_<KEY>` environment variables.
 - Rendering fails closed: unfilled `{{token}}`s, paths escaping the plugin root, rendered files
   that would replace vendored code, or a hook command naming a package file that is not rendered.
@@ -720,7 +720,8 @@ Limits:
   model save BRIEFs without prompts, bake a store inside a selected folder with
   `package --set paths.brief_dir=/path/to/selected/folder/briefs`. `paths.brief_dir` in
   `~/.context-guard/config.json` or in the environment (`CONTEXT_GUARD_PATHS_BRIEF_DIR`) overrides the baked store, so
-  leave it unset or give it the same directory. The `brief` command run in that
+  leave it unset or give it the same directory. Unset, the other runtimes keep using the default store and do not
+  see these BRIEFs; set to the same directory, every runtime shares it. The `brief` command run in that
   shell looks for the host's path inside the VM and so does not reach the store; agents there use the file tools.
 - `${CLAUDE_PLUGIN_DATA}` lives under the per-session configuration directory and does not persist
   across CoWork sessions, so it is not used for state.
