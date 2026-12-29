@@ -5,8 +5,8 @@ content/defaults.json, then the adapter's config.json, then the user's
 then CONTEXT_GUARD_<SECTION>_<KEY> environment variables. User and environment
 values must match the type of the shipped value they replace and respect its
 minimum (MINIMUMS); malformed or below-minimum values are ignored. Unknown keys
-are kept. The BRIEF store (BRIEF_DIR) belongs to the whole home, so a runtimes.<runtime>
-section cannot set it.
+are kept. The BRIEF store (BRIEF_DIR) belongs to the whole home: a runtimes.<runtime>
+section cannot set it, and a value that depends on the working directory is ignored.
 """
 
 import copy
@@ -291,21 +291,8 @@ def valid_override(value: object, default: object) -> bool:
     return type(value) is type(default)
 
 
-def minimum(section: str, key: str) -> int | None:
-    """Return the smallest value a setting accepts.
-
-    Args:
-        section: The setting's section.
-        key: The setting's key.
-
-    Returns:
-        The minimum, or None when the setting has none.
-    """
-    return MINIMUMS.get(section, {}).get(key)
-
-
-def below_minimum(section: str, key: str, value: object) -> bool:
-    """Tell whether a value is under its setting's minimum.
+def value_problem(section: str, key: str, value: object) -> str | None:
+    """Explain why a setting cannot hold a value of the right type.
 
     Args:
         section: The setting's section.
@@ -313,28 +300,33 @@ def below_minimum(section: str, key: str, value: object) -> bool:
         value: The candidate value.
 
     Returns:
-        True when the setting has a minimum and `value` is a number below it.
+        What the setting requires, when `value` is below its minimum or names a BRIEF store that would depend on the
+        working directory; otherwise None.
     """
-    floor = minimum(section, key)
-    return floor is not None and type(value) in (int, float) and value < floor
+    floor = MINIMUMS.get(section, {}).get(key)
+    if floor is not None and type(value) in (int, float) and value < floor:
+        return f"must be at least {floor}"
+    if (section, key) == BRIEF_DIR and isinstance(value, str) and not value.startswith(("/", "~/")):
+        return "must be an absolute path or start with ~/"
+    return None
 
 
-def keeping_minimums(config: dict, apply: Callable[[], None]) -> None:
-    """Apply one override layer, then restore any value it set below its minimum.
+def keeping_valid(config: dict, apply: Callable[[], None]) -> None:
+    """Apply one override layer, then restore any value it set that `value_problem` rejects.
 
     Args:
         config: Configuration the layer updates in place.
         apply: Applies the layer.
     """
+    limited = [BRIEF_DIR, *((section, key) for section, keys in MINIMUMS.items() for key in keys)]
     before = {
         (section, key): config[section][key]
-        for section, keys in MINIMUMS.items()
-        for key in keys
+        for section, key in limited
         if isinstance(config.get(section), dict) and key in config[section]
     }
     apply()
     for (section, key), value in before.items():
-        if isinstance(config.get(section), dict) and below_minimum(section, key, config[section].get(key)):
+        if isinstance(config.get(section), dict) and value_problem(section, key, config[section].get(key)):
             config[section][key] = value
 
 
@@ -505,8 +497,8 @@ def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None
         deep_merge(config, read_json(sources.adapter))
     schema = copy.deepcopy(config)
     for layer in read_user_layers(sources):
-        keeping_minimums(config, partial(merge_user_overrides, config, layer))
-    keeping_minimums(config, lambda: apply_env(config, schema, os.environ if environ is None else environ))
+        keeping_valid(config, partial(merge_user_overrides, config, layer))
+    keeping_valid(config, lambda: apply_env(config, schema, os.environ if environ is None else environ))
     return config
 
 
