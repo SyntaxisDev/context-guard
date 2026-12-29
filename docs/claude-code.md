@@ -190,7 +190,7 @@ installed kit and the plugin, both sets of hooks fire.
 
 - Transcript usage records are not a hook contract; a changed shape disables warnings (fail open).
 - `agent_id` as the subagent marker on tool and prompt events is documented, not observed in local payloads.
-- Claude Code applies the `model` and `effort` a parent names when it starts an agent, but a parent does not reliably name them or load the `delegation` skill first.
+- Claude Code applies the `model` and `effort` a parent names when it starts an agent other than a `fork`, but a parent does not reliably name them or load the `delegation` skill first.
 - Whether skills loaded before a compaction (such as `delegation`) stay available afterwards, and the size limit for re-attached skill text, are not measured; the persistent guidance keeps naming the skill.
 - Whether a permission mode other than `default` asks before a BRIEF save is not measured.
 - Whether an idle parent starts a turn on its own in an interactive terminal; streaming sessions do.
