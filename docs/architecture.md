@@ -137,8 +137,8 @@ does not record where the main checkout of `git init --separate-git-dir` is and 
 worktrees of those belong to the git directory, or to the directory holding it when it is named `.git`. Symbolic links
 inside the store are neither followed nor written through.
 
-Only `cli.py brief` accepts `--home`. The installed and packaged command always uses its own home and the runtime it was
-installed for, because a permission rule that lets a session run it (as on Claude Code) allows any arguments.
+`cli.py brief` also takes `--home DIR`, and `--runtime` for the runtime whose settings choose the store. The installed and
+packaged command always uses its own home and the runtime it was installed for, because a permission rule that lets a session run it (as on Claude Code) allows any arguments.
 
 The filename is the identity. It is generated, unused anywhere in the store, and never changes, so a reference
 (`REF`: the filename or any earlier path) still finds the file after a rename or move. Creation opens the file
@@ -607,13 +607,11 @@ An uninstall plans these removals as ordinary changes, so dry runs list them:
   invisible to the record: its state is removed with the last script target and recreated on demand.
 - **BRIEF stores.** BRIEFs are never removed. The configured stores go when they are empty, with the last orchestration
   target of the home and only when no plugin helper is recorded.
-
-  A state directory or store that really lies outside `~/.context-guard`, with links followed, is a place you chose, and
-  stays.
 - **Kit residue.** Removing the kit entry also removes `kit-update.log`, its lock and the
   `release-sources/` update staging directory.
 
-`config.json` and its lock are never removed.
+`config.json` and its lock are never removed. A state directory or store that really lies outside `~/.context-guard`, with
+links followed, is a place you chose, and stays.
 
 ### Kit
 

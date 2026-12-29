@@ -152,13 +152,10 @@ three trusted handlers.
 
 ## Unsupported
 
-- **Idle-parent wake:** Genie 0.2.1 has no public equivalent of `codex queue --thread ...`, so
-  there is no waker to start. Genie still delivers
-  subagent results through its native collaboration channel while the parent is running, but
-  context-guard cannot start a new parent turn after the parent becomes idle. Observed once, with Genie
-  0.6.0 in an open session: an agent still running when the parent's turn ended continued, no parent turn
-  followed on its own, and the result entered the next user turn, after the parent's first response and
-  tool call in it.
+- **Idle-parent wake:** Genie has no public equivalent of `codex queue --thread ...`, so there is no waker to start and
+  context-guard cannot start a new parent turn after the parent becomes idle. Genie delivers subagent results through
+  its native collaboration channel while the parent is running. An agent that outlasts the parent's turn continues, and
+  its result waits for your next prompt; the parent can respond to that prompt before the result reaches it.
 
 ## Unverified
 

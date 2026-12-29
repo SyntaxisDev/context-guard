@@ -125,12 +125,8 @@ precedence over the top-level setting), and exits 0 like the other runtimes' acc
 retiring the grant reports a conflict, such as a malformed `allowed_directories`, it exits 1 and
 keeps ownership for a retry. `uninstall` works whatever the setting.
 
-Native Copilot CLI 1.0.107 observations established successful file creation in the granted
-directory, denial in a sibling and persistence across a new process, using canonical existing
-paths, with temporary-directory exemptions disabled and the same separate tool approval.
-Headless runs of 1.0.129 with file edits approved read and changed a BRIEF in the store with the grant and were denied
-without it.
-Offline conformance runs the real helper and independently reads the workspace grant.
+The grant covers the store and no directory beside it, and later sessions in the workspace keep it. A headless run with
+file edits approved reads and changes BRIEFs with the grant and is denied without it.
 
 Directory access and tool approval remain separate: this helper installs no tool approval,
 unscoped `kind:write` rule, hook trust, `--add-dir` substitute or automatic instruction admission.
