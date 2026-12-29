@@ -3,7 +3,7 @@
 #
 # Only the hook and config wiring is sandboxed: each runtime is installed with
 # `cli.py install --home "$SANDBOX"` and its hooks run with CONTEXT_GUARD_HOME="$SANDBOX", so
-# state, events and handoffs land in $SANDBOX/.context-guard. A current kit installed in your real
+# state, events and BRIEFs land in $SANDBOX/.context-guard. A current kit installed in your real
 # home stays inert while CONTEXT_GUARD_HOME names the sandbox (an older one still fires; reinstall
 # it). Tiny thresholds make the note tier fire in a two-prompt chat; the second prompt makes one
 # tool call so a held note can reach the model. A run fails unless a note fired and was delivered.
@@ -30,7 +30,6 @@ CLAUDE_MODEL=${CLAUDE_MODEL:-haiku}
 CODEX_MODEL=${CODEX_MODEL:-gpt-6-luna}
 CODEX_EFFORT=${CODEX_EFFORT:-low}
 NOTE_CAP=1000
-REFRESH_TOKENS=1000
 FIRST_PROMPT="Use your file-reading tool once to read README.md, then reply with only the word ok. Follow any context-guard instructions you receive."
 NEXT_PROMPT="Use your file-reading tool once to read README.md again, then reply with only the word ok."
 
@@ -61,7 +60,7 @@ fi
 SANDBOX=$(cd "$SANDBOX" && pwd -P)
 WORK=$SANDBOX/work
 LOGS=$SANDBOX/logs
-STORE=$SANDBOX/.context-guard/handoffs
+STORE=$SANDBOX/.context-guard/briefs
 
 cleanup() {
     ui_footer
@@ -75,9 +74,6 @@ trap cleanup EXIT
 
 export CONTEXT_GUARD_HOME=$SANDBOX
 export CONTEXT_GUARD_THRESHOLDS_NOTE_CAP=$NOTE_CAP
-export CONTEXT_GUARD_HANDOFF_REFRESH_REFRESH_TOKENS=$REFRESH_TOKENS
-export CONTEXT_GUARD_HANDOFF_REFRESH_MIN_SECONDS=0
-SETTINGS=("thresholds.note_cap $NOTE_CAP" "handoff_refresh.refresh_tokens $REFRESH_TOKENS" "handoff_refresh.min_seconds 0")
 CLAUDE_AUTH=(env -u ANTHROPIC_API_KEY)
 if [[ ${CLAUDE_USE_API_KEY:-0} == 1 ]]; then CLAUDE_AUTH=(env); fi
 CLAUDE_OPTIONS=(--model "$CLAUDE_MODEL" --setting-sources "project,local" --permission-mode acceptEdits
@@ -98,11 +94,7 @@ prepare() {
 }
 
 install_runtime() {
-    local setting
-    for setting in "${SETTINGS[@]}"; do
-        # shellcheck disable=SC2086 # each entry is "name value"
-        ui_run "${PY[@]}" "$ROOT/cli.py" config set $setting --home "$SANDBOX"
-    done
+    ui_run "${PY[@]}" "$ROOT/cli.py" config set thresholds.note_cap "$NOTE_CAP" --home "$SANDBOX"
     ui_run env -u CODEX_HOME -u GENIE_HOME -u CLAUDE_CONFIG_DIR \
         "${PY[@]}" "$ROOT/cli.py" install --runtime "$1" --home "$SANDBOX"
 }
@@ -137,10 +129,10 @@ smoke_claude() {
 smoke_claude_plugin() {
     local home=$SANDBOX/plugin-home status=ran log=$LOGS/claude-plugin.jsonl
     ui_start "Claude plugin" "running plugin smoke (1 prompt)" long
-    ui_run mkdir -p "$home/.context-guard/handoffs"
+    ui_run mkdir -p "$home/.context-guard/briefs"
     ui_run "${PY[@]}" "$ROOT/cli.py" package --runtime claude --out "$SANDBOX/pkg"
     ui_model "$WORK" "$log" env CONTEXT_GUARD_HOME="$home" "${CLAUDE_AUTH[@]}" claude -p "$FIRST_PROMPT" "${CLAUDE_OPTIONS[@]}" \
-        --add-dir "$home/.context-guard/handoffs" --plugin-dir "$SANDBOX/pkg/claude/plugins/context-guard" \
+        --add-dir "$home/.context-guard/briefs" --plugin-dir "$SANDBOX/pkg/claude/plugins/context-guard" \
         || status="fail:claude exited $?"
     if [[ $status == ran ]]; then status=$(claude_auth "$log"); fi
     smoke_report claude-plugin "$status" "$(events_of "$home" claude)" 0 "$log"

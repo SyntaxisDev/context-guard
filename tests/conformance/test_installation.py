@@ -12,10 +12,10 @@ ORCHESTRATION = "orchestration"
 class InstallationContracts:
     """Runtime-neutral installation assertions using the isolated scenario driver."""
 
-    def test_handoff_access(self) -> None:
+    def test_brief_access(self) -> None:
         self.assertEqual(self.driver.install().returncode, 0)
         self.driver.configure_access()
-        root = str(self.home / ".context-guard" / "handoffs")
+        root = str(self.home / ".context-guard" / "briefs")
         self.assertEqual(self.driver.access_grants(), {root})
 
     def test_guidance_installed(self) -> None:
@@ -25,7 +25,7 @@ class InstallationContracts:
         self.assertEqual(self.driver.persistent_guidance().count(entry), 1)
 
     def test_guidance_not_repeated(self) -> None:
-        self.driver.handoff()
+        self.driver.brief()
         self.assertEqual(self.driver.install().returncode, 0)
         text = self.driver.fire("start").text
         self.assertTrue(text)
@@ -60,8 +60,7 @@ class InstallationContracts:
     def test_skills_installed(self) -> None:
         self.assertEqual(self.driver.install().returncode, 0)
         paths = self.driver.installed_skills()
-        self.assertTrue(paths)
-        self.assertTrue(any("handoff" in str(path) for path in paths))
+        self.assertIn("brief", {path.parent.name for path in paths})
         self.assertTrue(all(path.is_file() for path in paths))
 
     def engineering_files(self) -> set[Path]:

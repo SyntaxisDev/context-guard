@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from adapters.claude import access, hooks, mapping
-from core import install, installation
+from core import install, installation, render
 from tests import harness
 
 
@@ -43,7 +43,7 @@ class ProfileTests(unittest.TestCase):
             self.assertTrue(all(path.is_relative_to(root) for path in spec.files))
             self.assertIn(root / "rules" / "context-guard.md", spec.files)
             self.assertEqual([merge.path for merge in spec.json_merges], [root / "settings.json"])
-            self.assertEqual([grant.path for grant in spec.grants], [root / "settings.json"])
+            self.assertEqual({grant.path for grant in spec.grants}, {root / "settings.json"})
 
     def record(self, key: tuple) -> None:
         """Record an entry with no ownership under `key`.
@@ -148,10 +148,10 @@ class ProfileTests(unittest.TestCase):
             result = install.plan_uninstall(spec, record, key, self.home)
         install.apply(result, self.home)
 
-    def test_the_shared_allow_rule_stays_until_its_last_owner_and_a_user_rule_survives_both(self) -> None:
+    def test_the_shared_allow_rules_stay_until_their_last_owner_and_a_user_rule_survives_both(self) -> None:
         profile = self.profiles[0]
         profile.mkdir()
-        rule = mapping.access_rule(self.home / ".context-guard" / "handoffs")
+        rule = mapping.access_rules(self.home / ".context-guard" / "briefs", "")[0]
         for pre_existing in (True, False):
             with self.subTest(pre_existing=pre_existing):
                 original = {"permissions": {"allow": ["Bash(ls)", *([rule] if pre_existing else [])]}}
@@ -172,8 +172,13 @@ class ProfileTests(unittest.TestCase):
 
     def test_permission_detection_uses_selected_settings(self) -> None:
         self.profiles[0].mkdir()
-        rule = mapping.access_rule(self.home / ".context-guard" / "handoffs")
-        (self.profiles[0] / "settings.json").write_text(json.dumps({"permissions": {"allow": [rule]}}))
+        settings = self.profiles[0] / "settings.json"
+        store = self.home / ".context-guard" / "briefs"
+        rules = mapping.access_rules(store, render.packaged_brief_command(f"{hooks.KIT_ROOT}/skills/brief"))
+        for rule in rules:
+            settings.write_text(json.dumps({"permissions": {"allow": [other for other in rules if other != rule]}}))
+            self.assertTrue(hooks.lacks_access(self.config, self.home, self.envs[0]))
+        settings.write_text(json.dumps({"permissions": {"allow": rules}}))
         self.assertFalse(hooks.lacks_access(self.config, self.home, self.envs[0]))
         self.assertTrue(hooks.lacks_access(self.config, self.home, self.envs[1]))
 

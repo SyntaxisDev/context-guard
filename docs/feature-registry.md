@@ -6,7 +6,7 @@ guarantees that cannot be opted out. `adapters/registry.py` discovers declaratio
 so discovery does not load them. `page` names the runtime's documentation page when it is not
 `docs/<runtime>.md`. `hooks` is `None` for a runtime
 whose hooks cannot feed the policy. Such an adapter must declare a gap for every capability that needs
-hooks: all except `PERSISTENT_GUIDANCE`, `BACKGROUND_RESULT_WAKE` and `HANDOFF_ACCESS`. Declarations describe current
+hooks: all except `PERSISTENT_GUIDANCE`, `BACKGROUND_RESULT_WAKE` and `BRIEF_ACCESS`. Declarations describe current
 behavior; they do not dispatch hooks. The CLI, documentation generator, recording selection and shared tests consume the
 registry. Test drivers are loaded separately by tests. Source documentation and anchors are
 validated by structural checks and documentation generation, separately from installed metadata.
@@ -19,17 +19,15 @@ A runtime directory containing `hooks.py` must also contain an adapter declarati
 | ID | Contract and boundary |
 | --- | --- |
 | `PERSISTENT_GUIDANCE` | Deliver the orchestration and continuity entry through the runtime's native instructions ([architecture](architecture.md#persistent-guidance)). |
-| `SESSION_CONTEXT` | Provide ranked handoffs and dynamic notices at session start. |
+| `SESSION_CONTEXT` | List the project's recent BRIEFs and deliver dynamic notices at session start ([architecture](architecture.md#at-session-start)). |
 | `PROMPT_WARNING` | Deliver context warnings for prompts without blocking the prompt. |
 | `TOOL_WARNING` | Deliver tool warnings without blocking the tool. |
-| `HANDOFF_REFRESH` | Request handoff refreshes and credit handoff writes through file and shell tools. |
-| `COMPACTION_RECOVERY` | Rearm warning tiers and redeliver session context after compaction. |
+| `COMPACTION_RECOVERY` | Rearm warning tiers after compaction and point at the BRIEFs the session was using ([architecture](architecture.md#after-a-compaction)). |
 | `BACKGROUND_RESULT_WAKE` | Start an idle parent turn when a background result arrives. |
-| `HANDOFF_ACCESS` | Configure access to handoffs outside the workspace. |
+| `BRIEF_ACCESS` | Open the BRIEF store, which is outside the workspace, to agents through `brief_access.enabled`. Approving a tool itself can stay a separate control of the runtime. |
 
-Unwritten handoffs and file and shell write credit are scenarios within their respective
-contracts, not separate opt-outs. Conformance should still exercise each scenario. Compaction
-recovery includes both warning rearming and context redelivery.
+Compaction recovery includes both the rearming and the pointers. Recognising BRIEF reads and writes through file and shell
+tools is what the pointers rest on, not a separate opt-out; conformance exercises each.
 
 ## Guarantees
 
@@ -91,9 +89,9 @@ turn. Grok Build supports `PERSISTENT_GUIDANCE` and the
 guarantees that need no hooks; its hooks receive no context size and cannot add session or prompt
 context, and it compacts, wakes the parent and gates writes by itself ([grok.md](grok.md#gaps)).
 
-Copilot meets `HANDOFF_ACCESS` only through its explicit per-workspace helper: installation adds
+Copilot meets `BRIEF_ACCESS` only through its explicit per-workspace helper: installation adds
 no grant, no session offers the helper and `doctor` does not check it
-([copilot.md](copilot.md#handoff-access)).
+([copilot.md](copilot.md#brief-access)).
 
 Claude, Copilot and Grok Build wake an idle parent natively, Codex uses a waker, and Genie cannot wake one.
 See each runtime's documentation for details and limits.

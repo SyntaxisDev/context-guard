@@ -12,7 +12,8 @@ from pathlib import Path
 
 import cli
 from adapters.claude import access, hooks, mapping, plugin
-from core import install, installation, kit, package, render
+from core import briefs, install, installation, kit, package, render
+from core.install_spec import Grant, InstallSpec
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -86,7 +87,7 @@ class LayoutTests(PluginTestCase):
 
     def test_package_ships_skills_but_no_agents_policy_tests_or_caches(self) -> None:
         root = self.build()
-        self.assertEqual({p.name for p in (root / "skills").iterdir()}, {"delegation", "handoff"})
+        self.assertEqual({p.name for p in (root / "skills").iterdir()}, {"brief", "delegation"})
         for name in ("agents", "policy"):
             self.assertFalse((root / name).exists())
         shipped = [p.relative_to(root).parts for p in root.rglob("*")]
@@ -216,13 +217,13 @@ class LauncherTests(PluginTestCase):
             with self.subTest(bin_dir=bin_dir.name):
                 result = self.launch(
                     root,
-                    ["adapters/claude/hooks.py", "Stop"],
+                    ["adapters/claude/hooks.py", "SessionStart"],
                     {},
                     self.isolated_env(bin_dir),
                 )
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
-    def test_session_start_lists_handoffs_ahead_of_the_guidance_offer(self) -> None:
+    def test_session_start_lists_briefs_ahead_of_the_guidance_offer(self) -> None:
         root = self.build()
         bin_dir = self.base / "bin"
         bin_dir.mkdir()
@@ -234,9 +235,7 @@ class LauncherTests(PluginTestCase):
             "model": "claude-haiku-5-5",
         }
         (self.base / ".git").mkdir()
-        handoffs = self.home / ".context-guard" / "handoffs"
-        handoffs.mkdir(parents=True)
-        (handoffs / "task-0123456789abcdef.md").write_text(f"# Packaged task\nStatus: open\nWorkspace: {self.base}\n")
+        briefs.create(self.home / ".context-guard" / "briefs", "Packaged task", (self.base,))
         result = self.launch(
             root,
             ["adapters/claude/hooks.py", "SessionStart"],
@@ -245,15 +244,72 @@ class LauncherTests(PluginTestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         context = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertTrue(context.startswith("Open handoffs in "), context)
+        self.assertTrue(context.startswith("Saved BRIEFs. "), context)
         self.assertGreater(context.find("adapters/claude/instructions.py"), context.find("Packaged task"))
         self.assertNotIn("# Orchestration", context)
         self.assertLessEqual(len(context.encode()), hooks.load_config(self.home, {})["context_budget"]["session_bytes"])
         self.assertTrue((self.home / ".context-guard" / "state" / "claude").is_dir())
 
 
-class HandoffAccessTests(PluginTestCase):
-    """The packaged SessionStart offers the handoff allow rule once; access.py adds and removes it."""
+class BriefScriptTests(PluginTestCase):
+    """The script beside the packaged brief skill runs the BRIEF command from any directory."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.script = self.build() / render.BRIEF_SCRIPT
+        self.bin = self.base / "bin"
+        self.bin.mkdir()
+        self.project = self.base / "project"
+        self.project.mkdir()
+
+    def run_script(self, *args: str, stdin: str = "") -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["/bin/sh", str(self.script), *args],
+            input=stdin,
+            capture_output=True,
+            text=True,
+            env={"HOME": str(self.home), "PATH": f"{self.bin}:/usr/bin:/bin", "CONTEXT_GUARD_SEARCH_PATH": ""},
+            cwd=self.project,
+            timeout=30,
+            check=False,
+        )
+
+    def test_a_created_brief_can_be_shown(self) -> None:
+        (self.bin / "python3").symlink_to(sys.executable)
+        created = self.run_script("create", "Don't guess", "--project", ".", "--stdin", stdin="Keep it simple.\n")
+        self.assertEqual((created.returncode, created.stderr), (0, ""))
+        path = Path(created.stdout.strip())
+        self.assertTrue(path.is_relative_to(self.home / ".context-guard" / "briefs"), path)
+        shown = self.run_script("show", path.name)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn("# Don't guess", shown.stdout)
+        self.assertIn("Keep it simple.", shown.stdout)
+
+    def test_it_finds_its_package_from_its_own_directory(self) -> None:
+        (self.bin / "python3").symlink_to(sys.executable)
+        result = subprocess.run(
+            ["/bin/sh", self.script.name, "find"],
+            capture_output=True,
+            text=True,
+            env={"HOME": str(self.home), "PATH": str(self.bin), "CONTEXT_GUARD_SEARCH_PATH": ""},
+            cwd=self.script.parent,
+            timeout=30,
+            check=False,
+        )
+        self.assertIn("No BRIEF matches", result.stdout + result.stderr)
+
+    def test_without_python_it_fails_with_one_line(self) -> None:
+        for name in ("uv", "python3", "python3.15", "python3.14"):
+            unusable = self.bin / name
+            unusable.write_text("#!/bin/sh\nexit 1\n")
+            unusable.chmod(0o755)
+        result = self.run_script("find")
+        self.assertEqual((result.returncode, result.stdout, result.stderr.count("\n")), (1, "", 1))
+        self.assertIn("Python 3.14", result.stderr)
+
+
+class BriefAccessTests(PluginTestCase):
+    """The packaged SessionStart offers the BRIEF allow rules once; access.py adds and removes them."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -271,6 +327,10 @@ class HandoffAccessTests(PluginTestCase):
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         return json.loads(result.stdout).get("hookSpecificOutput", {}).get("additionalContext", "")
 
+    def rules(self, kit_root: Path) -> list[str]:
+        command = render.packaged_brief_command(f"{kit_root}/skills/brief")
+        return list(mapping.access_rules(self.home / ".context-guard" / "briefs", command))
+
     def offered(self) -> bool:
         return "adapters/claude/access.py install" in self.session_context()
 
@@ -282,33 +342,30 @@ class HandoffAccessTests(PluginTestCase):
 
     def test_offer_follows_the_listing_and_is_recorded_only_when_it_fits(self) -> None:
         (self.base / ".git").mkdir()
-        store = self.home / ".context-guard" / "handoffs"
-        store.mkdir(parents=True)
-        for index in range(60):
-            (store / f"task-{index:016x}.md").write_text(
-                f"# Task {index} {'x' * 70}\nStatus: open\nWorkspace: {self.base}\n"
-            )
+        store = self.home / ".context-guard" / "briefs"
+        for index in range(20):
+            briefs.create(store, f"Task {index} {'x' * 70}", (self.base,))
         config = self.home / ".context-guard" / "config.json"
-        config.write_text(json.dumps({"context_budget": {"session_bytes": 1500}, "handoff_list": {"limit": 60}}))
+        config.write_text(json.dumps({"context_budget": {"session_bytes": 1500}, "brief_list": {"limit": 60}}))
         crowded = self.session_context()
         self.assertLessEqual(len(crowded.encode()), 1500)
         self.assertNotIn("access.py install", crowded)
         self.assertFalse(self.marker.exists())
         config.unlink()
-        for path in store.iterdir():
+        for path in store.rglob("*.md"):
             path.unlink()
-        (store / "task-0123456789abcdef.md").write_text(f"# One task\nStatus: open\nWorkspace: {self.base}\n")
+        briefs.create(store, "One task", (self.base,))
         context = self.session_context()
         self.assertGreater(context.find("access.py install"), context.find("One task"))
         self.assertTrue(self.marker.is_file())
 
-    def test_unreadable_record_marker_disabled_setting_or_present_rule_suppress_the_offer(self) -> None:
-        rule = mapping.access_rule(self.home / ".context-guard" / "handoffs")
+    def test_unreadable_record_marker_disabled_setting_or_present_rules_suppress_the_offer(self) -> None:
+        rules = self.rules(self.root)
         cases = {
             "unreadable record": (installation.record_path(self.home), "{not json"),
             "marker": (self.marker, ""),
-            "disabled": (self.home / ".context-guard" / "config.json", '{"handoff_access": {"enabled": false}}'),
-            "rule present": (self.settings, json.dumps({"permissions": {"allow": [rule]}})),
+            "disabled": (self.home / ".context-guard" / "config.json", '{"brief_access": {"enabled": false}}'),
+            "rules present": (self.settings, json.dumps({"permissions": {"allow": rules}})),
             "unparsable settings": (self.settings, "{not json"),
         }
         for name, (path, text) in cases.items():
@@ -319,7 +376,7 @@ class HandoffAccessTests(PluginTestCase):
                 path.unlink()
                 self.marker.unlink(missing_ok=True)
 
-    def test_access_command_adds_the_rule_and_uninstall_restores_the_settings(self) -> None:
+    def test_access_command_adds_the_rules_and_the_store_and_uninstall_restores_the_settings(self) -> None:
         self.settings.parent.mkdir(parents=True)
         original = '{"model": "opus"}'
         self.settings.write_text(original)
@@ -327,16 +384,44 @@ class HandoffAccessTests(PluginTestCase):
         dry = io.StringIO()
         self.assertEqual(access.main(["install", "--dry-run", "--home", str(self.home)], environ, dry), access.EXIT_OK)
         self.assertIn("would write", dry.getvalue())
-        self.assertEqual((self.settings.read_text(), self.marker.exists()), (original, False))
+        store = self.home / ".context-guard" / "briefs"
+        self.assertEqual((self.settings.read_text(), self.marker.exists(), store.exists()), (original, False, False))
         self.assertEqual(access.main(["install", "--home", str(self.home)], environ, io.StringIO()), access.EXIT_OK)
-        rule = mapping.access_rule(self.home / ".context-guard" / "handoffs")
-        self.assertEqual(json.loads(self.settings.read_text())["permissions"], {"allow": [rule]})
+        self.assertEqual(json.loads(self.settings.read_text())["permissions"], {"allow": self.rules(ROOT)})
+        self.assertEqual(store.stat().st_mode & 0o777, briefs.OWNER_ONLY)
         self.assertTrue(self.marker.is_file())
         key = install.helper_key(mapping.PLUGIN_ACCESS, mapping.RUNTIME, self.home / mapping.CLAUDE_DIR)
         self.assertIsNotNone(installation.find(installation.load(self.home), key))
         self.assertEqual(access.main(["uninstall", "--home", str(self.home)], environ, io.StringIO()), access.EXIT_OK)
         self.assertEqual(json.loads(self.settings.read_text()), json.loads(original))
         self.assertFalse(installation.record_path(self.home).exists())
+
+    def test_a_disabled_install_withdraws_access_whatever_became_of_the_store(self) -> None:
+        self.settings.parent.mkdir(parents=True)
+        self.settings.write_text('{"model": "opus"}')
+        argv, environ = ["install", "--home", str(self.home)], {"HOME": str(self.home)}
+        access.main(argv, environ, io.StringIO())
+        store = self.home / ".context-guard" / "briefs"
+        store.rmdir()
+        store.write_text("a file")
+        (store.parent / "config.json").write_text('{"brief_access": {"enabled": false}}')
+        self.assertEqual(access.main(argv, environ, io.StringIO()), access.EXIT_OK)
+        self.assertEqual(json.loads(self.settings.read_text()), {"model": "opus"})
+
+    def test_installing_access_removes_the_handoff_rule_an_earlier_version_added(self) -> None:
+        old = f"Edit(/{self.home}/.context-guard/handoffs/**)"
+        self.settings.parent.mkdir(parents=True)
+        self.settings.write_text(json.dumps({"permissions": {"allow": ["Bash(ls)"]}}))
+        profile = self.home / mapping.CLAUDE_DIR
+        key = install.helper_key(mapping.RETIRED_ACCESS, mapping.RUNTIME, profile)
+        spec = InstallSpec(runtime=mapping.RETIRED_ACCESS, grants=[Grant(self.settings, mapping.ALLOW_KEYS, old)])
+        install.apply(install.plan(spec, installation.load(self.home), key, self.home), self.home)
+        self.assertIn(old, self.settings.read_text())
+        environ = {"HOME": str(self.home)}
+        self.assertEqual(access.main(["install", "--home", str(self.home)], environ, io.StringIO()), access.EXIT_OK)
+        allowed = json.loads(self.settings.read_text())["permissions"]["allow"]
+        self.assertEqual(allowed, ["Bash(ls)", *self.rules(ROOT)])
+        self.assertIsNone(installation.find(installation.load(self.home), key))
 
 
 if __name__ == "__main__":

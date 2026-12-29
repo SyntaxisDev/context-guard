@@ -3,7 +3,9 @@
 import io
 import json
 import os
+import shlex
 import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -15,7 +17,7 @@ from typing import Never
 from unittest import mock
 
 import cli
-from core import events, install, installation, kit, releases
+from core import briefs, events, install, installation, kit, releases
 from core.install_spec import InstallSpec
 from tests.test_install import fake_spec, snapshot
 from tests.test_kit_staleness import git
@@ -23,7 +25,7 @@ from tests.test_kit_staleness import git
 USER_FILES = (
     ".context-guard/config.json",
     ".context-guard/config.json.lock",
-    ".context-guard/handoffs",
+    ".context-guard/briefs",
 )
 
 
@@ -249,13 +251,11 @@ class ConfigCommandTests(CliCase):
 
     def test_set_writes_the_shared_scope_and_the_runtime_scope(self) -> None:
         self.assertEqual(self.run_cli("config", "set", "events.max_lines", "10", source=cli.ROOT)[0], cli.EXIT_OK)
-        code, _, _ = self.run_cli(
-            "config", "set", "paths.handoff_dir", "/handoffs", "--runtime", "grok", source=cli.ROOT
-        )
+        code, _, _ = self.run_cli("config", "set", "paths.brief_dir", "/briefs", "--runtime", "grok", source=cli.ROOT)
         self.assertEqual(code, cli.EXIT_OK)
         self.assertEqual(
             self.user_config(),
-            {"events": {"max_lines": 10}, "runtimes": {"grok": {"paths": {"handoff_dir": "/handoffs"}}}},
+            {"events": {"max_lines": 10}, "runtimes": {"grok": {"paths": {"brief_dir": "/briefs"}}}},
         )
 
     def test_invalid_settings_are_rejected_and_write_nothing(self) -> None:
@@ -292,11 +292,11 @@ class ConfigCommandTests(CliCase):
             self.assertIn("events.max_lines=30  # env CONTEXT_GUARD_EVENTS_MAX_LINES\n", listed)
 
     def test_get_prints_the_bare_value_and_list_prints_every_setting(self) -> None:
-        self.run_cli("config", "set", "paths.handoff_dir", "/handoffs", "--runtime", "grok", source=cli.ROOT)
-        _, out, _ = self.run_cli("config", "get", "paths.handoff_dir", "--runtime", "grok", source=cli.ROOT)
-        self.assertEqual(out, "/handoffs\n")
+        self.run_cli("config", "set", "paths.brief_dir", "/briefs", "--runtime", "grok", source=cli.ROOT)
+        _, out, _ = self.run_cli("config", "get", "paths.brief_dir", "--runtime", "grok", source=cli.ROOT)
+        self.assertEqual(out, "/briefs\n")
         _, listed, _ = self.run_cli("config", "list", "--runtime", "grok", source=cli.ROOT)
-        self.assertIn('paths.handoff_dir="/handoffs"  # user runtimes.grok\n', listed)
+        self.assertIn('paths.brief_dir="/briefs"  # user runtimes.grok\n', listed)
         self.assertIn("events.enabled=true  # default\n", listed)
         for name in ("events", "events.nothing"):
             with self.subTest(name=name):
@@ -394,9 +394,9 @@ class LifecycleTests(CliCase):
         before = snapshot(self.home)
         self.run_cli("config", "set", "events.max_lines", "10")
         self.run_cli("install", "--runtime", "all")
-        handoffs = self.home / ".context-guard" / "handoffs"
-        handoffs.mkdir()
-        (handoffs / "task.md").write_text("notes")
+        store = self.home / ".context-guard" / "briefs"
+        store.mkdir(exist_ok=True)
+        (store / "task.md").write_text("notes")
         self.run_cli("uninstall", "--runtime", "grok")
         self.assertTrue(kit.kit_dir(self.home).exists())
         cache = kit.kit_dir(self.home) / "core" / "__pycache__"
@@ -408,7 +408,7 @@ class LifecycleTests(CliCase):
         self.assertEqual(snapshot(self.home, ignored), before)
         self.assertEqual(
             sorted(p.name for p in (self.home / ".context-guard").iterdir()),
-            ["config.json", "config.json.lock", "handoffs"],
+            ["briefs", "config.json", "config.json.lock"],
         )
 
     def test_doctor_detects_drift_and_broken_interpreter(self) -> None:
@@ -539,6 +539,60 @@ class LifecycleTests(CliCase):
         self.assertNotIn("[claude]", out)
 
 
+class BriefStoreTests(CliCase):
+    """The BRIEF store is created private, reported when it is not, and removed only when empty and unused."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.store = self.home / ".context-guard" / "briefs"
+
+    def test_install_creates_a_private_store_for_runtimes_with_access_and_a_dry_run_does_not(self) -> None:
+        self.assertEqual(self.run_cli("install", "--runtime", "codex", "--dry-run")[0], cli.EXIT_OK)
+        self.assertFalse(self.store.exists())
+        self.run_cli("install", "--runtime", "codex", "--component", "engineering")
+        self.assertFalse(self.store.exists())
+        self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
+        self.assertEqual(self.store.stat().st_mode & 0o777, 0o700)
+
+    def test_disabled_access_leaves_the_store_to_the_brief_command(self) -> None:
+        self.run_cli("config", "set", "brief_access.enabled", "false", source=cli.ROOT)
+        self.assertEqual(self.run_cli("install", "--runtime", "codex")[0], cli.EXIT_OK)
+        self.assertFalse(self.store.exists())
+
+    def test_the_empty_store_goes_with_the_last_install_that_uses_it(self) -> None:
+        self.run_cli("install", "--runtime", "codex", "--runtime", "claude")
+        self.run_cli("uninstall", "--runtime", "codex")
+        self.assertTrue(self.store.is_dir())
+        self.run_cli("uninstall", "--runtime", "claude")
+        self.assertFalse(self.store.exists())
+
+    def test_uninstall_keeps_every_brief(self) -> None:
+        self.run_cli("install", "--runtime", "codex")
+        path = briefs.create(self.store, "Keep me", ())
+        before = path.read_bytes()
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "codex")[0], cli.EXIT_OK)
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_doctor_reports_a_store_other_users_can_access_and_its_command_fixes_it(self) -> None:
+        self.run_cli("install", "--runtime", "codex", "--runtime", "claude")
+        self.store.chmod(0o750)
+        code, out, _ = self.run_cli("doctor", "--runtime", "codex", "--runtime", "claude")
+        self.assertEqual(code, cli.EXIT_ISSUES)
+        self.assertEqual(out.count(f"other users can access {self.store}"), 1)
+        command = out.partition("make it private with: ")[2].splitlines()[0]
+        subprocess.run(shlex.split(command), check=True)
+        self.assertEqual(self.run_cli("doctor", "--runtime", "codex")[0], cli.EXIT_OK)
+
+    def test_doctor_checks_the_shared_store_when_the_runtime_has_its_own(self) -> None:
+        self.run_cli("install", "--runtime", "codex")
+        own = {"codex": {"paths": {"brief_dir": "~/own"}}}
+        (self.home / ".context-guard" / "config.json").write_text(json.dumps({"runtimes": own}))
+        self.store.chmod(0o755)
+        code, out, _ = self.run_cli("doctor", "--runtime", "codex")
+        self.assertEqual(code, cli.EXIT_ISSUES)
+        self.assertIn(f"other users can access {self.store}", out)
+
+
 class RecordLifecycleTests(CliCase):
     """The installation record drives multi-profile uninstall, kit retention, update and refusal of unreadable data."""
 
@@ -602,7 +656,7 @@ class RecordLifecycleTests(CliCase):
         state = self.home / ".context-guard" / "state" / "grok"
         state.mkdir(parents=True)
         (state / events.EVENTS_FILE).write_text("")
-        (self.home / ".context-guard" / "handoffs").mkdir()
+        briefs.create(self.home / ".context-guard" / "briefs", "Kept work", ())
         code, out, _ = self.run_cli("doctor", "--runtime", "grok")
         self.assertEqual(code, cli.EXIT_OK)
         for component in cli.COMPONENTS:
@@ -620,7 +674,7 @@ class RecordLifecycleTests(CliCase):
         self.assertFalse(installation.record_path(self.home).exists())
         self.assertFalse((self.alt / "agents").exists())
         self.assertFalse((self.home / ".context-guard" / "state").exists())
-        for kept in ("config.json", "handoffs"):
+        for kept in ("config.json", "briefs"):
             self.assertTrue((self.home / ".context-guard" / kept).exists(), kept)
 
     def test_interrupted_install_converges_on_rerun_and_uninstall_removes_only_owned_content(self) -> None:
@@ -664,7 +718,7 @@ class RecordLifecycleTests(CliCase):
         helper_file.parent.mkdir()
         helper_file.write_text("helper\n")
         helper = {
-            "name": "handoff-access",
+            "name": "brief-access",
             "runtime": "claude",
             "profile": str(helper_file.parent),
             "workspace": None,

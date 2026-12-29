@@ -40,20 +40,26 @@ class CopilotSmokeTests(unittest.TestCase):
             (runtime / "session-state/session").mkdir(parents=True)
             (home / ".context-guard/state/copilot").mkdir(parents=True)
             (runtime / "session-state/session/events.jsonl").write_text(
-                '{"type":"assistant.message","content":"Context check"}\n'
+                json.dumps({"type": "assistant.message", "content": copilot_smoke.NOTE_TEXT}) + "\n"
             )
             (home / ".context-guard/state/copilot/events.jsonl").write_text("")
             with self.assertRaisesRegex(RuntimeError, "missing native"):
                 copilot_smoke.assert_native_delivery(
-                    runtime, home, "session", "note_delivered", "userPromptSubmitted", "Context check", "Context check"
+                    runtime,
+                    home,
+                    "session",
+                    "note_delivered",
+                    "userPromptSubmitted",
+                    copilot_smoke.NOTE_TEXT,
+                    copilot_smoke.NOTE_TEXT,
                 )
 
     def test_user_prompt_is_not_augmented_with_blind_title(self) -> None:
-        """The user prompt contains no assertion-only handoff title."""
+        """The user prompt contains no assertion-only BRIEF title."""
         command = copilot_smoke.native_command(
-            "copilot", resume=None, prompt="Report visible handoff", output=Path("/tmp")
+            "copilot", resume=None, prompt="Report visible BRIEF", output=Path("/tmp")
         )
-        self.assertEqual(command[-2:], ["-p", "Report visible handoff"])
+        self.assertEqual(command[-2:], ["-p", "Report visible BRIEF"])
 
     def test_native_account_selection_never_copies_credentials_or_trust(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

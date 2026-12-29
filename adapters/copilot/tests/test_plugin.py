@@ -10,7 +10,7 @@ from pathlib import Path
 
 import cli
 from adapters.copilot import hooks, mapping, plugin
-from core import kit, package
+from core import kit, package, render
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -29,7 +29,7 @@ class PluginSpecTests(unittest.TestCase):
         self.assertEqual(self.spec.manifest_file, ".github/plugin/plugin.json")
         manifest = json.loads(self.rendered[self.spec.manifest_file])
         self.assertEqual((manifest["name"], manifest["version"]), (plugin.NAME, kit.source_version()))
-        self.assertIn("skills/handoff/SKILL.md", self.rendered)
+        self.assertIn("skills/brief/SKILL.md", self.rendered)
 
     def test_hooks_are_flat_bash_handlers_that_pass_the_native_plugin_root(self) -> None:
         data = json.loads(self.rendered[plugin.HOOKS_FILE])
@@ -49,6 +49,10 @@ class PluginSpecTests(unittest.TestCase):
         self.assertIn("adapters/copilot/instructions.py", self.rendered)
         self.assertEqual([path for path in self.rendered if path.startswith("agents/")], [])
         self.assertIn(package.LAUNCHER, self.rendered)
+
+    def test_the_brief_skill_runs_the_script_shipped_beside_it(self) -> None:
+        self.assertIn('sh "<directory of this skill>/brief" create ', self.rendered["skills/brief/SKILL.md"])
+        self.assertEqual(self.rendered[render.BRIEF_SCRIPT], package.brief_script(mapping.RUNTIME))
 
     def test_public_cli_packages_plugin_and_local_marketplace(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, contextlib.redirect_stdout(io.StringIO()):

@@ -24,7 +24,7 @@ from types import ModuleType
 from unittest import mock
 
 from adapters.registry import discover
-from core import deadline
+from core import briefs, deadline
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -545,22 +545,18 @@ def claude_child_transcript(parent: Path, agent_id: str) -> Path:
     return parent.with_suffix("") / "subagents" / f"agent-{agent_id}.jsonl"
 
 
-def seed_handoff(home: Path, project: Path, title: str = "Recorded fixture task") -> Path:
-    """Write an open handoff for a project into the home's handoff store.
+def seed_brief(home: Path, project: Path, title: str = "Recorded fixture task") -> Path:
+    """Create an open BRIEF for a project in the home's store.
 
     Args:
         home: The temporary home.
-        project: The workspace the handoff names.
-        title: The handoff title.
+        project: The project the BRIEF names.
+        title: The BRIEF's title.
 
     Returns:
-        The handoff file.
+        The BRIEF.
     """
-    store = home / ".context-guard" / "handoffs"
-    store.mkdir(parents=True, exist_ok=True)
-    path = store / "recorded-fixture-task-0123456789abcdef.md"
-    path.write_text(f"# {title}\nStatus: open\nWorkspace: {project}\n\n## Goal\nKeep the fixtures honest.\n")
-    return path
+    return briefs.create(home / ".context-guard" / "briefs", title, (project,), "Keep the fixtures honest.")
 
 
 def events(home: Path, runtime: str) -> list[dict]:
@@ -580,7 +576,7 @@ def events(home: Path, runtime: str) -> list[dict]:
 
 
 class RuntimeHookCase(unittest.TestCase):
-    """A temporary home with a git project, the handoff store and the runtime's state directory."""
+    """A temporary home with a git project, the BRIEF store and the runtime's state directory."""
 
     runtime: str
 
@@ -591,7 +587,7 @@ class RuntimeHookCase(unittest.TestCase):
         self.home = Path(temporary.name).resolve()
         self.project = self.home / "dev" / "project"
         (self.project / ".git").mkdir(parents=True)
-        self.store = self.home / ".context-guard" / "handoffs"
+        self.store = self.home / ".context-guard" / "briefs"
         self.state_dir = self.home / ".context-guard" / "state" / self.runtime
 
     def logged(self) -> list[dict]:

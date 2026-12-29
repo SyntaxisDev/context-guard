@@ -25,7 +25,7 @@ PROFILE_ENV = {
 }
 """The environment variable that selects each runtime's profile."""
 HELPERS = ("claude", "codex", "genie")
-"""The runtimes whose plugin has a handoff access helper that acts on a whole profile."""
+"""The runtimes whose plugin has a BRIEF access helper that acts on a whole profile."""
 SCRIPT_COMMANDS = (("install",), ("install", "--dry-run"), ("uninstall",), ("uninstall", "--dry-run"))
 
 

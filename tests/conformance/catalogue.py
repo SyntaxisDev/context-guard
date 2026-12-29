@@ -4,7 +4,12 @@ from core.features import Feature, Guarantee
 
 SCENARIOS: dict[Feature | Guarantee, tuple[str, ...]] = {
     Feature.PERSISTENT_GUIDANCE: ("guidance_installed",),
-    Feature.SESSION_CONTEXT: ("session_ranked_handoffs", "guidance_not_repeated", "session_resume"),
+    Feature.SESSION_CONTEXT: (
+        "session_project_briefs",
+        "session_without_briefs",
+        "session_resume",
+        "guidance_not_repeated",
+    ),
     Feature.PROMPT_WARNING: (
         "prompt_warning_once",
         "prompt_warning_below_threshold",
@@ -12,17 +17,13 @@ SCENARIOS: dict[Feature | Guarantee, tuple[str, ...]] = {
         "prompt_warning_never_blocks",
     ),
     Feature.TOOL_WARNING: ("tool_warning_never_blocks", "tool_warning_once", "tool_warning_skips_subagents"),
-    Feature.HANDOFF_REFRESH: (
-        "refresh_once",
-        "refresh_unwritten",
-        "refresh_file_credit",
-        "refresh_shell_credit",
-        "refresh_outside_store_not_credited",
-        "refresh_loop_guard",
+    Feature.COMPACTION_RECOVERY: (
+        "compaction_rearms",
+        "compaction_pointers",
+        "compaction_without_used_briefs",
     ),
-    Feature.COMPACTION_RECOVERY: ("compaction_rearms", "compaction_context"),
     Feature.BACKGROUND_RESULT_WAKE: ("background_wake",),
-    Feature.HANDOFF_ACCESS: ("handoff_access",),
+    Feature.BRIEF_ACCESS: ("brief_access",),
     Guarantee.HOOK_BOUNDARY: (
         "boundary_malformed",
         "boundary_missing_telemetry",
@@ -33,7 +34,14 @@ SCENARIOS: dict[Feature | Guarantee, tuple[str, ...]] = {
     Guarantee.INSTALL_PRESERVATION: ("install_uninstall_preservation", "install_dry_run"),
     Guarantee.DOCTOR: ("doctor_health_and_drift",),
     Guarantee.SKILLS: ("skills_installed",),
-    Guarantee.EVENT_LOGGING: ("event_prompt", "event_spawn"),
+    Guarantee.EVENT_LOGGING: (
+        "event_prompt",
+        "event_spawn",
+        "event_brief_written",
+        "event_brief_written_by_shell",
+        "event_brief_read",
+        "event_outside_store",
+    ),
     Guarantee.ENGINEERING: ("engineering_installed", "engineering_independent"),
 }
 
@@ -44,7 +52,7 @@ DRIVER_METHODS = (
     "payload",
     "tokens",
     "events",
-    "handoff",
+    "brief",
     "registered_commands",
     "install",
     "uninstall",

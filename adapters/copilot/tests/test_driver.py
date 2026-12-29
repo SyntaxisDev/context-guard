@@ -7,11 +7,12 @@ from unittest.mock import patch
 
 from adapters.copilot.tests import responses
 from adapters.copilot.tests.driver import Driver
+from core import policy
 from tests import harness
 
 
 class NativeResponseTests(unittest.TestCase):
-    """Native prompt refusals and stop continuations have distinct delivery semantics."""
+    """A native prompt refusal never counts as delivery to the model."""
 
     def test_prompt_refusal_reason_never_counts_as_model_delivery(self) -> None:
         raw = {"decision": "block", "reason": "Context check", "additionalContext": "not delivered"}
@@ -25,12 +26,6 @@ class NativeResponseTests(unittest.TestCase):
             outcome = responses.decode("userPromptSubmitted", {}, raw)
             self.assertEqual(outcome.user_text, "")
             self.assertEqual(outcome.text, "")
-
-    def test_stop_block_is_model_continuation(self) -> None:
-        outcome = responses.decode("agentStop", {}, {"decision": "block", "reason": "continue work"})
-        self.assertFalse(outcome.blocked)
-        self.assertEqual(outcome.text, "continue work")
-        self.assertEqual(outcome.channel, "continuation")
 
     def test_empty_pass_and_event_specific_fields(self) -> None:
         for event in responses.FIELDS:
@@ -64,11 +59,11 @@ class RecordedDriverTests(unittest.TestCase):
             self.assertNotIn("hook_event_name", driver.payload("prompt"))
             driver.tokens(int(driver.window * 0.6))
             warning = driver.fire("prompt")
-            self.assertIn("Context check", warning.text)
+            self.assertEqual(warning.text, policy.NOTES["note"])
             self.assertFalse(warning.blocked)
             driver.tokens(driver.window)
             firm = driver.fire("prompt", prompt="A different task")
             self.assertFalse(firm.blocked)
-            self.assertIn("Context check", firm.text)
+            self.assertEqual(firm.text, policy.NOTES["firm"])
             self.assertEqual(firm.channel, "additionalContext")
             self.assertIn("note_delivered", {entry["event"] for entry in driver.events()})

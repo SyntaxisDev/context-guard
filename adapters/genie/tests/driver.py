@@ -21,7 +21,6 @@ class Driver(Operations):
         "compact": "SessionStart-compact",
         "prompt": "UserPromptSubmit-root",
         "tool": "PostToolUse-exec",
-        "stop": "Stop-root",
         "spawn": "PostToolUse-exec",
         "write": "PostToolUse-exec",
         "shell_write": "PostToolUse-exec",
@@ -41,7 +40,7 @@ class Driver(Operations):
         """
         fields = dict(overrides)
         agent = fields.pop("agent", "worker")
-        path = fields.pop("path", str(self.home / ".context-guard/handoffs/recorded-fixture-task-0123456789abcdef.md"))
+        path = fields.pop("path", str(self.home / ".context-guard/briefs/general/brief-0123456789ab.md"))
         data = harness.payload(
             self.runtime,
             self.fixtures[action],
@@ -64,8 +63,6 @@ class Driver(Operations):
             data.update(tool_name="exec_command", tool_input={"cmd": command, "workdir": str(self.project)})
         if action == "leaf":
             data.update(agent_id=self.agent, agent_type=agent)
-        if action == "stop":
-            data.update(stop_hook_active=False)
         if action == "prompt":
             data["prompt"] = "Continue implementation"
         data.update(fields)

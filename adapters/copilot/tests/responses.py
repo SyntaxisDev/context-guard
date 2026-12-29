@@ -61,7 +61,7 @@ def problems(event: str, raw: object) -> list[str]:
 
 
 def decode(event: str, data: dict, raw: dict) -> Outcome:
-    """Distinguish prompt refusals from model-facing continuation and context.
+    """Distinguish prompt refusals from model-facing context.
 
     Args:
         event: Native event being answered.
@@ -77,8 +77,6 @@ def decode(event: str, data: dict, raw: dict) -> Outcome:
     blocked = event == "userPromptSubmitted" and raw.get("decision") == "block"
     if blocked:
         return Outcome(raw, "", blocked=True, channel="user_warning", user_text=raw.get("reason", ""))
-    if event in {"agentStop", "subagentStop"} and raw.get("decision") == "block":
-        return Outcome(raw, raw.get("reason", ""), blocked=False, channel="continuation")
     if event == "userPromptTransformed" and "modifiedTransformedPrompt" in raw:
         original = data["transformedPrompt"]
         replacement = raw["modifiedTransformedPrompt"]

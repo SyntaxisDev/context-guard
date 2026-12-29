@@ -1,19 +1,18 @@
-"""Grant or remove handoff write access for a Genie plugin: `python access.py install|uninstall`.
+"""Grant or remove BRIEF write access for a Genie plugin: `python access.py install|uninstall`.
 
-Handoffs live outside the workspace, so the workspace-write sandbox asks before every handoff
-write. A plugin user runs this through the packaged launcher to add the handoff directory to
+BRIEFs live outside the workspace, so the workspace-write sandbox asks before every save. A plugin
+user runs this through the packaged launcher to add the BRIEF directory to
 `[sandbox_workspace_write].writable_roots` in `$GENIE_HOME/config.toml` (else
 `~/.genie/config.toml`), as the script installer does, recorded as this helper's entry of the installation record so
-uninstall removes only what it added. Install also creates the
-profile-specific offer marker, so the SessionStart hook never offers
-the step again.
+uninstall removes only what it added. Either command also removes the access that the helper of an
+earlier version gave to another directory. Install also creates the profile-specific offer marker, so
+the SessionStart hook never offers the step again.
 """
 
 import argparse
 import os
 import sys
 from collections.abc import Mapping
-from functools import partial
 from pathlib import Path
 from typing import TextIO
 
@@ -22,7 +21,7 @@ if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
 from adapters.genie import hooks, mapping  # noqa: E402
-from core import config as config_mod, install  # noqa: E402
+from core import access, config as config_mod, install  # noqa: E402
 from core.install_spec import InstallSpec  # noqa: E402
 
 HELPER = mapping.PLUGIN_ACCESS
@@ -31,7 +30,7 @@ EXIT_OK, EXIT_ISSUES, EXIT_ERROR = 0, 1, 2
 
 
 def access_spec(home: Path, config: dict, profile: Path) -> InstallSpec:
-    """Plan the config.toml handoff access edit and nothing else.
+    """Plan the config.toml BRIEF access edit and nothing else.
 
     Args:
         home: The user home.
@@ -39,11 +38,12 @@ def access_spec(home: Path, config: dict, profile: Path) -> InstallSpec:
         profile: The selected Genie home.
 
     Returns:
-        The install spec owning the one config.toml edit.
+        The install spec owning the one config.toml edit and retiring the helper of an earlier version.
     """
     path = profile / "config.toml"
-    edit = mapping.access_edit(path, config_mod.handoff_dir(config, home), enabled=config["handoff_access"]["enabled"])
-    return InstallSpec(runtime=HELPER, text_edits=[edit])
+    old = config_mod.retired_store(home)
+    edit = mapping.access_edit(path, config_mod.brief_dir(config, home), old, enabled=config["brief_access"]["enabled"])
+    return InstallSpec(runtime=HELPER, text_edits=[edit], retired_helper=mapping.retired_access(path, old))
 
 
 def parser() -> argparse.ArgumentParser:
@@ -76,22 +76,22 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     try:
         home = install.locate(home)
         profile = mapping.profile_dir(home, environment)
-        spec = access_spec(home, hooks.load_config(home, environment), profile)
-        key = install.helper_key(HELPER, mapping.RUNTIME, profile)
-        build = partial(install.helper_plan, args.command, spec, key=key, home=home)
-        result, _ = install.run_helper(home, build, dry_run=args.dry_run)
+        config = hooks.load_config(home, environment)
+        spec = access_spec(home, config, profile)
+        store = config_mod.brief_dir(config, home) if config["brief_access"]["enabled"] else None
+        plans = access.change(home, args.command, spec, mapping.RUNTIME, profile, store, dry_run=args.dry_run)
         if not args.dry_run and args.command == install.INSTALL:
             install.record_offer(home, install.offer_key(HELPER, profile, home / mapping.GENIE_DIR))
     except (ValueError, OSError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    lines = install.describe(result, dry_run=args.dry_run)
+    lines = [line for plan in plans for line in install.describe(plan, dry_run=args.dry_run)]
     if args.dry_run:
         lines.append("Dry run: nothing was written.")
-    elif result.changes:
+    elif any(plan.changes for plan in plans):
         lines.append("Start a new Genie session to load the change.")
     print("\n".join(lines), file=out or sys.stdout)
-    return EXIT_ISSUES if result.conflicts else EXIT_OK
+    return EXIT_ISSUES if any(plan.conflicts for plan in plans) else EXIT_OK
 
 
 if __name__ == "__main__":

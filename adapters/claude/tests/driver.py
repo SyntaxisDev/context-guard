@@ -21,7 +21,6 @@ class Driver(Operations):
         "compact": "SessionStart-compact",
         "prompt": "UserPromptSubmit-root",
         "tool": "PostToolUse-bash",
-        "stop": "Stop-root",
         "spawn": "PostToolUse-agent",
         "write": "PostToolUse-write",
         "shell_write": "PostToolUse-bash",
@@ -43,7 +42,7 @@ class Driver(Operations):
         """
         fields = dict(overrides)
         agent = fields.pop("agent", "worker")
-        path = fields.pop("path", str(self.home / ".context-guard/handoffs/recorded-fixture-task-0123456789abcdef.md"))
+        path = fields.pop("path", str(self.home / ".context-guard/briefs/general/brief-0123456789ab.md"))
         data = harness.payload(
             self.runtime,
             self.fixtures[action],
@@ -66,8 +65,6 @@ class Driver(Operations):
             data.update(tool_input={"file_path": path})
         if action == "leaf":
             data.update(agent_id=self.agent, agent_type=agent)
-        if action == "stop":
-            data.update(stop_hook_active=False)
         if action == "resume":
             data.update(source="resume")
         if action == "prompt":
@@ -86,7 +83,7 @@ class Driver(Operations):
         harness.append_transcript(path, harness.assistant_usage(count, "claude-sonnet-5-5"))
 
     def decode(self, raw: dict) -> Outcome:
-        """Decode model context, stop reasons and native prompt blocking independently.
+        """Decode model context and native prompt blocking independently.
 
         Args:
             raw: Schema-validated native output.

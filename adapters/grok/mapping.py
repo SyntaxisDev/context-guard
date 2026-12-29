@@ -19,17 +19,19 @@ RUNTIME_NOTES = (
     "it needs.\n"
     "- A background agent's completion starts a new turn with its result."
 )
-TRANSCRIPTS = (
-    "Grok Build keeps chat transcripts as JSONL files under "
-    "`$GROK_HOME/agent-host/projects/<workspace>/agent-transcripts/` (default `~/.grok`)."
+BRIEF_NOTES = (
+    "You receive no BRIEF list or context reminders, and compaction comes without notice, so search the directory "
+    "yourself and save as you go. Agents you start do not receive this skill; when one should keep a BRIEF, give it "
+    "the path of this skill file."
 )
 
 
-def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
+def runtime_mapping(config: Mapping, command: str) -> render.RuntimeMapping:
     """Describe Grok Build's rendering of the shared content.
 
     Args:
         config: Loaded Grok Build adapter configuration.
+        command: Shell command that runs the BRIEF command.
 
     Returns:
         The runtime mapping the renderer uses for skills.
@@ -37,9 +39,10 @@ def runtime_mapping(config: Mapping) -> render.RuntimeMapping:
     return render.RuntimeMapping(
         runtime=RUNTIME,
         runtime_name="Grok Build",
-        handoff_dir=config["paths"]["handoff_dir"],
         runtime_notes=RUNTIME_NOTES,
-        transcripts=TRANSCRIPTS,
+        brief_dir=config["paths"]["brief_dir"],
+        brief_command=command,
+        brief_notes=BRIEF_NOTES,
     )
 
 
@@ -85,14 +88,15 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
 
     Args:
         home: User home; unused, because every file goes into the profile.
-        kit: Installed kit root; unused, because nothing installed runs from it.
-        python: Kit interpreter; unused, because no hook is registered.
+        kit: Installed kit root holding the BRIEF command.
+        python: Interpreter that runs the BRIEF command.
         config: Loaded Grok Build adapter configuration.
         profile: The Grok Build home to render into, from `profile_dir`.
 
     Returns:
         The install spec for the shared installer.
     """
-    del home, kit, python
+    del home
+    command = render.installed_brief_command(python, kit, RUNTIME)
     entry = {profile / INSTRUCTIONS_RULE: render.orchestration_entry()}
-    return InstallSpec(RUNTIME, files=render.skill_files(profile, runtime_mapping(config)) | entry)
+    return InstallSpec(RUNTIME, files=render.skill_files(profile, runtime_mapping(config, command)) | entry)

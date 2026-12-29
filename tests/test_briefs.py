@@ -41,7 +41,7 @@ class StoreCase(unittest.TestCase):
         """
         out, errors = io.StringIO(), io.StringIO()
         with mock.patch("sys.stdin", io.StringIO(stdin)), contextlib.redirect_stderr(errors):
-            code = brief_command.main([arguments[0], "--home", str(self.home), *arguments[1:]], out)
+            code = brief_command.main(["--home", str(self.home), *arguments], out, any_home=True)
         return code, out.getvalue(), errors.getvalue()
 
     def created(self, title: str = "Fix the login", *arguments: str, stdin: str = "") -> Path:
@@ -306,7 +306,7 @@ class FindTest(StoreCase):
             "import pathlib, sys; from core import briefs; "
             "print(briefs.mentions(briefs.read_brief(pathlib.Path(sys.argv[1])), ['r\\u00e9sum\\u00e9']))"
         )
-        show = [brief_command.__file__, "show", "--home", str(self.home), path.name]
+        show = [cli.__file__, "brief", "--home", str(self.home), "show", path.name]
         for arguments, expected in ((["-c", search, str(path)], "True"), (show, "Résumé")):
             with self.subTest(expected=expected):
                 command = [sys.executable, *arguments]
@@ -316,7 +316,7 @@ class FindTest(StoreCase):
     def test_a_home_that_cannot_be_resolved_is_one_error_line(self) -> None:
         errors = io.StringIO()
         with contextlib.redirect_stderr(errors):
-            code = brief_command.main(["find", "--home", "~no-such-user-here"], io.StringIO())
+            code = brief_command.main(["--home", "~no-such-user-here", "find"], io.StringIO(), any_home=True)
         self.assertEqual((code, errors.getvalue().count("\n")), (2, 1))
 
     def test_results_are_recent_first_and_say_when_they_are_cut(self) -> None:
@@ -337,10 +337,18 @@ class FindTest(StoreCase):
         (self.store / "general" / "link.md").symlink_to(outside)
         self.assertNotIn("Secret", self.brief("find")[1])
 
+    def test_the_installed_command_keeps_to_its_home_and_runtime(self) -> None:
+        for selection in (["--home", str(self.home)], ["--runtime", "claude", "--runtime", "codex"]):
+            with self.subTest(selection=selection[0]), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as stopped:
+                    brief_command.main([*selection, "create", "Elsewhere", "--general"], io.StringIO())
+                self.assertEqual(stopped.exception.code, brief_command.EXIT_ERROR)
+        self.assertFalse(self.store.exists())
+
     def test_the_main_command_line_offers_the_same_command(self) -> None:
         path = self.created()
         out = io.StringIO()
-        self.assertEqual(cli.main(["brief", "find", "--home", str(self.home), "login"], out=out), 0)
+        self.assertEqual(cli.main(["brief", "--home", str(self.home), "find", "login"], out=out), 0)
         self.assertIn(str(path), out.getvalue())
 
 

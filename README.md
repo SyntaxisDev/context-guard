@@ -1,16 +1,18 @@
 # context-guard
 
-Context warnings, task handoffs and delegation support for AI coding runtimes: Grok Build,
+Context warnings, BRIEFs of ongoing work and delegation support for AI coding runtimes: Grok Build,
 Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content source; thin per-runtime adapters.
 
-- Notes growing chat context to the agent, once per tier, and asks it to save a handoff. Context size never
+- Notes growing chat context to the agent, once per tier, and suggests updating the BRIEF. Context size never
   blocks a prompt or tool call. Grok Build gives hooks no context size, so it gets no notes.
-- Keeps handoff files so a new chat can resume a task.
+- Keeps BRIEFs, Markdown files that record what a piece of work is for, what was decided and what remains, so any
+  later chat can use them. A new session lists the project's recent ones, and a compacted one is pointed at those it was
+  using. A `brief` command creates, finds, shows, renames and moves them ([the store](docs/architecture.md#brief-store)).
 - Delivers short persistent orchestration and continuity guidance through each runtime's native instructions;
   they ask the agent to delegate when it helps and to choose each agent's model and effort, so installing
   context-guard makes that request on your behalf. What you say in a conversation takes precedence.
   The `delegation` skill covers briefing, coordinating and integrating work given to the runtime's own
-  subagents, while `handoff` covers saves and resumes. Hooks add only dynamic context.
+  subagents, while `brief` covers writing, finding and using BRIEFs. Hooks add only dynamic context.
 
 ![context-guard architecture: one content source and core, thin adapters, native files and hooks for five runtimes](docs/architecture.svg)
 
@@ -46,7 +48,7 @@ component by default; see below), `--dry-run`. Settings are changed with `config
 Exit codes: 0 ok, 1 conflicts, doctor problems or (doctor) nothing installed, 2 the command could not run.
 
 Components install and uninstall independently. `orchestration` is hooks, the persistent orchestration entry, skills and
-handoff access; on Grok Build it is the entry and skills. `engineering` is the engineering foundations (good code, good testing, good
+BRIEF access; on Grok Build it is the entry and skills. `engineering` is the engineering foundations (good code, good testing, good
 documentation, project foundations): the kit's `content/engineering/` files plus one native
 instruction entry per runtime that tells agents to read them in full (on Claude Code, also an allow
 rule to read them). It also installs four on-demand skills, `investigation`, `design`, `verification`
@@ -61,7 +63,7 @@ Claude Code uses `CLAUDE_CONFIG_DIR` (default `~/.claude`), Codex uses `CODEX_HO
 (default `~/.codex`), Genie uses `GENIE_HOME` (default `~/.genie`), Copilot uses
 `COPILOT_HOME` (default `~/.copilot`), and Grok Build uses `GROK_HOME` (default `~/.grok`). Set the same variable
 when installing, checking or uninstalling a profile. `~/.context-guard/installation.json` records
-each installed profile as its own target; handoffs and the kit remain shared under
+each installed profile as its own target; BRIEFs and the kit remain shared under
 `~/.context-guard`, and the kit stays while any target is installed. Updating covers every recorded
 profile at once.
 
@@ -78,18 +80,21 @@ Codex and Genie, trust the new hooks in `/hooks`: context-guard never writes hoo
 the install; in a runtime with hooks, after a prompt, `~/.context-guard/state/<runtime>/events.jsonl` ends with a `prompt`
 record. Unrelated hooks and settings are preserved; see
 [docs/architecture.md](docs/architecture.md#install-engine). For Codex, Genie and Claude Code the install
-also lets the agent write handoffs without an approval prompt: the handoff directory (only that
-directory) goes into Codex and Genie's sandbox `writable_roots` or a Claude Code `Edit` allow rule. Opt out
-with `config set handoff_access.enabled false`, then reinstall; details in
-[docs/codex.md](docs/codex.md#handoff-write-access), [docs/genie.md](docs/genie.md#handoff-write-access) and
-[docs/claude-code.md](docs/claude-code.md#handoff-write-access). Grok Build's approval mode decides handoff writes;
-[docs/grok.md](docs/grok.md#handoff-writes) has the rule that allows them. Grok Build also imports Claude
+also lets the agent save BRIEFs without an approval prompt: the BRIEF store (only that
+directory) goes into Codex and Genie's sandbox `writable_roots`, or into Claude Code allow rules together with the `brief`
+command. Opt out with `config set brief_access.enabled false`, then reinstall; details in
+[docs/codex.md](docs/codex.md#brief-access), [docs/genie.md](docs/genie.md#brief-access) and
+[docs/claude-code.md](docs/claude-code.md#brief-access). Grok Build's approval mode decides BRIEF writes;
+[docs/grok.md](docs/grok.md#brief-writes) has the rule that allows them. Grok Build also imports Claude
 Code's configuration by default, which duplicates the guidance when both are installed
 ([how to turn it off](docs/grok.md#claude-code-imports)).
 
 Copilot local packaging is described in [Copilot packaging](docs/copilot.md#plugin-package). Durable
-handoff-directory access is configured per workspace through an explicit helper;
-[the Copilot contract](docs/copilot.md) states the boundary.
+BRIEF access is configured per workspace through an explicit helper;
+[the Copilot contract](docs/copilot.md#brief-access) states the boundary.
+
+The handoff files of earlier versions, in `~/.context-guard/handoffs/`, are left as they are and no longer read,
+unless you choose a BRIEF directory that holds them ([details](docs/architecture.md#files-of-earlier-versions)).
 
 ### Updating
 
@@ -124,15 +129,16 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/<runtime>/instructions.py i
   gets skills and hooks but no persistent guidance). Claude Code: unzip the
   combined marketplace zip, then
   `claude plugin marketplace add <dir>` and `claude plugin install context-guard@context-guard`.
+  A main session offers the optional BRIEF-access command once; rerun it after each plugin update.
   Verification, updates and removal: [docs/claude-code.md](docs/claude-code.md#plugin).
 - Codex: unzip the combined marketplace zip, then `codex plugin marketplace add <dir>` and
   `codex plugin add context-guard@context-guard`; trust the hooks with `/hooks`. For the persistent
-  guidance, run the command above, and for handoff writes without sandbox approval the access command
+  guidance, run the command above, and for BRIEF saves without sandbox approval the access command
   (a main session offers each once); plugin root, verification, updates and removal:
   [docs/codex.md](docs/codex.md#installing-the-plugin).
 - Genie: unzip the combined marketplace zip, then `genie plugin marketplace add <dir>` and
   `genie plugin add context-guard-genie@context-guard`; trust the hooks. A main session offers the
-  persistent-guidance command and the optional handoff-access command once each. From a checkout,
+  persistent-guidance command and the optional BRIEF-access command once each. From a checkout,
   `scripts/plugin_live.sh install --only genie` packages and installs the plugin and the
   persistent guidance. Full behavior and the idle-parent wake gap:
   [docs/genie.md](docs/genie.md#plugin).
@@ -158,8 +164,17 @@ Environment variables `CONTEXT_GUARD_<SECTION>_<KEY>` override everything, for e
 
 ```sh
 CONTEXT_GUARD_THRESHOLDS_NOTE_FRACTION=0.5
-CONTEXT_GUARD_HANDOFF_LIST_LIMIT=10
+CONTEXT_GUARD_BRIEF_LIST_LIMIT=10
 ```
+
+The settings for BRIEFs:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `brief_access.enabled` | `true` | Installs set up saving BRIEFs without an approval prompt, and plugin sessions offer it once. Reinstall after changing it. |
+| `brief_list.enabled` | `true` | A new session lists recent BRIEFs. |
+| `brief_list.limit` | `5` | Most open BRIEFs listed; at most two recently concluded ones follow. |
+| `paths.brief_dir` | `~/.context-guard/briefs` | Where BRIEFs are kept. After changing it, move the files and reinstall. |
 
 `cli.py config` inspects and edits that file by dotted setting name (`events.max_lines`):
 
@@ -178,7 +193,7 @@ uv run --python 3.14 python cli.py config unset thresholds.note_cap --runtime cl
 a plain string; `set` rejects an unknown name, a wrong type or a value below its minimum and writes
 nothing. `unset` removes the key so the lower layer applies again. Precedence is unchanged.
 
-State, events and handoffs live under `~/.context-guard/` (layout in
+State, events and BRIEFs live under `~/.context-guard/` (layout in
 [docs/architecture.md](docs/architecture.md)). Hooks keep state in the home of the kit they run from (`<home>/.context-guard/kit`, so a kit
 installed with `--home <dir>` stays in `<dir>`); `CONTEXT_GUARD_HOME=<dir>` overrides it for a
 checkout or plugin, while an installed kit from another home then passes without acting.
@@ -205,12 +220,11 @@ Gap links explain the reason and kind; universal guarantees cannot be opted out.
 | `session_context` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-session-or-prompt-context) |
 | `prompt_warning` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
 | `tool_warning` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
-| `handoff_refresh` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
 | `compaction_recovery` | supported | supported | supported | supported | [not_applicable](docs/grok.md#native-compaction) |
 | `background_result_wake` | supported | supported | supported | [runtime_limit](docs/genie.md#unsupported) | [not_applicable](docs/grok.md#background-agents) |
-| `handoff_access` | supported | supported | supported | supported | [not_applicable](docs/grok.md#handoff-writes) |
+| `brief_access` | supported | supported | supported | supported | [not_applicable](docs/grok.md#brief-writes) |
 <!-- END generated: declared-support -->
 
-Copilot's `handoff_access` needs its explicit per-workspace helper: installation adds no grant,
+Copilot's `brief_access` needs its explicit per-workspace helper: installation adds no grant,
 no session offers the helper and `doctor` does not check it
-([Copilot handoff access](docs/copilot.md#handoff-access)).
+([Copilot BRIEF access](docs/copilot.md#brief-access)).

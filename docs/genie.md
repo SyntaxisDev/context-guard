@@ -10,17 +10,17 @@ config, skills and the instruction block all target that directory. Use the
 same environment for install, status, doctor and uninstall. Each resolved directory is its own
 target in `~/.context-guard/installation.json`; setup-offer markers of an alternate directory
 append a 32-character hash of its resolved path. `update --apply` reinstalls every recorded
-directory. Handoffs, hook state and the kit remain shared under `~/.context-guard`; the kit stays
+directory. BRIEFs, hook state and the kit remain shared under `~/.context-guard`; the kit stays
 until the last profile is removed. `--home` does not override `GENIE_HOME`; unset it or point it into the
 temporary home for sandbox checks. Transcript reads follow hook payload paths.
 
 | item | Genie |
 | --- | --- |
 | Telemetry | Tail of the rollout JSONL from `transcript_path` (last `rollout.tail_bytes`, 2 MiB): latest `token_count.last_token_usage` and `model_context_window`. A later compaction record invalidates the count. Subagent observations report no token usage or context window. Missing or changed telemetry fails open. |
-| Events | `SessionStart`, `UserPromptSubmit`, `PostToolUse`, `Stop` in `$GENIE_HOME/hooks.json` (else `~/.genie/hooks.json`). The installer merges only context-guard handlers. |
-| Channel | Handoff list and notices through `SessionStart` `additionalContext`; prompt and tool notes through same-hook `additionalContext`; Stop refresh uses `decision: block` to continue. A compacted session is `SessionStart` with `source: compact`. Context is composed within `context_budget` (`session_bytes` for SessionStart and compact, `note_bytes` for prompt and tool notes), below the native check at the defaults (9000 and 2000); `session_bytes` above 24,000 bytes or `note_bytes` above 10,000 is not capped by configuration and spills as described next. Setup offers come after the handoff list and are recorded only when delivered. Genie checks each handler's context against 2,500 approximate tokens (UTF-8 bytes / 4, rounded up) and spills a larger one to a temporary file, giving the model only a head and tail preview and the path; the SessionStart handler sets `additionalContextLimit` (same unit) from `hook_output.session_context_limit` (6000, about 24,000 bytes). Measured on 0.3.0 against a local mock endpoint; the behaviour matches Codex. |
+| Events | `SessionStart`, `UserPromptSubmit`, `PostToolUse` in `$GENIE_HOME/hooks.json` (else `~/.genie/hooks.json`). The installer merges only context-guard handlers. |
+| Channel | BRIEF list and notices through `SessionStart` `additionalContext`; prompt and tool notes through same-hook `additionalContext`. A compacted session is `SessionStart` with `source: compact`, which points at the BRIEFs the session was using. Context is composed within `context_budget` (`session_bytes` for SessionStart and compact, `note_bytes` for prompt and tool notes), below the native check at the defaults (9000 and 2000); `session_bytes` above 24,000 bytes or `note_bytes` above 10,000 is not capped by configuration and spills as described next. Setup offers come after the BRIEF list and are recorded only when delivered. Genie checks each handler's context against 2,500 approximate tokens (UTF-8 bytes / 4, rounded up) and spills a larger one to a temporary file, giving the model only a head and tail preview and the path; the SessionStart handler sets `additionalContextLimit` (same unit) from `hook_output.session_context_limit` (6000, about 24,000 bytes). Measured on 0.3.0 against a local mock endpoint; the behaviour matches Codex. |
 | Delegation | `spawn_agent` takes `agent_type`, `model`, `reasoning_effort` and `fork_turns`; the `delegation` skill asks for `fork_turns: "none"`, because the default copies the full chat. With Genie 0.6.0, both settings were applied, an omitted effort became the named model's default rather than the parent's, and only Genie's own model names were accepted. `genie exec` stops unfinished agents when the parent's turn ends. |
-| Tools | Direct `apply_patch`, shell tools, and Genie's namespaced `functions.exec` code mode are classified for handoff reads/writes. Namespaced `spawn_agent` calls are logged as `subagent_spawn` with the agent type, model and effort the call states. |
+| Tools | Direct `apply_patch`, shell tools, and Genie's namespaced `functions.exec` code mode are classified for BRIEF reads and writes. Namespaced `spawn_agent` calls are logged as `subagent_spawn` with the agent type, model and effort the call states. |
 | Transcripts | `$GENIE_HOME/sessions/<yyyy>/<mm>/<dd>/` (else `~/.genie/sessions/...`). |
 
 The recorded Genie 0.2.1 hook schemas match the Codex-compatible response contract used by the
@@ -28,13 +28,15 @@ adapter. The only observed SessionStart input difference is that Genie's `source
 `fork` value. Fixtures in `tests/fixtures/genie/` come from `scripts/record_payloads.py` and the
 installed Genie binary.
 
-## Handoff Write Access
+## BRIEF access
 
-Handoffs live outside the workspace by default. With `handoff_access.enabled` (default `true`),
-the script installer adds only the resolved handoff directory to
+BRIEFs live outside the workspace, so the `workspace-write` sandbox does not let a patch or the `brief` command save one.
+With `brief_access.enabled` (default `true`), the script installer adds only the resolved store to
 `[sandbox_workspace_write].writable_roots` in `$GENIE_HOME/config.toml` or
 `~/.genie/config.toml`. Existing settings and foreign shapes are preserved; unsafe shapes produce
-an install note instead of a conflict. Uninstall removes only an unedited owned block or line.
+an install note instead of a conflict. Uninstall removes only an unedited owned block or line, and either command does the same
+to the one an earlier version added for its default handoff directory. A change of `paths.brief_dir` is handled as in
+[Codex](codex.md#brief-access).
 
 A plugin user runs this once, then starts a new session:
 
@@ -42,8 +44,10 @@ A plugin user runs this once, then starts a new session:
 sh "<plugin root>/hooks/context-guard-hook" adapters/genie/access.py install   # or uninstall
 ```
 
-The helper records its own `genie-handoff-access` helper entry in the installation record, supports `--dry-run` and
-`--home`, and is offered once by SessionStart when access is missing.
+The helper records its own `genie-brief-access` helper entry in the installation record, creates the store, supports
+`--dry-run` and `--home`, and is offered once by `SessionStart` when access is missing. With `brief_access.enabled` false
+nothing is added or offered, and rerunning the install removes the access unless you edited it. Edited access stays;
+the install reports it, and you remove it yourself.
 
 ## Persistent guidance
 
@@ -100,8 +104,9 @@ with `scripts/plugin_live.sh uninstall --only genie`.
 | file | role |
 | --- | --- |
 | `.codex-plugin/plugin.json` | Genie plugin metadata, skills path, author and interface fields. Hooks are discovered from root `hooks.json`; the current Genie validator rejects a top-level `hooks` field. |
-| `hooks.json` | The four handler groups, each running `adapters/genie/hooks.py` through the packaged launcher. |
-| `skills/<name>/SKILL.md` | Rendered `delegation` and `handoff` skills; `install-context-guard` is omitted. |
+| `hooks.json` | The three handler groups, each running `adapters/genie/hooks.py` through the packaged launcher. |
+| `skills/<name>/SKILL.md` | Rendered `delegation` and `brief` skills; `install-context-guard` is omitted. |
+| `skills/brief/brief` | The `brief` command's launcher, run with `sh`. |
 | `core/`, `content/`, `adapters/genie/` | Vendored implementation; tests and caches are excluded. |
 
 The plugin id is `context-guard-genie`, not `context-guard`: Genie shares Codex's listing path
@@ -129,12 +134,12 @@ persistent-guidance command below, with `install` or `uninstall`, to remove them
 It keeps and reports an agent file you edited or `config.toml` still names
 ([what is removed and kept](architecture.md#persistent-guidance)).
 
-Genie lists the skills as `context-guard-genie:delegation` and `context-guard-genie:handoff`; the
-packaged skills refer to each other by plain name. Handoff access and state are keyed by runtime, not plugin id. The plugin cache path is
+Genie lists the skills as `context-guard-genie:delegation` and `context-guard-genie:brief`; the
+packaged skills refer to each other by plain name. BRIEF access and state are keyed by runtime, not plugin id. The plugin cache path is
 `plugins/cache/<marketplace>/context-guard-genie/<version>`.
 
 Both listing entries are visible to Genie. `context-guard@context-guard` installs the Codex package
-there, so installing both ids registers both sets of hooks (9 handlers) and two skill sets; install only
+there, so installing both ids registers both sets of hooks (7 handlers) and two skill sets; install only
 `context-guard-genie`. Codex installs the Genie entry without a warning, which is why the entry is
 selected only by its explicit id.
 
@@ -143,7 +148,7 @@ with your consent, `sh "<plugin root>/hooks/context-guard-hook" adapters/genie/i
 orchestration entry; without it there is no persistent guidance
 ([Persistent guidance](architecture.md#persistent-guidance)). Run it with `uninstall` before removing the plugin.
 Verify that a prompt creates `~/.context-guard/state/genie/events.jsonl` and `/hooks` shows the
-four trusted handlers.
+three trusted handlers.
 
 ## Unsupported
 
@@ -157,7 +162,7 @@ four trusted handlers.
 
 ## Unverified
 
-- Add, update, rollback and skill discovery are verified with Genie 0.3.0. The repository smoke script does not exercise a live plugin install, and the hook trusted-to-`modified` transition and handoff writes in a live session are unverified.
+- Add, update, rollback and skill discovery are verified with Genie 0.3.0. The repository smoke script does not exercise a live plugin install, and the hook trusted-to-`modified` transition and BRIEF saves in a live session are unverified.
 - The exact `tool_name` of a real `spawn_agent` PostToolUse payload was not present in the recorded
   local rollouts; namespaced and bare forms are accepted and unit-tested.
 

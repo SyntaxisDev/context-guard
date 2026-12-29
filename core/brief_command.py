@@ -5,7 +5,6 @@ their own to run. Exit codes: 0 success, 1 nothing found, 2 the request could no
 """
 
 import argparse
-import datetime as dt
 import sys
 from pathlib import Path
 from typing import TextIO
@@ -18,7 +17,6 @@ from core import briefs, config as config_mod, projects  # noqa: E402
 
 EXIT_OK, EXIT_NONE, EXIT_ERROR = 0, 1, 2
 FIND_LIMIT = 20
-MAX_SUMMARY_CHARS = 240
 
 
 def add_project_options(command: argparse.ArgumentParser, *, required: bool) -> None:
@@ -41,31 +39,37 @@ def add_project_options(command: argparse.ArgumentParser, *, required: bool) -> 
     choice.add_argument("--general", action="store_true", help="the work has no project")
 
 
-def parser() -> argparse.ArgumentParser:
+def parser(*, any_home: bool) -> argparse.ArgumentParser:
     """Build the command-line parser.
+
+    Args:
+        any_home: Whether to offer `--home`.
 
     Returns:
         The parser.
     """
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--home", type=Path, help="home directory to act on (default: the user home)")
-    common.add_argument("--runtime", default="", help="use this runtime's configured BRIEF directory")
     result = argparse.ArgumentParser(prog="brief", description="Create, find, show, rename and move BRIEFs.")
+    result.set_defaults(home=None)
+    if any_home:
+        result.add_argument("--home", type=Path, help="home directory to act on (default: the user home)")
+    result.add_argument(
+        "--runtime", action="append", default=[], help="use this runtime's configured BRIEF directory; given once"
+    )
     commands = result.add_subparsers(dest="command", required=True)
-    create = commands.add_parser("create", parents=[common], help="create a BRIEF and print its path")
+    create = commands.add_parser("create", help="create a BRIEF and print its path")
     create.add_argument("title")
     create.add_argument("--stdin", action="store_true", help="read the text that follows the header from stdin")
     add_project_options(create, required=False)
-    find = commands.add_parser("find", parents=[common], help="search all BRIEFs, most recently changed first")
+    find = commands.add_parser("find", help="search all BRIEFs, most recently changed first")
     find.add_argument("words", nargs="*", help="words the BRIEF must contain, or its filename")
     find.add_argument("--project", type=Path, metavar="DIR", help="only this directory's project")
     find.add_argument("--state", choices=briefs.STATES)
-    show = commands.add_parser("show", parents=[common], help="print a BRIEF's current path and its text")
+    show = commands.add_parser("show", help="print a BRIEF's current path and its text")
     show.add_argument("reference", help="its filename or any earlier path")
-    rename = commands.add_parser("rename", parents=[common], help="change a BRIEF's title")
+    rename = commands.add_parser("rename", help="change a BRIEF's title")
     rename.add_argument("reference", help="its filename or any earlier path")
     rename.add_argument("title")
-    move = commands.add_parser("move", parents=[common], help="move a BRIEF to another project")
+    move = commands.add_parser("move", help="move a BRIEF to another project")
     move.add_argument("reference", help="its filename or any earlier path")
     add_project_options(move, required=True)
     return result
@@ -109,40 +113,6 @@ def chosen_projects(args: argparse.Namespace, home: Path) -> tuple[Path, ...]:
     return () if current is None else (current,)
 
 
-def one_line(text: str, limit: int) -> str:
-    """Fit text on one line of printable characters.
-
-    Args:
-        text: The text.
-        limit: Maximum length.
-
-    Returns:
-        The text with whitespace collapsed, control characters dropped and any excess cut.
-    """
-    line = "".join(char for char in " ".join(text.split()) if char.isprintable())
-    return line if len(line) <= limit else line[: limit - 1].rstrip() + "…"
-
-
-def describe(brief: briefs.Brief) -> str:
-    """Describe a BRIEF found by a search.
-
-    Args:
-        brief: The BRIEF.
-
-    Returns:
-        Its title, state, date and projects, its path, and its summary when it has one.
-    """
-    changed = dt.datetime.fromtimestamp(brief.modified).astimezone().date().isoformat()
-    details = ", ".join([brief.state, changed, *(Path(project).name for project in brief.projects)])
-    lines = [
-        f"- {one_line(brief.title, MAX_SUMMARY_CHARS)} ({one_line(details, MAX_SUMMARY_CHARS)})",
-        f"  {brief.path}",
-    ]
-    if brief.summary:
-        lines.append(f"  {one_line(brief.summary, MAX_SUMMARY_CHARS)}")
-    return "\n".join(lines)
-
-
 def cmd_find(store: Path, args: argparse.Namespace, home: Path, out: TextIO) -> int:
     """Print the BRIEFs a search matches, saying when the list was cut.
 
@@ -166,7 +136,7 @@ def cmd_find(store: Path, args: argparse.Namespace, home: Path, out: TextIO) -> 
     if not found:
         print(f"No BRIEF matches in {store}.", file=out)
         return EXIT_NONE
-    print("\n".join(describe(brief) for brief in found[:FIND_LIMIT]), file=out)
+    print("\n".join(briefs.describe(brief) for brief in found[:FIND_LIMIT]), file=out)
     if len(found) > FIND_LIMIT:
         print(f"{len(found) - FIND_LIMIT} more match; add words to narrow the search.", file=out)
     return EXIT_OK
@@ -201,24 +171,32 @@ def run(store: Path, args: argparse.Namespace, home: Path, out: TextIO) -> int:
     return EXIT_OK
 
 
-def main(argv: list[str] | None = None, out: TextIO | None = None) -> int:
+def main(argv: list[str] | None = None, out: TextIO | None = None, *, any_home: bool = False) -> int:
     """Run the command; expected failures print one stderr line.
+
+    Permission rules approve the installed command with any arguments, so its arguments cannot select
+    another home or replace the runtime it was installed for.
 
     Args:
         argv: The arguments without the program name, or None for `sys.argv`.
         out: Where results are printed, or None for stdout.
+        any_home: Whether the arguments may select the home.
 
     Returns:
         EXIT_OK, EXIT_NONE or EXIT_ERROR.
     """
-    args = parser().parse_args(argv)
+    arguments = parser(any_home=any_home)
+    args = arguments.parse_args(argv)
+    if len(args.runtime) > 1:
+        arguments.error("--runtime can be given once")
+    runtime = "".join(args.runtime)
     try:
         home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(KIT)
     except RuntimeError as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    adapter = KIT / "adapters" / args.runtime / "config.json" if args.runtime else None
-    settings = config_mod.load_config(config_mod.sources_for(args.runtime, home, adapter))
+    adapter = KIT / "adapters" / runtime / "config.json" if runtime else None
+    settings = config_mod.load_config(config_mod.sources_for(runtime, home, adapter))
     try:
         return run(config_mod.brief_dir(settings, home), args, home, out or sys.stdout)
     except (briefs.BriefError, OSError, UnicodeError) as exc:

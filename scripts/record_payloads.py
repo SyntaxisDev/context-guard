@@ -95,7 +95,7 @@ STRUCTURAL = frozenset(
         "projects",
         "subagents",
         ".context-guard",
-        "handoffs",
+        "briefs",
     }
 )
 ROLLOUT_NAME = re.compile(r"(rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-)(.+)(\.jsonl)")

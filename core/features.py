@@ -13,10 +13,9 @@ class Feature(Enum):
     SESSION_CONTEXT = "session_context"
     PROMPT_WARNING = "prompt_warning"
     TOOL_WARNING = "tool_warning"
-    HANDOFF_REFRESH = "handoff_refresh"
     COMPACTION_RECOVERY = "compaction_recovery"
     BACKGROUND_RESULT_WAKE = "background_result_wake"
-    HANDOFF_ACCESS = "handoff_access"
+    BRIEF_ACCESS = "brief_access"
 
 
 @unique
@@ -34,7 +33,7 @@ class Guarantee(Enum):
 HOOK_FEATURES = frozenset(Feature) - {
     Feature.PERSISTENT_GUIDANCE,
     Feature.BACKGROUND_RESULT_WAKE,
-    Feature.HANDOFF_ACCESS,
+    Feature.BRIEF_ACCESS,
 }
 """Capabilities only hooks can provide; an adapter without hooks must declare each one as a gap."""
 

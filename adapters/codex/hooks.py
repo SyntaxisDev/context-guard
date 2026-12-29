@@ -20,7 +20,7 @@ if str(KIT) not in sys.path:
 from adapters.codex import mapping, rollout, tools, waker
 from core import config as config_mod, hook, install, installation, instructions, policy
 from core.compose import NOTICE, Item
-from core.observation import COMPACT, CONTEXT, PASS, PROMPT, SESSION, STOP, TOOL, Decision, Observation
+from core.observation import COMPACT, PASS, PROMPT, SESSION, TOOL, Decision, Observation
 from core.package import LAUNCHER
 
 RUNTIME = mapping.RUNTIME
@@ -28,9 +28,7 @@ ADAPTER_CONFIG = Path(__file__).resolve().parent / "config.json"
 SESSION_START = mapping.SESSION_START
 PROMPT_SUBMIT = "UserPromptSubmit"
 POST_TOOL = "PostToolUse"
-STOP_EVENT = "Stop"
-EVENTS = {SESSION_START: SESSION, PROMPT_SUBMIT: PROMPT, POST_TOOL: TOOL, STOP_EVENT: STOP}
-CONTEXT_EVENTS = (SESSION_START, PROMPT_SUBMIT, POST_TOOL)
+EVENTS = {SESSION_START: SESSION, PROMPT_SUBMIT: PROMPT, POST_TOOL: TOOL}
 COMPACT_SOURCE = "compact"
 TEXT_FIELDS = (
     "hook_event_name",
@@ -48,10 +46,10 @@ PLUGIN_NAME = "context-guard"
 PLUGIN_ROOT_TOKEN = "${PLUGIN_ROOT}"  # noqa: S105
 ACCESS_COMMAND = f'sh "{PLUGIN_ROOT_TOKEN}/{LAUNCHER}" adapters/codex/access.py install'
 ACCESS_OFFER = (
-    "context-guard: handoffs are written outside the workspace, so the Codex sandbox asks before each "
-    "handoff write. In your reply, offer the user once to run `{command}`, which adds only the handoff "
-    "directory to the sandbox's writable roots in config.toml so handoff writes skip that approval; a "
-    "new session loads it. This note is not shown again."
+    "context-guard: BRIEFs are kept outside the workspace, so the Codex sandbox asks before each save. "
+    "In your reply, offer the user once to run `{command}`, which adds only the BRIEF directory to the "
+    "sandbox's writable roots in config.toml so saves skip that approval; a new session loads it. "
+    "This note is not shown again."
 )
 
 
@@ -84,7 +82,7 @@ def observe(event_name: str, payload: dict[str, object], config: dict, home: Pat
         event_name: Registered native event.
         payload: Decoded hook payload object.
         config: Loaded Codex adapter configuration.
-        home: Home directory that the handoff store resolves against.
+        home: Home directory that the BRIEF store resolves against.
 
     Returns:
         The observation, keyed by agent id for subagents and by session id otherwise; tokens
@@ -103,7 +101,7 @@ def observe(event_name: str, payload: dict[str, object], config: dict, home: Pat
     compacted = event_name == SESSION_START and payload.get("source") == COMPACT_SOURCE
     event = COMPACT if compacted else EVENTS[event_name]
     cwd = payload.get("cwd") or ""
-    tool = tools.classify(payload, cwd, home, config_mod.handoff_dir(config, home)) if event == TOOL else None
+    tool = tools.classify(payload, cwd, home, config_mod.brief_dir(config, home)) if event == TOOL else None
     return Observation(
         RUNTIME,
         agent if subagent else payload.get("session_id") or "",
@@ -120,7 +118,7 @@ def observe(event_name: str, payload: dict[str, object], config: dict, home: Pat
 
 
 def lacks_access(config: dict, home: Path, environ: Mapping[str, str]) -> bool:
-    """Tell whether Codex's config.toml lacks the handoff directory in its sandbox writable roots.
+    """Tell whether Codex's config.toml lacks the BRIEF directory in its sandbox writable roots.
 
     Args:
         config: Loaded Codex adapter configuration.
@@ -138,15 +136,15 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str]) -> bool:
     except OSError, UnicodeDecodeError:
         return False
     try:
-        return not mapping.has_root(tomllib.loads(text), config_mod.handoff_dir(config, home))
+        return not mapping.has_root(tomllib.loads(text), config_mod.brief_dir(config, home))
     except tomllib.TOMLDecodeError:
         return False
 
 
 def access_offer(config: dict, home: Path, environ: Mapping[str, str]) -> Item | None:
-    """Offer the handoff write access once ever; eligibility is read-only and fails closed.
+    """Offer the BRIEF write access once ever; eligibility is read-only and fails closed.
 
-    No offer is made when `handoff_access.enabled` is false, the installation record shows the
+    No offer is made when `brief_access.enabled` is false, the installation record shows the
     access helper or a script target with orchestration for the profile (or cannot be read), the
     offer marker exists, or config.toml already grants it or cannot be read. `settle_offers`
     writes the marker once the offer was delivered.
@@ -159,7 +157,7 @@ def access_offer(config: dict, home: Path, environ: Mapping[str, str]) -> Item |
     Returns:
         The notice keyed by the profile's offer identity, naming the absolute command, or None.
     """
-    if not config["handoff_access"]["enabled"]:
+    if not config["brief_access"]["enabled"]:
         return None
     profile = mapping.codex_home(home, environ)
     identity = install.offer_key(mapping.PLUGIN_ACCESS, profile, home / mapping.CODEX_DIR)
@@ -216,17 +214,12 @@ def respond(decision: Decision, event_name: str) -> dict[str, object]:
         event_name: Native event being answered.
 
     Returns:
-        A Stop continuation (`decision: block`), additional context for
-        context-carrying events, or `{}` when the event cannot carry the decision.
+        The message as additional context, or `{}` when the decision passes.
     """
     message = decision.message
     if decision.kind == PASS or not message:
         return {}
-    if decision.kind == CONTEXT and event_name == STOP_EVENT:
-        return {"decision": "block", "reason": message}
-    if event_name in CONTEXT_EVENTS:
-        return {"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": message}}
-    return {}
+    return {"hookSpecificOutput": {"hookEventName": event_name, "additionalContext": message}}
 
 
 def load_config(home: Path, environ: Mapping[str, str] | None = None) -> dict:
@@ -281,14 +274,11 @@ def handle(
         environ: Environment that may set CODEX_HOME; None reads the process environment.
 
     Returns:
-        The native response; `{}` for SubagentStop, unknown events, non-object payloads and Stop
-        continuations already in progress.
+        The native response; `{}` for SubagentStop, unknown events and non-object payloads.
     """
     if event_name == mapping.SUBAGENT_STOP and isinstance(payload, dict):
         return subagent_stop(payload, config, home, os.environ if environ is None else environ)
     if event_name not in EVENTS or not isinstance(payload, dict):
-        return {}
-    if event_name == STOP_EVENT and payload.get("stop_hook_active") is True:
         return {}
     obs = observe(event_name, payload, config, home)
     environment = os.environ if environ is None else environ

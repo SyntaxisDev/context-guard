@@ -619,6 +619,23 @@ def grant_record(keys: tuple[str, ...], value: str, *, added: bool, created: int
     return {"keys": list(keys), "value": value, "added": added, "created": created}
 
 
+def share_creation(grants: list[dict]) -> list[dict]:
+    """Let every element one entry holds in a list carry the containers any of them created.
+
+    Whichever element is removed last then removes the containers.
+
+    Args:
+        grants: The grants an entry records for a file.
+
+    Returns:
+        The grants, each with the highest `created` recorded for its list.
+    """
+    return [
+        {**grant, "created": max(other["created"] for other in grants if other["keys"] == grant["keys"])}
+        for grant in grants
+    ]
+
+
 def same_grant(grant: dict, keys: Iterable[str], value: str) -> bool:
     """Tell whether a recorded grant names an element.
 
@@ -1115,6 +1132,7 @@ class InstallPlanner(Planner):
 
         A container of a list with the wrong type raises ValueError from `grant_list`.
         """
+        held = share_creation(held)
         elements = list(dict.fromkeys((grant.keys, grant.value) for grant in wanted))
         retired = [
             self.retire(data, path, grant, file_created=file_created)
@@ -1273,7 +1291,8 @@ class UninstallPlanner(Planner):
         """
         restored = item.unmerge(copy.deepcopy(current)) if item else copy.deepcopy(current)
         kept = self.withdraw(restored, path, held)
-        retired = [self.retire(restored, path, grant, file_created=held["created"]) for grant in held.get("grants", [])]
+        grants = share_creation(held.get("grants", []))
+        retired = [self.retire(restored, path, grant, file_created=held["created"]) for grant in grants]
         return restored, [transfer for transfer in retired if transfer], kept
 
     def edits(self) -> None:

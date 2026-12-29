@@ -1,6 +1,6 @@
 # Developing context-guard
 
-Context-guard provides context warnings, task handoffs and delegation support for
+Context-guard provides context warnings, BRIEFs of ongoing work and delegation support for
 Grok Build, Codex, Genie, Claude Code and GitHub Copilot CLI. Layout and contracts are in `docs/architecture.md`;
 product purpose and direction are in `docs/direction.md`.
 Python is 3.14+ and standard library only; run everything through `uv`.
@@ -21,7 +21,7 @@ they are more specific. Ruff and `tests/test_architecture.py` enforce the mechan
 
 ## Runtime parity
 
-context-guard is universal. Every feature (warnings, handoffs, persistent guidance, delegation
+context-guard is universal. Every feature (warnings, BRIEFs, persistent guidance, delegation
 and delivery of subagent results) is designed for all registered runtimes at once: shared
 behaviour in `content/` and `core/`, with an equivalent in each adapter. When a runtime lacks a
 native mechanism, build the closest equivalent in its adapter or declare the gap in
@@ -34,7 +34,7 @@ mapping placeholders.
 
 - `content/` is the single source of shipped text: `policy/`, `skills/`, `engineering/`
   (principles, project foundations and the engineering component's `skills/`), `defaults.json`.
-- `core/` is runtime-neutral: config, observation, policy, handoffs, state, events, render,
+- `core/` is runtime-neutral: config, observation, policy, briefs, access, state, events, render,
   install, install_spec, installation, instructions, kit, package, deadline and processes. It never imports an adapter
   and never names or discovers a runtime home, executable or database; paths come in as arguments.
 - `adapters/<runtime>/` owns `adapter.py` (declared gaps), `mapping.py` (values for shared text,
@@ -81,13 +81,14 @@ findings rather than extending it, and keep any `noqa` targeted to one rule.
   replacement and retirement, report conflicts and never replace user edits. Dry runs write nothing.
 - Never write or bypass runtime hook trust.
 - Precedence is defaults, adapter config, user config, environment override.
-- No backward-compatibility layers; only user-owned files and handoff data are preserved.
+- No backward-compatibility layers; only user-owned files are preserved, which includes BRIEFs and the handoff files
+  of earlier versions: outside a store the user chose, no command reads, changes or removes `~/.context-guard/handoffs`.
 - Never touch live homes (`~/.grok`, `~/.codex`, `~/.genie`, `~/.claude`, `~/.copilot`, `~/.context-guard`) in tests or
   verification; use `--home` with a temporary directory.
-- Routine task handoff saves in `~/.context-guard/handoffs` are expected agent bookkeeping,
+- Routine BRIEF saves in `~/.context-guard/briefs` are expected agent bookkeeping,
   with standing user authorization; save them without requesting permission again. They are
   separate from test or verification mutations of runtime homes. Requiring renewed approval
-  for a routine handoff save is a regression. Respect enforced filesystem approval decisions.
+  for a routine BRIEF save is a regression. Respect enforced filesystem approval decisions.
 
 ## Validation
 

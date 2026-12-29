@@ -1,4 +1,4 @@
-"""Classify Genie PostToolUse payloads: spawn_agent spawns and handoff reads/writes.
+"""Classify Genie PostToolUse payloads: spawn_agent spawns and BRIEF reads/writes.
 
 Genie has no read tool: reads are shell commands (`Bash`, or the `exec_command`/`shell` function
 names) and writes are `apply_patch` patches. Code mode runs both through one `exec` tool whose
@@ -11,7 +11,7 @@ import shlex
 from collections.abc import Mapping
 from pathlib import Path
 
-from core import handoffs
+from core import brief_use
 from core.observation import OTHER, SPAWN, WRITE, ToolUse
 
 SPAWN_TOOL = "spawn_agent"
@@ -20,6 +20,7 @@ PATCH_TOOL = "apply_patch"
 SHELL_TOOLS = {"Bash", "exec_command", "shell", "shell_command", "local_shell"}
 CODE_MODE_TOOL = "exec"
 COMMAND_KEYS = ("command", "cmd", "input", "code")
+OUTPUT_KEYS = ("output", "stdout", "content", "text")
 PATCH_TARGET = re.compile(r"^\*\*\* (?:(?:Add|Update) File|Move to): (.+?)\s*$", re.MULTILINE)
 JS_STRING = r'("(?:[^"\\]|\\.)*")'
 JS_COMMAND = re.compile(r'\bcmd"?\s*:\s*' + JS_STRING)
@@ -55,6 +56,27 @@ def command_text(tool_input: object) -> str:
     if isinstance(command, list) and all(isinstance(part, str) for part in command):
         return shlex.join(command)
     return command if isinstance(command, str) else ""
+
+
+def output_text(response: object) -> str:
+    """Extract what a shell or code-mode tool printed.
+
+    Args:
+        response: Untrusted `tool_response`: the text, an object holding it under an output key, a list of
+            content items, or any of these encoded as JSON text, as code-mode scripts often print a result.
+
+    Returns:
+        The printed text, or an empty string for another shape.
+    """
+    if isinstance(response, str):
+        try:
+            decoded = json.loads(response)
+        except ValueError, RecursionError:
+            return response
+        return output_text(decoded) if isinstance(decoded, (Mapping, list)) else response
+    if isinstance(response, Mapping):
+        return output_text(next((response[key] for key in OUTPUT_KEYS if response.get(key)), None))
+    return "\n".join(output_text(item) for item in response) if isinstance(response, list) else ""
 
 
 def js_strings(pattern: re.Pattern[str], source: str) -> list[str]:
@@ -106,25 +128,24 @@ def shell_cwd(tool_input: object, cwd: str) -> str:
     return str(Path(cwd) / workdir) if workdir else cwd
 
 
-def code_mode_access(source: str, cwd: str, home: Path, store: Path) -> tuple[str, str] | None:
-    """Find the handoff a code-mode script writes or reads.
+def code_mode_access(source: str, cwd: str, home: Path, store: Path, output: str) -> tuple[str, str] | None:
+    """Find the BRIEF a code-mode script writes or reads.
 
     Args:
         source: Code-mode JavaScript.
         cwd: The session's working directory.
         home: Home directory that the store resolves against.
-        store: Handoff store directory.
+        store: The BRIEF store.
+        output: What the script printed.
 
     Returns:
-        (write, path) for a patched handoff, else the first (read or write, path) a command
-        names, else None.
+        (write, path) for a patched BRIEF, else the latest access of its commands, else None.
     """
     targets = [target for patch in js_strings(JS_PATCH, source) for target in PATCH_TARGET.findall(patch)]
-    written = handoffs.store_path(targets, cwd, home, store)
+    written = brief_use.store_path(targets, cwd, home, store)
     if written is not None:
         return WRITE, written
-    accesses = (handoffs.shell_access(command, cwd, home, store) for command in js_strings(JS_COMMAND, source))
-    return next((access for access in accesses if access is not None), None)
+    return brief_use.shell_access(js_strings(JS_COMMAND, source), cwd, home, store, output)
 
 
 def is_spawn(name: str) -> bool:
@@ -150,10 +171,10 @@ def classify(payload: Mapping[str, object], cwd: str, home: Path, store: Path) -
         payload: Validated hook payload.
         cwd: The session's working directory.
         home: Home directory that the store resolves against.
-        store: Handoff store directory.
+        store: The BRIEF store.
 
     Returns:
-        A spawn, a handoff read or write, or an unclassified tool use; None without a tool name.
+        A spawn, a BRIEF read or write, or an unclassified tool use; None without a tool name.
     """
     name, tool_input = text(payload.get("tool_name")), payload.get("tool_input")
     if name is None:
@@ -163,10 +184,11 @@ def classify(payload: Mapping[str, object], cwd: str, home: Path, store: Path) -
     base = name.rsplit(".", 1)[-1]
     if base == PATCH_TOOL:
         targets = PATCH_TARGET.findall(command_text(tool_input))
-        return ToolUse(name, WRITE, handoffs.store_path(targets, cwd, home, store))
-    access = None
+        return ToolUse(name, WRITE, brief_use.store_path(targets, cwd, home, store))
+    access, response = None, payload.get("tool_response")
     if base in SHELL_TOOLS:
-        access = handoffs.shell_access(command_text(tool_input), shell_cwd(tool_input, cwd), home, store)
+        directory = shell_cwd(tool_input, cwd)
+        access = brief_use.shell_access([command_text(tool_input)], directory, home, store, output_text(response))
     elif base == CODE_MODE_TOOL:
-        access = code_mode_access(command_text(tool_input), cwd, home, store)
+        access = code_mode_access(command_text(tool_input), cwd, home, store, output_text(response))
     return ToolUse(name, access[0], access[1]) if access is not None else ToolUse(name, OTHER)

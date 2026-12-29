@@ -19,13 +19,14 @@ if str(KIT_ROOT) not in sys.path:
 
 from adapters.claude import mapping, transcript
 from core import (
+    brief_use,
     config as config_mod,
-    handoffs,
     hook,
     install,
     installation,
     instructions,
     policy,
+    render,
     state as state_mod,
 )
 from core.compose import NOTICE, Item
@@ -36,7 +37,6 @@ from core.observation import (
     READ,
     SESSION,
     SPAWN,
-    STOP,
     TOOL,
     WRITE,
     Decision,
@@ -47,7 +47,7 @@ from core.package import LAUNCHER
 
 RUNTIME = "claude"
 ADAPTER_CONFIG = Path(__file__).resolve().parent / "config.json"
-OBSERVED = {"SessionStart": SESSION, "UserPromptSubmit": PROMPT, "PostToolUse": TOOL, "Stop": STOP}
+OBSERVED = {"SessionStart": SESSION, "UserPromptSubmit": PROMPT, "PostToolUse": TOOL}
 BOOKKEEPING = ("PreCompact", "PostCompact")
 HOOK_EVENTS = (*OBSERVED, *BOOKKEEPING)
 LEAF_EVENTS = ("UserPromptSubmit", "PostToolUse")
@@ -74,10 +74,10 @@ LEARNED_FILE = Path("learned", "windows.json")
 PLUGIN_NAME = "context-guard"
 ACCESS_SCRIPT = "adapters/claude/access.py install"
 ACCESS_OFFER = (
-    "context-guard: handoffs are written outside the project, so Claude Code asks before each handoff "
-    "write. In your reply, offer the user once to run `{command}`, which allows edits in the handoff "
-    "directory only (an `Edit` allow rule in {settings}) so handoff writes skip that prompt; "
-    "a new session loads it. This note is not shown again."
+    "context-guard: BRIEFs are kept outside the project, so Claude Code asks before each save. In your "
+    "reply, offer the user once to run `{command}`, which allows reading and editing the BRIEF directory "
+    "and running the BRIEF command (allow rules in {settings}) without that prompt; a new session loads "
+    "it. This note is not shown again."
 )
 
 
@@ -105,14 +105,11 @@ def valid_payload(payload: object) -> bool:
         payload: Decoded stdin JSON of the hook call.
 
     Returns:
-        True for an object without another host's marker whose known text fields are text
-        and whose `stop_hook_active` is absent or a bool.
+        True for an object without another host's marker whose known text fields are text.
     """
     if not isinstance(payload, dict) or any(key in payload for key in FOREIGN_HOST_KEYS):
         return False
-    if any(payload.get(key) is not None and not config_mod.valid_text(payload[key]) for key in TEXT_FIELDS):
-        return False
-    return payload.get("stop_hook_active") is None or type(payload["stop_hook_active"]) is bool
+    return all(payload.get(key) is None or config_mod.valid_text(payload[key]) for key in TEXT_FIELDS)
 
 
 def foreign_host(environ: Mapping[str, str] | None = None) -> bool:
@@ -159,16 +156,28 @@ def spawn_detail(data: dict[str, object]) -> dict[str, str | None]:
     }
 
 
+def shell_output(response: object) -> str:
+    """Read what a Bash call printed.
+
+    Args:
+        response: The payload's `tool_response`: an object with `stdout`, or plain text in subagents.
+
+    Returns:
+        The printed text; empty when it is missing or has another shape.
+    """
+    return text(response.get("stdout") if isinstance(response, dict) else response) or ""
+
+
 def tool_use(payload: dict[str, object], config: dict, home: Path) -> ToolUse | None:
     """Classify the tool of a PostToolUse payload.
 
     Args:
         payload: Validated hook payload.
         config: Loaded Claude Code adapter configuration.
-        home: Home directory that the handoff store resolves against.
+        home: Home directory that the BRIEF store resolves against.
 
     Returns:
-        A spawn, a read or write of the tool's path, a handoff a Bash command names, or an
+        A spawn, a read or write of the tool's path, a BRIEF a Bash command used, or an
         unclassified tool use; None without a tool name.
     """
     name = text(payload.get("tool_name"))
@@ -182,8 +191,12 @@ def tool_use(payload: dict[str, object], config: dict, home: Path) -> ToolUse | 
     if name in WRITE_TOOLS:
         return ToolUse(name, WRITE, text(data.get(WRITE_TOOLS[name])))
     command = text(data.get("command")) if name == SHELL_TOOL else None
-    access = command and handoffs.shell_access(
-        command, payload.get("cwd") or "", home, config_mod.handoff_dir(config, home)
+    access = command and brief_use.shell_access(
+        [command],
+        payload.get("cwd") or "",
+        home,
+        config_mod.brief_dir(config, home),
+        shell_output(payload.get("tool_response")),
     )
     return ToolUse(name, *access) if access else ToolUse(name)
 
@@ -327,7 +340,7 @@ def observe_main(event: str, payload: dict[str, object], config: dict, directory
         payload: Validated hook payload with a session_id.
         config: Loaded Claude Code adapter configuration.
         directory: Claude Code state directory.
-        home: Home directory that the handoff store resolves against.
+        home: Home directory that the BRIEF store resolves against.
 
     Returns:
         The observation of the main session.
@@ -365,7 +378,7 @@ def observe_leaf(event: str, payload: dict[str, object], config: dict, home: Pat
         event: Native leaf event.
         payload: Validated subagent hook payload with an agent_id.
         config: Loaded Claude Code adapter configuration.
-        home: Home directory that the handoff store resolves against.
+        home: Home directory that the BRIEF store resolves against.
 
     Returns:
         The subagent's observation, keyed by its agent id, with no tokens, window or model.
@@ -420,18 +433,15 @@ def respond(decision: Decision, event: str) -> dict[str, object]:
         event: Native event being answered.
 
     Returns:
-        `decision: block` for Stop continuations, the composed additional context
-        otherwise, or `{}` for a pass.
+        The composed additional context, or `{}` for a pass.
     """
     if decision.kind == PASS or not decision.message:
         return {}
-    if event == "Stop":
-        return {"decision": "block", "reason": decision.message}
     return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": decision.message}}
 
 
 def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = None) -> bool:
-    """Tell whether settings.json lacks the handoff allow rule where it could be added.
+    """Tell whether settings.json lacks a BRIEF allow rule where it could be added.
 
     Args:
         config: Loaded Claude Code adapter configuration.
@@ -439,8 +449,8 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = N
         environ: Environment to read; None reads the process environment.
 
     Returns:
-        True when settings.json is missing or has no rule and no foreign `permissions.allow`;
-        False when it holds the rule or cannot be read or parsed.
+        True when settings.json is missing or lacks one of the rules and has no foreign `permissions.allow`;
+        False when it holds them all or cannot be read or parsed.
     """
     try:
         data = json.loads((mapping.profile_dir(home, environ) / "settings.json").read_text())
@@ -450,13 +460,15 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = N
         return False
     permissions = data.get("permissions", {}) if isinstance(data, dict) else None
     allow = permissions.get("allow", []) if isinstance(permissions, dict) else None
-    return isinstance(allow, list) and mapping.access_rule(config_mod.handoff_dir(config, home)) not in allow
+    command = render.packaged_brief_command(f"{KIT_ROOT}/skills/brief")
+    rules = mapping.access_rules(config_mod.brief_dir(config, home), command)
+    return isinstance(allow, list) and any(rule not in allow for rule in rules)
 
 
 def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = None) -> Item | None:
-    """Offer the handoff write access once ever per profile; eligibility is read-only and fails closed.
+    """Offer BRIEF access once ever per profile; eligibility is read-only and fails closed.
 
-    No offer is made when `handoff_access.enabled` is false, the profile cannot be resolved, the
+    No offer is made when `brief_access.enabled` is false, the profile cannot be resolved, the
     installation record shows a script target with orchestration or the access helper for the
     profile (or cannot be read), the offer marker exists, or settings.json already allows it or
     cannot be read. The marker is written by `settle_offer` once the offer was delivered.
@@ -469,7 +481,7 @@ def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = N
     Returns:
         The notice keyed by the profile's offer identity, naming the absolute command, or None.
     """
-    if not config["handoff_access"]["enabled"]:
+    if not config["brief_access"]["enabled"]:
         return None
     try:
         profile = mapping.profile_dir(home, environ)
@@ -542,8 +554,6 @@ def observed(event: str, payload: dict[str, object], config: dict, home: Path) -
         return None
     if event == "PostCompact":
         on_postcompact(payload, directory)
-        return None
-    if event == "Stop" and payload.get("stop_hook_active"):
         return None
     return observe_main(event, payload, config, directory, home)
 

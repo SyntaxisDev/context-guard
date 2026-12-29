@@ -655,10 +655,10 @@ class RetiredEntriesTests(EngineCase):
                 self.assertEqual((self.settings(), self.entry()["merges"]), (current, before))
 
     def test_a_grant_beside_a_retired_entry_keeps_its_ownership(self) -> None:
-        grant = Grant(self.path, ALLOW, "Read(/handoffs/**)")
+        grant = Grant(self.path, ALLOW, "Read(/briefs/**)")
         self.recorded({"subagents": {"agents": self.OURS}}, created=True, installed=self.OURS)
         self.install(InstallSpec("fake", grants=[grant], retired=self.retiring.retired))
-        self.assertEqual(self.settings(), {"permissions": {"allow": ["Read(/handoffs/**)"]}})
+        self.assertEqual(self.settings(), {"permissions": {"allow": ["Read(/briefs/**)"]}})
         [held] = self.entry()["merges"].values()
         self.assertEqual(sorted(held), ["created", "grants"])
         self.uninstall(InstallSpec("fake", retired=self.retiring.retired))
@@ -692,7 +692,7 @@ class RetiredDirectoryTests(EngineCase):
 class GrantTests(EngineCase):
     """List elements are added when absent, removed only by the entry that added them, and passed on."""
 
-    def grant_spec(self, value: str = "Edit(/handoffs/**)") -> InstallSpec:
+    def grant_spec(self, value: str = "Edit(/briefs/**)") -> InstallSpec:
         return InstallSpec("fake", grants=[Grant(self.base / "settings.json", ALLOW, value)])
 
     def allow(self) -> object:
@@ -701,16 +701,16 @@ class GrantTests(EngineCase):
     def test_an_added_element_and_its_containers_are_removed_on_uninstall(self) -> None:
         settings = self.write("settings.json", '{"theme": "dark"}')
         self.install(self.grant_spec())
-        self.assertEqual(self.allow(), ["Edit(/handoffs/**)"])
+        self.assertEqual(self.allow(), ["Edit(/briefs/**)"])
         self.uninstall(self.grant_spec())
         self.assertEqual(json.loads(settings.read_text()), {"theme": "dark"})
 
     def test_a_pre_existing_identical_element_survives_uninstall(self) -> None:
-        self.write("settings.json", json.dumps({"permissions": {"allow": ["Bash(ls)", "Edit(/handoffs/**)"]}}))
+        self.write("settings.json", json.dumps({"permissions": {"allow": ["Bash(ls)", "Edit(/briefs/**)"]}}))
         self.install(self.grant_spec())
-        self.assertEqual(self.allow(), ["Bash(ls)", "Edit(/handoffs/**)"])
+        self.assertEqual(self.allow(), ["Bash(ls)", "Edit(/briefs/**)"])
         self.uninstall(self.grant_spec())
-        self.assertEqual(self.allow(), ["Bash(ls)", "Edit(/handoffs/**)"])
+        self.assertEqual(self.allow(), ["Bash(ls)", "Edit(/briefs/**)"])
 
     def test_ownership_passes_to_another_entry_that_wants_the_element(self) -> None:
         self.write("settings.json", json.dumps({"permissions": {"allow": ["Bash(ls)"]}}))
@@ -720,7 +720,7 @@ class GrantTests(EngineCase):
         self.install(self.grant_spec())
         self.install(self.grant_spec(), key=helper)
         self.uninstall(self.grant_spec())
-        self.assertEqual(self.allow(), ["Bash(ls)", "Edit(/handoffs/**)"])
+        self.assertEqual(self.allow(), ["Bash(ls)", "Edit(/briefs/**)"])
         self.assertTrue(self.entry(helper)["merges"][str(self.base / "settings.json")]["grants"][0]["added"])
         self.uninstall(self.grant_spec(), key=helper)
         self.assertEqual(self.allow(), ["Bash(ls)"])
@@ -731,6 +731,29 @@ class GrantTests(EngineCase):
         self.assertEqual(self.allow(), ["Edit(/new/**)", "Edit(/old/**)"])
         self.uninstall(self.grant_spec("Edit(/new/**)"))
         self.assertEqual(self.allow(), ["Edit(/new/**)"])
+
+    def test_several_grants_in_one_list_restore_the_settings_whatever_was_retired_or_shared_before(self) -> None:
+        settings = self.base / "settings.json"
+        settings.parent.mkdir()
+        values = ("Edit(/briefs/**)", "Read(/briefs/**)", "Bash(brief *)")
+
+        def several(*chosen: str) -> InstallSpec:
+            return InstallSpec("fake", grants=[Grant(settings, ALLOW, value) for value in chosen])
+
+        for kept in (values, values[1:], values[2:]):
+            with self.subTest(kept=kept):
+                settings.write_text('{"theme": "dark"}')
+                self.install(several(*values))
+                self.install(several(*kept))
+                self.assertEqual(json.loads(settings.read_text())["permissions"]["allow"], list(kept))
+                self.uninstall(several(*kept))
+                self.assertEqual(json.loads(settings.read_text()), {"theme": "dark"})
+        with self.subTest(case="shared with a helper that has its own command"):
+            self.install(several(*values))
+            self.install(several(*values[:2], "Bash(other *)"), key=self.helper_key())
+            self.uninstall(several(*values))
+            self.uninstall(several(*values[:2], "Bash(other *)"), key=self.helper_key())
+            self.assertEqual(json.loads(settings.read_text()), {"theme": "dark"})
 
     def test_a_grant_no_longer_wanted_is_retired_on_reinstall(self) -> None:
         settings = self.write("settings.json", '{"theme": "dark"}')
@@ -824,7 +847,7 @@ class InterruptedApplyTests(EngineCase):
 
     def test_an_interrupted_grant_is_recorded_as_added(self) -> None:
         self.write("settings.json", '{"theme": "dark"}')
-        grants = [Grant(self.base / "settings.json", ALLOW, "Edit(/handoffs/**)")]
+        grants = [Grant(self.base / "settings.json", ALLOW, "Edit(/briefs/**)")]
         self.interrupted_install(InstallSpec("fake", grants=grants))
         self.uninstall(InstallSpec("fake", grants=grants))
         self.assertEqual(json.loads((self.base / "settings.json").read_text()), {"theme": "dark"})

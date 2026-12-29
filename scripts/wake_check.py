@@ -6,11 +6,11 @@ background subagent that runs `sleep` and then answers with a one-time token, an
 The case passes when the parent then starts a new turn without user input and that turn's reply
 quotes the token, within the timeout. The command after `--` starts the runtime; every line it
 prints goes to the log. The verdict is one stdout line, `ok <detail>` (exit 0) or `fail <reason>`
-(exit 1); `clean-handoffs` deletes the handoffs written for a workspace and prints how many.
+(exit 1); `clean-briefs` deletes the BRIEFs written for a workspace and prints how many.
 
     wake_check.py codex --token T --cwd DIR --log FILE --waker-log FILE -- codex app-server ...
     wake_check.py claude --token T --cwd DIR --log FILE -- claude -p --input-format stream-json ...
-    wake_check.py clean-handoffs --store DIR --workspace DIR
+    wake_check.py clean-briefs --store DIR --workspace DIR
 """
 
 import argparse
@@ -27,10 +27,14 @@ from collections import deque
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core import briefs  # noqa: E402
+
 SLEEP_SECONDS = 20
 EXIT_SECONDS = 10
-PRIVATE = "/private"
-WORKSPACE_LINE = "Workspace:"
 FIRST_TURN = "the parent waited for the subagent in its first turn"
 CODEX_PROMPT = (
     "Use spawn_agent to start one background subagent named waker with the task: 'Run the shell command: "
@@ -404,47 +408,26 @@ def check_claude(args: argparse.Namespace, deadline: float) -> str:
         session.close()
 
 
-def strip_private(path: str) -> str:
-    """Drop macOS's `/private` prefix so both spellings of a temporary path compare equal.
+def workspace_briefs(store: Path, workspace: Path) -> list[Path]:
+    """Find the BRIEFs that name the workspace or a path inside it as a project.
 
     Args:
-        path: An absolute path.
-
-    Returns:
-        The path without a leading `/private`.
-    """
-    return path.removeprefix(PRIVATE) if path.startswith(PRIVATE + "/") else path
-
-
-def workspace_handoffs(store: Path, workspace: Path) -> list[Path]:
-    """Find the handoffs whose `Workspace:` line names the workspace or a path inside it.
-
-    Args:
-        store: The handoff directory; only its top-level `*.md` files are read.
+        store: The BRIEF store.
         workspace: The run's workspace.
 
     Returns:
-        The matching handoff files.
+        The matching BRIEF files.
     """
-    root = strip_private(str(workspace.resolve()))
-    found = []
-    for path in sorted(store.glob("*.md")):
-        try:
-            lines = path.read_text().splitlines()
-        except OSError, UnicodeDecodeError:
-            continue
-        named = (
-            strip_private(line.removeprefix(WORKSPACE_LINE).strip(" `"))
-            for line in lines
-            if line.startswith(WORKSPACE_LINE)
-        )
-        if any(value == root or value.startswith(root + "/") for value in named):
-            found.append(path)
-    return found
+    root = workspace.resolve()
+    return [
+        brief.path
+        for brief in briefs.read_all(store)
+        if any(Path(project).resolve().is_relative_to(root) for project in brief.projects)
+    ]
 
 
-def clean_handoffs(args: argparse.Namespace) -> int:
-    """Delete the handoffs written for the workspace and print how many.
+def clean_briefs(args: argparse.Namespace) -> int:
+    """Delete the BRIEFs written for the workspace, with a folder this empties, and print how many.
 
     Args:
         args: Parsed arguments.
@@ -453,11 +436,13 @@ def clean_handoffs(args: argparse.Namespace) -> int:
         0.
     """
     removed = 0
-    for path in workspace_handoffs(args.store, args.workspace):
+    for path in workspace_briefs(args.store, args.workspace):
         with contextlib.suppress(FileNotFoundError):
             path.unlink()
             removed += 1
-    print(f"ok removed {removed} handoff{'' if removed == 1 else 's'}")
+        with contextlib.suppress(OSError):
+            path.parent.rmdir()
+    print(f"ok removed {removed} BRIEF{'' if removed == 1 else 's'}")
     return 0
 
 
@@ -481,11 +466,11 @@ def parse(argv: list[str]) -> argparse.Namespace:
         if name == "codex":
             case.add_argument("--waker-log", type=Path, required=True)
         case.add_argument("command", nargs=argparse.REMAINDER)
-    clean = commands.add_parser("clean-handoffs")
+    clean = commands.add_parser("clean-briefs")
     clean.add_argument("--store", type=Path, required=True)
     clean.add_argument("--workspace", type=Path, required=True)
     args = parser.parse_args(argv)
-    if args.case != "clean-handoffs":
+    if args.case != "clean-briefs":
         args.command = args.command[1:] if args.command[:1] == ["--"] else args.command
         if not args.command:
             parser.error("give the runtime command after --")
@@ -502,8 +487,8 @@ def main(argv: list[str] | None = None) -> int:
         0 when the parent woke and quoted the token, else 1.
     """
     args = parse(sys.argv[1:] if argv is None else argv)
-    if args.case == "clean-handoffs":
-        return clean_handoffs(args)
+    if args.case == "clean-briefs":
+        return clean_briefs(args)
     checks = {"codex": check_codex, "claude": check_claude}
     started = time.monotonic()
     try:

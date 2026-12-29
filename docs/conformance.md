@@ -94,9 +94,9 @@ registry discovery does not infer a recorder or a host-specific smoke path. Ordi
 tests never collect live fixtures. Driver decoders validate native responses independently
 of production hook and mapping renderers; mandatory guarantees cannot be opted out.
 
-Copilot's handoff-access action explicitly configures a workspace grant through the packaged
+Copilot's BRIEF-access action explicitly configures a workspace grant through the packaged
 helper; other adapters may configure access during ordinary installation. The shared scenario
-independently reads native configuration and requires the exact handoff-directory grant in either case.
+independently reads native configuration and requires the exact BRIEF-store grant in either case.
 
 The engineering scenarios (`engineering_installed`, `engineering_independent`) require that an
 engineering install puts exactly the shipped engineering skills, byte-identical to their source, in
@@ -107,7 +107,7 @@ discovers the skills or that agents use them.
 ## Shared scenario organization and discovery
 
 `catalogue.SCENARIOS` is the single ordered inventory. `test_cases.ConformanceCase`
-composes cohesive contract mixins from `test_context.py`, `test_handoffs.py`,
+composes cohesive contract mixins from `test_context.py`, `test_briefs.py`,
 `test_subagents.py`, `test_installation.py` and `test_boundaries.py`; `base.py` owns
 only temporary driver setup and common assertion support. Adding a scenario requires
 an executable method and one catalogue entry. Structural checks reject missing,

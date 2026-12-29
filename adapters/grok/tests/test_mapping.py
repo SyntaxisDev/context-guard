@@ -15,7 +15,7 @@ INSTALLED = {
     "rules/context-guard.md",
     "rules/context-guard-engineering.md",
     "skills/delegation/SKILL.md",
-    "skills/handoff/SKILL.md",
+    "skills/brief/SKILL.md",
     "skills/install-context-guard/SKILL.md",
     *(f"skills/{skill}/SKILL.md" for skill in ("design", "investigation", "review", "verification")),
 }
@@ -57,6 +57,12 @@ class RenderingTests(unittest.TestCase):
         self.assertEqual(
             files["rules/context-guard.md"], (render.CONTENT_DIR / "policy" / "orchestration.md").read_text()
         )
+
+    def test_the_brief_skill_names_the_installed_command_and_what_grok_does_not_deliver(self) -> None:
+        skill = self.files()["skills/brief/SKILL.md"]
+        self.assertIn("\n/python /kit/core/brief_command.py --runtime grok create ", skill)
+        self.assertIn("~/.context-guard/briefs", skill)
+        self.assertIn("You receive no BRIEF list or context reminders", skill)
 
     def test_relative_grok_home_is_rejected(self) -> None:
         with self.assertRaisesRegex(ValueError, "GROK_HOME"):
