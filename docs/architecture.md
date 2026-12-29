@@ -73,7 +73,7 @@ unknown tokens fail open.
 | event                | decisions         | meaning                                                     |
 | -------------------- | ----------------- | ----------------------------------------------------------- |
 | `session`            | pass, context     | BRIEF list, notices and offers                              |
-| `compact`            | pass, context     | the BRIEFs the session was using, and offers                |
+| `compact`            | pass, context     | pointers to the BRIEFs the session was using, and offers    |
 | `prompt`             | pass, note        | note for the model                                          |
 | `tool`               | pass, note        | note for the model after a tool call                        |
 
@@ -334,12 +334,15 @@ model-facing context; minimums and below-minimum behaviour are in
 
 `brief_list.enabled` (default `true`) and `brief_list.limit` (5 open BRIEFs) control the list
 [at session start](#at-session-start). `paths.brief_dir` (`~/.context-guard/briefs`) is the store; after changing it, move
-the files yourself and rerun `install` or the access command, so that the access and the skill name the new directory (Codex and Genie keep the old
-[sandbox entry](codex.md#brief-access) and ask you to add the new one).
+the files yourself and rerun `install` or the access command, so that the access and the installed skill name the new
+directory (Codex and Genie keep the old [sandbox entry](codex.md#brief-access) and ask you to add the new one). A
+plugin's skill keeps naming the directory it was packaged with, while its hooks and `brief` command follow the setting:
+package the plugin again with `package --set paths.brief_dir=<directory>`.
 
-`brief_access.enabled` (default `true`) lets agents save BRIEFs without a runtime approval: the store is outside the
-workspace, where sandboxes and permission modes ask before writing. Only the store is opened, never the rest of
-`~/.context-guard`, which also holds the kit and hook code. The script install includes the access, and
+`brief_access.enabled` (default `true`) opens the store to agents: it is outside the workspace, where sandboxes and
+permission modes ask before writing. Approving a tool itself can stay a separate control of the runtime, as on Copilot
+CLI. Only the store is opened, so with the default one the rest of `~/.context-guard`, which also holds the kit and hook
+code, stays closed. A store you choose is opened with everything in it: do not choose a directory that holds `kit/`. The script install includes the access, and
 a plugin session offers `adapters/<rt>/access.py install` once. An install or access command that grants access also creates
 the store. With `false`, install adds nothing, no offer is made, and a reinstall or uninstall removes unedited access.
 

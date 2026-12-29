@@ -24,7 +24,7 @@ A runtime directory containing `hooks.py` must also contain an adapter declarati
 | `TOOL_WARNING` | Deliver tool warnings without blocking the tool. |
 | `COMPACTION_RECOVERY` | Rearm warning tiers after compaction and point at the BRIEFs the session was using ([architecture](architecture.md#after-a-compaction)). |
 | `BACKGROUND_RESULT_WAKE` | Start an idle parent turn when a background result arrives. |
-| `BRIEF_ACCESS` | Let agents save BRIEFs outside the workspace without a runtime approval, through `brief_access.enabled`. |
+| `BRIEF_ACCESS` | Open the BRIEF store, which is outside the workspace, to agents through `brief_access.enabled`. Approving a tool itself can stay a separate control of the runtime. |
 
 Compaction recovery includes both the rearming and the pointers. Recognising BRIEF reads and writes through file and shell
 tools is what the pointers rest on, not a separate opt-out; conformance exercises each.
