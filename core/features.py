@@ -75,6 +75,8 @@ class Adapter:
         mapping: Import path of the runtime installation and rendering module.
         gaps: Unsupported capabilities with reasons and documentation.
         page: Repository path of the runtime's documentation page; empty means `docs/<name>.md`.
+        state_files: Patterns of the files, relative to its state directory, that the adapter writes besides
+            sessions and events. Uninstall removes only files it recognises.
     """
 
     name: str
@@ -82,6 +84,7 @@ class Adapter:
     mapping: str
     gaps: Mapping[Feature, Gap]
     page: str = ""
+    state_files: tuple[str, ...] = ()
 
     @property
     def documentation(self) -> str:

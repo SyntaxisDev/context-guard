@@ -179,7 +179,6 @@ def rearmed(obs: Observation, state: dict, ctx: Context) -> bool:
     """Compaction, or live context back under every reminder level (e.g. a summarised chat), rearms the reminders.
 
     A zero reading is missing telemetry (no usage recorded yet), not an empty chat.
-    Adapters requiring explicit completion evidence disable usage-based rearming.
 
     Args:
         obs: The observation.
@@ -191,7 +190,7 @@ def rearmed(obs: Observation, state: dict, ctx: Context) -> bool:
     """
     if obs.compacted or obs.event == COMPACT:
         return True
-    return obs.rearm_on_usage and bool(obs.tokens) and reminders.below_all(obs.tokens, obs.window, state, ctx.config)
+    return bool(obs.tokens) and reminders.below_all(obs.tokens, obs.window, state, ctx.config)
 
 
 def decide(obs: Observation, state: dict, ctx: Context) -> Decision:

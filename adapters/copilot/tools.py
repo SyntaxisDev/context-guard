@@ -1,12 +1,9 @@
 """Classify recorded Copilot tool calls as BRIEF reads, BRIEF writes and spawns."""
 
-import re
 from pathlib import Path
 
 from core import brief_use, config as config_mod
-from core.observation import READ, SPAWN, WRITE, ToolUse
-
-PATCH_TARGET = re.compile(r"^\*\*\* (?:Add|Update) File: (.+?)\s*$", re.MULTILINE)
+from core.observation import READ, SPAWN, ToolUse
 
 
 def text(value: object) -> str | None:
@@ -46,23 +43,19 @@ def tool_use(payload: dict, config: dict, home: Path) -> ToolUse | None:
         home: Home used to resolve BRIEF paths.
 
     Returns:
-        Spawn, view read, patch write, shell BRIEF access or an unclassified tool; None for failed calls.
+        Spawn, view read, a BRIEF a patch or shell command used, or an unclassified tool; None for failed calls.
     """
     name = text(payload.get("toolName"))
     result = payload.get("toolResult")
     if not name or not isinstance(result, dict) or result.get("resultType") != "success":
         return None
     data = payload.get("toolArgs")
-    cwd, store = payload.get("cwd") or "", config_mod.brief_dir(config, home)
-    if name == "apply_patch" and isinstance(data, str):
-        return ToolUse(name, WRITE, brief_use.store_path(PATCH_TARGET.findall(data), cwd, home, store))
-    if not isinstance(data, dict):
-        return ToolUse(name)
+    arguments = data if isinstance(data, dict) else {}
     if name == "task":
-        return ToolUse(name, SPAWN, detail=spawn_detail(data))
+        return ToolUse(name, SPAWN, detail=spawn_detail(arguments))
     if name == "view":
-        return ToolUse(name, READ, text(data.get("path")))
-    command = text(data.get("command")) if name == "bash" else None
+        return ToolUse(name, READ, text(arguments.get("path")))
+    used = {"apply_patch": data, "bash": arguments.get("command")}.get(name)
     output = text(result.get("textResultForLlm")) or ""
-    access = command and brief_use.shell_access([command], cwd, home, store, output)
+    access = brief_use.text_access(text(used) or "", output, config_mod.brief_dir(config, home))
     return ToolUse(name, *access) if access else ToolUse(name)

@@ -46,8 +46,8 @@ Usage-output files use different cache accounting and are not this telemetry sou
 Tool hook inputs are recorded for `view`, `task`, `skill`, root and child `bash`, and successful
 `apply_patch` Add/Update operations. Patch arguments are strings; other recorded tool arguments
 are objects. Successful patch and shell calls record BRIEF reads and writes, and task
-calls log spawns. Failed tools record nothing. Unobserved patch delete/move operations are
-ignored. Tool warnings return `additionalContext` without blocking. Both returned text
+calls log spawns. Failed tools record nothing.
+Tool warnings return `additionalContext` without blocking. Both returned text
 and `note_delivered` are checked; native probes separately established model-facing delivery.
 
 ## Compaction
@@ -118,19 +118,15 @@ once they are empty; dry runs write nothing. If the configured store changes, re
 replaces the recorded directory with the new one, and uninstall removes the recorded directory. Either command first
 removes the handoff-directory grant that an earlier version's helper added for the workspace.
 
-The helper honours `brief_access.enabled`. With `false`, `install` adds nothing, retires a
-grant its helper entry owns for that workspace, prints that the setting is false, whether an owned grant was retired (or would be, on a dry run)
-and how to enable it (including the `runtimes.copilot` override and the environment override, which take
-precedence over the top-level setting), and exits 0 like the other runtimes' access helpers; if
-retiring the grant reports a conflict, such as a malformed `allowed_directories`, it exits 1 and
-keeps ownership for a retry. `uninstall` works whatever the setting.
+The helper honours `brief_access.enabled`. With `false`, `install` adds nothing, retires a grant its helper entry owns
+for that workspace, prints how to enable the setting (the `runtimes.copilot` and environment overrides take
+precedence over the top-level setting) and exits 0. If the grant cannot be retired, for example because
+`allowed_directories` is malformed, it exits 1 and keeps ownership for a retry. `uninstall` works whatever the setting.
 
-Native Copilot CLI 1.0.107 observations established successful file creation in the granted
-directory, denial in a sibling and persistence across a new process, using canonical existing
-paths, with temporary-directory exemptions disabled and the same separate tool approval.
-Headless runs of 1.0.129 with file edits approved read and changed a BRIEF in the store with the grant and were denied
-without it.
-Offline conformance runs the real helper and independently reads the workspace grant.
+The grant covers the store and no directory beside it, and later sessions in the workspace keep it. A headless run with
+file edits approved reads and changes BRIEFs with the grant and is denied without it. This was checked in native runs:
+the scope and persistence with Copilot CLI 1.0.107, temporary-directory exemptions disabled, and the headless run with
+1.0.129.
 
 Directory access and tool approval remain separate: this helper installs no tool approval,
 unscoped `kind:write` rule, hook trust, `--add-dir` substitute or automatic instruction admission.

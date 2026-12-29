@@ -12,6 +12,9 @@ from pathlib import Path
 from unittest import mock
 
 from adapters.codex import hooks, waker
+from adapters.codex.adapter import ADAPTER
+from core import events
+from core.state import own_files
 from tests import harness
 
 FIXTURE = "SubagentStop-subagent"
@@ -238,6 +241,8 @@ class DetachedWakeProcessTests(WakeCase):
         lines = queued.read_text().splitlines()
         self.assertEqual(lines[:5], [str(self.home / ".codex"), "queue", "--thread", self.root, "--message"])
         self.assertTrue(lines[5].startswith("[context-guard] subagent "))
+        written = {path for path in self.state_dir.rglob("*") if path.is_file()}
+        self.assertEqual(set(own_files(self.state_dir, [events.WRITTEN_FILES, *ADAPTER.state_files])), written)
 
 
 if __name__ == "__main__":

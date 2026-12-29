@@ -76,7 +76,6 @@ class Observation:
         model: Model name, if reported.
         is_subagent: True when the event comes from a subagent.
         compacted: True when the runtime reports the context was compacted.
-        rearm_on_usage: Whether falling usage alone may rearm the reminders.
         cwd: Working directory of the session, or empty when unknown.
         prompt: The user prompt on prompt events.
         tool: The completed tool call on tool events.
@@ -93,7 +92,6 @@ class Observation:
     model: str | None = None
     is_subagent: bool = False
     compacted: bool = False
-    rearm_on_usage: bool = True
     cwd: str = ""
     prompt: str | None = None
     tool: ToolUse | None = None

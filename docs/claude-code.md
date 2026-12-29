@@ -74,10 +74,9 @@ With `brief_access.enabled` (default `true`) the install adds three allow rules 
 | `Read(//<absolute store>/**)` | reading BRIEFs |
 | `Bash(<command> *)` | the `brief` command exactly as the skill names it, with any arguments |
 
-They cover the store and that one command, not `~/.context-guard`, which also holds the kit and hook code. Measured with
-Claude Code 2.1.352 in the `default` mode: the command's rule also covers a call whose text arrives through a quoted
-heredoc, which is how the skill creates a BRIEF. A skill's `allowed-tools` needs an approval of its own, so the skill
-declares none.
+They cover the store and that one command, including a call that passes a BRIEF's text through a quoted heredoc, as the
+skill does (checked with Claude Code 2.1.352 in `default` mode). They do not cover the rest of `~/.context-guard`, which also holds the kit and hook code. A skill's
+`allowed-tools` needs an approval of its own, so the skill declares none.
 
 A `permissions` that is not an object or an `allow` that is not a list is left alone during install. Each rule is
 recorded as a grant: uninstall removes only those the install added (a rule that was already present stays), plus `allow`
@@ -191,7 +190,7 @@ installed kit and the plugin, both sets of hooks fire.
 
 - Transcript usage records are not a hook contract; a changed shape disables warnings (fail open).
 - `agent_id` as the subagent marker on tool and prompt events is documented, not observed in local payloads.
-- Explicit `model` and `effort` were applied to a `general-purpose` agent in Claude Code 2.1.352 (`claude -p`). A parent usually makes that choice on its own, but not reliably: in trial runs every parent that delegated named both, while in an earlier live run one named neither and did not load the `delegation` skill.
+- Claude Code applies the `model` and `effort` a parent names when it starts an agent other than a `fork` (checked with a `general-purpose` agent in 2.1.352, headless), but a parent does not reliably name them or load the `delegation` skill first.
 - Whether skills loaded before a compaction (such as `delegation`) stay available afterwards, and the size limit for re-attached skill text, are not measured; the persistent guidance keeps naming the skill.
 - Whether a permission mode other than `default` asks before a BRIEF save is not measured.
-- The automatic parent turn is measured in a native streaming session, not in an interactive terminal.
+- Whether an idle parent starts a turn on its own in an interactive terminal; streaming sessions do.

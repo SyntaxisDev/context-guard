@@ -558,6 +558,20 @@ def seed_brief(home: Path, project: Path, title: str = "Recorded fixture task") 
     return briefs.create(home / ".context-guard" / "briefs", title, (project,), "Keep the fixtures honest.")
 
 
+def aged(path: Path) -> Path:
+    """Make a BRIEF look untouched for a minute, so that using it counts as reading it.
+
+    Args:
+        path: The BRIEF.
+
+    Returns:
+        The same path.
+    """
+    past = time.time() - 60
+    os.utime(path, (past, past))
+    return path
+
+
 def events(home: Path, runtime: str) -> list[dict]:
     """The event log a runtime's hooks wrote under a home.
 

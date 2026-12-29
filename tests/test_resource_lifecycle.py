@@ -3,12 +3,20 @@
 import json
 import os
 from contextlib import AbstractContextManager
+from pathlib import Path
 from unittest import mock
 
 import cli
-from core import installation, kit
+from core import briefs, installation, kit
 from tests.test_cli import CliCase
 from tests.test_install import snapshot
+
+KEY, THREAD = "0123456789abcdef01234567", "01999999-aaaa-7bbb-8ccc-0123456789ab"
+SHARED = ("events.jsonl", "events.jsonl.lock", f"{KEY}.json", f"{KEY}.lock", f"{KEY}.json.a1_b2c3d.tmp")
+WRITTEN = {
+    "codex": ("waker.log", f"wakes/{THREAD}.json", f"wakes/{THREAD}.lock", f"wakes/{THREAD}.json.a1_b2c3d.tmp"),
+    "claude": ("learned/windows.json", "learned/windows.json.lock"),
+}
 
 
 class ResourceCase(CliCase):
@@ -28,14 +36,24 @@ class ResourceCase(CliCase):
         return mock.patch.dict(os.environ, {"FAKE_GROK_HOME": str(self.home.parent / "alt")})
 
     def seed_state(self, runtime: str) -> None:
-        """Create session state for a runtime.
+        """Create every kind of file context-guard writes in a runtime's state directory.
 
         Args:
             runtime: The runtime name.
         """
-        state = self.guard / "state" / runtime
-        state.mkdir(parents=True, exist_ok=True)
-        (state / "events.jsonl").write_text("{}\n")
+        self.seed_files(self.guard / "state" / runtime, *SHARED, *WRITTEN.get(runtime, ()))
+
+    def seed_files(self, directory: Path, *names: str) -> None:
+        """Create files with some text.
+
+        Args:
+            directory: The directory the names are relative to.
+            *names: The files' relative paths.
+        """
+        for name in names:
+            path = directory / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}\n")
 
     def has_state(self, runtime: str) -> bool:
         """Tell whether a runtime's seeded session state is still there.
@@ -134,23 +152,53 @@ class SessionStateTests(ResourceCase):
         self.assertTrue((self.guard / "state" / "grok").is_symlink())
         self.assertEqual((target / "file").read_text(), "mine")
 
-    def test_a_store_inside_the_state_keeps_the_state(self) -> None:
-        store = self.guard / "state" / "grok" / "briefs"
-        self.run_cli("config", "set", "paths.brief_dir", str(store))
-        self.run_cli("install", "--runtime", "grok")
-        store.mkdir(parents=True, exist_ok=True)
-        (store / "task.md").write_text("notes")
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
-        self.assertEqual((store / "task.md").read_text(), "notes")
+    def test_only_files_context_guard_wrote_are_removed(self) -> None:
+        state = self.guard / "state" / "codex"
+        store = state / "briefs"
+        self.guard.mkdir()
+        own = {"claude": {"paths": {"brief_dir": str(store)}}}
+        (self.guard / "config.json").write_text(json.dumps({"runtimes": own}))
+        self.run_cli("install", "--runtime", "codex")
+        self.seed_state("codex")
+        kept = [
+            briefs.create(store, "Kept", ()),
+            store / "mine.md",
+            state / "notes.json",
+            state / "wakes" / "mine.json",
+        ]
+        self.seed_files(state, *(str(path.relative_to(state)) for path in kept[1:]))
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "codex")[0], cli.EXIT_OK)
+        self.assertEqual({path for path in state.rglob("*") if path.is_file()}, set(kept))
 
-    def test_the_users_markdown_files_inside_the_state_keep_it(self) -> None:
-        self.run_cli("install", "--runtime", "grok")
-        self.seed_state("grok")
-        earlier = self.guard / "state" / "grok" / "handoffs" / "task.md"
-        earlier.parent.mkdir()
-        earlier.write_text("notes")
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
-        self.assertEqual(earlier.read_text(), "notes")
+    def test_no_link_is_followed_out_of_the_state(self) -> None:
+        self.run_cli("install", "--runtime", "codex")
+        target = self.home.parent / "target"
+        self.seed_files(target, *WRITTEN["codex"], f"{THREAD}.json")
+        self.seed_files(self.guard / "state" / "codex", "waker.log")
+        for link in ("wakes", "briefs"):
+            (self.guard / "state" / "codex" / link).symlink_to(target)
+        before = snapshot(target)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "codex")[0], cli.EXIT_OK)
+        self.assertEqual(snapshot(target), before)
+        self.assertFalse((self.guard / "state" / "codex" / "waker.log").exists())
+
+    def test_a_default_uninstall_leaves_nothing_behind(self) -> None:
+        self.run_cli("install", "--runtime", "all")
+        for runtime in cli.RUNTIMES:
+            self.seed_state(runtime)
+        self.assertEqual(self.run_cli("uninstall", "--runtime", "all")[0], cli.EXIT_OK)
+        self.assertEqual(list(self.guard.iterdir()), [])
+
+    def test_empty_stores_go_with_the_last_orchestration_of_the_home(self) -> None:
+        self.guard.mkdir()
+        own = {"codex": {"paths": {"brief_dir": "~/.context-guard/own"}}}
+        (self.guard / "config.json").write_text(json.dumps({"runtimes": own}))
+        self.run_cli("install", "--runtime", "claude", "--runtime", "codex")
+        stores = self.guard / "briefs", self.guard / "own"
+        self.run_cli("uninstall", "--runtime", "codex")
+        self.assertEqual([store.is_dir() for store in stores], [True, True])
+        self.run_cli("uninstall", "--runtime", "claude")
+        self.assertEqual([store.exists() for store in stores], [False, False])
 
     def test_an_empty_store_goes_unless_the_user_chose_its_place(self) -> None:
         chosen = self.home / "notes"
@@ -173,56 +221,6 @@ class SessionStateTests(ResourceCase):
                 self.run_cli("install", "--runtime", "codex")
                 self.assertEqual(self.run_cli("uninstall", "--runtime", "codex")[0], cli.EXIT_OK)
                 self.assertTrue((self.home / real).is_dir())
-
-    def test_a_store_another_install_names_by_a_different_path_stays(self) -> None:
-        self.guard.mkdir()
-        (self.guard / "alias").symlink_to(self.guard)
-        own = {"codex": {"paths": {"brief_dir": "~/.context-guard/alias/briefs"}}}
-        (self.guard / "config.json").write_text(json.dumps({"runtimes": own}))
-        self.run_cli("install", "--runtime", "claude", "--runtime", "codex")
-        self.run_cli("uninstall", "--runtime", "claude")
-        self.assertTrue((self.guard / "briefs").is_dir())
-        self.run_cli("uninstall", "--runtime", "codex")
-        self.assertFalse((self.guard / "briefs").exists())
-
-    def test_state_inside_the_handoff_directory_of_earlier_versions_is_kept(self) -> None:
-        kept = self.guard / "handoffs" / "grok" / "notes.txt"
-        self.run_cli("config", "set", "paths.state_dir", str(self.guard / "handoffs"))
-        self.run_cli("install", "--runtime", "grok")
-        kept.parent.mkdir(parents=True)
-        kept.write_text("notes")
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
-        self.assertEqual(kept.read_text(), "notes")
-
-    def test_another_runtimes_store_inside_the_state_keeps_the_state(self) -> None:
-        store = self.guard / "state" / "grok" / "briefs"
-        self.run_cli("install", "--runtime", "grok")
-        store.mkdir(parents=True)
-        (store / "task.md").write_text("notes")
-        (self.guard / "config.json").write_text(
-            json.dumps({"runtimes": {"claude": {"paths": {"brief_dir": str(store)}}}})
-        )
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
-        self.assertEqual((store / "task.md").read_text(), "notes")
-
-    def test_the_shared_store_inside_the_state_keeps_the_state_when_every_runtime_has_its_own(self) -> None:
-        store = self.guard / "state" / "grok" / "briefs"
-        self.run_cli("install", "--runtime", "grok")
-        store.mkdir(parents=True)
-        own = {runtime: {"paths": {"brief_dir": f"~/own/{runtime}"}} for runtime in cli.RUNTIMES}
-        (self.guard / "config.json").write_text(json.dumps({"paths": {"brief_dir": str(store)}, "runtimes": own}))
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
-        self.assertTrue(store.is_dir())
-
-    def test_a_link_to_the_store_inside_the_state_keeps_the_state(self) -> None:
-        store, target = self.guard / "state" / "grok" / "briefs", self.home.parent / "target"
-        self.run_cli("config", "set", "paths.brief_dir", str(store))
-        self.run_cli("install", "--runtime", "grok")
-        target.mkdir()
-        store.parent.mkdir(parents=True)
-        store.symlink_to(target)
-        self.assertEqual(self.run_cli("uninstall", "--runtime", "grok")[0], cli.EXIT_OK)
-        self.assertTrue(store.is_symlink())
 
     def test_conflicting_uninstall_keeps_state_and_record(self) -> None:
         self.run_cli("install", "--runtime", "grok")

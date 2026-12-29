@@ -135,21 +135,16 @@ class HookTests(harness.RuntimeHookCase):
         self.assertEqual(self.logged(), [])
 
     def test_view_and_shell_commands_are_brief_reads_and_writes(self) -> None:
-        path = harness.seed_brief(self.home, self.project)
+        read, written = (
+            harness.aged(harness.seed_brief(self.home, self.project)),
+            harness.seed_brief(self.home, self.project),
+        )
         view = self.payload("postToolUse-view-root")
-        view["toolArgs"]["path"] = str(path)
-        command = render.packaged_brief_command("/plugin/skills/brief")
-        cases = [
-            (view, "brief_read"),
-            (self.shell(f"cat '{path}'"), "brief_read"),
-            (self.shell(f"{command} show {path.name}"), "brief_read"),
-            (self.shell(f"printf x > '{path}'"), "brief_written"),
-            (self.shell(f"{command} rename {path.name} 'New title'"), "brief_written"),
-        ]
-        for payload, _event in cases:
+        view["toolArgs"]["path"] = str(read)
+        for payload in (view, self.shell(f"cat '{read}'"), self.shell(f"printf x > '{written}'")):
             self.fire("postToolUse", payload)
-        logged = [(entry["event"], entry["detail"]) for entry in self.logged()]
-        self.assertEqual(logged, [(event, {"path": str(path)}) for _, event in cases])
+        logged = [(entry["event"], entry["detail"]["path"]) for entry in self.logged()]
+        self.assertEqual(logged, [("brief_read", str(read))] * 2 + [("brief_written", str(written))])
 
     def test_a_brief_made_with_either_command_is_known_from_its_output(self) -> None:
         packaged = render.packaged_brief_command("/plugin/skills/brief")
@@ -163,7 +158,7 @@ class HookTests(harness.RuntimeHookCase):
 
     def test_completed_compaction_names_the_brief_read_once_and_rearms_reminders(self) -> None:
         prompt = self.payload("userPromptSubmitted-root")
-        path = str(harness.seed_brief(self.home, self.project))
+        path = str(harness.aged(harness.seed_brief(self.home, self.project)))
         self.fire("postToolUse", self.shell(f"cat '{path}'"))
         self.usage(170000)
         self.fire("userPromptSubmitted", prompt)

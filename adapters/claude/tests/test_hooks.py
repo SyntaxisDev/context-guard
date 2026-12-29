@@ -257,25 +257,25 @@ class LeafAndEventTests(HookTestCase):
         self.assertEqual(spawns, [{"agent": "Explore", "model": "sonnet", "effort": "high"}, {}, {}])
 
     def test_brief_reads_and_writes_are_logged_whatever_tool_made_them(self) -> None:
-        path = self.brief("Fix the login")
-        command = render.packaged_brief_command("/plugin/skills/brief")
+        written, read = self.brief("Written"), harness.aged(self.brief("Read"))
         cases = [
-            ("Write", {"file_path": str(path), "content": "x"}, "brief_written"),
-            ("Edit", {"file_path": str(path), "old_string": "a", "new_string": "b"}, "brief_written"),
-            ("MultiEdit", {"file_path": str(path), "edits": []}, "brief_written"),
-            ("Bash", {"command": f"cat > {path} <<'EOF'\n# Task\nIt's saved\nEOF"}, "brief_written"),
-            ("Bash", {"command": f"printf '# Task\\n' | tee {path}"}, "brief_written"),
-            ("Bash", {"command": f'{command} rename {path.name} "New title"'}, "brief_written"),
-            ("Bash", {"command": f"{command} show {path.name}"}, "brief_read"),
-            ("Bash", {"command": f"sed -n 1,5p {path}"}, "brief_read"),
-            ("Read", {"file_path": str(path)}, "brief_read"),
+            ("Write", {"file_path": str(read), "content": "x"}, ("brief_written", read)),
+            ("Edit", {"file_path": str(read), "old_string": "a", "new_string": "b"}, ("brief_written", read)),
+            ("MultiEdit", {"file_path": str(read), "edits": []}, ("brief_written", read)),
+            ("Read", {"file_path": str(written)}, ("brief_read", written)),
+            (
+                "Bash",
+                {"command": f"cat > {written} <<'EOF'\n# Task\nAfter {read.stem}\nEOF"},
+                ("brief_written", written),
+            ),
+            ("Bash", {"command": f"sed -n 1,5p {read}"}, ("brief_read", read)),
         ]
-        for tool, data, _event in cases:
+        for tool, data, _expected in cases:
             self.hook("PostToolUse", tool_name=tool, tool_input=data)
         self.hook("PostToolUse", tool_name="Read", tool_input={"file_path": str(self.project / "a.md")})
         self.hook("PostToolUse", tool_name="Bash", tool_input={"command": "echo brief updated"})
-        logged = [(entry["event"], entry["detail"]) for entry in self.logged()]
-        self.assertEqual(logged, [(event, {"path": str(path)}) for _, _, event in cases])
+        logged = [(entry["event"], entry["detail"]["path"]) for entry in self.logged()]
+        self.assertEqual(logged, [(event, str(path)) for _, _, (event, path) in cases])
 
     def test_a_brief_made_with_the_command_is_known_from_its_output(self) -> None:
         path = self.brief("Fix the login")
