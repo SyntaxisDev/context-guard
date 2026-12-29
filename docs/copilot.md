@@ -124,7 +124,9 @@ precedence over the top-level setting) and exits 0. If the grant cannot be retir
 `allowed_directories` is malformed, it exits 1 and keeps ownership for a retry. `uninstall` works whatever the setting.
 
 The grant covers the store and no directory beside it, and later sessions in the workspace keep it. A headless run with
-file edits approved reads and changes BRIEFs with the grant and is denied without it.
+file edits approved reads and changes BRIEFs with the grant and is denied without it. This was checked in native runs:
+the scope and persistence with Copilot CLI 1.0.107, temporary-directory exemptions disabled, and the headless run with
+1.0.129.
 
 Directory access and tool approval remain separate: this helper installs no tool approval,
 unscoped `kind:write` rule, hook trust, `--add-dir` substitute or automatic instruction admission.

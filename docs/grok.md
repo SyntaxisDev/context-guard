@@ -93,7 +93,7 @@ interface and in headless runs, so context-guard adds no waker. The vendor docum
 [Evidence and limits](#evidence-and-limits) says how it was observed. An agent that hangs never finishes and
 does not wake its parent: ask the parent to check on it.
 
-The spawn tool accepts a model but no effort, and ignores one that is passed. A spawned agent receives the rules but no
+The spawn tool accepts a model but no effort, and ignores one that is passed (observed against a mock model). A spawned agent receives the rules but no
 skill listing and no skill tool, so the `delegation` skill asks for the paths of the documents it needs. In the default
 approval mode a headless run cannot spawn, because the call needs approval.
 

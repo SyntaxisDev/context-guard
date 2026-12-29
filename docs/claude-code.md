@@ -75,7 +75,7 @@ With `brief_access.enabled` (default `true`) the install adds three allow rules 
 | `Bash(<command> *)` | the `brief` command exactly as the skill names it, with any arguments |
 
 They cover the store and that one command, including a call that passes a BRIEF's text through a quoted heredoc, as the
-skill does. They do not cover the rest of `~/.context-guard`, which also holds the kit and hook code. A skill's
+skill does (checked with Claude Code 2.1.352 in `default` mode). They do not cover the rest of `~/.context-guard`, which also holds the kit and hook code. A skill's
 `allowed-tools` needs an approval of its own, so the skill declares none.
 
 A `permissions` that is not an object or an `allow` that is not a list is left alone during install. Each rule is
@@ -190,7 +190,7 @@ installed kit and the plugin, both sets of hooks fire.
 
 - Transcript usage records are not a hook contract; a changed shape disables warnings (fail open).
 - `agent_id` as the subagent marker on tool and prompt events is documented, not observed in local payloads.
-- Claude Code applies the `model` and `effort` a parent names when it starts an agent other than a `fork`, but a parent does not reliably name them or load the `delegation` skill first.
+- Claude Code applies the `model` and `effort` a parent names when it starts an agent other than a `fork` (checked with 2.1.352, headless), but a parent does not reliably name them or load the `delegation` skill first.
 - Whether skills loaded before a compaction (such as `delegation`) stay available afterwards, and the size limit for re-attached skill text, are not measured; the persistent guidance keeps naming the skill.
 - Whether a permission mode other than `default` asks before a BRIEF save is not measured.
 - Whether an idle parent starts a turn on its own in an interactive terminal; streaming sessions do.
