@@ -59,8 +59,8 @@ class FeatureRegistryTests(unittest.TestCase):
         adapter = registry.discover()["codex"]
         bad_gaps = (
             {Guarantee.HOOK_BOUNDARY: Gap(GapKind.RUNTIME_LIMIT, "reason", "doc")},
-            {Feature.HANDOFF_ACCESS: Gap("invalid", "reason", "doc")},
-            {Feature.HANDOFF_ACCESS: Gap(GapKind.RUNTIME_LIMIT, " ", "doc")},
+            {Feature.BRIEF_ACCESS: Gap("invalid", "reason", "doc")},
+            {Feature.BRIEF_ACCESS: Gap(GapKind.RUNTIME_LIMIT, " ", "doc")},
         )
         for gaps in bad_gaps:
             with self.subTest(gaps=gaps):

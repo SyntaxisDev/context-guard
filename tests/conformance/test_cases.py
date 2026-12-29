@@ -4,14 +4,14 @@ import unittest
 
 from tests.conformance.base import ScenarioCase
 from tests.conformance.test_boundaries import BoundaryContracts
+from tests.conformance.test_briefs import BriefContracts
 from tests.conformance.test_context import ContextContracts
-from tests.conformance.test_handoffs import HandoffContracts
 from tests.conformance.test_installation import InstallationContracts
 from tests.conformance.test_subagents import SubagentContracts
 
 
 class ConformanceCase(
-    ContextContracts, HandoffContracts, SubagentContracts, InstallationContracts, BoundaryContracts, ScenarioCase
+    ContextContracts, BriefContracts, SubagentContracts, InstallationContracts, BoundaryContracts, ScenarioCase
 ):
     """The executable scenario surface registered once in catalogue.SCENARIOS."""
 

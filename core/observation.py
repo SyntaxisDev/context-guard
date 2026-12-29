@@ -8,9 +8,8 @@ from core.compose import Group, Item
 SESSION = "session"
 PROMPT = "prompt"
 TOOL = "tool"
-STOP = "stop"
 COMPACT = "compact"
-OBSERVED_EVENTS = (SESSION, PROMPT, TOOL, STOP, COMPACT)
+OBSERVED_EVENTS = (SESSION, PROMPT, TOOL, COMPACT)
 
 READ = "read"
 WRITE = "write"
@@ -116,8 +115,7 @@ class Decision:
 
     Attributes:
         kind: PASS, NOTE (context for the model) or CONTEXT. CONTEXT is
-            session or compaction text on session and compact events, and a bookkeeping follow-up on
-            stop events.
+            session or compaction text.
         message: Text for the model; empty for a plain pass.
         tier: The context tier that fired, if any.
         events: Complete event records to append to the event log.

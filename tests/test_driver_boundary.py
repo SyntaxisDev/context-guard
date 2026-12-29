@@ -124,7 +124,7 @@ class DriverBoundaryTests(unittest.TestCase):
                 driver.tokens(driver.window)
                 outcome = driver.fire("prompt", prompt="Implement the feature")
                 self.assertFalse(outcome.blocked)
-                self.assertIn("Context check", outcome.text)
+                self.assertIn("Your context is approaching compaction", outcome.text)
                 self.assertTrue(outcome.raw)
                 self.assertEqual(outcome.channel, "additionalContext")
 
@@ -147,7 +147,7 @@ class DriverBoundaryTests(unittest.TestCase):
         for runtime in ("codex", "genie", "claude"):
             with self.subTest(runtime=runtime):
                 driver = load_driver(runtime, Path("/unused"), Path("/unused/project"), "decode")
-                outcome = driver.decode({"systemMessage": "Context check: user-visible only"})
+                outcome = driver.decode({"systemMessage": "Your context has grown: user-visible only"})
                 self.assertEqual(outcome.text, "")
                 self.assertEqual(outcome.channel, "none")
 

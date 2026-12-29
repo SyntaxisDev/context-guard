@@ -30,7 +30,7 @@ def write_record(home: Path, kit_entry: dict | None, *, targets: int = 0, helper
         for index in range(targets)
     ]
     record[installation.HELPERS] = [
-        {**body(), "name": "handoff-access", "runtime": "claude", "profile": str(home / f".claude-{index}")}
+        {**body(), "name": "brief-access", "runtime": "claude", "profile": str(home / f".claude-{index}")}
         for index in range(helpers)
     ]
     home.mkdir(parents=True, exist_ok=True)
@@ -74,7 +74,7 @@ class RepoCase(unittest.TestCase):
         """
         cfg = config.load_config(config.sources_for("test", home, None), {})
         cfg["kit_check"]["auto_update"] = auto_update
-        ctx = policy.Context(cfg, config.handoff_dir(cfg, home), home)
+        ctx = policy.Context(cfg, config.brief_dir(cfg, home), home)
         obs = Observation("test", "s", event)
         return policy.composed(obs, policy.decide(obs, {}, ctx), 9000, policy.NO_CONTRIBUTION)[0]
 

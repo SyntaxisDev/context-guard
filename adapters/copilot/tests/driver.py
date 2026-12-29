@@ -25,7 +25,6 @@ class Driver(Operations):
         "start": "sessionStart-new",
         "resume": "sessionStart-resume",
         "prompt": "userPromptSubmitted-root",
-        "stop": "agentStop-root",
         "tool": "postToolUse-view-root",
         "read": "postToolUse-view-root",
         "spawn": "postToolUse-task-root",
@@ -69,7 +68,7 @@ class Driver(Operations):
         """
         fields = dict(overrides)
         agent = fields.pop("agent", "worker")
-        path = fields.pop("path", str(self.home / ".context-guard/handoffs/task.md"))
+        path = fields.pop("path", str(self.home / ".context-guard/briefs/general/brief-0123456789ab.md"))
         data = harness.payload(
             self.runtime, self.fixtures[action], self.home, self.project, sessionId=self.session, cwd=str(self.project)
         )
@@ -166,7 +165,6 @@ class Driver(Operations):
         Raises:
             AssertionError: The public setup command fails.
         """
-        (self.home / ".context-guard/handoffs").mkdir(parents=True, exist_ok=True)
         result = subprocess.run(  # noqa: S603
             [
                 sys.executable,
