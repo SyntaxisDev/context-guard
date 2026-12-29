@@ -13,6 +13,7 @@ from pathlib import Path
 import cli
 from adapters.claude import access, hooks, mapping, plugin
 from core import briefs, install, installation, kit, package, render
+from core.access import EXIT_OK
 from core.install_spec import Grant, InstallSpec
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -410,17 +411,17 @@ class BriefAccessTests(PluginTestCase):
         self.settings.write_text(original)
         environ = {"HOME": str(self.home)}
         dry = io.StringIO()
-        self.assertEqual(access.main(["install", "--dry-run", "--home", str(self.home)], environ, dry), access.EXIT_OK)
+        self.assertEqual(access.main(["install", "--dry-run", "--home", str(self.home)], environ, dry), EXIT_OK)
         self.assertIn("would write", dry.getvalue())
         store = self.home / ".context-guard" / "briefs"
         self.assertEqual((self.settings.read_text(), self.marker.exists(), store.exists()), (original, False, False))
-        self.assertEqual(access.main(["install", "--home", str(self.home)], environ, io.StringIO()), access.EXIT_OK)
+        self.assertEqual(access.main(["install", "--home", str(self.home)], environ, io.StringIO()), EXIT_OK)
         self.assertEqual(json.loads(self.settings.read_text())["permissions"], {"allow": self.rules(ROOT)})
         self.assertEqual(store.stat().st_mode & 0o777, briefs.OWNER_ONLY)
         self.assertTrue(self.marker.is_file())
         key = install.helper_key(mapping.PLUGIN_ACCESS, mapping.RUNTIME, self.home / mapping.CLAUDE_DIR)
         self.assertIsNotNone(installation.find(installation.load(self.home), key))
-        self.assertEqual(access.main(["uninstall", "--home", str(self.home)], environ, io.StringIO()), access.EXIT_OK)
+        self.assertEqual(access.main(["uninstall", "--home", str(self.home)], environ, io.StringIO()), EXIT_OK)
         self.assertEqual(json.loads(self.settings.read_text()), json.loads(original))
         self.assertFalse(installation.record_path(self.home).exists())
 
@@ -433,7 +434,7 @@ class BriefAccessTests(PluginTestCase):
         store.rmdir()
         store.write_text("a file")
         (store.parent / "config.json").write_text('{"brief_access": {"enabled": false}}')
-        self.assertEqual(access.main(argv, environ, io.StringIO()), access.EXIT_OK)
+        self.assertEqual(access.main(argv, environ, io.StringIO()), EXIT_OK)
         self.assertEqual(json.loads(self.settings.read_text()), {"model": "opus"})
 
     def test_installing_access_removes_the_handoff_rule_an_earlier_version_added(self) -> None:
@@ -446,7 +447,7 @@ class BriefAccessTests(PluginTestCase):
         install.apply(install.plan(spec, installation.load(self.home), key, self.home), self.home)
         self.assertIn(old, self.settings.read_text())
         environ = {"HOME": str(self.home)}
-        self.assertEqual(access.main(["install", "--home", str(self.home)], environ, io.StringIO()), access.EXIT_OK)
+        self.assertEqual(access.main(["install", "--home", str(self.home)], environ, io.StringIO()), EXIT_OK)
         allowed = json.loads(self.settings.read_text())["permissions"]["allow"]
         self.assertEqual(allowed, ["Bash(ls)", *self.rules(ROOT)])
         self.assertIsNone(installation.find(installation.load(self.home), key))

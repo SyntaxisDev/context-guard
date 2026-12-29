@@ -10,6 +10,7 @@ from unittest import mock
 from adapters.codex import access, hooks, mapping
 from adapters.codex.tests.test_plugin import helper, record_text, target
 from core import install, installation
+from core.access import AccessHelper
 
 
 class ProfileTests(unittest.TestCase):
@@ -22,6 +23,10 @@ class ProfileTests(unittest.TestCase):
         self.profile = self.home / "alternate"
         self.environ = {"CODEX_HOME": str(self.profile)}
         self.config = hooks.load_config(self.home, {})
+
+    def test_the_ids_that_records_and_offer_markers_keep_do_not_change(self) -> None:
+        self.assertEqual(mapping.ACCESS, AccessHelper("codex-brief-access", "codex", "Codex", ".codex"))
+        self.assertEqual(mapping.RETIRED_ACCESS, "codex-handoff-access")
 
     def test_install_targets_every_file_and_registration_at_the_given_profile(self) -> None:
         with mock.patch.dict("os.environ", {"CODEX_HOME": "relative"}):
@@ -53,7 +58,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(access.main(["uninstall", "--home", str(self.home)], self.environ, io.StringIO()), 0)
         self.assertEqual({path: path.read_bytes() for path in default.rglob("*") if path.is_file()}, before)
         record = installation.load(self.home)
-        key = partial(install.helper_key, access.HELPER, mapping.RUNTIME)
+        key = partial(install.helper_key, mapping.PLUGIN_ACCESS, mapping.RUNTIME)
         self.assertIsNotNone(installation.find(record, key(default)))
         self.assertIsNone(installation.find(record, key(self.profile)))
 
@@ -66,5 +71,14 @@ class ProfileTests(unittest.TestCase):
         install.record_offer(self.home, mapping.PLUGIN_ACCESS)
         offer = hooks.access_offer(self.config, self.home, self.environ)
         self.assertNotEqual(offer.key, mapping.PLUGIN_ACCESS)
-        hooks.settle_offers(self.home, frozenset({offer.key}))
+        install.record_offer(self.home, offer.key)
         self.assertIsNone(hooks.access_offer(self.config, self.home, self.environ))
+
+    def test_the_users_disabled_setting_stops_the_offer_and_the_access(self) -> None:
+        self.assertIsNotNone(hooks.access_offer(self.config, self.home, self.environ))
+        settings = self.home / ".context-guard" / "config.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text('{"brief_access": {"enabled": false}}')
+        self.assertIsNone(hooks.access_offer(hooks.load_config(self.home, {}), self.home, self.environ))
+        self.assertEqual(access.main(["install", "--home", str(self.home)], self.environ, io.StringIO()), 0)
+        self.assertFalse((self.profile / "config.toml").exists())

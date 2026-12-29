@@ -5,11 +5,9 @@ and no usage is read for it. SubagentStop only starts the detached waker that wa
 (`waker.py`). Every failure path prints `{}` (fail open).
 """
 
-import contextlib
 import os
 import re
 import sys
-import tomllib
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -18,10 +16,9 @@ if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
 from adapters.codex import mapping, rollout, tools, waker
-from core import config as config_mod, hook, install, installation, instructions, policy
-from core.compose import NOTICE, Item
+from core import config as config_mod, hook, instructions, offers, policy, writable_roots
+from core.compose import Item
 from core.observation import COMPACT, PASS, PROMPT, SESSION, TOOL, Decision, Observation
-from core.package import LAUNCHER
 
 RUNTIME = mapping.RUNTIME
 ADAPTER_CONFIG = Path(__file__).resolve().parent / "config.json"
@@ -44,13 +41,6 @@ TEXT_FIELDS = (
 AGENT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 PLUGIN_NAME = "context-guard"
 PLUGIN_ROOT_TOKEN = "${PLUGIN_ROOT}"  # noqa: S105
-ACCESS_COMMAND = f'sh "{PLUGIN_ROOT_TOKEN}/{LAUNCHER}" adapters/codex/access.py install'
-ACCESS_OFFER = (
-    "context-guard: BRIEFs are kept outside the workspace, so the Codex sandbox asks before each save. "
-    "In your reply, offer the user once to run `{command}`, which adds only the BRIEF directory to the "
-    "sandbox's writable roots in config.toml so saves skip that approval; a new session loads it. "
-    "This note is not shown again."
-)
 
 
 def check_payload(event_name: str, payload: dict[str, object]) -> None:
@@ -117,37 +107,8 @@ def observe(event_name: str, payload: dict[str, object], config: dict, home: Pat
     )
 
 
-def lacks_access(config: dict, home: Path, environ: Mapping[str, str]) -> bool:
-    """Tell whether Codex's config.toml lacks the BRIEF directory in its sandbox writable roots.
-
-    Args:
-        config: Loaded Codex adapter configuration.
-        home: Home directory of the context-guard install.
-        environ: Environment that may set CODEX_HOME.
-
-    Returns:
-        True when config.toml is missing or parses without the directory; False when it holds
-        it or cannot be read or parsed.
-    """
-    try:
-        text = (mapping.codex_home(home, environ) / "config.toml").read_text()
-    except FileNotFoundError:
-        return True
-    except OSError, UnicodeDecodeError:
-        return False
-    try:
-        return not mapping.has_root(tomllib.loads(text), config_mod.brief_dir(config, home))
-    except tomllib.TOMLDecodeError:
-        return False
-
-
 def access_offer(config: dict, home: Path, environ: Mapping[str, str]) -> Item | None:
-    """Offer the BRIEF write access once ever; eligibility is read-only and fails closed.
-
-    No offer is made when `brief_access.enabled` is false, the installation record shows the
-    access helper or a script target with orchestration for the profile (or cannot be read), the
-    offer marker exists, or config.toml already grants it or cannot be read. `settle_offers`
-    writes the marker once the offer was delivered.
+    """Offer the BRIEF write access once per profile, when `writable_roots.offer` finds it due.
 
     Args:
         config: Loaded Codex adapter configuration.
@@ -157,53 +118,7 @@ def access_offer(config: dict, home: Path, environ: Mapping[str, str]) -> Item |
     Returns:
         The notice keyed by the profile's offer identity, naming the absolute command, or None.
     """
-    if not config["brief_access"]["enabled"]:
-        return None
-    profile = mapping.codex_home(home, environ)
-    identity = install.offer_key(mapping.PLUGIN_ACCESS, profile, home / mapping.CODEX_DIR)
-    recorded = installation.has_setup(
-        installation.peek(home), RUNTIME, profile, mapping.PLUGIN_ACCESS, installation.ORCHESTRATION
-    )
-    if (
-        recorded is not False
-        or install.offer_marker(home, identity).exists()
-        or not lacks_access(config, home, environ)
-    ):
-        return None
-    text = ACCESS_OFFER.format(command=ACCESS_COMMAND.replace(PLUGIN_ROOT_TOKEN, str(KIT)))
-    return Item(NOTICE, text, key=identity)
-
-
-def settle_offers(home: Path, selected: frozenset[str]) -> None:
-    """Record each delivered offer so it is never made again; an unwritable marker repeats it.
-
-    Args:
-        home: Home directory of the context-guard install.
-        selected: Keys of the offers that were delivered.
-    """
-    for identity in selected:
-        with contextlib.suppress(OSError):
-            install.record_offer(home, identity)
-
-
-def offers(obs: Observation, config: dict, home: Path, environ: Mapping[str, str]) -> policy.Contribution:
-    """Contribute the access offer on a main session start of a packaged plugin.
-
-    Args:
-        obs: The observation being answered.
-        config: Loaded Codex adapter configuration.
-        home: Home directory of the context-guard install.
-        environ: Environment that may set CODEX_HOME.
-
-    Returns:
-        The eligible offer and its settlement, or nothing outside a plugin's session context.
-    """
-    if obs.is_subagent or obs.event not in (SESSION, COMPACT) or not (KIT / LAUNCHER).is_file():
-        return policy.Contribution()
-    offer = access_offer(config, home, environ)
-    if offer is None:
-        return policy.Contribution()
-    return policy.Contribution(items=(offer,), settle=lambda selected: settle_offers(home, selected))
+    return writable_roots.offer(home, KIT, mapping.ACCESS, config, mapping.codex_home(home, environ))
 
 
 def respond(decision: Decision, event_name: str) -> dict[str, object]:
@@ -292,7 +207,7 @@ def handle(
             instructions.contribution(
                 obs, home, KIT, lambda: mapping.instructions_entry(home, mapping.codex_home(home, environment))
             ),
-            offers(obs, config, home, environment),
+            offers.contribution(obs, home, KIT, lambda: [access_offer(config, home, environment)]),
         ),
     )
 

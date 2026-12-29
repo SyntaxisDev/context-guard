@@ -6,6 +6,7 @@ from functools import partial
 from pathlib import Path
 
 from core import config as config_mod, deadline, hookfile, install, instructions, render
+from core.access import AccessHelper
 from core.install_spec import Grant, InstallSpec
 
 RUNTIME = "claude"
@@ -18,6 +19,7 @@ ENGINEERING_DIR = Path("content", "engineering")
 SETTINGS_FILE = f"{CLAUDE_DIR}/settings.json"
 PLUGIN_ACCESS = "claude-brief-access"
 RETIRED_ACCESS = "claude-handoff-access"
+ACCESS = AccessHelper(PLUGIN_ACCESS, RUNTIME, RUNTIME_NAME, CLAUDE_DIR)
 HOOK_SCRIPT = Path("adapters", RUNTIME, "hooks.py")
 HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "PostToolUse", "PostCompact")
 MATCHED_EVENTS = {"PostToolUse": "*"}

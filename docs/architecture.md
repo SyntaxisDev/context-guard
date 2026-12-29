@@ -8,8 +8,8 @@ Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 content/   policy, skills, defaults.json                             (what users receive)
            engineering/ principles, project foundations, skills/      (installed by the engineering component)
 core/      config, observation, policy, compose, briefs, brief_command, brief_context, (runtime-neutral logic)
-           brief_use, projects, access, reminders, state, events, render, install, install_spec, installation,
-           instructions, kit, package, deadline, processes
+           brief_use, projects, access, writable_roots, offers, reminders, state, events, render, install,
+           install_spec, installation, instructions, kit, package, deadline, processes
 adapters/<runtime>/  adapter.py, mapping.py, hooks.py, config.json, instructions.py, tests/
            (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py)
 cli.py     install | uninstall | doctor | status | package | update | config | brief
@@ -361,6 +361,12 @@ CLI. Only the store is opened, so with the default one the rest of `~/.context-g
 code, stays closed. A store you choose is opened with everything in it: do not choose a directory that holds `kit/`. The script install includes the access, and
 a plugin session offers `adapters/<rt>/access.py install` once. An install or access command that grants access also creates
 the store. With `false`, install adds nothing, no offer is made, and a reinstall or uninstall removes unedited access.
+
+`core/access.py` is the access command of Codex, Genie and Claude Code: its arguments, the order of the change, the
+report, the exit codes and the offer marker. Each adapter's `access.py` supplies the grant and the profile. Copilot's
+takes a workspace and has its own command line. `core/writable_roots.py` owns the `config.toml` edit that Codex and
+Genie share, for the script install and the command, and when the edit is offered. `core/offers.py` makes a plugin's
+one-time offers at session start and records those that were delivered.
 
 | runtime | access |
 | --- | --- |

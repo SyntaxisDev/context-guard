@@ -5,7 +5,6 @@ command, run by the user or with their consent, writes the entry through the sha
 """
 
 import argparse
-import contextlib
 import os
 import shlex
 import sys
@@ -15,10 +14,10 @@ from functools import partial
 from pathlib import Path
 from typing import TextIO
 
-from core import config as config_mod, install, installation, kit as kit_mod, policy
+from core import config as config_mod, install, installation, kit as kit_mod, offers as offer_mod, policy
 from core.compose import NOTICE, Item
 from core.install_spec import InstallSpec
-from core.observation import COMPACT, SESSION, Observation
+from core.observation import Observation
 from core.package import LAUNCHER
 
 EXIT_OK, EXIT_ISSUES, EXIT_ERROR = 0, 1, 2
@@ -181,24 +180,7 @@ def contribution(obs: Observation, home: Path, kit: Path, entry: Callable[[], En
     Returns:
         The offers and their markers, or nothing. An unwritable marker repeats its offer.
     """
-    if obs.is_subagent or obs.event not in (SESSION, COMPACT) or not (kit / LAUNCHER).is_file():
-        return policy.NO_CONTRIBUTION
-    items = offers(home, kit, entry())
-    if not items:
-        return policy.NO_CONTRIBUTION
-
-    def settle(selected: frozenset[str]) -> None:
-        """Record the delivered offers.
-
-        Args:
-            selected: Keys of every delivered item, other contributors' included.
-        """
-        with contextlib.suppress(OSError):
-            for item in items:
-                if item.key in selected:
-                    install.record_offer(home, item.key)
-
-    return policy.Contribution(items=items, settle=settle)
+    return offer_mod.contribution(obs, home, kit, lambda: offers(home, kit, entry()))
 
 
 def script_agents(home: Path, entry: Entry, record: dict) -> list[install.Conflict]:
