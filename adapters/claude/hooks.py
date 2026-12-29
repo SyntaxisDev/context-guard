@@ -5,7 +5,6 @@ touching the parent session. The context window is the one Claude Code last repo
 configured window of the model.
 """
 
-import contextlib
 import json
 import os
 import sys
@@ -19,12 +18,12 @@ if str(KIT_ROOT) not in sys.path:
 
 from adapters.claude import mapping, transcript
 from core import (
+    access,
     brief_use,
     config as config_mod,
     hook,
-    install,
-    installation,
     instructions,
+    offers,
     policy,
     render,
     state as state_mod,
@@ -43,7 +42,6 @@ from core.observation import (
     Observation,
     ToolUse,
 )
-from core.package import LAUNCHER
 
 RUNTIME = "claude"
 ADAPTER_CONFIG = Path(__file__).resolve().parent / "config.json"
@@ -71,7 +69,6 @@ FOREIGN_HOST_KEYS = ("cursor_version",)
 FOREIGN_HOST_ENV = "GROK_HOOK_EVENT"
 WINDOW_ENTRY_SIZE = 2
 PLUGIN_NAME = "context-guard"
-ACCESS_SCRIPT = "adapters/claude/access.py install"
 ACCESS_OFFER = (
     "context-guard: BRIEFs are kept outside the project, so Claude Code asks before each save. In your "
     "reply, offer the user once to run `{command}`, which allows reading and editing the BRIEF directory "
@@ -391,10 +388,8 @@ def lacks_access(config: dict, home: Path, environ: Mapping[str, str] | None = N
 def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = None) -> Item | None:
     """Offer BRIEF access once ever per profile; eligibility is read-only and fails closed.
 
-    No offer is made when `brief_access.enabled` is false, the profile cannot be resolved, the
-    installation record shows a script target with orchestration or the access helper for the
-    profile (or cannot be read), the offer marker exists, or settings.json already allows it or
-    cannot be read. The marker is written by `settle_offer` once the offer was delivered.
+    No offer is made when `brief_access.enabled` is false, the profile cannot be resolved,
+    `access.offerable` rules it out, or settings.json already allows it or cannot be read.
 
     Args:
         config: Loaded Claude Code adapter configuration.
@@ -410,49 +405,10 @@ def access_offer(config: dict, home: Path, environ: Mapping[str, str] | None = N
         profile = mapping.profile_dir(home, environ)
     except ValueError:
         return None
-    identity = install.offer_key(mapping.PLUGIN_ACCESS, profile, home / mapping.CLAUDE_DIR)
-    record = installation.peek(home)
-    if (
-        installation.has_setup(record, RUNTIME, profile, mapping.PLUGIN_ACCESS, installation.ORCHESTRATION) is not False
-        or install.offer_marker(home, identity).exists()
-        or not lacks_access(config, home, environ)
-    ):
+    if not access.offerable(home, mapping.ACCESS, profile) or not lacks_access(config, home, environ):
         return None
-    command = f'sh "{KIT_ROOT}/{LAUNCHER}" {ACCESS_SCRIPT}'
-    text = ACCESS_OFFER.format(command=command, settings=profile / "settings.json")
-    return Item(NOTICE, text, key=identity)
-
-
-def settle_offer(home: Path, selected: frozenset[str]) -> None:
-    """Record each delivered offer so it is never made again; an unwritable marker repeats it.
-
-    Args:
-        home: Home directory of the context-guard install.
-        selected: Keys of the offers that were delivered.
-    """
-    for identity in selected:
-        with contextlib.suppress(OSError):
-            install.record_offer(home, identity)
-
-
-def offers(obs: Observation, config: dict, home: Path, environ: Mapping[str, str] | None) -> policy.Contribution:
-    """Contribute the access offer on a main session start of a packaged plugin.
-
-    Args:
-        obs: The observation being answered.
-        config: Loaded Claude Code adapter configuration.
-        home: Home directory of the context-guard install.
-        environ: Environment to read; None reads the process environment.
-
-    Returns:
-        The offer and its settlement, or nothing outside a plugin's session or compaction context.
-    """
-    if obs.is_subagent or obs.event not in (SESSION, COMPACT) or not (KIT_ROOT / LAUNCHER).is_file():
-        return policy.Contribution()
-    offer = access_offer(config, home, environ)
-    if offer is None:
-        return policy.Contribution()
-    return policy.Contribution(items=(offer,), settle=lambda selected: settle_offer(home, selected))
+    text = ACCESS_OFFER.format(command=mapping.ACCESS.command(KIT_ROOT), settings=profile / "settings.json")
+    return Item(NOTICE, text, key=mapping.ACCESS.offer_key(home, profile))
 
 
 def observed(event: str, payload: dict[str, object], config: dict, home: Path) -> Observation | None:
@@ -507,7 +463,7 @@ def handle(
         lambda response: "hookSpecificOutput" in response,
         lambda _obs, _state: policy.joined(
             instructions.contribution(obs, home, KIT_ROOT, lambda: mapping.instructions_entry(home, profile)),
-            offers(obs, config, home, environ),
+            offers.contribution(obs, home, KIT_ROOT, lambda: [access_offer(config, home, environ)]),
         ),
     )
 

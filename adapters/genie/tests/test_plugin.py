@@ -14,7 +14,8 @@ from pathlib import Path
 
 import cli
 from adapters.genie import access, hooks, mapping, plugin
-from core import briefs, compose, config as config_mod, install, installation, kit, package, render
+from core import briefs, compose, config as config_mod, install, installation, kit, package, render, writable_roots
+from core.access import EXIT_ERROR, EXIT_ISSUES, EXIT_OK
 from tests import harness
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -297,7 +298,7 @@ class BriefAccessTests(PackagedSessionCase):
             "unreadable record": (record, "{"),
             "marker": (self.marker, ""),
             "disabled": (self.home / ".context-guard" / "config.json", '{"brief_access": {"enabled": false}}'),
-            "root present": (self.config_toml, mapping.access_block(self.root_dir)),
+            "root present": (self.config_toml, writable_roots.access_block(self.root_dir)),
             "unparsable config.toml": (self.config_toml, "model = \n"),
         }
         for name, (path, text) in cases.items():
@@ -314,21 +315,21 @@ class BriefAccessTests(PackagedSessionCase):
         original = 'model = "mine"'
         self.config_toml.write_text(original)
         code, text = self.access_cli("install", "--dry-run")
-        self.assertEqual(code, access.EXIT_OK)
+        self.assertEqual(code, EXIT_OK)
         self.assertIn("would write", text)
         self.assertEqual((self.config_toml.read_text(), self.marker.exists()), (original, False))
         self.assertFalse(self.root_dir.exists())
-        self.assertEqual(self.access_cli("install")[0], access.EXIT_OK)
-        self.assertTrue(mapping.has_root(tomllib.loads(self.config_toml.read_text()), self.root_dir))
+        self.assertEqual(self.access_cli("install")[0], EXIT_OK)
+        self.assertTrue(writable_roots.has_root(tomllib.loads(self.config_toml.read_text()), self.root_dir))
         self.assertTrue(self.marker.is_file())
         self.assertEqual(self.root_dir.stat().st_mode & 0o777, 0o700)
-        self.assertEqual(self.access_cli("uninstall")[0], access.EXIT_OK)
+        self.assertEqual(self.access_cli("uninstall")[0], EXIT_OK)
         self.assertEqual(self.config_toml.read_text(), original)
 
     def grant_earlier_access(self) -> None:
         """Leave the access and the record of the helper an earlier version shipped."""
-        self.assertEqual(self.access_cli("install")[0], access.EXIT_OK)
-        text = self.config_toml.read_text().replace(mapping.ACCESS_MARK, mapping.RETIRED_MARK)
+        self.assertEqual(self.access_cli("install")[0], EXIT_OK)
+        text = self.config_toml.read_text().replace(writable_roots.ACCESS_MARK, writable_roots.RETIRED_MARK)
         self.config_toml.write_text(text.replace(str(self.root_dir), str(config_mod.retired_store(self.home))))
         record = installation.record_path(self.home)
         record.write_text(record.read_text().replace(mapping.PLUGIN_ACCESS, mapping.RETIRED_ACCESS))
@@ -339,7 +340,7 @@ class BriefAccessTests(PackagedSessionCase):
         self.root_dir.parent.mkdir(parents=True, exist_ok=True)
         self.root_dir.write_text("a file")
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(self.access_cli("install")[0], access.EXIT_ERROR)
+            self.assertEqual(self.access_cli("install")[0], EXIT_ERROR)
         self.assertEqual(self.config_toml.read_text(), 'model = "mine"\n')
 
     def test_a_disabled_install_withdraws_access_whatever_became_of_the_store(self) -> None:
@@ -348,7 +349,7 @@ class BriefAccessTests(PackagedSessionCase):
         self.root_dir.rmdir()
         self.root_dir.write_text("a file")
         (self.root_dir.parent / "config.json").write_text('{"brief_access": {"enabled": false}}')
-        self.assertEqual(self.access_cli("install")[0], access.EXIT_OK)
+        self.assertEqual(self.access_cli("install")[0], EXIT_OK)
         self.assertEqual(self.config_toml.read_text(), 'model = "mine"\n')
 
     def helpers(self) -> list[str]:
@@ -365,19 +366,19 @@ class BriefAccessTests(PackagedSessionCase):
                 self.assertTrue(self.offered())
                 earlier, record = self.config_toml.read_text(), installation.load(self.home)
                 code, preview = self.access_cli("install", "--dry-run")
-                self.assertEqual(code, access.EXIT_OK)
+                self.assertEqual(code, EXIT_OK)
                 self.assertEqual((self.config_toml.read_text(), installation.load(self.home)), (earlier, record))
                 code, text = self.access_cli("install")
-                self.assertEqual(code, access.EXIT_OK)
+                self.assertEqual(code, EXIT_OK)
                 self.assertEqual(preview.count(str(self.config_toml)), text.count(str(self.config_toml)))
                 self.assertEqual((self.config_toml.read_text(), self.helpers()), (granted, [mapping.PLUGIN_ACCESS]))
-                self.assertEqual(self.access_cli("uninstall")[0], access.EXIT_OK)
+                self.assertEqual(self.access_cli("uninstall")[0], EXIT_OK)
                 self.assertEqual((self.config_toml.read_text(), self.helpers()), (original, []))
 
     def test_uninstall_alone_removes_the_access_of_an_earlier_version(self) -> None:
         self.config_toml.write_text('model = "mine"\n')
         self.grant_earlier_access()
-        self.assertEqual(self.access_cli("uninstall")[0], access.EXIT_OK)
+        self.assertEqual(self.access_cli("uninstall")[0], EXIT_OK)
         self.assertEqual((self.config_toml.read_text(), self.helpers()), ('model = "mine"\n', []))
 
     def test_edited_access_of_an_earlier_version_is_kept_and_reported(self) -> None:
@@ -388,15 +389,15 @@ class BriefAccessTests(PackagedSessionCase):
         for command in ("install", "uninstall"):
             with self.subTest(command=command):
                 code, text = self.access_cli(command)
-                self.assertEqual(code, access.EXIT_ISSUES)
-                self.assertIn(f"{mapping.RETIRED_MARK} was edited", text)
+                self.assertEqual(code, EXIT_ISSUES)
+                self.assertIn(f"{writable_roots.RETIRED_MARK} was edited", text)
                 self.assertEqual(self.config_toml.read_text(), edited)
 
     def test_foreign_writable_roots_are_reported_and_left_alone(self) -> None:
         original = '[sandbox_workspace_write]\nwritable_roots = ["/srv"]\n'
         self.config_toml.write_text(original)
         code, text = self.access_cli("install")
-        self.assertEqual(code, access.EXIT_OK)
+        self.assertEqual(code, EXIT_OK)
         self.assertIn(f"note: {self.config_toml}: ", text)
         self.assertEqual(self.config_toml.read_text(), original)
 

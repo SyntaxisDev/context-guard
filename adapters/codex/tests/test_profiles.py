@@ -53,7 +53,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(access.main(["uninstall", "--home", str(self.home)], self.environ, io.StringIO()), 0)
         self.assertEqual({path: path.read_bytes() for path in default.rglob("*") if path.is_file()}, before)
         record = installation.load(self.home)
-        key = partial(install.helper_key, access.HELPER, mapping.RUNTIME)
+        key = partial(install.helper_key, mapping.PLUGIN_ACCESS, mapping.RUNTIME)
         self.assertIsNotNone(installation.find(record, key(default)))
         self.assertIsNone(installation.find(record, key(self.profile)))
 
@@ -66,5 +66,5 @@ class ProfileTests(unittest.TestCase):
         install.record_offer(self.home, mapping.PLUGIN_ACCESS)
         offer = hooks.access_offer(self.config, self.home, self.environ)
         self.assertNotEqual(offer.key, mapping.PLUGIN_ACCESS)
-        hooks.settle_offers(self.home, frozenset({offer.key}))
+        install.record_offer(self.home, offer.key)
         self.assertIsNone(hooks.access_offer(self.config, self.home, self.environ))

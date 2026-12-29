@@ -8,7 +8,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from adapters.claude import access, hooks, mapping
-from core import install, installation, render
+from core import install, installation, offers, render
+from core.access import EXIT_OK
+from core.observation import SESSION, Observation
+from core.package import LAUNCHER
 from tests import harness
 
 
@@ -63,7 +66,7 @@ class ProfileTests(unittest.TestCase):
     def test_profile_offers_ignore_other_profile_markers(self) -> None:
         first = hooks.access_offer(self.config, self.home, self.envs[0])
         self.assertIn(str(self.profiles[0] / "settings.json"), first.text)
-        hooks.settle_offer(self.home, frozenset({first.key}))
+        install.record_offer(self.home, first.key)
         self.assertIsNone(hooks.access_offer(self.config, self.home, self.envs[0]))
         second = hooks.access_offer(self.config, self.home, self.envs[1])
         self.assertIn("access.py install", second.text)
@@ -95,9 +98,13 @@ class ProfileTests(unittest.TestCase):
         self.assertIsNotNone(hooks.access_offer(self.config, self.home, self.envs[0]))
 
     def test_an_unwritable_offer_marker_is_tolerated_and_the_offer_repeats(self) -> None:
+        (self.home / "kit" / LAUNCHER).parent.mkdir(parents=True)
+        (self.home / "kit" / LAUNCHER).touch()
         offer = hooks.access_offer(self.config, self.home, self.envs[0])
+        seen = Observation(mapping.RUNTIME, "session", SESSION)
+        part = offers.contribution(seen, self.home, self.home / "kit", lambda: [offer])
         with patch.object(install, "record_offer", side_effect=OSError("read-only")):
-            hooks.settle_offer(self.home, frozenset({offer.key}))
+            part.settle(frozenset({offer.key}))
         self.assertIsNotNone(hooks.access_offer(self.config, self.home, self.envs[0]))
 
     def test_access_installs_and_uninstalls_independently_preserving_user_settings(self) -> None:
@@ -106,24 +113,24 @@ class ProfileTests(unittest.TestCase):
             root.mkdir()
             (root / "settings.json").write_text(json.dumps(original))
             args = ["install", "--home", str(self.home)]
-            self.assertEqual(access.main(args, env, io.StringIO()), access.EXIT_OK)
+            self.assertEqual(access.main(args, env, io.StringIO()), EXIT_OK)
             self.assertFalse(hooks.lacks_access(self.config, self.home, env))
             key = install.helper_key(mapping.PLUGIN_ACCESS, mapping.RUNTIME, root)
             self.assertIsNotNone(installation.find(installation.load(self.home), key))
             marker = install.offer_key(mapping.PLUGIN_ACCESS, root, self.home / mapping.CLAUDE_DIR)
             self.assertTrue(install.offer_marker(self.home, marker).is_file())
-        self.assertEqual(self.access("uninstall", 0), access.EXIT_OK)
+        self.assertEqual(self.access("uninstall", 0), EXIT_OK)
         self.assertEqual(self.settings(0), originals[0])
         self.assertFalse(hooks.lacks_access(self.config, self.home, self.envs[1]))
         self.assertEqual(len(installation.load(self.home)[installation.HELPERS]), 1)
         user = self.settings(1)
         user["theme"] = "dark"
         (self.profiles[1] / "settings.json").write_text(json.dumps(user))
-        self.assertEqual(self.access("uninstall", 1), access.EXIT_OK)
+        self.assertEqual(self.access("uninstall", 1), EXIT_OK)
         self.assertEqual(self.settings(1), {**originals[1], "theme": "dark"})
-        self.assertEqual(self.access("install", 1), access.EXIT_OK)
+        self.assertEqual(self.access("install", 1), EXIT_OK)
         self.assertEqual(self.settings(1)["theme"], "dark")
-        self.assertEqual(self.access("uninstall", 1), access.EXIT_OK)
+        self.assertEqual(self.access("uninstall", 1), EXIT_OK)
         self.assertEqual(self.settings(1), {**originals[1], "theme": "dark"})
         self.assertFalse(installation.record_path(self.home).exists())
 
@@ -157,14 +164,14 @@ class ProfileTests(unittest.TestCase):
                 original = {"permissions": {"allow": ["Bash(ls)", *([rule] if pre_existing else [])]}}
                 (profile / "settings.json").write_text(json.dumps(original))
                 self.target(install.INSTALL, profile)
-                self.assertEqual(self.access("install", 0), access.EXIT_OK)
+                self.assertEqual(self.access("install", 0), EXIT_OK)
                 self.target(install.UNINSTALL, profile)
                 self.assertEqual(self.settings(0)["permissions"]["allow"].count(rule), 1)
-                self.assertEqual(self.access("uninstall", 0), access.EXIT_OK)
+                self.assertEqual(self.access("uninstall", 0), EXIT_OK)
                 self.assertEqual(self.settings(0), original)
                 self.target(install.INSTALL, profile)
-                self.assertEqual(self.access("install", 0), access.EXIT_OK)
-                self.assertEqual(self.access("uninstall", 0), access.EXIT_OK)
+                self.assertEqual(self.access("install", 0), EXIT_OK)
+                self.assertEqual(self.access("uninstall", 0), EXIT_OK)
                 self.assertEqual(self.settings(0)["permissions"]["allow"].count(rule), 1)
                 self.target(install.UNINSTALL, profile)
                 self.assertEqual(self.settings(0), original)

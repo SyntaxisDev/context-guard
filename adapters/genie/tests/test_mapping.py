@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from adapters.genie import hooks, mapping
-from core import config as config_mod, install, installation, registrations, render
+from core import config as config_mod, install, installation, registrations, render, writable_roots
 from core.install_spec import InstallSpec
 
 ENGINEERING_SKILLS = ["design", "investigation", "review", "verification"]
@@ -88,7 +88,7 @@ class BriefAccessTests(SpecCase):
         self.edit = self.spec.text_edits[0]
 
     def roots(self, text: str) -> object:
-        return tomllib.loads(text).get(mapping.SANDBOX_TABLE, {}).get(mapping.ROOTS_KEY)
+        return tomllib.loads(text).get(writable_roots.SANDBOX_TABLE, {}).get(writable_roots.ROOTS_KEY)
 
     def assert_round_trip(self, original: str) -> str:
         applied = self.edit.apply(original)
@@ -106,23 +106,25 @@ class BriefAccessTests(SpecCase):
     def test_a_table_without_writable_roots_gets_one_owned_line(self) -> None:
         original = USER_CONFIG + "\n[sandbox_workspace_write]\nnetwork_access = true\n"
         applied = self.assert_round_trip(original)
-        self.assertIn(f"[sandbox_workspace_write]\n{mapping.access_line(Path(self.root))}\n", applied)
-        self.assertEqual(tomllib.loads(applied)[mapping.SANDBOX_TABLE]["network_access"], True)
-        self.assertNotIn(mapping.ACCESS_BEGIN, applied)
+        self.assertIn(f"[sandbox_workspace_write]\n{writable_roots.access_line(Path(self.root))}\n", applied)
+        self.assertEqual(tomllib.loads(applied)[writable_roots.SANDBOX_TABLE]["network_access"], True)
+        self.assertNotIn(writable_roots.ACCESS_BEGIN, applied)
 
     def test_crlf_sandbox_header_without_roots_gets_access(self) -> None:
-        access = mapping.access_edit(self.genie / "config.toml", Path(self.root), OLD, enabled=True)
+        access = writable_roots.access_edit(self.genie / "config.toml", Path(self.root), OLD, enabled=True)
         for header in ("[sandbox_workspace_write]", "[sandbox_workspace_write] # user comment"):
             with self.subTest(header=header):
                 original = header + "\r\nnetwork_access = true\r\n"
                 installed = access.apply(original)
-                self.assertIn(self.root, tomllib.loads(installed)[mapping.SANDBOX_TABLE][mapping.ROOTS_KEY])
+                self.assertIn(
+                    self.root, tomllib.loads(installed)[writable_roots.SANDBOX_TABLE][writable_roots.ROOTS_KEY]
+                )
                 self.assertEqual(access.revert(installed), original)
 
     def test_a_directory_already_present_is_left_alone(self) -> None:
         original = f'[sandbox_workspace_write]\nwritable_roots = [{json.dumps(self.root)}, "/srv"]\n'
         applied = self.assert_round_trip(original)
-        self.assertNotIn(mapping.ACCESS_MARK, applied)
+        self.assertNotIn(writable_roots.ACCESS_MARK, applied)
         self.assertEqual(self.edit.notice(applied), "")
 
     def test_foreign_shapes_are_left_alone_and_reported(self) -> None:
@@ -133,7 +135,7 @@ class BriefAccessTests(SpecCase):
         ):
             with self.subTest(original=original):
                 applied = self.assert_round_trip(original)
-                self.assertNotIn(mapping.ACCESS_MARK, applied)
+                self.assertNotIn(writable_roots.ACCESS_MARK, applied)
                 self.assertIn(self.root, self.edit.notice(applied))
 
     def test_foreign_shape_is_a_note_not_a_conflict(self) -> None:
@@ -164,22 +166,22 @@ class BriefAccessTests(SpecCase):
                     self.edit.revert(edited)
 
     def test_tables_genie_writes_inside_a_trailing_block_move_after_it(self) -> None:
-        access = mapping.access_edit(self.genie / "config.toml", Path(self.root), OLD, enabled=True)
+        access = writable_roots.access_edit(self.genie / "config.toml", Path(self.root), OLD, enabled=True)
         installed = access.apply(USER_CONFIG)
         trust = '[projects."/work"]\ntrust_level = "trusted"\n'
-        rewritten = installed.replace(mapping.ACCESS_END, trust + mapping.ACCESS_END)
+        rewritten = installed.replace(writable_roots.ACCESS_END, trust + writable_roots.ACCESS_END)
         reapplied = access.apply(rewritten)
         self.assertTrue(reapplied.startswith(installed))
         self.assertEqual(tomllib.loads(reapplied), tomllib.loads(rewritten))
         self.assertEqual(tomllib.loads(access.revert(rewritten)), tomllib.loads(USER_CONFIG + "\n" + trust))
 
     def test_crlf_foreign_table_after_blank_line_inside_access_block_survives_uninstall(self) -> None:
-        access = mapping.access_edit(self.genie / "config.toml", Path(self.root), OLD, enabled=True)
+        access = writable_roots.access_edit(self.genie / "config.toml", Path(self.root), OLD, enabled=True)
         installed = access.apply(USER_CONFIG).replace("\n", "\r\n")
         foreign = '\r\n[profiles.extra]\r\nmodel = "x"\r\n'
-        rewritten = installed.replace(mapping.ACCESS_END, foreign + mapping.ACCESS_END)
+        rewritten = installed.replace(writable_roots.ACCESS_END, foreign + writable_roots.ACCESS_END)
         reverted = access.revert(rewritten)
-        self.assertNotIn(mapping.ACCESS_BEGIN, reverted)
+        self.assertNotIn(writable_roots.ACCESS_BEGIN, reverted)
         self.assertNotIn(self.root, reverted)
         self.assertIn('[profiles.extra]\r\nmodel = "x"', reverted)
         self.assertEqual(tomllib.loads(reverted)["profiles"]["extra"]["model"], "x")
@@ -191,7 +193,7 @@ class BriefAccessTests(SpecCase):
         self.assertEqual(disabled.notice(USER_CONFIG), "")
         self.assertIsNone(self.roots(disabled.apply(USER_CONFIG)))
         withdrawn = disabled.apply(installed)
-        self.assertNotIn(mapping.ACCESS_MARK, withdrawn)
+        self.assertNotIn(writable_roots.ACCESS_MARK, withdrawn)
         self.assertEqual(disabled.revert(withdrawn), USER_CONFIG)
 
 
@@ -202,8 +204,8 @@ class EarlierAccessTests(SpecCase):
         super().setUp()
         self.config_toml = self.genie / "config.toml"
         self.root = self.home / ".context-guard" / "briefs"
-        self.edit = mapping.access_edit(self.config_toml, self.root, OLD, enabled=True)
-        self.disabled = mapping.access_edit(self.config_toml, self.root, OLD, enabled=False)
+        self.edit = writable_roots.access_edit(self.config_toml, self.root, OLD, enabled=True)
+        self.disabled = writable_roots.access_edit(self.config_toml, self.root, OLD, enabled=False)
 
     def earlier(self, original: str, root: str = str(OLD)) -> str:
         """Build the config.toml that an earlier version granting `root` left.
@@ -211,12 +213,12 @@ class EarlierAccessTests(SpecCase):
         Returns:
             The text.
         """
-        text = mapping.access_edit(self.config_toml, Path(root), OLD, enabled=True).apply(original)
-        self.assertIn(mapping.ACCESS_MARK, text)
-        return text.replace(mapping.ACCESS_MARK, mapping.RETIRED_MARK)
+        text = writable_roots.access_edit(self.config_toml, Path(root), OLD, enabled=True).apply(original)
+        self.assertIn(writable_roots.ACCESS_MARK, text)
+        return text.replace(writable_roots.ACCESS_MARK, writable_roots.RETIRED_MARK)
 
     def test_disabling_reports_access_that_has_to_stay(self) -> None:
-        granted = mapping.access_edit(self.config_toml, self.root, OLD, enabled=True).apply("")
+        granted = writable_roots.access_edit(self.config_toml, self.root, OLD, enabled=True).apply("")
         self.assertNotIn("left as is", self.disabled.notice(self.disabled.apply(granted)))
         shared = self.disabled.apply(granted + "network_access = true\n")
         self.assertIn(str(self.root), shared)
@@ -236,15 +238,17 @@ class EarlierAccessTests(SpecCase):
     def test_settings_around_it_and_tables_inside_it_survive(self) -> None:
         trust = '[projects."/work"]\ntrust_level = "trusted"\n'
         earlier = self.earlier(USER_CONFIG)
-        end = f"# END {mapping.RETIRED_MARK}\n"
+        end = f"# END {writable_roots.RETIRED_MARK}\n"
         for text in (f"{earlier}\n{trust}", earlier.replace(end, trust + end)):
             for newline in ("\n", "\r\n"):
                 with self.subTest(text=text[-120:], newline=newline):
                     reverted = self.edit.revert(text.replace("\n", newline))
                     self.assertEqual(tomllib.loads(reverted), tomllib.loads(USER_CONFIG + trust))
-                    self.assertNotIn(mapping.RETIRED_MARK, reverted)
+                    self.assertNotIn(writable_roots.RETIRED_MARK, reverted)
                     applied = tomllib.loads(self.edit.apply(text.replace("\n", newline)))
-                    self.assertEqual(applied.pop(mapping.SANDBOX_TABLE), {mapping.ROOTS_KEY: [str(self.root)]})
+                    self.assertEqual(
+                        applied.pop(writable_roots.SANDBOX_TABLE), {writable_roots.ROOTS_KEY: [str(self.root)]}
+                    )
                     self.assertEqual(applied, tomllib.loads(reverted))
 
     def test_edited_access_stays_and_is_reported(self) -> None:
@@ -257,10 +261,10 @@ class EarlierAccessTests(SpecCase):
         ):
             with self.subTest(edited=edited[-160:]):
                 self.assertEqual(self.edit.apply(edited), edited)
-                self.assertIn(mapping.RETIRED_MARK, self.edit.notice(edited))
+                self.assertIn(writable_roots.RETIRED_MARK, self.edit.notice(edited))
                 self.assertIn(str(self.root), self.edit.notice(edited))
                 self.assertEqual(self.disabled.apply(edited), edited)
-                self.assertIn(mapping.RETIRED_MARK, self.disabled.notice(edited))
+                self.assertIn(writable_roots.RETIRED_MARK, self.disabled.notice(edited))
                 with self.assertRaisesRegex(ValueError, "handoff access was edited"):
                     self.edit.revert(edited)
 
@@ -270,7 +274,7 @@ class EarlierAccessTests(SpecCase):
         self.config_toml.write_bytes(original)
         self.install(self.spec)
         installed = self.config_toml.read_bytes()
-        earlier = installed.replace(mapping.ACCESS_MARK.encode(), mapping.RETIRED_MARK.encode())
+        earlier = installed.replace(writable_roots.ACCESS_MARK.encode(), writable_roots.RETIRED_MARK.encode())
         earlier = earlier.replace(str(self.root).encode(), str(config_mod.retired_store(self.home)).encode())
         self.assertNotEqual(earlier, installed)
         self.config_toml.write_bytes(earlier)

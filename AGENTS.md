@@ -34,7 +34,7 @@ mapping placeholders.
 
 - `content/` is the single source of shipped text: `policy/`, `skills/`, `engineering/`
   (principles, project foundations and the engineering component's `skills/`), `defaults.json`.
-- `core/` is runtime-neutral: config, observation, policy, briefs, access, state, events, render,
+- `core/` is runtime-neutral: config, observation, policy, briefs, access, writable_roots, offers, state, events, render,
   install, install_spec, installation, instructions, kit, package, deadline and processes. It never imports an adapter
   and never names or discovers a runtime home, executable or database; paths come in as arguments.
 - `adapters/<runtime>/` owns `adapter.py` (declared gaps), `mapping.py` (values for shared text,
