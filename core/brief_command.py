@@ -52,9 +52,6 @@ def parser(*, any_home: bool) -> argparse.ArgumentParser:
     result.set_defaults(home=None)
     if any_home:
         result.add_argument("--home", type=Path, help="home directory to act on (default: the user home)")
-    result.add_argument(
-        "--runtime", action="append", default=[], help="use this runtime's configured BRIEF directory; given once"
-    )
     commands = result.add_subparsers(dest="command", required=True)
     create = commands.add_parser("create", help="create a BRIEF and print its path")
     create.add_argument("title")
@@ -175,7 +172,7 @@ def main(argv: list[str] | None = None, out: TextIO | None = None, *, any_home: 
     """Run the command; expected failures print one stderr line.
 
     Permission rules approve the installed command with any arguments, so its arguments cannot select
-    another home or replace the runtime it was installed for.
+    another home.
 
     Args:
         argv: The arguments without the program name, or None for `sys.argv`.
@@ -185,20 +182,14 @@ def main(argv: list[str] | None = None, out: TextIO | None = None, *, any_home: 
     Returns:
         EXIT_OK, EXIT_NONE or EXIT_ERROR.
     """
-    arguments = parser(any_home=any_home)
-    args = arguments.parse_args(argv)
-    if len(args.runtime) > 1:
-        arguments.error("--runtime can be given once")
-    runtime = "".join(args.runtime)
+    args = parser(any_home=any_home).parse_args(argv)
     try:
         home = args.home.expanduser().absolute() if args.home else config_mod.resolve_home(KIT)
     except RuntimeError as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR
-    adapter = KIT / "adapters" / runtime / "config.json" if runtime else None
-    settings = config_mod.load_config(config_mod.sources_for(runtime, home, adapter))
     try:
-        return run(config_mod.brief_dir(settings, home), args, home, out or sys.stdout)
+        return run(config_mod.brief_store(home), args, home, out or sys.stdout)
     except (briefs.BriefError, OSError, UnicodeError) as exc:
         print(f"context-guard: {exc}", file=sys.stderr)
         return EXIT_ERROR

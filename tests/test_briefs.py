@@ -337,12 +337,10 @@ class FindTest(StoreCase):
         (self.store / "general" / "link.md").symlink_to(outside)
         self.assertNotIn("Secret", self.brief("find")[1])
 
-    def test_the_installed_command_keeps_to_its_home_and_runtime(self) -> None:
-        for selection in (["--home", str(self.home)], ["--runtime", "claude", "--runtime", "codex"]):
-            with self.subTest(selection=selection[0]), contextlib.redirect_stderr(io.StringIO()):
-                with self.assertRaises(SystemExit) as stopped:
-                    brief_command.main([*selection, "create", "Elsewhere", "--general"], io.StringIO())
-                self.assertEqual(stopped.exception.code, brief_command.EXIT_ERROR)
+    def test_the_installed_command_keeps_to_its_home(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stopped:
+            brief_command.main(["--home", str(self.home), "create", "Elsewhere", "--general"], io.StringIO())
+        self.assertEqual(stopped.exception.code, brief_command.EXIT_ERROR)
         self.assertFalse(self.store.exists())
 
     def test_the_main_command_line_offers_the_same_command(self) -> None:

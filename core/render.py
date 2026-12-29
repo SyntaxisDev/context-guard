@@ -53,18 +53,17 @@ class RuntimeMapping:
     brief_notes: str
 
 
-def installed_brief_command(python: Path, kit: Path, runtime: str) -> str:
+def installed_brief_command(python: Path, kit: Path) -> str:
     """Build the shell command that runs an installed kit's BRIEF command.
 
     Args:
         python: Interpreter that runs it.
         kit: Installed kit root.
-        runtime: The runtime whose configuration it uses.
 
     Returns:
         The command, ready for a subcommand.
     """
-    return shlex.join([str(python), str(kit / BRIEF_MODULE), "--runtime", runtime])
+    return shlex.join([str(python), str(kit / BRIEF_MODULE)])
 
 
 def packaged_brief_command(skill: str = SKILL_DIRECTORY) -> str:

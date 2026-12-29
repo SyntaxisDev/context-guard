@@ -173,7 +173,7 @@ class LayoutTests(PluginTestCase):
     def test_package_ships_skills_and_helpers_but_no_agents_or_policy(self) -> None:
         root = self.build()
         self.assertEqual({p.name for p in (root / plugin.SKILLS_DIR).iterdir()}, {"brief", "delegation"})
-        self.assertEqual((root / render.BRIEF_SCRIPT).read_text(), package.brief_script(mapping.RUNTIME))
+        self.assertEqual((root / render.BRIEF_SCRIPT).read_text(), package.BRIEF_TEXT)
         self.assertEqual([path.name for path in (root / plugin.SKILLS_DIR / "delegation").iterdir()], ["SKILL.md"])
         for directory in ("agents", "policy"):
             with self.subTest(directory=directory):

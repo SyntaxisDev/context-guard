@@ -67,7 +67,7 @@ def native_files(config: Mapping) -> dict[str, str]:
     """
     rendered = render.render_skills(mapping.runtime_mapping(config, render.packaged_brief_command()))
     skills = {f"{SKILLS_DIR}/{name}/SKILL.md": text for name, text in rendered.items() if name not in UNSHIPPED_SKILLS}
-    return {**skills, render.BRIEF_SCRIPT: package.brief_script(mapping.RUNTIME)}
+    return {**skills, render.BRIEF_SCRIPT: package.BRIEF_TEXT}
 
 
 def plugin_spec(config: Mapping) -> PluginSpec:

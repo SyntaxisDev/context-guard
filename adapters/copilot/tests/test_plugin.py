@@ -52,7 +52,7 @@ class PluginSpecTests(unittest.TestCase):
 
     def test_the_brief_skill_runs_the_script_shipped_beside_it(self) -> None:
         self.assertIn('sh "<directory of this skill>/brief" create ', self.rendered["skills/brief/SKILL.md"])
-        self.assertEqual(self.rendered[render.BRIEF_SCRIPT], package.brief_script(mapping.RUNTIME))
+        self.assertEqual(self.rendered[render.BRIEF_SCRIPT], package.BRIEF_TEXT)
 
     def test_public_cli_packages_plugin_and_local_marketplace(self) -> None:
         with tempfile.TemporaryDirectory() as temporary, contextlib.redirect_stdout(io.StringIO()):

@@ -60,7 +60,7 @@ class RenderingTests(unittest.TestCase):
 
     def test_the_brief_skill_names_the_installed_command_and_what_grok_does_not_deliver(self) -> None:
         skill = self.files()["skills/brief/SKILL.md"]
-        self.assertIn("\n/python /kit/core/brief_command.py --runtime grok create ", skill)
+        self.assertIn("\n/python /kit/core/brief_command.py create ", skill)
         self.assertIn("~/.context-guard/briefs", skill)
         self.assertIn("You receive no BRIEF list or context reminders", skill)
 

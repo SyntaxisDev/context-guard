@@ -5,7 +5,8 @@ content/defaults.json, then the adapter's config.json, then the user's
 then CONTEXT_GUARD_<SECTION>_<KEY> environment variables. User and environment
 values must match the type of the shipped value they replace and respect its
 minimum (MINIMUMS); malformed or below-minimum values are ignored. Unknown keys
-are kept.
+are kept. The BRIEF store (BRIEF_DIR) belongs to the whole home, so a runtimes.<runtime>
+section cannot set it.
 """
 
 import copy
@@ -14,6 +15,7 @@ import math
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from core import compose
@@ -24,6 +26,7 @@ KIT_DIRNAME = ".context-guard"
 KIT_NAME = "kit"
 HOME_ENV = "CONTEXT_GUARD_HOME"
 RUNTIMES_KEY = "runtimes"
+BRIEF_DIR = ("paths", "brief_dir")
 MISSING = object()
 TRUE_WORDS = {"1", "true", "yes", "on"}
 FALSE_WORDS = {"0", "false", "no", "off"}
@@ -168,7 +171,7 @@ def expand_path(value: str, home: Path) -> Path:
 
 
 def brief_dir(config: dict, home: Path) -> Path:
-    """Return the configured BRIEF store.
+    """Return the BRIEF store in a loaded configuration, the same one whichever runtime it was loaded for.
 
     Args:
         config: Loaded configuration with `paths.brief_dir`.
@@ -177,7 +180,20 @@ def brief_dir(config: dict, home: Path) -> Path:
     Returns:
         The expanded BRIEF directory.
     """
-    return expand_path(config["paths"]["brief_dir"], home)
+    section, key = BRIEF_DIR
+    return expand_path(config[section][key], home)
+
+
+def brief_store(home: Path) -> Path:
+    """Locate the home's BRIEF store for callers that act for no runtime.
+
+    Args:
+        home: Home directory holding the user file.
+
+    Returns:
+        The BRIEF directory that the hooks of every runtime use.
+    """
+    return brief_dir(load_config(sources_for("", home, None)), home)
 
 
 def retired_store(home: Path) -> Path:
@@ -450,6 +466,28 @@ def read_user_file(path: Path) -> tuple[dict, bool]:
     return (data, False) if isinstance(data, dict) else ({}, True)
 
 
+def read_user_layers(sources: ConfigSources) -> tuple[dict, dict]:
+    """Read the settings a user file holds for one runtime.
+
+    All runtimes share one BRIEF store, so a store in the runtime's section is left out.
+
+    Args:
+        sources: The files; only the user file is read.
+
+    Returns:
+        The shared top level and the runtime's own section, each empty when missing or malformed.
+    """
+    shared, _ = read_user_file(sources.user)
+    runtimes = shared.pop(RUNTIMES_KEY, None)
+    own = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
+    if not isinstance(own, dict):
+        return shared, {}
+    section, key = BRIEF_DIR
+    if isinstance(own.get(section), dict):
+        own[section].pop(key, None)
+    return shared, own
+
+
 def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None) -> dict:
     """Load one runtime's configuration in precedence order.
 
@@ -466,12 +504,8 @@ def load_config(sources: ConfigSources, environ: Mapping[str, str] | None = None
     if sources.adapter is not None:
         deep_merge(config, read_json(sources.adapter))
     schema = copy.deepcopy(config)
-    user, _ = read_user_file(sources.user)
-    runtimes = user.pop(RUNTIMES_KEY, None)
-    keeping_minimums(config, lambda: merge_user_overrides(config, user))
-    section = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
-    if isinstance(section, dict):
-        keeping_minimums(config, lambda: merge_user_overrides(config, section))
+    for layer in read_user_layers(sources):
+        keeping_minimums(config, partial(merge_user_overrides, config, layer))
     keeping_minimums(config, lambda: apply_env(config, schema, os.environ if environ is None else environ))
     return config
 
@@ -541,12 +575,10 @@ def effective_settings(sources: ConfigSources, environ: Mapping[str, str] | None
     defaults = read_json(sources.defaults)
     adapter = read_json(sources.adapter) if sources.adapter is not None else {}
     schema = deep_merge(copy.deepcopy(defaults), adapter)
-    user, _ = read_user_file(sources.user)
-    runtimes = user.pop(RUNTIMES_KEY, None)
-    section = runtimes.get(sources.runtime) if isinstance(runtimes, dict) else None
+    user, section = read_user_layers(sources)
     layers = (
         ("env", env_overrides(schema, env)),
-        (f"user {RUNTIMES_KEY}.{sources.runtime}", section if isinstance(section, dict) else {}),
+        (f"user {RUNTIMES_KEY}.{sources.runtime}", section),
         ("user", user),
         ("adapter", adapter),
         ("default", defaults),

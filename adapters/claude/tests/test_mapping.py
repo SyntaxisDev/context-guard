@@ -142,7 +142,7 @@ class BriefAccessTests(MappingTestCase):
     def setUp(self) -> None:
         super().setUp()
         store = f"/{self.home}/.context-guard/briefs/**"
-        self.command = f"{self.python} {self.kit}/core/brief_command.py --runtime claude"
+        self.command = f"{self.python} {self.kit}/core/brief_command.py"
         self.rules = [f"Edit({store})", f"Read({store})", f"Bash({self.command} *)"]
 
     def test_the_skill_names_the_command_the_rule_allows(self) -> None:

@@ -155,9 +155,7 @@ class SessionStateTests(ResourceCase):
     def test_only_files_context_guard_wrote_are_removed(self) -> None:
         state = self.guard / "state" / "codex"
         store = state / "briefs"
-        self.guard.mkdir()
-        own = {"claude": {"paths": {"brief_dir": str(store)}}}
-        (self.guard / "config.json").write_text(json.dumps({"runtimes": own}))
+        self.run_cli("config", "set", "paths.brief_dir", str(store))
         self.run_cli("install", "--runtime", "codex")
         self.seed_state("codex")
         kept = [
@@ -188,17 +186,6 @@ class SessionStateTests(ResourceCase):
             self.seed_state(runtime)
         self.assertEqual(self.run_cli("uninstall", "--runtime", "all")[0], cli.EXIT_OK)
         self.assertEqual(list(self.guard.iterdir()), [])
-
-    def test_empty_stores_go_with_the_last_orchestration_of_the_home(self) -> None:
-        self.guard.mkdir()
-        own = {"codex": {"paths": {"brief_dir": "~/.context-guard/own"}}}
-        (self.guard / "config.json").write_text(json.dumps({"runtimes": own}))
-        self.run_cli("install", "--runtime", "claude", "--runtime", "codex")
-        stores = self.guard / "briefs", self.guard / "own"
-        self.run_cli("uninstall", "--runtime", "codex")
-        self.assertEqual([store.is_dir() for store in stores], [True, True])
-        self.run_cli("uninstall", "--runtime", "claude")
-        self.assertEqual([store.exists() for store in stores], [False, False])
 
     def test_an_empty_store_goes_unless_the_user_chose_its_place(self) -> None:
         chosen = self.home / "notes"

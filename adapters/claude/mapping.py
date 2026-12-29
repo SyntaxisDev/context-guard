@@ -196,7 +196,7 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
     Returns:
         The install spec for the shared installer.
     """
-    command = render.installed_brief_command(python, kit, RUNTIME)
+    command = render.installed_brief_command(python, kit)
     files = render.skill_files(profile, runtime_mapping(config, command)) | instruction_files(profile)
     script = kit / HOOK_SCRIPT
     settings = profile / "settings.json"

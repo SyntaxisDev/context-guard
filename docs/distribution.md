@@ -47,9 +47,9 @@ uv run --python 3.14 python cli.py package --runtime <rt|all> --out dist [--mark
   other plugins' entries and the listing's own fields are kept. A file that is not a JSON object
   with a `plugins` list is an error and nothing is written.
 - `--set` is accepted only by `package`. Its values are validated like `config set`'s and baked into the
-  package's `adapters/<rt>/config.json`; they are never written to a user config (`cli.py config set`
+  package's `content/defaults.json` and `adapters/<rt>/config.json`; they are never written to a user config (`cli.py config set`
   edits that, see [Configuration](architecture.md#configuration)). Precedence inside a
-  package is therefore: shipped defaults, adapter config with baked values, the user's
+  package is therefore: shipped defaults, adapter config, baked values, the user's
   `~/.context-guard/config.json`, then `CONTEXT_GUARD_<SECTION>_<KEY>` environment variables.
 - Rendering fails closed: unfilled `{{token}}`s, paths escaping the plugin root, rendered files
   that would replace vendored code, or a hook command naming a package file that is not rendered.
