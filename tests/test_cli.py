@@ -354,7 +354,7 @@ class ConfigCommandTests(CliCase):
     def test_a_store_that_depends_on_the_working_directory_is_ignored(self) -> None:
         self.user_file.parent.mkdir()
         name = "CONTEXT_GUARD_PATHS_BRIEF_DIR"
-        for value in ("briefs", "./briefs", "", "~other/briefs"):
+        for value in ("briefs", "./briefs", "", "~", "~other/briefs"):
             for user, environ, store, origin in (
                 (value, {}, "~/.context-guard/briefs", "default"),
                 ("~/chosen", {name: value}, "~/chosen", "user"),

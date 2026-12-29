@@ -306,7 +306,7 @@ def value_problem(section: str, key: str, value: object) -> str | None:
     floor = MINIMUMS.get(section, {}).get(key)
     if floor is not None and type(value) in (int, float) and value < floor:
         return f"must be at least {floor}"
-    if (section, key) == BRIEF_DIR and isinstance(value, str) and not expand_path(value, Path("/")).is_absolute():
+    if (section, key) == BRIEF_DIR and isinstance(value, str) and not value.startswith(("/", "~/")):
         return "must be an absolute path or start with ~/"
     return None
 
