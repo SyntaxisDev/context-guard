@@ -82,7 +82,7 @@ findings rather than extending it, and keep any `noqa` targeted to one rule.
 - Never write or bypass runtime hook trust.
 - Precedence is defaults, adapter config, user config, environment override.
 - No backward-compatibility layers; only user-owned files are preserved, which includes BRIEFs and the handoff files
-  of earlier versions: no command reads, changes or removes `~/.context-guard/handoffs`.
+  of earlier versions: outside a store the user chose, no command reads, changes or removes `~/.context-guard/handoffs`.
 - Never touch live homes (`~/.grok`, `~/.codex`, `~/.genie`, `~/.claude`, `~/.copilot`, `~/.context-guard`) in tests or
   verification; use `--home` with a temporary directory.
 - Routine BRIEF saves in `~/.context-guard/briefs` are expected agent bookkeeping,

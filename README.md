@@ -94,8 +94,8 @@ Copilot local packaging is described in [Copilot packaging](docs/copilot.md#plug
 BRIEF access is configured per workspace through an explicit helper;
 [the Copilot contract](docs/copilot.md#brief-access) states the boundary.
 
-The handoff files of earlier versions, in `~/.context-guard/handoffs/`, are left as they are and no longer read
-([details](docs/architecture.md#files-of-earlier-versions)).
+The handoff files of earlier versions, in `~/.context-guard/handoffs/`, are left as they are and no longer read,
+unless you choose a BRIEF directory that holds them ([details](docs/architecture.md#files-of-earlier-versions)).
 
 ### Updating
 
