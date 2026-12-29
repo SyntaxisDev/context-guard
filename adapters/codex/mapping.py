@@ -6,7 +6,7 @@ from collections.abc import Callable, Mapping
 from functools import partial
 from pathlib import Path
 
-from core import config as config_mod, hookfile, install, instructions, registrations, render, writable_roots
+from core import hookfile, install, instructions, registrations, render, writable_roots
 from core.access import AccessHelper
 from core.deadline import HOOK_TIMEOUT_SECONDS
 from core.install_spec import InstallSpec, TextEdit
@@ -99,12 +99,7 @@ def install_spec(home: Path, kit: Path, python: Path, config: dict, profile: Pat
         The install spec for the shared installer.
     """
     script = kit / HOOK_SCRIPT
-    access = writable_roots.access_edit(
-        profile / "config.toml",
-        config_mod.brief_dir(config, home),
-        config_mod.retired_store(home),
-        enabled=config["brief_access"]["enabled"],
-    )
+    access = writable_roots.profile_edit(home, config, profile)
     entry = instructions_spec(profile)
     return InstallSpec(
         runtime=RUNTIME,

@@ -315,6 +315,25 @@ def access_edit(path: Path, root: Path, old: Path, *, enabled: bool) -> TextEdit
     )
 
 
+def profile_edit(home: Path, config: dict, profile: Path) -> TextEdit:
+    """Build a profile's config.toml edit from the runtime's configuration.
+
+    Args:
+        home: The user home.
+        config: The runtime's loaded configuration.
+        profile: The resolved profile directory.
+
+    Returns:
+        The edit from `access_edit`.
+    """
+    return access_edit(
+        profile / CONFIG_FILE,
+        config_mod.brief_dir(config, home),
+        config_mod.retired_store(home),
+        enabled=config["brief_access"]["enabled"],
+    )
+
+
 def retired_access(name: str, path: Path, old: Path) -> InstallSpec:
     """Describe the access helper of an earlier version, for reversing what it recorded.
 
@@ -343,9 +362,8 @@ def helper_spec(name: str, retired: str, home: Path, config: dict, profile: Path
     Returns:
         The install spec owning the edit and retiring the earlier helper.
     """
-    path, old = profile / CONFIG_FILE, config_mod.retired_store(home)
-    edit = access_edit(path, config_mod.brief_dir(config, home), old, enabled=config["brief_access"]["enabled"])
-    return InstallSpec(name, text_edits=[edit], retired_helper=retired_access(retired, path, old))
+    earlier = retired_access(retired, profile / CONFIG_FILE, config_mod.retired_store(home))
+    return InstallSpec(name, text_edits=[profile_edit(home, config, profile)], retired_helper=earlier)
 
 
 def lacks_root(path: Path, root: Path) -> bool:

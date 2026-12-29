@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from adapters.claude import access, hooks, mapping
 from core import install, installation, render
-from core.access import EXIT_OK
+from core.access import EXIT_OK, AccessHelper
 from tests import harness
 
 
@@ -23,6 +23,10 @@ class ProfileTests(unittest.TestCase):
         self.config = hooks.load_config(self.home, {})
         self.profiles = [self.home / "profile-a", self.home / "profile-b"]
         self.envs = [{"CLAUDE_CONFIG_DIR": str(root)} for root in self.profiles]
+
+    def test_the_ids_that_records_and_offer_markers_keep_do_not_change(self) -> None:
+        self.assertEqual(mapping.ACCESS, AccessHelper("claude-brief-access", "claude", "Claude Code", ".claude"))
+        self.assertEqual(mapping.RETIRED_ACCESS, "claude-handoff-access")
 
     def test_resolution_defaults_expansion_normalization_and_rejection(self) -> None:
         for environ in ({}, {"CLAUDE_CONFIG_DIR": ""}):

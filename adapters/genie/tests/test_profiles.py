@@ -10,6 +10,7 @@ from unittest import mock
 from adapters.genie import access, hooks, mapping
 from adapters.genie.tests.test_plugin import helper, record_text, target
 from core import install, installation
+from core.access import AccessHelper
 
 
 class ProfileTests(unittest.TestCase):
@@ -22,6 +23,10 @@ class ProfileTests(unittest.TestCase):
         self.profile = self.home / "alternate"
         self.environ = {"GENIE_HOME": str(self.profile)}
         self.config = hooks.load_config(self.home, {})
+
+    def test_the_ids_that_records_and_offer_markers_keep_do_not_change(self) -> None:
+        self.assertEqual(mapping.ACCESS, AccessHelper("genie-brief-access", "genie", "Genie", ".genie"))
+        self.assertEqual(mapping.RETIRED_ACCESS, "genie-handoff-access")
 
     def test_install_targets_every_file_and_registration_at_the_given_profile(self) -> None:
         with mock.patch.dict("os.environ", {"GENIE_HOME": "relative"}):
