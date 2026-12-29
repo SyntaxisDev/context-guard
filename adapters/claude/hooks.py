@@ -192,7 +192,7 @@ def tool_use(payload: dict[str, object], config: dict, home: Path) -> ToolUse | 
         return ToolUse(name, WRITE, text(data.get(WRITE_TOOLS[name])))
     command = text(data.get("command")) if name == SHELL_TOOL else None
     access = command and brief_use.shell_access(
-        command,
+        [command],
         payload.get("cwd") or "",
         home,
         config_mod.brief_dir(config, home),

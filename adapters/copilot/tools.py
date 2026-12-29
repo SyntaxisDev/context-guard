@@ -64,5 +64,5 @@ def tool_use(payload: dict, config: dict, home: Path) -> ToolUse | None:
         return ToolUse(name, READ, text(data.get("path")))
     command = text(data.get("command")) if name == "bash" else None
     output = text(result.get("textResultForLlm")) or ""
-    access = command and brief_use.shell_access(command, cwd, home, store, output)
+    access = command and brief_use.shell_access([command], cwd, home, store, output)
     return ToolUse(name, *access) if access else ToolUse(name)

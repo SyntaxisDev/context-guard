@@ -138,10 +138,11 @@ def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
     if tool.action == SPAWN:
         detail = {key: value for key, value in tool.detail.items() if value}
         return [events.record("subagent_spawn", obs, detail=detail)]
-    if tool.action not in BRIEF_EVENTS or not brief_use.in_store(tool.path, ctx.brief_dir, ctx.home):
+    brief = brief_use.stored_file(tool.path, ctx.brief_dir, ctx.home) if tool.action in BRIEF_EVENTS else None
+    if brief is None:
         return []
     name = BRIEF_EVENTS[tool.action]
-    state[name] = Path(tool.path).name
+    state[name] = brief.name
     return [events.record(name, obs, detail={"path": tool.path})]
 
 

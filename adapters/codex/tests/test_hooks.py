@@ -295,6 +295,17 @@ class EventLogTests(HookCase):
                 self.event("PostToolUse", tool_name=tool, tool_input=tool_input, tool_response=response)
                 self.assertEqual(self.brief_events()[before:], [("brief_written", str(brief))])
 
+    def test_a_script_that_creates_one_brief_and_shows_another_wrote_the_created_one(self) -> None:
+        created, shown = self.brief("Created"), self.brief("Shown")
+        command = 'sh "/plugin/skills/brief/brief"'
+        script = "".join(
+            f"text(await tools.exec_command({{cmd:{json.dumps(f'{command} {arguments}')}}}));"
+            for arguments in ('create "Created" --project .', f"show {shown.name}")
+        )
+        output = f"{created}\n{shown}\n\n# Shown\n"
+        self.event("PostToolUse", tool_name="exec", tool_input=script, tool_response={"output": output})
+        self.assertEqual(self.brief_events(), [("brief_written", str(created))])
+
     def test_output_without_a_brief_records_nothing(self) -> None:
         command = {"command": 'sh "/plugin/skills/brief/brief" create "Task"'}
         for response in (None, 3, [], [None], {"output": 3}, "context-guard: no project", "[" * 200_000):
