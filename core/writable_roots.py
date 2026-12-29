@@ -141,13 +141,15 @@ def evict_tables(text: str, root: Path) -> str:
         root: The absolute BRIEF directory.
 
     Returns:
-        The text with foreign tables after the block, or unchanged when there are none.
+        The text with foreign tables after the block; unchanged when there are none or moving them would change
+        another setting, such as a string that holds the closing marker.
     """
     match = find_block(text, ACCESS_MARK, re.escape(roots_line(root)))
     if match is None or not match["tables"]:
         return text
     block = match["owned"] + match["end"].rstrip("\r\n")
-    return text[: match.start()] + block + "\n\n" + match["tables"].strip("\r\n") + "\n" + text[match.end() :]
+    moved = text[: match.start()] + block + "\n\n" + match["tables"].strip("\r\n") + "\n" + text[match.end() :]
+    return moved if other_settings(moved) == other_settings(text) else text
 
 
 def other_settings(text: str) -> dict | None:
@@ -157,10 +159,11 @@ def other_settings(text: str) -> dict | None:
         text: config.toml text.
 
     Returns:
-        The other settings, without `[sandbox_workspace_write]` when nothing is left of it; None for invalid TOML.
+        The other settings, with floats as written, without `[sandbox_workspace_write]` when nothing is left of it;
+        None for invalid TOML.
     """
     try:
-        parsed = tomllib.loads(text)
+        parsed = tomllib.loads(text, parse_float=str)  # a parsed nan never equals itself
     except tomllib.TOMLDecodeError:
         return None
     if isinstance(parsed.get(SANDBOX_TABLE), dict):

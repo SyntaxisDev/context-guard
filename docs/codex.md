@@ -89,7 +89,8 @@ unrelated write prompted by context-guard instructions. Codex reads extra sandbo
 - No `sandbox_workspace_write` table: a marked block (`# BEGIN context-guard BRIEF access` …
   `# END context-guard BRIEF access`) creates it with `writable_roots = ["<dir>"]`, appended
   to the file. Codex inserts its own tables (hook trust, projects, tui) into a block that ends the file;
-  the next install moves them after it.
+  the next install moves them after it. If that would change another setting, as when a string holds the closing
+  marker, the block stays as it is and uninstall reports it as edited.
 - A `[sandbox_workspace_write]` table without `writable_roots`: one owned line after its header,
   `writable_roots = ["<dir>"]  # context-guard BRIEF access`.
 - `writable_roots` already holding the directory: no change.

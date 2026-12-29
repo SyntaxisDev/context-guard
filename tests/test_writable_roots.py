@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import shlex
 import tempfile
 import tomllib
 import unittest
@@ -121,6 +122,20 @@ class EditTests(RootsCase):
         self.assertTrue(reapplied.startswith(installed))
         self.assertEqual(tomllib.loads(reapplied), tomllib.loads(rewritten))
         self.assertEqual(tomllib.loads(self.edit.revert(rewritten)), tomllib.loads(USER_CONFIG + "\n" + trust))
+
+    def test_a_string_holding_the_closing_marker_keeps_the_file_unchanged(self) -> None:
+        installed = self.edit.apply(USER_CONFIG)
+        notes = f'[profiles.extra]\nnotes = """\n{writable_roots.ACCESS_END}\nkept"""\n'
+        rewritten = installed.replace(writable_roots.ACCESS_END, notes + writable_roots.ACCESS_END)
+        self.assertEqual(self.edit.apply(rewritten), rewritten)
+
+    def test_a_nan_in_another_setting_does_not_stop_the_edit(self) -> None:
+        original = "score = nan\n"
+        installed = self.assert_round_trip(original)
+        self.assertEqual(self.roots(installed), [str(self.root)])
+        trust = '[projects."/work"]\ntrust_level = "trusted"\n'
+        rewritten = installed.replace(writable_roots.ACCESS_END, trust + writable_roots.ACCESS_END)
+        self.assertTrue(self.edit.apply(rewritten).startswith(installed))
 
     def test_crlf_foreign_table_after_blank_line_inside_access_block_survives_uninstall(self) -> None:
         installed = self.edit.apply(USER_CONFIG).replace("\n", "\r\n")
@@ -337,13 +352,18 @@ class OfferTests(HelperCase):
                 if text is not None:
                     self.config_toml.write_text(text)
                 offer = self.offer()
-                self.assertIn(f'`sh "{KIT}/{LAUNCHER}" adapters/example/access.py install`', offer.text)
+                self.assertIn(f"`sh {KIT}/{LAUNCHER} adapters/example/access.py install`", offer.text)
                 self.assertIn("the Example sandbox", offer.text)
                 self.assertEqual(install.offer_marker(self.home, offer.key), self.marker)
         self.run_helper("install", "--dry-run")
         self.assertIsNotNone(self.offer())
         self.run_helper("install")
         self.assertTrue(self.marker.is_file())
+
+    def test_the_command_survives_the_shell_whatever_the_package_path(self) -> None:
+        kit = Path('/plug ins/$HOME`id`/it\'s "here"')
+        expected = ["sh", str(kit / LAUNCHER), "adapters/example/access.py", "install"]
+        self.assertEqual(shlex.split(HELPER.command(kit)), expected)
 
     def test_recorded_setup_marker_disabled_setting_or_present_root_suppress_the_offer(self) -> None:
         record = installation.record_path(self.home)
