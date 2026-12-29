@@ -40,7 +40,7 @@ from core.state import directory_lock
 
 OFFERS_DIR = "offers"
 DIFF_LINES = 40
-WRITE, REMOVE, REMOVE_TREE = "write", "remove", "remove-tree"
+WRITE, REMOVE, REMOVE_FILES, REMOVE_TREE = "write", "remove", "remove-files", "remove-tree"
 SECTIONS = installation.SECTIONS
 OWNERSHIP = (*SECTIONS, "dirs", "installed_at")
 LONE_SEPARATORS = ("\n", "\r\n")
@@ -218,11 +218,12 @@ class Change:
     """One planned file system change.
 
     Attributes:
-        kind: WRITE, REMOVE or REMOVE_TREE.
-        path: The path changed.
+        kind: WRITE, REMOVE, REMOVE_FILES or REMOVE_TREE.
+        path: The path changed; for REMOVE_FILES, the directory that holds the files.
         text: The full new text for WRITE, None otherwise.
         reason: Why the change is planned, shown in the report.
         diff: A diff shown with the change, empty for none.
+        files: The files removed by REMOVE_FILES, reported as one change.
     """
 
     kind: str
@@ -230,6 +231,7 @@ class Change:
     text: str | None = None
     reason: str = ""
     diff: str = ""
+    files: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1400,7 +1402,8 @@ def apply_change(change: Change) -> list[str]:
     if change.kind == REMOVE_TREE:
         shutil.rmtree(change.path)
     else:
-        change.path.unlink(missing_ok=True)
+        for path in change.files if change.kind == REMOVE_FILES else (change.path,):
+            path.unlink(missing_ok=True)
     return []
 
 
@@ -1700,7 +1703,12 @@ def describe(plan: Plan, *, dry_run: bool) -> list[str]:
     """
     prefix = f"[{plan.runtime}]"
     verb = "would " if dry_run else ""
-    labels = {WRITE: "write", REMOVE: "remove", REMOVE_TREE: "remove directory"}
+    labels = {
+        WRITE: "write",
+        REMOVE: "remove",
+        REMOVE_FILES: "remove context-guard's files in",
+        REMOVE_TREE: "remove directory",
+    }
     lines = [
         f"{prefix} {verb}{labels[c.kind]} {c.path} ({c.reason})" + (f"\n{c.diff}" if c.diff else "")
         for c in plan.changes

@@ -10,6 +10,7 @@ from core.observation import Observation
 from core.state import file_lock
 
 EVENTS_FILE = "events.jsonl"
+WRITTEN_FILES = r"events\.jsonl(?:\.lock)?"
 TRIM_SLACK = 100
 EVENT_NAMES = frozenset(
     {

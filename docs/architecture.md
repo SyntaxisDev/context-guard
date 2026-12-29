@@ -600,15 +600,16 @@ checked: a skill with the same name in a project or another skills directory is 
 
 An uninstall plans these removals as ordinary changes, so dry runs list them:
 
-- **Session state.** `paths.state_dir/<runtime>/` is removed when the run removes the runtime's
-  last orchestration, no other profile of the runtime keeps orchestration, no plugin helper of
-  the runtime is recorded, the directory is a real directory (not a symlink) inside
-  `~/.context-guard`, neither a configured BRIEF store nor `~/.context-guard/handoffs/` equals, contains or lies inside
-  it, and it holds no Markdown file, which would be yours. Otherwise it is left alone. Offer markers (`state/offers/`) are never removed. A plugin
-  used without a recorded helper is invisible to the record: its state is removed with the last
-  script target and recreated on demand.
-- **BRIEF store.** The last orchestration target that uses a store removes its directory only when it is empty,
-  really lies inside `~/.context-guard`, with links followed, and no plugin helper's runtime uses it. BRIEFs are never removed.
+- **Session state.** When the run removes the runtime's last orchestration, in every profile, and no plugin helper of the
+  runtime is recorded, the files context-guard wrote in `paths.state_dir/<runtime>/` go: session files, the event log and
+  what the adapter declares in `state_files`, each recognised by name. Every other file stays, such as a BRIEF store
+  placed there. Offer markers (`state/offers/`) are never removed. A plugin used without a recorded helper is
+  invisible to the record: its state is removed with the last script target and recreated on demand.
+- **BRIEF stores.** BRIEFs are never removed. The configured stores go when they are empty, with the last orchestration
+  target of the home and only when no plugin helper is recorded.
+
+  A state directory or store that really lies outside `~/.context-guard`, with links followed, is a place you chose, and
+  stays.
 - **Kit residue.** Removing the kit entry also removes `kit-update.log`, its lock and the
   `release-sources/` update staging directory.
 

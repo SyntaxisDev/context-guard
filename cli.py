@@ -45,7 +45,7 @@ from core import (
 )
 from core.features import Feature
 from core.install_spec import InstallSpec
-from core.state import directory_lock, file_lock, read_json, write_json
+from core.state import directory_lock, file_lock, own_files, read_json, write_json
 
 ROOT = Path(__file__).resolve().parent
 RUNTIMES = tuple(discover())
@@ -585,26 +585,29 @@ def kit_removal(ctx: Context, record: dict) -> install.Plan | None:
     return plan
 
 
-def overlap(one: Path, other: Path) -> bool:
-    """Tell whether two paths are the same or one contains the other.
+def still_used(record: dict, entry: dict, runtime: str | None = None) -> bool:
+    """Tell whether an orchestration target other than the given one, or a plugin helper, is installed.
 
     Args:
-        one: A path.
-        other: Another path.
+        record: The installation record as loaded.
+        entry: The target's record entry.
+        runtime: Only count targets and helpers of this runtime; None counts all.
 
     Returns:
-        Whether they overlap.
+        Whether one remains when the target goes.
     """
-    return one.is_relative_to(other) or other.is_relative_to(one)
+    targets = [item for item in installation.targets(record, runtime) if item != entry]
+    return any(item["component"] == installation.ORCHESTRATION for item in targets) or any(
+        runtime in (None, item["runtime"]) for item in record[installation.HELPERS]
+    )
 
 
-def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) -> None:
-    """Add the removal of a runtime's session state to its uninstall plan once nothing may need it.
+def retire_data(ctx: Context, record: dict, entry: dict, plan: install.Plan) -> None:
+    """Add to an uninstall plan the session state and empty BRIEF stores that nothing may need any more.
 
-    The state goes only when the plan removes an orchestration target completely, no other profile of
-    the runtime keeps orchestration, no plugin helper of the runtime is recorded, and the state is a
-    real directory inside the context-guard directory that neither holds nor lies in a configured BRIEF
-    store or the handoff directory of earlier versions and holds no Markdown file, which is the user's.
+    A runtime's state goes with its last use, the stores with the last use in the home. Only files context-guard
+    wrote are removed, then the directories left empty. What really lies outside the context-guard directory is a
+    place the user chose, and stays.
 
     Args:
         ctx: The command context.
@@ -612,51 +615,21 @@ def retire_state(ctx: Context, record: dict, entry: dict, plan: install.Plan) ->
         entry: The target's record entry before this run.
         plan: The target's uninstall plan; changed in place.
     """
-    runtime, orchestration = entry["runtime"], installation.ORCHESTRATION
-    if entry["component"] != orchestration or plan.entry is not None:
+    if entry["component"] != installation.ORCHESTRATION or plan.entry is not None:
         return
-    others = [item for item in installation.targets(record, runtime) if item["profile"] != entry["profile"]]
-    if any(item["component"] == orchestration for item in others) or any(
-        item["runtime"] == runtime for item in record[installation.HELPERS]
-    ):
-        return
+    runtime, root = entry["runtime"], config.kit_root(ctx.home).resolve()
     state = config.state_dir(runtime_config(ctx, runtime), ctx.home, runtime)
-    real = state.resolve()
-    if state.is_symlink() or not state.is_dir() or config.kit_root(ctx.home).resolve() not in real.parents:
-        return
-    stores = [config.retired_store(ctx.home), *brief_stores(ctx, RUNTIMES)]
-    if any(overlap(state, store) or overlap(real, store.resolve()) for store in stores) or any(real.rglob("*.md")):
-        return
-    plan.changes.append(install.Change(install.REMOVE_TREE, state, reason="session state"))
-    plan.prune.append(str(state.parent))
-
-
-def retire_store(ctx: Context, record: dict, entry: dict, plan: install.Plan) -> None:
-    """Let an uninstall plan remove an empty BRIEF store that no other install uses.
-
-    A store whose real place is outside the context-guard directory is one the user chose, and stays; so does a
-    link, which pruning never removes.
-
-    Args:
-        ctx: The command context.
-        record: The installation record as loaded.
-        entry: The target's record entry before this run.
-        plan: The target's uninstall plan; changed in place.
-    """
-    orchestration = installation.ORCHESTRATION
-    if entry["component"] != orchestration or plan.entry is not None:
-        return
-    store = brief_store(ctx, entry["runtime"])
-    real = store.resolve()
-    if config.kit_root(ctx.home).resolve() not in real.parents:
-        return
-    others = [item for item in installation.targets(record) if item["component"] == orchestration and item != entry]
-    if all(brief_store(ctx, item["runtime"]).resolve() != real for item in (*others, *record[installation.HELPERS])):
-        plan.prune.append(str(store))
+    if not still_used(record, entry, runtime) and not state.is_symlink() and root in state.resolve().parents:
+        files = own_files(state, [events.WRITTEN_FILES, *discover()[runtime].state_files])
+        if files:
+            plan.changes.append(install.Change(install.REMOVE_FILES, state, reason="session state", files=files))
+        plan.prune += [str(path) for path in (state.parent, state, *(file.parent for file in files))]
+    if not still_used(record, entry):
+        plan.prune += [str(store) for store in brief_stores(ctx, RUNTIMES) if root in store.resolve().parents]
 
 
 def target_uninstall(ctx: Context, target: Target) -> Callable[[dict], install.Plan]:
-    """Build the planner of one target's removal, with the session state and empty BRIEF store it used last.
+    """Build the planner of one target's removal, with the session state and empty BRIEF stores it used last.
 
     Args:
         ctx: The command context.
@@ -671,8 +644,7 @@ def target_uninstall(ctx: Context, target: Target) -> Callable[[dict], install.P
         plan = install.plan_uninstall(spec, record, target.key, ctx.home)
         entry = installation.find(record, target.key)
         if entry is not None:
-            retire_state(ctx, record, entry, plan)
-            retire_store(ctx, record, entry, plan)
+            retire_data(ctx, record, entry, plan)
         return plan
 
     return build
@@ -684,7 +656,7 @@ def uninstall_plans(
     """Plan removing components from each runtime's selected profile, and the kit once no target is left.
 
     Each installed component's target is reversed on its own. Plugin helpers never keep the kit.
-    A runtime's session state goes with its last orchestration (`retire_state`).
+    A runtime's session state goes with its last orchestration (`retire_data`).
 
     Args:
         ctx: The command context.
