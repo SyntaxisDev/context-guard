@@ -1,7 +1,6 @@
 {
   "transcript": {
-    "tail_bytes": 2097152,
-    "min_learned_window": 50000
+    "tail_bytes": 2097152
   },
   "context_windows": [["[1m]", 1000000], ["claude-", 200000]]
 }

@@ -14,7 +14,6 @@ from pathlib import Path
 from core.tail import tail_lines
 
 SYNTHETIC_MODEL = "<synthetic>"
-AUTO_TRIGGER = "auto"
 
 
 @dataclass(frozen=True)
@@ -24,12 +23,10 @@ class Reading:
     Attributes:
         tokens: Input tokens of the latest main-context assistant usage.
         model: Model of the latest main-context assistant message.
-        compaction: `preTokens` of the latest automatic compaction.
     """
 
     tokens: int | None = None
     model: str | None = None
-    compaction: int | None = None
 
 
 def records(lines: Iterable[bytes]) -> Iterator[dict]:
@@ -72,22 +69,6 @@ def usage_tokens(message: dict) -> int | None:
     return sum(parts)
 
 
-def auto_compaction(record: dict) -> int | None:
-    """Read the pre-compaction size of an automatic compact boundary.
-
-    Args:
-        record: Decoded compact_boundary record.
-
-    Returns:
-        Its positive `preTokens`, or None for manual or malformed compactions.
-    """
-    meta = record.get("compactMetadata")
-    if not isinstance(meta, dict) or meta.get("trigger") != AUTO_TRIGGER:
-        return None
-    tokens = meta.get("preTokens")
-    return tokens if type(tokens) is int and tokens > 0 else None
-
-
 def written_after(record: dict, since_time: float) -> bool:
     """Tell whether a record postdates a compaction.
 
@@ -120,12 +101,12 @@ def scan(found: Iterable[dict], since_time: float | None) -> Reading:
         since_time: Time of the latest compaction, or None to keep every assistant record.
 
     Returns:
-        The latest token count, model and automatic compaction size.
+        The latest token count and model.
     """
-    tokens = model = compaction = None
+    tokens = model = None
     for record in found:
         if record.get("type") == "system" and record.get("subtype") == "compact_boundary":
-            tokens, compaction = None, auto_compaction(record) or compaction
+            tokens = None
             continue
         if record.get("type") != "assistant" or record.get("parent_tool_use_id") is not None:
             continue
@@ -137,7 +118,7 @@ def scan(found: Iterable[dict], since_time: float | None) -> Reading:
         tokens = usage_tokens(message) if isinstance(message, dict) else None
         if isinstance(message, dict) and isinstance(message.get("model"), str):
             model = message["model"]
-    return Reading(tokens, model, compaction)
+    return Reading(tokens, model)
 
 
 def read(path: str | None, tail_bytes: int, since_bytes: int = 0, since_time: float | None = None) -> Reading:

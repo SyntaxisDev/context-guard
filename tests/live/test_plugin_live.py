@@ -139,7 +139,7 @@ class PluginLiveTests(unittest.TestCase):
         stdout = self.script("check", "--run")
         self.assert_prints(
             stdout,
-            "CONTEXT_GUARD_THRESHOLDS_NOTE_CAP=1000",
+            "CONTEXT_GUARD_REMINDERS_GROWTH_TOKENS=1000",
             "claude -p --model haiku --add-dir ~/.context-guard/briefs",
             "codex exec resume --last",
             "genie exec resume --last",

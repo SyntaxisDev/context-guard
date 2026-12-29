@@ -8,7 +8,7 @@ Genie, Claude Code and GitHub Copilot CLI through thin adapters.
 content/   policy, skills, defaults.json                             (what users receive)
            engineering/ principles, project foundations, skills/      (installed by the engineering component)
 core/      config, observation, policy, compose, briefs, brief_command, brief_context, (runtime-neutral logic)
-           brief_use, projects, access, state, events, render, install, install_spec, installation,
+           brief_use, projects, access, reminders, state, events, render, install, install_spec, installation,
            instructions, kit, package, deadline, processes
 adapters/<runtime>/  adapter.py, mapping.py, hooks.py, config.json, instructions.py, tests/
            (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py)
@@ -48,25 +48,33 @@ Hook flow, all inside `deadline.run_within(..., pass)`: read stdin, load config,
 only while at least `deadline.COMMIT_RESERVE_SECONDS` remain, and afterwards the deadline no
 longer interrupts, so the response matching the saved state is the one printed. Each adapter
 `main()` is the process boundary: any other exception prints the native pass response and one
-stderr line. Adapters persist their own data under `state.adapter` / `state.learned_window`.
+stderr line. Adapters persist their own data under `state.adapter`; the core keeps `growth`, `compaction`,
+`brief_read` and `brief_written`.
 
 ## Policy
 
-Tiers are `note` and `firm`: each fires at `min(fraction * window, cap)`
-(defaults 0.55/150k and 0.75/200k). When the window is unknown only the caps apply;
-unknown tokens fail open.
+Two concerns give a reminder, defined in `core/reminders.py`. **Growth** repeats at every multiple of
+`reminders.growth_tokens` (150000): 150k, 300k and so on. **Compaction** comes once, at
+`reminders.compaction_fraction` (0.75) of the runtime's context window; with an unknown window it never
+comes, and a fraction above 1 turns it off. Unknown tokens fail open. `reminders.growth_tokens` is at
+least 1.
 
-- **Once per tier.** State records the highest tier fired; a jump fires only the highest.
-- **Advisory only.** Both tiers add a note for the model; neither stops a prompt or a tool call,
-  however large the context. A prompt can be an automated result, notification or wake-up that
+- **Once per level.** State records the growth multiple last covered (`growth`) and whether the compaction
+  reminder was given (`compaction`). A jump past several levels gives one reminder.
+- **Coalescing.** When one reminder is due and the other lies at most a tenth of the growth interval
+  ahead, one `combined` text covers both and neither comes again. A growth reminder likewise covers a next
+  multiple that near.
+- **Advisory only.** A reminder (`growth`, `compaction` or `combined`) is a note for the model; it stops neither a
+  prompt nor a tool call, however large the context. A prompt can be an automated result, notification or wake-up that
   nobody would send again, so stopping it would lose it.
 - **Prompt text** never reaches session state, the event log or hook messages.
-- **Re-arm.** Compaction (`compacted` or the `compact` event), or live context back under the
-  note threshold, resets fired tiers. A zero token reading is unknown telemetry and never re-arms.
+- **Re-arm.** Compaction (`compacted` or the `compact` event), or live context back under every
+  reminder level, forgets the reminders given. A zero token reading is unknown telemetry and never re-arms.
+  Compaction itself is left to the runtime.
 - **Bookkeeping prompts.** A prompt that starts with `[context-guard]`, such as the message that wakes a Codex
-  parent, is not the user's: it gets no note and is not logged.
+  parent, is not the user's: it gets no reminder and is not logged.
 - **BRIEF use.** Tool events record which BRIEFs a session reads and writes ([BRIEF use](#brief-use)).
-- **Leaf mode** (`is_subagent`): no BRIEF list, pointers, notes or offers; BRIEF use is still recorded.
+- **Leaf mode** (`is_subagent`): no BRIEF list, pointers, reminders or offers; BRIEF use is still recorded.
 - **Result synthesis.** The orchestration entry makes the parent responsible for the integrated
   result and for keeping the user informed of consequential progress, decisions and blockers.
 
@@ -74,8 +82,8 @@ unknown tokens fail open.
 | -------------------- | ----------------- | ----------------------------------------------------------- |
 | `session`            | pass, context     | BRIEF list, notices and offers                              |
 | `compact`            | pass, context     | pointers to the BRIEFs the session was using, and offers    |
-| `prompt`             | pass, note        | note for the model                                          |
-| `tool`               | pass, note        | note for the model after a tool call                        |
+| `prompt`             | pass, note        | reminder for the model                                      |
+| `tool`               | pass, note        | reminder for the model after a tool call                    |
 
 ## Context composition
 
@@ -87,7 +95,7 @@ appended or shortened afterwards. Text is never clipped: an item is either whole
   other prompt and tool notes. Both sit below each runtime's known per-output cap (the native
   limits and their evidence are in each runtime doc). Separators count.
 - **Selection.** Reserved text always appears: mandatory
-  text (the tier note, and any an adapter supplies) and each group's header, trailer and
+  text (the reminder, and any an adapter supplies) and each group's header, trailer and
   worst-case fallback line. Optional items fill the rest by priority
   `recovery > BRIEFs > notices and offers`; an item that does not fit whole is skipped and lower
   priorities still try. A group's entries (BRIEFs) are kept as a contiguous ranked prefix, and
@@ -297,8 +305,9 @@ pushes the tree `scripts/build_marketplace.py` extracts from the published asset
 
 `~/.context-guard/state/<runtime>/events.jsonl`, one schema, bounded to `events.max_lines`
 (appends fail open):
-`{ts, runtime, session, event, tokens, window, tier?, detail{}}` with `event` in `prompt`,
-`note`, `note_delivered` (a note's text was handed to the model in a native response),
+`{ts, runtime, session, event, tokens, window, reminder?, detail{}}` with `event` in `prompt`,
+`note` (a reminder is due; `reminder` is `growth`, `compaction` or `combined`), `note_delivered` (its text was
+handed to the model in a native response),
 `context_overflow` (bytes, capacity and omitted count when reserved text alone exceeded the
 capacity), `brief_read` and `brief_written` (the file's path),
 `subagent_spawn` (agent type, model
@@ -330,7 +339,9 @@ Precedence is unchanged. `--set` is accepted only by `package`.
 
 `context_budget` (`session_bytes` 9000, `note_bytes` 2000) is the UTF-8 byte capacity of composed
 model-facing context; minimums and below-minimum behaviour are in
-[Context composition](#context-composition).
+[Context composition](#context-composition). `reminders.growth_tokens` (150000, at least 1) and
+`reminders.compaction_fraction` (0.75) set the [reminders](#policy); a lower `growth_tokens` is rejected or ignored
+like a lower budget.
 
 `brief_list.enabled` (default `true`) and `brief_list.limit` (5 open BRIEFs) control the list
 [at session start](#at-session-start). `paths.brief_dir` (`~/.context-guard/briefs`) is the store; after changing it, move

@@ -14,10 +14,10 @@ from pathlib import Path
 from core import deadline
 
 SCHEMA = {
-    "tier": str,
+    "growth": int,
+    "compaction": bool,
     "brief_read": str,
     "brief_written": str,
-    "learned_window": int,
     "adapter": dict,
 }
 KEY_LENGTH = 24

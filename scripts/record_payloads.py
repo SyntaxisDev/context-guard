@@ -765,7 +765,6 @@ def claude_cases(main: dict, child: dict) -> dict[str, tuple[str, dict]]:
                 "last_assistant_message": SCRUBBED,
             },
         ),
-        "PreCompact-auto": ("PreCompact", {"trigger": "auto", "custom_instructions": ""}),
         "PostCompact-auto": ("PostCompact", {"trigger": "auto", "compact_summary": SCRUBBED}),
     }
     for name in ("Read", "Write", "Edit", "Bash", "Agent"):
@@ -792,7 +791,7 @@ def record_claude(home: Path, scrub: Scrubber) -> dict[str, dict]:
     source = "Claude Code transcript values (session, model, tool_use input and toolUseResult) with documented fields"
     found = {}
     for case, (event, extra) in claude_cases(main, child).items():
-        mode = {} if event in ("SessionStart", "PreCompact", "PostCompact") else {"permission_mode": main["mode"]}
+        mode = {} if event in ("SessionStart", "PostCompact") else {"permission_mode": main["mode"]}
         payload = {**common, **mode, "hook_event_name": event, **extra}
         found[case] = entry(source, event, scrub.payload(payload, [main["cwd"]]))
     found["transcript-assistant"] = {

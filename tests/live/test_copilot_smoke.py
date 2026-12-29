@@ -40,7 +40,7 @@ class CopilotSmokeTests(unittest.TestCase):
             (runtime / "session-state/session").mkdir(parents=True)
             (home / ".context-guard/state/copilot").mkdir(parents=True)
             (runtime / "session-state/session/events.jsonl").write_text(
-                json.dumps({"type": "assistant.message", "content": copilot_smoke.NOTE_TEXT}) + "\n"
+                json.dumps({"type": "assistant.message", "content": copilot_smoke.GROWTH_TEXT}) + "\n"
             )
             (home / ".context-guard/state/copilot/events.jsonl").write_text("")
             with self.assertRaisesRegex(RuntimeError, "missing native"):
@@ -50,8 +50,8 @@ class CopilotSmokeTests(unittest.TestCase):
                     "session",
                     "note_delivered",
                     "userPromptSubmitted",
-                    copilot_smoke.NOTE_TEXT,
-                    copilot_smoke.NOTE_TEXT,
+                    copilot_smoke.GROWTH_TEXT,
+                    copilot_smoke.GROWTH_TEXT,
                 )
 
     def test_user_prompt_is_not_augmented_with_blind_title(self) -> None:

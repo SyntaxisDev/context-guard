@@ -72,7 +72,7 @@ by default; if you use a profile that limits writes, add the directory to its `r
 
 Hook payloads and transcripts carry no token usage, so a hook has nothing to compare with a threshold.
 Prompt and tool warnings are unavailable.
-Threshold settings have no effect for Grok Build. The vendor documents a context size for the
+The `reminders.*` settings have no effect for Grok Build. The vendor documents a context size for the
 status line, but that shows text to you, not to the model.
 
 ### Native compaction

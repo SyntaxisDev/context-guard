@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import mock
 
 from adapters.copilot import hooks, mapping
-from core import deadline, policy, render, state as state_mod
+from core import deadline, reminders, render, state as state_mod
 from tests import harness
 
 
@@ -77,7 +77,7 @@ class HookTests(harness.RuntimeHookCase):
         self.usage(270000, "child")
         self.assertEqual(self.fire("postToolUse", tool), {})
         response = self.fire("userPromptSubmitted", self.payload("userPromptSubmitted-root"))
-        self.assertEqual(response, {"additionalContext": policy.NOTES["firm"]})
+        self.assertEqual(response, {"additionalContext": reminders.TEXTS["combined"]})
 
     def test_child_session_start_receives_no_root_context(self) -> None:
         harness.seed_brief(self.home, self.project)
@@ -161,7 +161,7 @@ class HookTests(harness.RuntimeHookCase):
             entry = self.logged()[-1]
             self.assertEqual((entry["event"], entry["detail"]), ("brief_written", {"path": str(path)}))
 
-    def test_completed_compaction_names_the_brief_read_once_and_rearms_warning(self) -> None:
+    def test_completed_compaction_names_the_brief_read_once_and_rearms_reminders(self) -> None:
         prompt = self.payload("userPromptSubmitted-root")
         path = str(harness.seed_brief(self.home, self.project))
         self.fire("postToolUse", self.shell(f"cat '{path}'"))
@@ -173,7 +173,7 @@ class HookTests(harness.RuntimeHookCase):
         self.assertIn(f"last read: {path}", self.fire("userPromptSubmitted", prompt)["additionalContext"])
         self.assertEqual(self.fire("userPromptSubmitted", prompt), {})
         self.usage(170000)
-        self.assertEqual(self.fire("userPromptSubmitted", prompt), {"additionalContext": policy.NOTES["note"]})
+        self.assertEqual(self.fire("userPromptSubmitted", prompt), {"additionalContext": reminders.TEXTS["growth"]})
         self.assertEqual(self.fire("userPromptSubmitted", prompt), {})
 
     def test_a_tool_call_delivers_the_briefs_in_use_after_a_compaction(self) -> None:

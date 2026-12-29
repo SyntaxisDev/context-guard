@@ -1,8 +1,8 @@
 """Claude Code hooks: `hooks.py <HookEvent>` reads the hook payload on stdin and prints the response.
 
 Payloads carrying agent_id come from subagents: they run in leaf mode, without reading usage or
-touching the parent session. The context window is the learned auto-compaction point when known,
-else the configured window for the model.
+touching the parent session. The context window is the one Claude Code last reported, else the
+configured window of the model.
 """
 
 import contextlib
@@ -48,8 +48,8 @@ from core.package import LAUNCHER
 RUNTIME = "claude"
 ADAPTER_CONFIG = Path(__file__).resolve().parent / "config.json"
 OBSERVED = {"SessionStart": SESSION, "UserPromptSubmit": PROMPT, "PostToolUse": TOOL}
-BOOKKEEPING = ("PreCompact", "PostCompact")
-HOOK_EVENTS = (*OBSERVED, *BOOKKEEPING)
+POST_COMPACT = "PostCompact"
+HOOK_EVENTS = (*OBSERVED, POST_COMPACT)
 LEAF_EVENTS = ("UserPromptSubmit", "PostToolUse")
 COMPACT_SOURCE = "compact"
 SPAWN_TOOL = "Agent"
@@ -70,7 +70,6 @@ TEXT_FIELDS = (
 FOREIGN_HOST_KEYS = ("cursor_version",)
 FOREIGN_HOST_ENV = "GROK_HOOK_EVENT"
 WINDOW_ENTRY_SIZE = 2
-LEARNED_FILE = Path("learned", "windows.json")
 PLUGIN_NAME = "context-guard"
 ACCESS_SCRIPT = "adapters/claude/access.py install"
 ACCESS_OFFER = (
@@ -225,75 +224,18 @@ def configured_window(models: tuple[str | None, ...], patterns: list[object]) ->
     return None
 
 
-def learned_window(directory: Path, model: str | None, minimum: int) -> int | None:
-    """Look up the auto-compaction point learned for a model.
+def reported_window(payload: dict[str, object]) -> int | None:
+    """Read the context window Claude Code reports, from 2.1.345 on tool events but not on prompts.
 
     Args:
-        directory: Claude Code state directory.
-        model: The session's model, or None when unknown.
-        minimum: Smallest window that counts as learned.
+        payload: Validated hook payload.
 
     Returns:
-        The learned window, or None when unknown or below the minimum.
+        The window of the model in use, or None when it is missing or malformed.
     """
-    value = state_mod.read_json(directory / LEARNED_FILE).get(model) if model else None
-    return value if type(value) is int and value >= minimum else None
-
-
-def remember_window(directory: Path, model: str, tokens: int) -> None:
-    """Store a model's learned window under the learned-windows lock.
-
-    Args:
-        directory: Claude Code state directory.
-        model: Model the compaction happened on.
-        tokens: Tokens at the automatic compaction.
-    """
-    path = directory / LEARNED_FILE
-    with state_mod.file_lock(path.with_name(path.name + ".lock")):
-        data = state_mod.read_json(path)
-        data[model] = tokens
-        state_mod.write_json(path, data)
-
-
-def learn(session: dict, directory: Path, model: str | None, tokens: int | None, config: dict) -> None:
-    """Make an automatic compaction point this session's and this model's window.
-
-    Counts below the configured minimum and repeats of the session's window are ignored.
-
-    Args:
-        session: Mutable session state.
-        directory: Claude Code state directory.
-        model: Model the compaction happened on, or None when unknown.
-        tokens: Tokens at the automatic compaction, or None when unknown.
-        config: Loaded Claude Code adapter configuration.
-    """
-    if tokens is None or tokens < config["transcript"]["min_learned_window"] or session.get("learned_window") == tokens:
-        return
-    session["learned_window"] = tokens
-    if model:
-        remember_window(directory, model, tokens)
-
-
-def window(session: dict, model: str | None, directory: Path, config: dict) -> int | None:
-    """Pick the context window of the main session.
-
-    Args:
-        session: Session state; its `adapter` section must exist.
-        model: The session's latest model, or None when unknown.
-        directory: Claude Code state directory.
-        config: Loaded Claude Code adapter configuration.
-
-    Returns:
-        The session's learned window, else the model's learned window, else the configured
-        window for the start or latest model, else None.
-    """
-    minimum = config["transcript"]["min_learned_window"]
-    if session.get("learned_window", 0) >= minimum:
-        return session["learned_window"]
-    start = session["adapter"].get("start_model")
-    return learned_window(directory, model, minimum) or configured_window(
-        (text(start), model), config["context_windows"]
-    )
+    reported = payload.get("context_window")
+    size = reported.get("context_window_size") if isinstance(reported, dict) else None
+    return size if type(size) is int and size > 0 else None
 
 
 def read_main(payload: dict[str, object], adapter: dict, config: dict) -> transcript.Reading:
@@ -333,7 +275,7 @@ def observed_event(event: str, payload: dict[str, object]) -> str:
 
 
 def observe_main(event: str, payload: dict[str, object], config: dict, directory: Path, home: Path) -> Observation:
-    """Observe the main session, updating its model, learned window and compaction reset.
+    """Observe the main session, updating its model and compaction reset.
 
     Args:
         event: Native observed event.
@@ -354,15 +296,17 @@ def observe_main(event: str, payload: dict[str, object], config: dict, directory
         if reading.model:
             adapter["model"] = reading.model
         model = text(adapter.get("model"))
-        learn(session, directory, model, reading.compaction, config)
         compacted = adapter.pop("reset", False) is True
-        size = window(session, model, directory, config)
+        models = (text(adapter.get("start_model")), model)
+        if reported := reported_window(payload):
+            adapter["window"] = reported
+        window = adapter.get("window") or configured_window(models, config["context_windows"])
     return Observation(
         RUNTIME,
         session_id,
         observed_event(event, payload),
         tokens=reading.tokens,
-        window=size,
+        window=window,
         model=model,
         compacted=compacted,
         cwd=payload.get("cwd") or "",
@@ -394,26 +338,10 @@ def observe_leaf(event: str, payload: dict[str, object], config: dict, home: Pat
     )
 
 
-def on_precompact(payload: dict[str, object], config: dict, directory: Path) -> None:
-    """Learn the window from an automatic compaction about to happen; manual ones are ignored.
-
-    Args:
-        payload: Validated PreCompact payload with a session_id.
-        config: Loaded Claude Code adapter configuration.
-        directory: Claude Code state directory.
-    """
-    if payload.get("trigger") != transcript.AUTO_TRIGGER:
-        return
-    with state_mod.session_state(directory, RUNTIME, payload["session_id"]) as session:
-        adapter = session.setdefault("adapter", {})
-        reading = read_main(payload, adapter, config)
-        learn(session, directory, reading.model or text(adapter.get("model")), reading.tokens, config)
-
-
 def on_postcompact(payload: dict[str, object], directory: Path) -> None:
     """Mark the transcript up to now as compacted.
 
-    Usage recorded before the compaction is obsolete; the next observation resets fired tiers.
+    Usage recorded before the compaction is obsolete; the next observation rearms the reminders.
 
     Args:
         payload: Validated PostCompact payload with a session_id.
@@ -549,10 +477,7 @@ def observed(event: str, payload: dict[str, object], config: dict, home: Path) -
     if not payload.get("session_id"):
         return None
     directory = config_mod.state_dir(config, home, RUNTIME)
-    if event == "PreCompact":
-        on_precompact(payload, config, directory)
-        return None
-    if event == "PostCompact":
+    if event == POST_COMPACT:
         on_postcompact(payload, directory)
         return None
     return observe_main(event, payload, config, directory, home)
@@ -571,7 +496,7 @@ def handle(
         environ: Environment to read; None reads the process environment.
 
     Returns:
-        The native response; `{}` for unknown events, other hosts, invalid payloads and bookkeeping events.
+        The native response; `{}` for unknown events, other hosts, invalid payloads and PostCompact.
     """
     if event not in HOOK_EVENTS or foreign_host(environ) or not valid_payload(payload):
         return {}

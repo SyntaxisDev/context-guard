@@ -22,7 +22,7 @@ A runtime directory containing `hooks.py` must also contain an adapter declarati
 | `SESSION_CONTEXT` | List the project's recent BRIEFs and deliver dynamic notices at session start ([architecture](architecture.md#at-session-start)). |
 | `PROMPT_WARNING` | Deliver context warnings for prompts without blocking the prompt. |
 | `TOOL_WARNING` | Deliver tool warnings without blocking the tool. |
-| `COMPACTION_RECOVERY` | Rearm warning tiers after compaction and point at the BRIEFs the session was using ([architecture](architecture.md#after-a-compaction)). |
+| `COMPACTION_RECOVERY` | Rearm the reminders after compaction and point at the BRIEFs the session was using ([architecture](architecture.md#after-a-compaction)). |
 | `BACKGROUND_RESULT_WAKE` | Start an idle parent turn when a background result arrives. |
 | `BRIEF_ACCESS` | Open the BRIEF store, which is outside the workspace, to agents through `brief_access.enabled`. Approving a tool itself can stay a separate control of the runtime. |
 
