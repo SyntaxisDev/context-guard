@@ -1,6 +1,6 @@
 ---
 name: brief
-description: Use when investigating problems, developing plans, making consequential decisions, executing multi-step work, continuing earlier work or concluding a responsibility. Preserve, maintain and recover the understanding needed to continue work across conversations, agents and runtimes.
+description: Use when investigating problems, developing plans, making consequential decisions, executing multi-step work, continuing earlier work or concluding a responsibility, or when a person wants to be brought up to speed. Preserve, maintain and recover the understanding needed to continue work across conversations, agents and runtimes.
 ---
 
 # BRIEF
@@ -47,6 +47,16 @@ Investigate missing knowledge when it matters to the next decision. Recover enou
 
 Inherited decisions and implementations deserve the same judgment as your own.
 
+## When a person invokes this skill
+
+Unlike when you load it for your own work, their default purpose is to be brought up to speed so that they can understand, judge and decide. The same holds when they ask for that in their own words. Follow a different purpose when they give one.
+
+Recover the work as above, then explain the work itself, not the upkeep of its BRIEF. Begin with the problem and why it matters. Explain the findings and decisions that shaped the work, with their reasons; what is true now and what you could not confirm; and what needs their attention, if anything.
+
+They may remember the area but not the details: explain or leave out terms and figures that arose along the way. Fit the detail and length to their need; a few sentences may do.
+
+Bringing them up to speed does not authorize advancing or closing the work.
+
 ## Conclude work
 
 Preserve useful outcomes even when no further work is anticipated. If no BRIEF exists, consider what a future continuation would benefit from knowing.
@@ -78,13 +88,12 @@ Add the other elements as headings when they have something to say. Read and edi
 
 ```sh
 {{brief_command}} find <words>
-{{brief_command}} show <filename>
 {{brief_command}} create "<title>" --stdin <<'BRIEF'
 <the summary and sections; the command adds the title, State and Project>
 BRIEF
-{{brief_command}} rename <filename> "<new title>"
-{{brief_command}} move <filename> --project <directory>
 ```
+
+The same command also takes `show <filename>`, `rename <filename> "<new title>"` and `move <filename> --project <directory>`.
 
 - **Search:** Any list you were given is only a selection. Search for other work, including concluded work, and always before creating a BRIEF: the responsibility may already have one. `find` also takes `--project <directory>` and `--state open|concluded`. When several BRIEFs could match, judge from the available evidence. Ask the user only when the remaining doubt would materially affect a decision.
 - **Create:** The command writes the header, generates the filename and prints the path. The filename stays the same for life, so `show` finds a BRIEF that was renamed or moved.

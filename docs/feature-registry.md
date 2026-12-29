@@ -77,6 +77,29 @@ these behaviours without a test failing.
 - which skill a runtime uses when a project or another skills directory has the same name, except that Grok Build
   prefers its own copy over Claude Code's.
 
+## Invoking the `brief` skill
+
+Agents load the skill themselves, as the continuity entry asks. When a person invokes it, its default purpose is
+to bring them up to speed on the work; text after the name states another purpose, as in `/brief save this`.
+
+| runtime | script install | plugin |
+| --- | --- | --- |
+| Claude Code | `/brief` | `/context-guard:brief`; `/brief` alone is Claude Code's own command |
+| Codex | `$brief` | `$context-guard:brief`; `$brief` alone stays plain text |
+| Genie | `$brief` | `$context-guard-genie:brief`; `$brief` alone stays plain text |
+| Copilot CLI | `/brief` in the interactive interface | `/context-guard:brief` in the interactive interface |
+| Grok Build | `/brief` | no plugin |
+
+Every runtime sends the model something different when a person invokes the skill than when the model loads it, and
+includes the added text. The skill relies on that difference alone: context-guard does not detect invocations. A
+command in the middle of a sentence on Claude Code, and `copilot -p "/brief"`, reach the model as ordinary text, so
+the model decides whether to load the skill.
+
+**Verified** by the same method as above, with Codex 0.180.0 and Grok Build 2.0.31. That a model loads the skill by
+reading its file on Codex, Genie and Grok Build is inferred from their skill listings. **Not tested:** whether models
+follow the guidance ([#61](https://github.com/SyntaxisDev/context-guard/issues/61)), and `/brief` in a Claude Code
+session where its own command is enabled.
+
 ## Declared gaps
 
 A gap covers a whole runtime and skips its scenarios.
