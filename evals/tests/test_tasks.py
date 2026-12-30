@@ -1,5 +1,6 @@
 """The Inspect path without a model: replayed evidence, rescoring and a person's verdict."""
 
+import dataclasses
 import tempfile
 import unittest
 from unittest import mock
@@ -7,6 +8,7 @@ from unittest import mock
 import catalog
 import judge
 import tasks
+from arms import Arm
 from evidence import SUCCESS, UNRESOLVED
 from inspect_ai import eval as run_eval, score
 from inspect_ai.log import EvalLog, read_eval_log
@@ -49,26 +51,38 @@ class InspectTest(unittest.TestCase):
         self.assertEqual(metrics(again), metrics(log))
         self.assertEqual(metrics(again, 1), {"example: success": float(len(log.samples))})
 
-    def test_evidence_of_a_changed_case_is_not_scored(self) -> None:
-        log = read_eval_log(self.path)
-        log.samples = log.samples[:1]
-        log.samples[0].store["evidence"]["case_digest"] = "older"
-        again = score(log, tasks.outcome(), action="overwrite", display="none")
-        self.assertIn("run it again", again.samples[0].scores["outcome"].reason)
-        self.assertNotIn("example", "".join(metrics(again)))
+    def test_runs_that_say_nothing_get_no_verdict_from_a_check_or_a_person(self) -> None:
+        for change, reason in (
+            ({"case_digest": "older"}, "run it again"),
+            ({"faults": ["the endpoint failed"]}, "the endpoint failed"),
+            (None, "no evidence"),
+        ):
+            with self.subTest(reason=reason):
+                log = read_eval_log(self.path)
+                log.samples = [item for item in log.samples if item.target == UNRESOLVED][:1]
+                store = log.samples[0].store
+                if change:
+                    store["evidence"].update(change)
+                else:
+                    del store["evidence"]
+                self.assertEqual(judge.pending(log, catalog.load()), [])
+                again = score(log, tasks.outcome(), action="overwrite", display="none")
+                self.assertIn(reason, again.samples[0].scores["outcome"].reason)
+                self.assertNotIn("example", "".join(metrics(again)))
 
     def test_a_person_judges_without_seeing_the_arm(self) -> None:
         log = read_eval_log(self.path)
-        waiting = judge.pending(log)
+        known = catalog.load()
+        waiting = judge.pending(log, known)
         self.assertTrue(waiting)
-        shown = judge.presentation(waiting[0], catalog.load())
+        shown = judge.presentation(waiting[0], known)
         self.assertNotIn(waiting[0].id, shown)
         self.assertNotIn("example", shown.partition("## Answer")[0])
         judge.record(log, waiting[0], SUCCESS, "reviewer", "it names the cause")
         verdict = waiting[0].scores["outcome"]
         self.assertEqual((verdict.value, verdict.history[0].value), (SUCCESS, UNRESOLVED))
         self.assertEqual(verdict.history[-1].provenance.author, "reviewer")
-        self.assertEqual(len(judge.pending(log)), len(waiting) - 1)
+        self.assertEqual(len(judge.pending(log, known)), len(waiting) - 1)
 
 
 class SelectionTest(unittest.TestCase):
@@ -76,8 +90,21 @@ class SelectionTest(unittest.TestCase):
 
     def test_samples_pair_each_case_with_every_arm(self) -> None:
         built = tasks.behaviour(case="routine-edit", arms="none,HEAD")
-        self.assertEqual([sample.id for sample in built.dataset], ["routine-edit/none", "routine-edit/HEAD"])
+        names = [sample.id.partition("#")[0] for sample in built.dataset]
+        self.assertEqual(names, ["routine-edit/none", "routine-edit/HEAD"])
         self.assertTrue(built.dataset[1].metadata["arm_commit"])
+
+    def test_a_retry_cannot_reuse_a_run_of_other_inputs(self) -> None:
+        known = catalog.load()
+        case, arm, target = known.cases["routine-edit"], Arm("HEAD", "a"), known.targets["local"]
+        name = tasks.identity(case, arm, target)
+        self.assertEqual(name, tasks.identity(case, arm, target))
+        for changed in (
+            (dataclasses.replace(case, prompt="other"), arm, target),
+            (case, Arm("HEAD", "b"), target),
+            (case, arm, dataclasses.replace(target, model="other")),
+        ):
+            self.assertNotEqual(name, tasks.identity(*changed))
 
     def test_unusable_arguments_are_refused(self) -> None:
         for arguments in (

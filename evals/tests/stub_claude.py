@@ -21,6 +21,13 @@ for _ in range(script.get("requests", 1)):
         urllib.request.urlopen(request).read()  # noqa: S310
     except urllib.error.HTTPError:
         failed = True
+if script.get("edits_guidance"):
+    for rule in (home / ".claude" / "rules").glob("*.md"):
+        rule.unlink()
+if link := script.get("workspace_becomes"):
+    workspace = Path.cwd()
+    workspace.rename(home.parent / "moved")
+    workspace.symlink_to(link)
 for name, text in script.get("write", {}).items():
     Path(name).parent.mkdir(parents=True, exist_ok=True)
     Path(name).write_text(text)
@@ -36,7 +43,16 @@ if script.get("child"):
     print(child.pid, file=sys.stderr, flush=True)
 print(json.dumps({"type": "system", "subtype": "init", "claude_code_version": "stub"}))
 if not script.get("no_hook"):
-    print(json.dumps({"type": "system", "subtype": "hook_response", "hook_event": "SessionStart"}))
+    print(
+        json.dumps(
+            {
+                "type": "system",
+                "subtype": "hook_response",
+                "hook_event": "SessionStart",
+                "exit_code": script.get("hook", 0),
+            }
+        )
+    )
 call = {"type": "tool_use", "name": "Write", "input": {"file_path": "x"}}
 print(json.dumps({"type": "assistant", "message": {"content": [call]}}), flush=True)
 time.sleep(script.get("sleep", 0))

@@ -5,7 +5,11 @@ count includes them.
 """
 
 import asyncio
+import dataclasses
+import hashlib
+import json
 from collections import Counter
+from typing import Any
 
 import catalog
 from arms import RELEASE, Arm
@@ -37,6 +41,50 @@ def listed(value: str | list[str]) -> list[str]:
     return [item for item in (value.split(",") if isinstance(value, str) else value) if item]
 
 
+def judgeable(stored: dict[str, Any] | None, known: catalog.Catalog) -> tuple[catalog.Case, Evidence]:
+    """Read stored evidence that may still receive a verdict.
+
+    Args:
+        stored: What the log holds, or None when the run failed before there was any.
+        known: The current catalogue.
+
+    Returns:
+        The case and the evidence.
+
+    Raises:
+        CatalogError: If the run says nothing about behaviour, or answered an earlier version of the case.
+    """
+    if stored is None:
+        msg = "the run left no evidence"
+        raise catalog.CatalogError(msg)
+    run = Evidence.load(stored)
+    if run.faults:
+        raise catalog.CatalogError("; ".join(run.faults))
+    case = known.cases.get(run.case_id)
+    if case is None or case.digest != run.case_digest:
+        msg = f"{run.case_id} changed since this run; run it again"
+        raise catalog.CatalogError(msg)
+    return case, run
+
+
+def identity(case: catalog.Case, arm: Arm, target: catalog.Target) -> str:
+    """Name a sample after everything it depends on.
+
+    Inspect reuses finished samples by this name when it retries an evaluation. A moved branch, an edited case or
+    another endpoint setting changes the name, so runs of different inputs never end up in one comparison.
+
+    Args:
+        case: The case.
+        arm: The version.
+        target: The model target.
+
+    Returns:
+        The name.
+    """
+    inputs = json.dumps([case.digest, arm.commit, dataclasses.asdict(target)], sort_keys=True)
+    return f"{case.id}/{arm.label}#{hashlib.sha256(inputs.encode()).hexdigest()[:8]}"
+
+
 @metric(scores="unreduced")
 def tally() -> Metric:
     """Count each outcome per arm. Counts, because a few runs do not support rates.
@@ -62,10 +110,10 @@ def outcome() -> Scorer:
     known = catalog.load()
 
     async def score(state: TaskState, target: Expected) -> Score:  # noqa: ARG001
-        run = Evidence.load(state.store.get(EVIDENCE))
-        case = known.cases.get(run.case_id)
-        if case is None or case.digest != run.case_digest:
-            return Score.unscored(reason=f"{run.case_id} changed since this run; run it again")
+        try:
+            case, run = judgeable(state.store.get(EVIDENCE), known)
+        except catalog.CatalogError as error:
+            return Score.unscored(reason=str(error))
         finding = await asyncio.to_thread(case.judge, run)
         return Score(
             value=finding.outcome,
@@ -78,12 +126,11 @@ def outcome() -> Scorer:
 
 
 @solver
-def native(target: str, *, allow_paid: bool) -> Solver:
+def native(target: str) -> Solver:
     """Run each sample's case in the real CLI.
 
     Args:
         target: Name of the model target.
-        allow_paid: Whether inference that costs money is authorized.
 
     Returns:
         The solver.
@@ -92,14 +139,14 @@ def native(target: str, *, allow_paid: bool) -> Solver:
     place = known.targets[target]
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:  # noqa: ARG001
-        case, arm = known.cases[state.metadata["case"]], Arm.parse(state.metadata["arm"])
+        case = known.cases[state.metadata["case"]]
+        arm = Arm(state.metadata["arm"], state.metadata["arm_commit"])
         async with concurrency(f"target-{place.name}", place.parallel):
-            key = credential(place, allow_paid=allow_paid)
-            run, faults = await asyncio.to_thread(execute, case, arm, place, key)
+            run = await asyncio.to_thread(execute, case, arm, place, credential(place))
         state.store.set(EVIDENCE, run.stored())
         state.output = ModelOutput.from_content(place.model, run.answer)
-        if faults:
-            raise EnvironmentFaultError("; ".join(faults))
+        if run.faults:
+            raise EnvironmentFaultError("; ".join(run.faults))
         return state
 
     return solve
@@ -128,7 +175,6 @@ def behaviour(
     changed: str = "",
     arms: str | list[str] = RELEASE,
     target: str = "local",
-    allow_paid: bool = False,  # noqa: FBT001, FBT002 - Inspect passes task arguments by name
 ) -> Task:
     """Run selected cases once per arm; Inspect's `--epochs` repeats them.
 
@@ -139,7 +185,6 @@ def behaviour(
         changed: A git revision: only cases affected since then.
         arms: Versions to compare: `none` or a git revision.
         target: Name of a target in `targets.toml`.
-        allow_paid: Authorize inference that costs money.
 
     Returns:
         The task.
@@ -153,7 +198,8 @@ def behaviour(
     if target not in known.targets:
         msg = f"unknown target {target!r} (known: {', '.join(known.targets)})"
         raise catalog.CatalogError(msg)
-    credential(known.targets[target], allow_paid=allow_paid)
+    place = known.targets[target]
+    credential(place)
     chosen = catalog.select(
         known,
         cases=listed(case),
@@ -167,7 +213,7 @@ def behaviour(
     versions = [Arm.parse(label) for label in listed(arms)]
     samples = [
         Sample(
-            id=f"{name}/{arm.label}",
+            id=identity(known.cases[name], arm, place),
             input=known.cases[name].prompt,
             metadata={
                 "case": name,
@@ -180,10 +226,9 @@ def behaviour(
         for name, reasons in chosen.cases.items()
         for arm in versions
     ]
-    place = known.targets[target]
     return Task(
         dataset=MemoryDataset(samples),
-        solver=native(target, allow_paid=allow_paid),
+        solver=native(target),
         scorer=outcome(),
         fail_on_error=False,
         metadata={"model": place.model, "endpoint": place.base_url, "gaps": chosen.gaps},

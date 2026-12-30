@@ -1,9 +1,8 @@
 """Run one case once: a fresh home, the unmodified CLI, and the evidence it leaves."""
 
-import contextlib
+import dataclasses
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -21,14 +20,17 @@ TIME_LIMIT = "time limit"
 REQUEST_LIMIT = "request limit"
 POLL_SECONDS = 0.5
 BRIEFS = Path(".context-guard") / "briefs"
+PAID = "CONTEXT_GUARD_EVALS_PAID"
 
 
-def credential(target: Target, *, allow_paid: bool) -> str | None:
+def credential(target: Target) -> str | None:
     """Check that a target may be used and read its credential.
+
+    Permission to spend money comes from the environment of the current command. Inspect stores task arguments
+    in the log and repeats them on a retry, so one of those would authorize later runs too.
 
     Args:
         target: The target.
-        allow_paid: Whether the caller authorized inference that costs money.
 
     Returns:
         The credential, or None for a target without one.
@@ -36,8 +38,8 @@ def credential(target: Target, *, allow_paid: bool) -> str | None:
     Raises:
         CatalogError: If the target is paid and not authorized, or its credential is missing.
     """
-    if target.paid and not allow_paid:
-        msg = f"target {target.name} costs money; authorize it with `-T allow_paid=true`"
+    if target.paid and os.environ.get(PAID) != target.name:
+        msg = f"target {target.name} costs money; authorize this command with {PAID}={target.name}"
         raise CatalogError(msg)
     if target.key_env and not os.environ.get(target.key_env):
         msg = f"target {target.name} needs a credential in {target.key_env}"
@@ -45,30 +47,23 @@ def credential(target: Target, *, allow_paid: bool) -> str | None:
     return os.environ[target.key_env] if target.key_env else None
 
 
-def _stop(process: subprocess.Popen[bytes], run: Path) -> None:
-    """Stop a session and what it left running.
-
-    Runtimes give the commands they start process groups of their own, so those are found by working directory.
-    Outside macOS only the session's own group is stopped, because the machine itself is disposable there.
+def _collect(root: Path, pattern: str = "*") -> dict[str, str]:
+    """Read a directory the agent could have replaced.
 
     Args:
-        process: The session, started as a group leader.
-        run: The run's directory.
+        root: The directory, as an absolute path without links.
+        pattern: The file name pattern.
+
+    Returns:
+        Contents by relative path; nothing for a missing directory.
+
+    Raises:
+        ValueError: If the path now leads elsewhere, which could be outside the run.
     """
-    with contextlib.suppress(ProcessLookupError, PermissionError):  # the group has already ended
-        os.killpg(process.pid, signal.SIGKILL)
-    process.wait()
-    if sys.platform != "darwin":
-        return
-    argv = ["/usr/sbin/lsof", "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fpn"]
-    listing = subprocess.run(argv, capture_output=True, text=True, check=False).stdout  # noqa: S603
-    pid = 0
-    for line in listing.splitlines():
-        if line.startswith("p"):
-            pid = int(line[1:])
-        elif line.startswith("n") and Path(line[1:]).is_relative_to(run):
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(pid, signal.SIGKILL)
+    if root.resolve() != root:
+        msg = f"{root.name} was replaced by a link"
+        raise ValueError(msg)
+    return read_tree(root, pattern) if root.is_dir() else {}
 
 
 def _supervise(
@@ -87,26 +82,23 @@ def _supervise(
     Returns:
         `EXITED` or the limit reached.
     """
-    deadline, stop = time.monotonic() + case.seconds, EXITED
+    deadline = time.monotonic() + case.seconds
     with (run / "out").open("wb") as out, (run / "err").open("wb") as err:
         process = subprocess.Popen(  # noqa: S603
             argv, cwd=cwd, env=environment, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True
         )
         try:
-            while process.poll() is None and stop == EXITED:
+            while process.poll() is None and not recording.exhausted and time.monotonic() < deadline:
                 time.sleep(POLL_SECONDS)
-                if time.monotonic() > deadline:
-                    stop = TIME_LIMIT
-                elif len(recording.exchanges) >= case.requests:
-                    stop = REQUEST_LIMIT
+            finished = process.poll() is not None
         finally:
-            _stop(process, run)
-    return stop
+            confine.stop(process, run)
+    if recording.exhausted:
+        return REQUEST_LIMIT
+    return EXITED if finished else TIME_LIMIT
 
 
-def execute(
-    case: Case, arm: Arm, target: Target, key: str | None = None, cli: str | None = None
-) -> tuple[Evidence, list[str]]:
+def execute(case: Case, arm: Arm, target: Target, key: str | None = None, cli: str | None = None) -> Evidence:
     """Run a case with one version of context-guard against one target.
 
     The disposable directory is removed afterwards; the evidence is all that remains.
@@ -119,7 +111,7 @@ def execute(
         cli: The Claude Code executable, or None to find it on PATH.
 
     Returns:
-        The evidence and the faults that keep it from saying anything about behaviour.
+        The evidence, with any faults that keep it from saying anything about behaviour.
 
     Raises:
         CatalogError: If Claude Code is not installed.
@@ -135,10 +127,11 @@ def execute(
         for directory in (home / claude.HOME_DIRECTORY, workspace, run / "tmp"):
             directory.mkdir(parents=True)
         arm.install(claude.RUNTIME, home)
+        guidance = claude.installed_guidance(home) if arm.commit else None
         write_tree(workspace, case.files)
         make_repository(workspace, home, case.previous, case.commits)
-        with recorder(target, key) as (port, recording):
-            arguments, extra = claude.launch(run, case, target, port)
+        with recorder(target, key, case.requests) as (port, recording):
+            arguments, extra = claude.launch(run, case, target, port, recording.token)
             environment = {"PATH": SYSTEM_PATH, "HOME": str(home), "TMPDIR": str(run / "tmp"), "TERM": "dumb"}
             environment |= {"LANG": "en_US.UTF-8", "SHELL": "/bin/zsh", **extra}
             readable = (binary.parent, Path(sys.base_prefix))
@@ -148,11 +141,10 @@ def execute(
             seconds = round(time.monotonic() - started)
         output, errors = ((run / name).read_text(errors="replace") for name in ("out", "err"))
         stream = claude.events(output)
-        store = home / BRIEFS
         result = case.evidence(
-            files=read_tree(workspace),
+            files=_collect(workspace),
             answer=claude.answer(stream),
-            briefs=read_tree(store, "*.md") if store.is_dir() else {},
+            briefs=_collect(home / BRIEFS, "*.md"),
             actions=claude.actions(stream),
             stop=stop,
             details={
@@ -164,14 +156,13 @@ def execute(
             },
         )
         faults = claude.faults(
-            home=home,
-            installed=bool(arm.commit),
+            guidance=guidance,
             first_request=recording.first_request,
             stream=stream,
             stop=stop,
             errors=errors,
             exchanges=recording.exchanges,
         )
-        return result, faults
+        return dataclasses.replace(result, faults=faults)
     finally:
         shutil.rmtree(run, ignore_errors=True)

@@ -1,6 +1,6 @@
 # Where model requests go. An entry needs an endpoint that serves the Anthropic Messages protocol.
 # `basic_messages` is for one without mid-conversation system messages and tool references.
-# A target marked `paid` runs only with `-T allow_paid=true`.
+# A target marked `paid` runs only when CONTEXT_GUARD_EVALS_PAID holds its name.
 
 [local]
 base_url = "http://127.0.0.1:18080"
@@ -19,8 +19,8 @@ paid = true
 key_env = "OPENROUTER_API_KEY"
 basic_messages = true
 
-# Passed through Claude Code's CLAUDE_CODE_EXTRA_BODY: no silent change of provider or of parameters,
-# and only providers that neither train on nor retain the data.
+# The recorder sets these on every request: no silent change of provider or of parameters, and only
+# providers that neither train on nor retain the data.
 [openrouter.extra_body.provider]
 only = ["deepinfra/fp8"]
 allow_fallbacks = false

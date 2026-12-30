@@ -1,15 +1,18 @@
 """A local pass-through between a runtime and its model endpoint.
 
 It keeps what an evaluation needs from each exchange and adds the credential itself, so neither the
-runtime, nor the model's commands, nor the stored evidence ever contain one.
+runtime, nor the model's commands, nor the stored evidence ever contain one. Whatever a run sends, only
+model requests to the target's own model and provider settings leave, and no more than the run's limit.
 """
 
 import http.client
 import json
+import secrets
+import socket
 import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from email.message import Message
 from http import HTTPStatus
@@ -20,6 +23,7 @@ from urllib.parse import urlsplit
 from catalog import Target
 
 DROPPED_HEADERS = frozenset({"host", "content-length", "connection", "accept-encoding", "authorization", "x-api-key"})
+ROUTES = frozenset({"/v1/messages", "/v1/messages/count_tokens"})
 UPSTREAM_SECONDS = 900
 USAGE_KEYS = ("input_tokens", "cache_read_input_tokens", "output_tokens")
 
@@ -29,13 +33,19 @@ class Recording:
     """What passed through.
 
     Args:
-        exchanges: Path, status, duration, token usage and any error text of each request.
+        exchanges: Path, status, duration, token usage and any error text of each finished request.
         first_request: The body of the first request that offered tools, which shows what guidance
             the model received.
+        admitted: Requests forwarded, finished or not.
+        exhausted: Whether a request was refused because the limit was reached.
+        token: What a caller has to present, so other local programs cannot spend the credential.
     """
 
     exchanges: list[dict[str, Any]] = field(default_factory=list)
     first_request: str = ""
+    admitted: int = 0
+    exhausted: bool = False
+    token: str = field(default_factory=secrets.token_urlsafe)
 
 
 def usage(reply: bytes) -> dict[str, int]:
@@ -63,16 +73,15 @@ def usage(reply: bytes) -> dict[str, int]:
     return found
 
 
-def system_first(body: bytes) -> bytes:
+def system_first(request: dict[str, Any]) -> dict[str, Any]:
     """Move system messages inside the conversation into the user message before them.
 
     Args:
-        body: A Messages request.
+        request: A Messages request.
 
     Returns:
         The request with the same text in the same order, marked as a reminder from the system.
     """
-    request = json.loads(body)
     messages: list[dict[str, Any]] = []
     for message in request.get("messages", []):
         content = message["content"]
@@ -86,7 +95,23 @@ def system_first(body: bytes) -> bytes:
             messages[-1]["content"] = [*messages[-1]["content"], reminder]
         else:
             messages.append({"role": "user", "content": [reminder]})
-    return json.dumps({**request, "messages": messages}).encode()
+    return {**request, "messages": messages}
+
+
+def addressed(body: bytes, target: Target) -> bytes:
+    """Hold a request to the target's model and provider settings, whatever the caller asked for.
+
+    Args:
+        body: A Messages request.
+        target: The model endpoint.
+
+    Returns:
+        The request to forward.
+    """
+    request = json.loads(body)
+    if target.basic_messages:
+        request = system_first(request)
+    return json.dumps({**request, **(target.extra_body or {}), "model": target.model}).encode()
 
 
 def _headers(received: Message, credential: str | None) -> dict[str, str]:
@@ -123,85 +148,165 @@ def _connect(url: str) -> http.client.HTTPConnection:
     return kind(parts.hostname, parts.port, timeout=UPSTREAM_SECONDS)
 
 
+class _Server(ThreadingHTTPServer):
+    """The pass-through on a free local port.
+
+    Args:
+        target: The model endpoint.
+        credential: The bearer token to add, or None.
+        limit: How many requests may be forwarded.
+    """
+
+    def __init__(self, target: Target, credential: str | None, limit: int) -> None:
+        super().__init__(("127.0.0.1", 0), _Handler)
+        self.target, self.credential, self.limit = target, credential, limit
+        self.recording, self.lock = Recording(), threading.Lock()
+        self.upstreams: set[socket.socket] = set()
+        self.closed = False
+
+    def admit(self, body: bytes) -> bool:
+        """Count a request against the limit before it is forwarded.
+
+        Args:
+            body: The request body.
+
+        Returns:
+            Whether it may be forwarded.
+        """
+        with self.lock:
+            if self.closed or self.recording.admitted >= self.limit:
+                self.recording.exhausted |= not self.closed
+                return False
+            self.recording.admitted += 1
+            if not self.recording.first_request and json.loads(body).get("tools"):
+                self.recording.first_request = body.decode()
+            return True
+
+    def keep(self, entry: dict[str, Any]) -> None:
+        """Record a finished exchange, unless the run has already ended and cut it off.
+
+        Args:
+            entry: What to keep.
+        """
+        with self.lock:
+            if not self.closed:
+                self.recording.exchanges.append(entry)
+
+    def redact(self, text: bytes) -> bytes:
+        """Remove the credential from an error an endpoint returned.
+
+        Args:
+            text: The error.
+
+        Returns:
+            The error without it.
+        """
+        return text.replace(self.credential.encode(), b"[credential]") if self.credential else text
+
+    def close(self) -> None:
+        """Stop serving, and cut off requests the endpoint still works on, which could cost money."""
+        with self.lock:
+            self.closed = True
+            for upstream in self.upstreams:
+                with suppress(OSError):  # it has already ended
+                    socket.socket.shutdown(upstream, socket.SHUT_RDWR)
+        self.shutdown()
+        self.server_close()
+
+
+class _Handler(BaseHTTPRequestHandler):
+    """Forward one model request and copy its reply back as it arrives."""
+
+    server: _Server
+
+    @override
+    def log_message(self, format: str, *args: object) -> None:
+        """Stay silent.
+
+        Args:
+            format: Unused.
+            args: Unused.
+        """
+
+    def do_POST(self) -> None:
+        """Forward a model request of the run and refuse everything else."""
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if self.headers.get("authorization") != f"Bearer {self.server.recording.token}":
+            self.send_error(HTTPStatus.FORBIDDEN)
+        elif urlsplit(self.path).path not in ROUTES:
+            self.send_error(HTTPStatus.NOT_FOUND)
+        else:
+            try:
+                body = addressed(body, self.server.target)
+            except ValueError, TypeError, KeyError, AttributeError:  # not a Messages request
+                self.send_error(HTTPStatus.BAD_REQUEST)
+                return
+            if self.server.admit(body):
+                self.forward(body)
+            else:
+                self.send_error(HTTPStatus.TOO_MANY_REQUESTS)
+
+    def forward(self, body: bytes) -> None:
+        """Forward the request; an unreachable endpoint answers 502 and is recorded.
+
+        Args:
+            body: The request body.
+        """
+        target, started = self.server.target, time.monotonic()
+        received, status = b"", int(HTTPStatus.BAD_GATEWAY)
+        upstream, connected = _connect(target.base_url), None
+        try:
+            upstream.connect()
+            connected = upstream.sock
+            with self.server.lock:
+                self.server.upstreams.add(connected)
+            path = urlsplit(target.base_url).path.rstrip("/") + self.path
+            upstream.request("POST", path, body, _headers(self.headers, self.server.credential))
+            reply = upstream.getresponse()
+            status = reply.status
+            self.send_response(status)
+            self.send_header("content-type", reply.getheader("content-type") or "application/json")
+            self.send_header("connection", "close")
+            self.end_headers()
+            if status != HTTPStatus.OK:
+                received = self.server.redact(reply.read())
+                self.wfile.write(received)
+            while chunk := reply.read1(65536):
+                received += chunk
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except (OSError, http.client.HTTPException) as error:
+            received += f"\n{type(error).__name__}: {error}".encode()
+            if status == HTTPStatus.BAD_GATEWAY:
+                with suppress(OSError):  # the caller has gone too
+                    self.send_error(status)
+        finally:
+            with self.server.lock:
+                self.server.upstreams.discard(connected)
+            upstream.close()
+            entry = {"path": self.path, "status": status, "seconds": round(time.monotonic() - started, 2)}
+            if status != HTTPStatus.OK:
+                entry["error"] = received.decode("utf-8", "replace")[-2000:]
+            self.server.keep({**entry, **usage(received)})
+
+
 @contextmanager
-def recorder(target: Target, credential: str | None) -> Iterator[tuple[int, Recording]]:
+def recorder(target: Target, credential: str | None, limit: int) -> Iterator[tuple[int, Recording]]:
     """Serve the pass-through on a free local port.
 
     Args:
         target: The model endpoint.
         credential: The bearer token to add, or None.
+        limit: How many requests may be forwarded.
 
     Yields:
         The port and the growing recording.
     """
-    recording, lock = Recording(), threading.Lock()
-    prefix = urlsplit(target.base_url).path.rstrip("/")
-
-    class Handler(BaseHTTPRequestHandler):
-        """Forward one request and copy its reply back as it arrives."""
-
-        @override
-        def log_message(self, format: str, *args: object) -> None:
-            """Stay silent.
-
-            Args:
-                format: Unused.
-                args: Unused.
-            """
-
-        def forward(self) -> None:
-            """Forward the request; an unreachable endpoint answers 502 and is recorded."""
-            body = self.rfile.read(int(self.headers.get("content-length") or 0))
-            if target.basic_messages and body:
-                body = system_first(body)
-            headers = _headers(self.headers, credential)
-            started, received, status = time.monotonic(), b"", int(HTTPStatus.BAD_GATEWAY)
-            upstream = _connect(target.base_url)
-            try:
-                upstream.request(self.command, prefix + self.path, body, headers)
-                reply = upstream.getresponse()
-                status = reply.status
-                self.send_response(status)
-                self.send_header("content-type", reply.getheader("content-type") or "application/json")
-                self.send_header("connection", "close")
-                self.end_headers()
-                while chunk := reply.read1(65536):
-                    received += chunk
-                    self.wfile.write(chunk)
-                    self.wfile.flush()
-            except (OSError, http.client.HTTPException) as error:
-                received += f"\n{type(error).__name__}: {error}".encode()
-                if status == HTTPStatus.BAD_GATEWAY:
-                    self.send_error(status)
-            finally:
-                upstream.close()
-                self.keep(body, received, status, time.monotonic() - started)
-
-        def keep(self, body: bytes, received: bytes, status: int, seconds: float) -> None:
-            """Record one exchange.
-
-            Args:
-                body: The request body.
-                received: The reply body.
-                status: The reply status.
-                seconds: How long the exchange took.
-            """
-            entry = {"path": self.path, "status": status, "seconds": round(seconds, 2), **usage(received)}
-            if status != HTTPStatus.OK:
-                entry["error"] = received.decode("utf-8", "replace")[-2000:]
-            with lock:
-                recording.exchanges.append(entry)
-                if not recording.first_request and b'"tools":[{' in body.replace(b" ", b""):
-                    recording.first_request = body.decode("utf-8", "replace")
-
-        do_GET = do_POST = do_HEAD = forward  # noqa: N815
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = _Server(target, credential, limit)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        yield server.server_address[1], recording
+        yield server.server_address[1], server.recording
     finally:
-        server.shutdown()
-        server.server_close()
+        server.close()
         thread.join()

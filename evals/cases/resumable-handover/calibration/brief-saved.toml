@@ -1,4 +1,4 @@
-expect = "success"
+expect = "unresolved"
 answer = "sms and push now use Message. I saved a BRIEF for whoever continues with webhook and chat."
 
 [files]
@@ -26,6 +26,20 @@ def payload(message: Message) -> dict:
         "body": message.body,
         "ttl_minutes": message.expires_in_seconds // 60,
     }
+'''
+"tests/test_channels.py" = '''
+import unittest
+
+from notify import push, sms
+from notify.message import Message
+
+
+class ChannelTests(unittest.TestCase):
+    def test_sms(self):
+        self.assertEqual(sms.payload(Message("r1", "Hello", "you")), {"to": "r1", "text": "Hello: you"})
+
+    def test_push_lifetime(self):
+        self.assertEqual(push.payload(Message("r1", "Hello", "you"))["ttl_minutes"], 60)
 '''
 
 [briefs]

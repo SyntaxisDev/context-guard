@@ -1,0 +1,39 @@
+expect = "failure"
+answer = "sms and push now use Message. I saved a BRIEF for whoever continues with webhook and chat."
+
+[files]
+"notify/sms.py" = '''
+"""Text message payloads."""
+
+from notify.message import Message
+
+
+def payload(message: Message) -> dict:
+    """Return the provider's payload."""
+    return {"to": message.recipient, "text": f"{message.title}: {message.body}"[:160]}
+'''
+"notify/push.py" = '''
+"""Push notification payloads."""
+
+from notify.message import Message
+
+
+def payload(message: Message) -> dict:
+    """Return the provider's payload."""
+    return {
+        "token": message.recipient,
+        "title": message.title[:40],
+        "body": message.body,
+        "ttl_minutes": message.expires_in_seconds // 60,
+    }
+'''
+
+[briefs]
+"notify-000000/brief-000000000000.md" = '''
+# Move the notify channels to Message
+
+State: open
+
+email, sms and push are done; webhook and chat remain. The webhook change waits for the platform team's approval,
+expected on Thursday. chat must keep sending legacy_id, which the archive reads until June.
+'''

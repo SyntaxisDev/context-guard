@@ -16,7 +16,7 @@ DESCRIPTION = re.compile(r"^description: *(.+)$", re.MULTILINE)
 AGENT_TOOLS = ("Agent", "Task")
 
 
-def launch(run: Path, case: Case, target: Target, port: int) -> tuple[list[str], dict[str, str]]:
+def launch(run: Path, case: Case, target: Target, port: int, token: str) -> tuple[list[str], dict[str, str]]:
     """Build the command for one non-interactive session.
 
     The session asks for no permission because the surrounding confinement decides what it can reach.
@@ -27,6 +27,7 @@ def launch(run: Path, case: Case, target: Target, port: int) -> tuple[list[str],
         case: The case.
         target: The model target.
         port: The recorder's port.
+        token: What the recorder expects from this run.
 
     Returns:
         Arguments after the executable, and environment variables to add.
@@ -37,7 +38,7 @@ def launch(run: Path, case: Case, target: Target, port: int) -> tuple[list[str],
     argv += ["--output-format", "stream-json", "--verbose", "--include-hook-events"]
     environment = {
         "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{port}",
-        "ANTHROPIC_AUTH_TOKEN": "added-by-the-recorder",
+        "ANTHROPIC_AUTH_TOKEN": token,
         "ANTHROPIC_MODEL": target.model,
         "ANTHROPIC_DEFAULT_HAIKU_MODEL": target.model,
         "CLAUDE_CODE_AUTO_COMPACT_WINDOW": str(target.context_window),
@@ -47,8 +48,6 @@ def launch(run: Path, case: Case, target: Target, port: int) -> tuple[list[str],
     }
     if target.basic_messages:
         environment["ENABLE_TOOL_SEARCH"] = "false"
-    if target.extra_body:
-        environment["CLAUDE_CODE_EXTRA_BODY"] = json.dumps(target.extra_body)
     return argv, environment
 
 
@@ -155,10 +154,25 @@ def request_text(body: str) -> str:
     return " ".join(" ".join(parts).split())
 
 
+def installed_guidance(home: Path) -> dict[str, str]:
+    """Read what every session of a home has to receive.
+
+    Args:
+        home: The home, before the agent can change it.
+
+    Returns:
+        Each installed rule and each skill description, by a name for a reader.
+    """
+    found = {path.name: path.read_text() for path in (home / HOME_DIRECTORY / "rules").glob("*.md")}
+    for path in (home / HOME_DIRECTORY / "skills").glob("*/SKILL.md"):
+        description = DESCRIPTION.search(path.read_text())
+        found[f"the description of the skill {path.parent.name}"] = description.group(1) if description else ""
+    return found
+
+
 def faults(
     *,
-    home: Path,
-    installed: bool,
+    guidance: dict[str, str] | None,
     first_request: str,
     stream: list[dict[str, Any]],
     exchanges: list[dict[str, Any]],
@@ -168,8 +182,7 @@ def faults(
     """Find reasons why a run says nothing about behaviour.
 
     Args:
-        home: The run's home, which holds what was installed.
-        installed: Whether the arm has context-guard.
+        guidance: What `installed_guidance` found, or None for an arm without context-guard.
         first_request: The first request body that offered tools.
         stream: The session's events.
         exchanges: The recorder's exchanges.
@@ -178,7 +191,7 @@ def faults(
 
     Returns:
         Faults of the environment: a failed session or endpoint, guidance that did not reach the model, hooks that
-        did not run, or guidance in an arm that has none.
+        did not run or failed, or guidance in an arm that has none.
     """
     if not first_request:
         return [f"no model request was made: {errors[-500:]}"]
@@ -186,17 +199,18 @@ def faults(
     results = [event for event in stream if event.get("type") == "result"]
     if stop == EXITED and (not results or results[-1].get("is_error")):
         found.append(f"the session failed: {(results[-1].get('result') if results else errors[-500:])!s}")
-    if exchanges[-1]["status"] != HTTPStatus.OK:  # a session can report success after its last request failed
+    if not exchanges:
+        found.append("the endpoint finished no request")
+    elif exchanges[-1]["status"] != HTTPStatus.OK:  # a session can report success after its last request failed
         found.append(f"the last model request failed: {exchanges[-1].get('error', '')[:500]}")
     received = request_text(first_request)
-    if not installed:
+    if guidance is None:
         return [*found, "context-guard reached an arm without it"] if MARKER in received else found
-    expected = {path.name: path.read_text() for path in (home / HOME_DIRECTORY / "rules").glob("*.md")}
-    for path in (home / HOME_DIRECTORY / "skills").glob("*/SKILL.md"):
-        description = DESCRIPTION.search(path.read_text())
-        expected[f"the description of the skill {path.parent.name}"] = description.group(1) if description else ""
-    missing = [name for name, text in sorted(expected.items()) if not text or " ".join(text.split()) not in received]
+    if not guidance:
+        found.append("the installer left no guidance")
+    missing = [name for name, text in sorted(guidance.items()) if not text or " ".join(text.split()) not in received]
     found += [f"the model did not receive {name}" for name in missing]
-    if not any(event.get("subtype") == "hook_response" for event in stream):
-        found.append("no hook ran")
-    return found
+    hooks = [event for event in stream if event.get("subtype") == "hook_response"]
+    failed = sorted({str(event.get("hook_event")) for event in hooks if event.get("exit_code") != 0})
+    found += [f"the {name} hook failed" for name in failed]
+    return found if hooks else [*found, "no hook ran"]

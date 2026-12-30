@@ -129,8 +129,14 @@ def runs_directory() -> Path:
 
     Returns:
         The directory, created when missing and private to the user.
+
+    Raises:
+        PermissionError: If it belongs to someone else, who could replace what a run reads.
     """
     shared = Path("/Users/Shared") if sys.platform == "darwin" else Path.home() / ".cache"
     path = Path(os.environ.get("CONTEXT_GUARD_EVALS_DIR") or shared / "agent-workspaces")
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.stat().st_uid != os.getuid():
+        msg = f"{path} belongs to another user; set CONTEXT_GUARD_EVALS_DIR"
+        raise PermissionError(msg)
     return path.resolve()

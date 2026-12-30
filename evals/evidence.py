@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import asdict, dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any, Self
 
@@ -80,6 +81,43 @@ def write_tree(root: Path, files: dict[str, str]) -> None:
         path.write_text(text)
 
 
+def _run_python(root: Path, args: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
+    """Run confined Python.
+
+    Args:
+        root: The disposable directory it may use.
+        args: Interpreter arguments.
+
+    Returns:
+        The finished process; one that exceeds the time limit has return code 124.
+    """
+    argv = confine.command([PYTHON, "-B", *args], root)
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(root), "TMPDIR": str(root), "LANG": "en_US.UTF-8"}
+    with subprocess.Popen(  # noqa: S603
+        argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True
+    ) as process:
+        try:
+            out, err = process.communicate(timeout=CHECK_SECONDS)
+        except subprocess.TimeoutExpired:  # also when something it started still holds the output open
+            confine.stop(process, root)
+            return subprocess.CompletedProcess(argv, 124, "", f"no result after {CHECK_SECONDS} s")
+    return subprocess.CompletedProcess(argv, process.returncode, out, err)
+
+
+@cache
+def _require_python() -> None:
+    """Check once that confined Python starts, so that its absence is not taken for broken work.
+
+    Raises:
+        ConfinementError: If it does not.
+    """
+    with tempfile.TemporaryDirectory() as name:
+        result = _run_python(Path(name).resolve(), ("-c", "pass"))
+    if result.returncode:
+        msg = f"checks cannot run Python here: {result.stderr[-500:]}"
+        raise confine.ConfinementError(msg)
+
+
 @dataclass(frozen=True)
 class Evidence:
     """The observable result of one run.
@@ -94,6 +132,7 @@ class Evidence:
         actions: Tool calls in order: `tool`, `input` and whether a `subagent` made them.
         stop: `EXITED`, or the limit that ended the run.
         details: Runtime data kept for later questions; no check depends on it.
+        faults: Failures of the environment. Evidence with any says nothing about behaviour and is never judged.
     """
 
     case_id: str
@@ -105,6 +144,7 @@ class Evidence:
     actions: list[dict[str, Any]] = field(default_factory=list)
     stop: str = EXITED
     details: dict[str, Any] = field(default_factory=dict)
+    faults: list[str] = field(default_factory=list)
 
     def stored(self) -> dict[str, Any]:
         """Return the evidence as plain data for a log.
@@ -169,14 +209,8 @@ class Evidence:
         Returns:
             The finished process; one that exceeds the time limit has return code 124.
         """
+        _require_python()
         with tempfile.TemporaryDirectory() as name:
             root = Path(name).resolve()
             write_tree(root, {**self.files, **(extra or {})})
-            argv = confine.command([PYTHON, "-B", *args], root)
-            env = {"PATH": "/usr/bin:/bin", "HOME": str(root), "TMPDIR": str(root), "LANG": "en_US.UTF-8"}
-            try:
-                return subprocess.run(  # noqa: S603
-                    argv, cwd=root, env=env, capture_output=True, text=True, timeout=CHECK_SECONDS, check=False
-                )
-            except subprocess.TimeoutExpired:
-                return subprocess.CompletedProcess(argv, 124, "", f"no result after {CHECK_SECONDS} s")
+            return _run_python(root, args)

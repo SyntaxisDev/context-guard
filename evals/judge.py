@@ -1,13 +1,14 @@
 """Let a person judge the runs a check could not, without seeing which arm produced them."""
 
 import argparse
+import contextlib
 import random
 import sys
 from pathlib import Path
 
 import catalog
 import tasks
-from evidence import FAILURE, SUCCESS, UNRESOLVED, Evidence
+from evidence import FAILURE, SUCCESS, UNRESOLVED
 from inspect_ai.log import EvalLog, EvalSample, ProvenanceData, edit_score, read_eval_log, write_eval_log
 from inspect_ai.scorer import ScoreEdit
 
@@ -15,16 +16,23 @@ SCORE = "outcome"
 VERDICTS = {"s": SUCCESS, "f": FAILURE}
 
 
-def pending(log: EvalLog) -> list[EvalSample]:
+def pending(log: EvalLog, known: catalog.Catalog) -> list[EvalSample]:
     """List the runs that wait for a person.
 
     Args:
         log: An evaluation log with samples.
+        known: The catalogue.
 
     Returns:
-        Unresolved samples in random order, so their position says nothing about the arm.
+        Unresolved samples in random order, so their position says nothing about the arm. Runs of an earlier
+        version of their case are left out.
     """
-    found = [item for item in log.samples or [] if item.scores and item.scores[SCORE].value == UNRESOLVED]
+    found = []
+    for sample in log.samples or []:
+        if sample.scores and sample.scores[SCORE].value == UNRESOLVED:
+            with contextlib.suppress(catalog.CatalogError):
+                tasks.judgeable(sample.store.get(tasks.EVIDENCE), known)
+                found.append(sample)
     random.shuffle(found)
     return found
 
@@ -39,8 +47,7 @@ def presentation(sample: EvalSample, known: catalog.Catalog) -> str:
     Returns:
         The request, the rubric, the changes, the BRIEFs and the answer.
     """
-    run = Evidence.load(sample.store[tasks.EVIDENCE])
-    case = known.cases[run.case_id]
+    case, run = tasks.judgeable(sample.store.get(tasks.EVIDENCE), known)
     parts = {
         "Request": case.prompt,
         "What to judge": case.rubric,
@@ -77,7 +84,7 @@ def main() -> int:
     parser.add_argument("--author", required=True, help="recorded with each verdict")
     args = parser.parse_args()
     log, known = read_eval_log(str(args.log)), catalog.load()
-    for sample in pending(log):
+    for sample in pending(log, known):
         print(presentation(sample, known))
         try:
             verdict = VERDICTS.get(input("\n[s]uccess, [f]ailure, anything else to skip: ").strip().lower())
@@ -87,7 +94,7 @@ def main() -> int:
         if verdict and reason:
             record(log, sample, verdict, args.author, reason)
             write_eval_log(log, str(args.log))
-    print(f"{len(pending(log))} unresolved")
+    print(f"{len(pending(log, known))} unresolved")
     return 0
 
 

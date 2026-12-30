@@ -32,6 +32,8 @@ uv run inspect view                                   # evidence, diffs and diag
 uv run inspect eval-retry logs/<log>.eval             # repeat only what failed for environmental reasons
 ```
 
+A retry reuses a finished run only while its case, the commit of its arm and its target are unchanged.
+
 An arm is `none` (no context-guard) or a git revision, installed with that revision's own installer. A candidate
 wording is a commit like any other. Compare arms from one evaluation, so that model, endpoint and CLI are the same.
 
@@ -43,12 +45,14 @@ wording is a commit like any other. Compare arms from one evaluation, so that mo
 | `incomplete` | the run reached its time or request limit |
 
 A sample error is a fault of the environment and says nothing about behaviour: the endpoint failed, installed
-guidance or a skill description is missing from the request, or no hook ran. Results are counts per arm. A few runs
-of one model show that something can happen, not how often, and a result holds for the model that produced it.
+guidance or a skill description is missing from the request, or a hook failed or never ran.
+
+Results are counts per arm. A few runs of one model show that something can happen, not how often, and a result
+holds for the model that produced it.
 
 ## Judge again without running again
 
-Each log holds the complete evidence, so a corrected check applies to runs that already happened:
+Each log holds the evidence the checks read, so a corrected check applies to runs that already happened:
 
 ```sh
 uv run inspect score logs/<log>.eval --scorer tasks.py@outcome --action append --overwrite
@@ -57,9 +61,11 @@ uv run python judge.py logs/<log>.eval --author <name>
 
 `append` keeps the earlier score beside the new one. `judge.py` shows a person each unresolved run in random order
 without its arm, and Inspect keeps the replaced verdict with its author and reason. Evidence of a case whose
-project, request or limits changed since is refused, because it answers another question.
+project, request or limits changed since is refused, because it answers another question, and a run with a fault
+never gets a verdict.
 
-Logs are in `logs/`, which git ignores. They hold everything the model saw and wrote; review one before sharing it.
+Logs are in `logs/`, which git ignores. Beside the evidence they hold the first model request, the CLI's event stream
+and the size and duration of every request. Review one before sharing it.
 
 ## Targets
 
@@ -91,19 +97,25 @@ not been run. It needs three things from the person who owns the account:
 
 - a key in `OPENROUTER_API_KEY`, limited to evaluations and with its own spending limit;
 - a decision that the cases, the shipped guidance and the runtime's prompts may be sent to the pinned provider;
-- `-T allow_paid=true` on each evaluation, without which a paid target refuses to start.
+- `CONTEXT_GUARD_EVALS_PAID=openrouter` on each command, without which a paid target refuses to start. It is not a
+  task argument, because Inspect would store it and repeat it on a retry.
 
 The entry pins one provider and quantization without fallback, and asks for providers that neither train on nor
-retain the data. A server on a rented machine is another entry: vLLM, SGLang and llama.cpp serve the same protocol.
+retain the data. The recorder sets the model and these settings on every request and stops at the case's request
+limit, whatever the run asks for.
+
+A server on a rented machine is another entry: vLLM, SGLang and llama.cpp serve the same protocol.
 
 ## Isolation
 
 Each run gets a new directory with its own home, project and temporary files, removed when the run ends. On macOS
-`sandbox-exec` limits the CLI to writing there, hides the rest of the user's home and the keychain service, and
-leaves one reachable address: a local recorder that forwards requests to the target. The recorder adds the
-credential, so neither the runtime, the agent's commands nor the log contain it. Checks execute the resulting project
-under the same limits, without network. Other platforms refuse to run unless `CONTEXT_GUARD_EVALS_UNCONFINED=1`
-states that the machine itself is disposable.
+`sandbox-exec` limits the CLI to writing there, hides all homes, other volumes, temporary directories and the keychain
+service, and leaves one reachable address: a local recorder that forwards the run's model requests to the target. The
+system and installed programs stay readable. The recorder adds the credential, so neither the runtime, the agent's
+commands nor the log contain it. Checks execute the resulting project under the same limits, without network. When a
+run ends, its processes are stopped; one that detached itself and left the run directory is not found, but keeps
+these limits. Other platforms refuse to run unless `CONTEXT_GUARD_EVALS_UNCONFINED=1` states that the machine
+itself is disposable.
 
 `CONTEXT_GUARD_EVALS_DIR` moves the run directories. The agent sees their path and sends it to the model, so keep
 names out of it.
@@ -122,7 +134,8 @@ A case is a directory in `cases/`:
 - `calibration/`: example results with the outcome each one deserves, at least one good and one bad.
 
 Start from a failure or an unnecessary effort seen in ordinary work, reduced to an invented project. The request
-must not name the behaviour it observes. Give credit for the result rather than for a particular route to it.
+must not name the behaviour it observes. Give credit for the result rather than for a particular route to it, and
+leave what a text means to the rubric: a keyword cannot tell a right statement from a wrong one.
 
 `behaviours.toml` states each behaviour with the shipped sections that ask for it, or why no case covers it. The
 tests fail when a link leads nowhere.
