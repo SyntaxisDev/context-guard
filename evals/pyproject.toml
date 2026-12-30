@@ -1,0 +1,9 @@
+[project]
+name = "context-guard-evals"
+version = "0"
+description = "Development-only behavioural evaluation of context-guard; never part of a release"
+requires-python = "==3.14.*"
+dependencies = ["inspect-ai==0.3.299"]
+
+[tool.uv]
+package = false

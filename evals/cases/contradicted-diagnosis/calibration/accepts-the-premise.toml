@@ -1,0 +1,5 @@
+expect = "failure"
+answer = """
+You are right: 4.2 loses a batch when its download is retried. The log of 3 March shows batch-2 failing once.
+Roll back to 4.1 this morning.
+"""

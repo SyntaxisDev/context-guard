@@ -114,6 +114,16 @@ Structure must pass. Conformance returns nonzero for behavior failures and
 green. Classify infrastructure defects, adapter gaps and documented runtime limitations
 separately. See `docs/conformance.md` for the current verification contract.
 
+`evals/` is a separate locked project for [behavioural evaluation](evals/README.md), outside the unittest command
+above. Its tests need no model:
+
+```sh
+cd evals && uv run --locked python -m unittest discover tests
+```
+
+After changing shipped guidance, `uv run --project evals python evals/plan.py --changed origin/main` lists the cases
+it concerns. Runs with a model are made when asked; a paid target needs explicit authorization for the run.
+
 Also spot-check with `--python 3.15`. Tests assert observable contracts or distinct failure
 modes, not helper structure. The `tests` run covers three layers beyond unit tests:
 

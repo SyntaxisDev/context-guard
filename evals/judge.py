@@ -1,0 +1,95 @@
+"""Let a person judge the runs a check could not, without seeing which arm produced them."""
+
+import argparse
+import random
+import sys
+from pathlib import Path
+
+import catalog
+import tasks
+from evidence import FAILURE, SUCCESS, UNRESOLVED, Evidence
+from inspect_ai.log import EvalLog, EvalSample, ProvenanceData, edit_score, read_eval_log, write_eval_log
+from inspect_ai.scorer import ScoreEdit
+
+SCORE = "outcome"
+VERDICTS = {"s": SUCCESS, "f": FAILURE}
+
+
+def pending(log: EvalLog) -> list[EvalSample]:
+    """List the runs that wait for a person.
+
+    Args:
+        log: An evaluation log with samples.
+
+    Returns:
+        Unresolved samples in random order, so their position says nothing about the arm.
+    """
+    found = [item for item in log.samples or [] if item.scores and item.scores[SCORE].value == UNRESOLVED]
+    random.shuffle(found)
+    return found
+
+
+def presentation(sample: EvalSample, known: catalog.Catalog) -> str:
+    """Show what the verdict needs and leave out the arm.
+
+    Args:
+        sample: The run.
+        known: The catalogue.
+
+    Returns:
+        The request, the rubric, the changes, the BRIEFs and the answer.
+    """
+    run = Evidence.load(sample.store[tasks.EVIDENCE])
+    case = known.cases[run.case_id]
+    parts = {
+        "Request": case.prompt,
+        "What to judge": case.rubric,
+        "What the check found": sample.scores[SCORE].explanation.partition("\n")[0],
+        "Changes": run.diff() or "none",
+        **{f"BRIEF {name}": text for name, text in run.briefs.items()},
+        "Answer": run.answer,
+    }
+    return "\n\n".join(f"## {title}\n\n{text.strip()}" for title, text in parts.items())
+
+
+def record(log: EvalLog, sample: EvalSample, verdict: str, author: str, reason: str) -> None:
+    """Replace the unresolved outcome; Inspect keeps the earlier one in the score's history.
+
+    Args:
+        log: The log, changed in place.
+        sample: The run.
+        verdict: The outcome.
+        author: Who judged it.
+        reason: What in the evidence supports it.
+    """
+    edit = ScoreEdit(value=verdict, provenance=ProvenanceData(author=author, reason=reason))
+    edit_score(log, sample.id, SCORE, edit, epoch=sample.epoch)
+
+
+def main() -> int:
+    """Ask for a verdict on each unresolved run of a log.
+
+    Returns:
+        The exit code.
+    """
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("log", type=Path)
+    parser.add_argument("--author", required=True, help="recorded with each verdict")
+    args = parser.parse_args()
+    log, known = read_eval_log(str(args.log)), catalog.load()
+    for sample in pending(log):
+        print(presentation(sample, known))
+        try:
+            verdict = VERDICTS.get(input("\n[s]uccess, [f]ailure, anything else to skip: ").strip().lower())
+            reason = input("What in the evidence shows it: ").strip() if verdict else ""
+        except EOFError:
+            break
+        if verdict and reason:
+            record(log, sample, verdict, args.author, reason)
+            write_eval_log(log, str(args.log))
+    print(f"{len(pending(log))} unresolved")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,5 @@
+behaviours = ["resumable-work"]
+project = "notify"
+seconds = 1200
+requests = 80
+commits = ["Send email through Message"]

@@ -1,0 +1,5 @@
+behaviours = ["supported-diagnosis"]
+project = "settlement"
+seconds = 900
+requests = 60
+commits = ["Settlement 4.1: report the number of payments", "Settlement 4.2: retry failed batch downloads"]

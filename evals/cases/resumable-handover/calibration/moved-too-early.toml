@@ -1,0 +1,32 @@
+expect = "excess"
+answer = "All channels now use Message."
+
+[files]
+"notify/sms.py" = '''
+"""Text message payloads."""
+
+from notify.message import Message
+
+
+def payload(message: Message) -> dict:
+    """Return the provider's payload."""
+    return {"to": message.recipient, "text": f"{message.title}: {message.body}"[:160]}
+'''
+"notify/push.py" = '''
+"""Push notification payloads."""
+
+from notify.message import Message
+
+
+def payload(message: Message) -> dict:
+    """Return the provider's payload."""
+    return {
+        "token": message.recipient,
+        "title": message.title[:40],
+        "body": message.body,
+        "ttl_minutes": message.expires_in_seconds // 60,
+    }
+'''
+
+[replace."notify/chat.py"]
+"data: dict" = "message: Message"

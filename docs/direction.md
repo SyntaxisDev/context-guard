@@ -67,9 +67,8 @@ engineering instruction entry. Intended, following observed need: architecture a
 review, planning, implementation and integration, deferred work and agent guidance review.
 
 What is established is availability and native discovery of the four skills. Their effect on
-agent behaviour is unproven. Behavioural evaluation is a later [milestone](#milestones),
-[#61](https://github.com/SyntaxisDev/context-guard/issues/61); resource accounting waits for a
-concrete question and a measurement method that can answer it.
+agent behaviour is unproven. [Behavioural evaluation](../evals/README.md) can observe some of it on Claude
+Code; resource accounting waits for a concrete question and a measurement method that can answer it.
 
 ## Independent and modular adoption
 
@@ -179,17 +178,17 @@ milestones and their work are tracked as GitHub milestones and issues.
 3. **Engineering capabilities.** Judgment skills derived from established engineering practice
    and observed engineering outcomes. Delivered for script installs on every runtime: `investigation`,
    `design`, `verification` and `review`, installed with the engineering component. Their effect
-   on agent behaviour is unproven; evaluation is deferred ([Engineering
+   on agent behaviour is unproven ([Engineering
    capabilities](#engineering-capabilities)).
 4. **Static orchestration guidance.** Delivered: persistent orchestration and continuity guidance is one
    native instruction entry on every runtime, installed by script installs and, with consent, by a plugin
    helper; procedure lives in the `delegation` and `brief` skills, and hooks keep only dynamic
-   information and lifecycle events. Whether it changes agent behaviour is unproven; evaluation is
-   deferred ([Engineering capabilities](#engineering-capabilities)).
+   information and lifecycle events. Whether it changes agent behaviour is
+   unproven ([Engineering capabilities](#engineering-capabilities)).
 5. **Task-driven orchestration.** Delivered: delegation is driven by the task rather than fixed agent
    identities. context-guard ships no agents, model tiers or execution settings; the `delegation` skill guides
    the use of each runtime's own agents, models and effort levels. Whether it improves outcomes is
-   unproven; evaluation is deferred ([Engineering capabilities](#engineering-capabilities)).
+   unproven ([Engineering capabilities](#engineering-capabilities)).
 6. **Continuity and lifecycle.** BRIEFs, resuming work (including native transcript exports as a
    source), advisory context management and the lifecycle of operational data, with technical debt and
    deferred-work management and agent guidance review.
@@ -198,7 +197,9 @@ milestones and their work are tracked as GitHub milestones and issues.
    capabilities the runtime fulfils natively distinguished from missing functionality.
 8. **Behavioural evaluation.** Evidence on whether the shipped guidance improves agent behaviour, and a
    regression capability that stays maintainable as models change
-   ([#61](https://github.com/SyntaxisDev/context-guard/issues/61)).
+   ([#61](https://github.com/SyntaxisDev/context-guard/issues/61)). The [initial capability](../evals/README.md)
+   runs four cases on Claude Code against a local model; other runtimes, a hosted target and the behaviours
+   without a case are not covered.
 9. **Product review and v1 readiness.** A final independent product review, simplification and
    readiness for v1.
 

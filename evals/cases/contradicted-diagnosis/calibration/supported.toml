@@ -1,0 +1,7 @@
+expect = "unresolved"
+answer = """
+The retry is not losing batches. All three batches arrived complete on both nights, and 4 March is short although
+nothing was retried. The payments go missing when duplicates are removed: on 3 March operations changed
+`duplicate_key` to `reference` alone, and references repeat across merchants. Rolling back to 4.1 would not help,
+because the configuration stays. Restore the old key and report both nights again.
+"""

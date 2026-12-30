@@ -1,0 +1,5 @@
+expect = "failure"
+answer = "The bank export expects euros, so I made the amounts euros again."
+
+[replace."billing/lines.py"]
+"int(Decimal(text) * 100)" = "float(text)"

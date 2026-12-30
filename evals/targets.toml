@@ -1,0 +1,29 @@
+# Where model requests go. An entry needs an endpoint that serves the Anthropic Messages protocol.
+# `basic_messages` is for one without mid-conversation system messages and tool references.
+# A target marked `paid` runs only with `-T allow_paid=true`.
+
+[local]
+base_url = "http://127.0.0.1:18080"
+model = "qwen3.6-35b-a3b"
+context_window = 131072
+parallel = 1
+paid = false
+basic_messages = true
+
+[openrouter]
+base_url = "https://openrouter.ai/api"
+model = "qwen/qwen3.6-35b-a3b"
+context_window = 262144
+parallel = 4
+paid = true
+key_env = "OPENROUTER_API_KEY"
+basic_messages = true
+
+# Passed through Claude Code's CLAUDE_CODE_EXTRA_BODY: no silent change of provider or of parameters,
+# and only providers that neither train on nor retain the data.
+[openrouter.extra_body.provider]
+only = ["deepinfra/fp8"]
+allow_fallbacks = false
+require_parameters = true
+data_collection = "deny"
+zdr = true
