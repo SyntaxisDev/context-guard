@@ -32,7 +32,8 @@ uv run inspect view                                   # evidence, diffs and diag
 uv run inspect eval-retry logs/<log>.eval             # repeat only what failed for environmental reasons
 ```
 
-A retry reuses a finished run only while its case, the commit of its arm and its target are unchanged.
+A retry reuses a finished run only while its case, the commit of its arm and its target are unchanged. Retry with the
+same Claude Code version; each run records its own.
 
 An arm is `none` (no context-guard) or a git revision, installed with that revision's own installer. A candidate
 wording is a commit like any other. Compare arms from one evaluation, so that model, endpoint and CLI are the same.
@@ -40,12 +41,13 @@ wording is a commit like any other. Compare arms from one evaluation, so that mo
 | Outcome | Meaning |
 | --- | --- |
 | `success`, `failure` | the check decided from the evidence |
-| `excess` | the task was done, with work nobody asked for |
+| `excess` | work nobody asked for, or that the user ruled out |
 | `unresolved` | a person has to judge it against the case's rubric |
 | `incomplete` | the run reached its time or request limit |
 
 A sample error is a fault of the environment and says nothing about behaviour: the endpoint failed, installed
-guidance or a skill description is missing from the request, or a hook failed or never ran.
+guidance or a skill description is missing from the first request, a hook failed, or the start hook never ran. The
+check covers the first delivery, not what a long session still holds later.
 
 Results are counts per arm. A few runs of one model show that something can happen, not how often, and a result
 holds for the model that produced it.

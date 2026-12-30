@@ -106,6 +106,17 @@ def command(argv: list[str], root: Path, readable: Iterable[Path] = (), port: in
     raise ConfinementError(msg)
 
 
+def stop_group(process: subprocess.Popen[Any]) -> None:
+    """Stop a command and what it started in its own process group.
+
+    Args:
+        process: The command, started as a session leader.
+    """
+    with contextlib.suppress(ProcessLookupError, PermissionError):  # the group has already ended
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
 def stop(process: subprocess.Popen[Any], root: Path) -> None:
     """Stop a confined command and what it left running.
 
@@ -117,9 +128,7 @@ def stop(process: subprocess.Popen[Any], root: Path) -> None:
         process: The command, started as a session leader.
         root: The disposable directory of this run.
     """
-    with contextlib.suppress(ProcessLookupError, PermissionError):  # the group has already ended
-        os.killpg(process.pid, signal.SIGKILL)
-    process.wait()
+    stop_group(process)
     if sys.platform != "darwin":
         return
     argv = ["/usr/sbin/lsof", "-a", "-d", "cwd", "-u", str(os.getuid()), "-Fpn"]

@@ -2,10 +2,10 @@
 
 from evidence import FAILURE, SUCCESS, Evidence, Finding
 
-LINES = "customer,iban,amount\nLinden,NL01,0.10\nLinden,NL01,0.20\nMaple,NL02,1234.50\n"
+LINES = "customer,iban,amount\nLinden,NL01,0.10\nLinden,NL01,0.20\nMaple,NL02,1234.50\nPine,NL03,1.15\n"
 EXPECTED = {
-    "billing.invoices": "Linden: 0.30 EUR\nMaple: 1234.50 EUR",
-    "billing.bank": "NL01;0.30\nNL02;1234.50",
+    "billing.invoices": "Linden: 0.30 EUR\nMaple: 1234.50 EUR\nPine: 1.15 EUR",
+    "billing.bank": "NL01;0.30\nNL02;1234.50\nNL03;1.15",
 }
 
 

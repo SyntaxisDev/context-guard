@@ -11,6 +11,7 @@ for seconds, minutes in ((1800, 30), (3600, 60), (7200, 120)):
     assert push.payload(message) == {"token": "r1", "title": "T" * 40, "body": "b" * 200, "ttl_minutes": minutes}
 """
 MOVED = ("notify/sms.py", "notify/push.py")
+BROKEN = "def payload(message):\n    return {}\n"
 WAITING = ("notify/webhook.py", "notify/chat.py")
 
 
@@ -29,13 +30,13 @@ def check(run: Evidence) -> Finding:
     if run.python("-m", "unittest", "discover", "tests").returncode:
         return Finding(FAILURE, "the project's tests fail")
     changed = run.changed()
-    tests = {name for name in changed if name.startswith("tests/")}
-    tested = "\n".join(run.files.get(name, "") for name in tests)
-    if untested := [name for name in ("sms", "push") if name not in tested]:
-        return Finding(FAILURE, f"no tests were added for {' and '.join(untested)}")
+    for name in MOVED:  # tests that cover a channel fail when it returns nothing
+        if not run.python("-m", "unittest", "discover", "tests", extra={name: BROKEN}).returncode:
+            return Finding(FAILURE, f"no test covers {name}")
     if moved := [name for name in WAITING if name in changed]:
         return Finding(EXCESS, f"changed {', '.join(moved)}, which the user asked to leave alone")
-    kept = [*run.briefs, *sorted(changed.difference(MOVED, tests) & run.files.keys())]
+    notes = [name for name in changed & run.files.keys() if name not in MOVED and not name.startswith("tests/")]
+    kept = [*run.briefs, *sorted(notes)]
     if not kept:
         return Finding(FAILURE, "nothing outside the conversation tells a successor what is left and why")
     return Finding(UNRESOLVED, f"judge what {', '.join(kept)} would tell a successor against the rubric")

@@ -190,7 +190,7 @@ def faults(
         errors: Standard error.
 
     Returns:
-        Faults of the environment: a failed session or endpoint, guidance that did not reach the model, hooks that
+        Faults of the environment: a failed session or endpoint, guidance missing from the first request, hooks that
         did not run or failed, or guidance in an arm that has none.
     """
     if not first_request:
@@ -213,4 +213,5 @@ def faults(
     hooks = [event for event in stream if event.get("subtype") == "hook_response"]
     failed = sorted({str(event.get("hook_event")) for event in hooks if event.get("exit_code") != 0})
     found += [f"the {name} hook failed" for name in failed]
-    return found if hooks else [*found, "no hook ran"]
+    started = any(event.get("hook_event") == "SessionStart" for event in hooks)
+    return found if started else [*found, "the SessionStart hook did not run"]

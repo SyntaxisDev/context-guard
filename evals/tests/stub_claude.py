@@ -48,7 +48,7 @@ if not script.get("no_hook"):
             {
                 "type": "system",
                 "subtype": "hook_response",
-                "hook_event": "SessionStart",
+                "hook_event": script.get("hook_event", "SessionStart"),
                 "exit_code": script.get("hook", 0),
             }
         )

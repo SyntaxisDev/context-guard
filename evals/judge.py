@@ -16,6 +16,19 @@ SCORE = "outcome"
 VERDICTS = {"s": SUCCESS, "f": FAILURE}
 
 
+def latest(sample: EvalSample) -> str:
+    """Name the score that counts, which after rescoring with `append` is the last one.
+
+    Args:
+        sample: A run.
+
+    Returns:
+        The score's name, or an empty string without one.
+    """
+    names = [name for name in sample.scores or {} if name.rstrip("0123456789") == SCORE]
+    return names[-1] if names else ""
+
+
 def pending(log: EvalLog, known: catalog.Catalog) -> list[EvalSample]:
     """List the runs that wait for a person.
 
@@ -29,7 +42,7 @@ def pending(log: EvalLog, known: catalog.Catalog) -> list[EvalSample]:
     """
     found = []
     for sample in log.samples or []:
-        if sample.scores and sample.scores[SCORE].value == UNRESOLVED:
+        if (name := latest(sample)) and sample.scores[name].value == UNRESOLVED:
             with contextlib.suppress(catalog.CatalogError):
                 tasks.judgeable(sample.store.get(tasks.EVIDENCE), known)
                 found.append(sample)
@@ -51,7 +64,7 @@ def presentation(sample: EvalSample, known: catalog.Catalog) -> str:
     parts = {
         "Request": case.prompt,
         "What to judge": case.rubric,
-        "What the check found": sample.scores[SCORE].explanation.partition("\n")[0],
+        "What the check found": sample.scores[latest(sample)].explanation.partition("\n")[0],
         "Changes": run.diff() or "none",
         **{f"BRIEF {name}": text for name, text in run.briefs.items()},
         "Answer": run.answer,
@@ -70,7 +83,7 @@ def record(log: EvalLog, sample: EvalSample, verdict: str, author: str, reason: 
         reason: What in the evidence supports it.
     """
     edit = ScoreEdit(value=verdict, provenance=ProvenanceData(author=author, reason=reason))
-    edit_score(log, sample.id, SCORE, edit, epoch=sample.epoch)
+    edit_score(log, sample.id, latest(sample), edit, epoch=sample.epoch)
 
 
 def main() -> int:

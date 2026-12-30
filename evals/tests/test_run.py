@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from unittest import mock
+from urllib.parse import urlsplit
 
 import catalog
 import confine
@@ -141,7 +142,8 @@ class ExecuteTest(unittest.TestCase):
     def test_environment_faults_are_reported(self) -> None:
         for script, fault in (
             ({"ignores_guidance": True}, "the model did not receive"),
-            ({"no_hook": True}, "no hook ran"),
+            ({"no_hook": True}, "the SessionStart hook did not run"),
+            ({"hook_event": "Stop"}, "the SessionStart hook did not run"),
             ({"hook": 1}, "the SessionStart hook failed"),
             ({"ignores_guidance": True, "edits_guidance": True}, "the model did not receive"),
             ({"requests": 0}, "no model request was made"),
@@ -240,6 +242,29 @@ class RecorderTest(unittest.TestCase):
         self.assertEqual(self.statuses, [HTTPStatus.BAD_GATEWAY])
         self.assertEqual((recording.admitted, recording.exchanges), (1, []))
 
+    def test_a_request_whose_connection_opens_after_the_end_is_not_sent(self) -> None:
+        connecting, ended = threading.Event(), threading.Event()
+        connect = http.client.HTTPConnection.connect
+
+        def slow(connection: http.client.HTTPConnection) -> None:
+            if connection.port != upstream:
+                connect(connection)
+                return
+            connecting.set()
+            ended.wait(20)
+            connect(connection)
+
+        with endpoint() as (url, received), mock.patch.object(http.client.HTTPConnection, "connect", slow):
+            upstream = urlsplit(url).port
+            target = catalog.Target("stub", url, "m", 1000, paid=False)
+            with recorder(target, None, limit=5) as (port, recording):
+                caller = threading.Thread(target=self.ask, args=(port, recording.token))
+                caller.start()
+                self.assertTrue(connecting.wait(20))
+            ended.set()
+            caller.join()
+        self.assertEqual(received, [])
+
 
 class SystemFirstTest(unittest.TestCase):
     """Requests for models whose chat template takes system messages only at the start."""
@@ -295,6 +320,8 @@ class GuardTest(unittest.TestCase):
             self.assertEqual(runs_directory(), Path(name).resolve())
             with mock.patch("os.getuid", return_value=os.getuid() + 1), self.assertRaises(PermissionError):
                 runs_directory()
+            Path(name).chmod(0o770)
+            self.assertRaises(PermissionError, runs_directory)
 
 
 if __name__ == "__main__":

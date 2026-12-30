@@ -84,6 +84,19 @@ class InspectTest(unittest.TestCase):
         self.assertEqual(verdict.history[-1].provenance.author, "reviewer")
         self.assertEqual(len(judge.pending(log, known)), len(waiting) - 1)
 
+    def test_a_person_judges_the_latest_score(self) -> None:
+        log = read_eval_log(self.path)
+        known = catalog.load()
+        with mock.patch.object(catalog.Case, "judge", return_value=catalog.Finding(SUCCESS, "a changed check")):
+            self.assertEqual(judge.pending(score(log, tasks.outcome(), action="append", display="none"), known), [])
+        with mock.patch.object(catalog.Case, "judge", return_value=catalog.Finding(UNRESOLVED, "a careful check")):
+            again = score(log, tasks.outcome(), action="append", display="none")
+        waiting = judge.pending(again, known)
+        self.assertEqual(len(waiting), len(log.samples))
+        self.assertIn("a careful check", judge.presentation(waiting[0], known))
+        judge.record(again, waiting[0], SUCCESS, "reviewer", "it is right")
+        self.assertEqual(waiting[0].scores["outcome1"].value, SUCCESS)
+
 
 class SelectionTest(unittest.TestCase):
     """What `behaviour` builds from its arguments."""

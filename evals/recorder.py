@@ -182,6 +182,21 @@ class _Server(ThreadingHTTPServer):
                 self.recording.first_request = body.decode()
             return True
 
+    def track(self, upstream: socket.socket) -> None:
+        """Remember an open connection, so that `close` can cut it off.
+
+        Args:
+            upstream: The connection, before anything was sent.
+
+        Raises:
+            ConnectionAbortedError: If the run ended while it was being opened.
+        """
+        with self.lock:
+            if self.closed:
+                msg = "the run ended before the request was sent"
+                raise ConnectionAbortedError(msg)
+            self.upstreams.add(upstream)
+
     def keep(self, entry: dict[str, Any]) -> None:
         """Record a finished exchange, unless the run has already ended and cut it off.
 
@@ -258,8 +273,7 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             upstream.connect()
             connected = upstream.sock
-            with self.server.lock:
-                self.server.upstreams.add(connected)
+            self.server.track(connected)
             path = urlsplit(target.base_url).path.rstrip("/") + self.path
             upstream.request("POST", path, body, _headers(self.headers, self.server.credential))
             reply = upstream.getresponse()

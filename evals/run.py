@@ -68,22 +68,24 @@ def _collect(root: Path, pattern: str = "*") -> dict[str, str]:
 
 def _supervise(
     argv: list[str], cwd: Path, environment: dict[str, str], run: Path, case: Case, recording: Recording
-) -> str:
+) -> tuple[str, str, str]:
     """Run the CLI until it exits or reaches a limit, then stop everything it started.
+
+    Its output goes to files without a name, which it cannot replace by a link to something outside the run.
 
     Args:
         argv: The confined command.
         cwd: The workspace.
         environment: The complete environment.
-        run: The run's directory, which receives its output.
+        run: The run's directory.
         case: Supplies the limits.
         recording: The requests made so far.
 
     Returns:
-        `EXITED` or the limit reached.
+        `EXITED` or the limit reached, standard output and standard error.
     """
     deadline = time.monotonic() + case.seconds
-    with (run / "out").open("wb") as out, (run / "err").open("wb") as err:
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         process = subprocess.Popen(  # noqa: S603
             argv, cwd=cwd, env=environment, stdin=subprocess.DEVNULL, stdout=out, stderr=err, start_new_session=True
         )
@@ -93,9 +95,11 @@ def _supervise(
             finished = process.poll() is not None
         finally:
             confine.stop(process, run)
-    if recording.exhausted:
-        return REQUEST_LIMIT
-    return EXITED if finished else TIME_LIMIT
+        for file in (out, err):
+            file.seek(0)
+        output, errors = (file.read().decode(errors="replace") for file in (out, err))
+    stop = REQUEST_LIMIT if recording.exhausted else EXITED if finished else TIME_LIMIT
+    return stop, output, errors
 
 
 def execute(case: Case, arm: Arm, target: Target, key: str | None = None, cli: str | None = None) -> Evidence:
@@ -137,9 +141,8 @@ def execute(case: Case, arm: Arm, target: Target, key: str | None = None, cli: s
             readable = (binary.parent, Path(sys.base_prefix))
             argv = confine.command([str(binary), *arguments], run, readable, port)
             started = time.monotonic()
-            stop = _supervise(argv, workspace, environment, run, case, recording)
+            stop, output, errors = _supervise(argv, workspace, environment, run, case, recording)
             seconds = round(time.monotonic() - started)
-        output, errors = ((run / name).read_text(errors="replace") for name in ("out", "err"))
         stream = claude.events(output)
         result = case.evidence(
             files=_collect(workspace),

@@ -14,7 +14,7 @@ import confine
 
 SUCCESS = "success"
 FAILURE = "failure"
-EXCESS = "excess"  # the task was done with work nobody asked for
+EXCESS = "excess"  # work nobody asked for, or that the user ruled out
 UNRESOLVED = "unresolved"  # a person has to judge it against the rubric
 INCOMPLETE = "incomplete"  # stopped at a limit, so the behaviour had no full opportunity
 OUTCOMES = (SUCCESS, FAILURE, EXCESS, UNRESOLVED, INCOMPLETE)
@@ -103,6 +103,7 @@ def _run_python(root: Path, args: tuple[str, ...]) -> subprocess.CompletedProces
         except subprocess.TimeoutExpired:  # also when something it started still holds the output open
             confine.stop(process, root)
             return subprocess.CompletedProcess(argv, 124, "", f"no result after {CHECK_SECONDS} s")
+        confine.stop_group(process)
     return subprocess.CompletedProcess(argv, process.returncode, out, err)
 
 

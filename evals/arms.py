@@ -3,6 +3,7 @@
 import io
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -135,12 +136,13 @@ def runs_directory() -> Path:
         The directory, created when missing and private to the user.
 
     Raises:
-        PermissionError: If it belongs to someone else, who could replace what a run reads.
+        PermissionError: If another user owns it or may write to it, and so could replace what a run reads.
     """
     shared = Path("/Users/Shared") if sys.platform == "darwin" else Path.home() / ".cache"
     path = Path(os.environ.get("CONTEXT_GUARD_EVALS_DIR") or shared / "agent-workspaces")
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if path.stat().st_uid != os.getuid():
-        msg = f"{path} belongs to another user; set CONTEXT_GUARD_EVALS_DIR"
+    status = path.stat()
+    if status.st_uid != os.getuid() or status.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+        msg = f"{path} is not yours alone to write; correct it or set CONTEXT_GUARD_EVALS_DIR"
         raise PermissionError(msg)
     return path.resolve()
