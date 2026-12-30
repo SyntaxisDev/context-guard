@@ -183,7 +183,8 @@ class ExecuteTest(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "darwin", "confinement needs sandbox-exec")
     def test_the_real_home_and_temporary_files_are_unreadable(self) -> None:
-        for directory in (Path.home() / ".cache", Path("/private/tmp"), Path(tempfile.gettempdir())):
+        self.assertEqual(self.run_stub(read=str(Path.home())).answer, "PermissionError")
+        for directory in (Path("/private/tmp"), Path(tempfile.gettempdir())):
             with (
                 self.subTest(directory=directory),
                 tempfile.NamedTemporaryFile("w", dir=directory, prefix="confinement-") as file,
@@ -234,7 +235,7 @@ class RecorderTest(unittest.TestCase):
             with recorder(target, None, limit=5) as (port, recording):
                 caller = threading.Thread(target=lambda: self.statuses.append(self.ask(port, recording.token)))
                 caller.start()
-                while not received:
+                while not received and caller.is_alive():
                     time.sleep(0.01)
             started = time.monotonic()
             caller.join()

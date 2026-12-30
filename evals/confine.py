@@ -16,7 +16,7 @@ PRIVATE = ("/Users", "/Volumes", "/private/tmp", "/private/var/tmp", "/private/v
 
 
 class ConfinementError(RuntimeError):
-    """This platform offers no supported confinement."""
+    """This machine offers no supported confinement."""
 
 
 @cache
@@ -28,11 +28,17 @@ def system_path() -> str:
 
     Returns:
         A search path.
+
+    Raises:
+        ConfinementError: If macOS has no developer tools.
     """
     path = "/usr/bin:/bin:/usr/sbin:/sbin"
     if sys.platform != "darwin":
         return path
-    found = subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True, text=True, check=True)
+    found = subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True, text=True, check=False)
+    if found.returncode:
+        msg = f"git and Python come from Apple's developer tools: {found.stderr.strip()}"
+        raise ConfinementError(msg)
     return f"{found.stdout.strip()}/usr/bin:{path}"
 
 
