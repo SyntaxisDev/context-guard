@@ -118,7 +118,8 @@ these limits. Other platforms refuse to run unless `CONTEXT_GUARD_EVALS_UNCONFIN
 itself is disposable.
 
 `CONTEXT_GUARD_EVALS_DIR` moves the run directories. The agent sees their path and sends it to the model, so keep
-names out of it.
+names out of it. The name of the local account stays visible, for example in `ls -l`; use a neutral account when the
+endpoint must not learn it. Interrupting an evaluation can leave a run directory behind.
 
 Hooks run through each runtime's normal trust, which an evaluation never bypasses or writes. Claude Code's `-p` mode
 runs the hooks of the home's own settings without a separate approval.

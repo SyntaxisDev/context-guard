@@ -11,7 +11,7 @@ from pathlib import Path
 
 import claude
 import confine
-from arms import SYSTEM_PATH, Arm, make_repository, runs_directory
+from arms import Arm, make_repository, runs_directory
 from catalog import Case, CatalogError, Target
 from evidence import EXITED, Evidence, read_tree, write_tree
 from recorder import Recording, recorder
@@ -132,7 +132,7 @@ def execute(case: Case, arm: Arm, target: Target, key: str | None = None, cli: s
         make_repository(workspace, home, case.previous, case.commits)
         with recorder(target, key, case.requests) as (port, recording):
             arguments, extra = claude.launch(run, case, target, port, recording.token)
-            environment = {"PATH": SYSTEM_PATH, "HOME": str(home), "TMPDIR": str(run / "tmp"), "TERM": "dumb"}
+            environment = {"PATH": confine.system_path(), "HOME": str(home), "TMPDIR": str(run / "tmp"), "TERM": "dumb"}
             environment |= {"LANG": "en_US.UTF-8", "SHELL": "/bin/zsh", **extra}
             readable = (binary.parent, Path(sys.base_prefix))
             argv = confine.command([str(binary), *arguments], run, readable, port)

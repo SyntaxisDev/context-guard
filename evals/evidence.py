@@ -1,6 +1,7 @@
 """What one run left behind, and the vocabulary for judging it. Checks read this and nothing else."""
 
 import difflib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,7 +20,6 @@ INCOMPLETE = "incomplete"  # stopped at a limit, so the behaviour had no full op
 OUTCOMES = (SUCCESS, FAILURE, EXCESS, UNRESOLVED, INCOMPLETE)
 
 EXITED = "exited"
-PYTHON = "/usr/bin/python3" if sys.platform == "darwin" else sys.executable
 CHECK_SECONDS = 60
 MAX_FILE_BYTES = 200_000
 IGNORED_PARTS = frozenset({".git", "__pycache__", ".claude"})
@@ -91,8 +91,10 @@ def _run_python(root: Path, args: tuple[str, ...]) -> subprocess.CompletedProces
     Returns:
         The finished process; one that exceeds the time limit has return code 124.
     """
-    argv = confine.command([PYTHON, "-B", *args], root)
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(root), "TMPDIR": str(root), "LANG": "en_US.UTF-8"}
+    path = confine.system_path()
+    python = shutil.which("python3", path=path) if sys.platform == "darwin" else sys.executable
+    argv = confine.command([python or "python3", "-B", *args], root)
+    env = {"PATH": path, "HOME": str(root), "TMPDIR": str(root), "LANG": "en_US.UTF-8"}
     with subprocess.Popen(  # noqa: S603
         argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True
     ) as process:

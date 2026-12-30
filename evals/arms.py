@@ -11,11 +11,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Self
 
+import confine
 from catalog import REPOSITORY, CatalogError
 
 NONE = "none"
 RELEASE = "v0.8.0"
-SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 
 @dataclass(frozen=True)
@@ -76,7 +76,11 @@ class Arm:
         if not self.commit:
             return
         python = Path(sys.base_prefix) / "bin" / "python3"
-        environment = {"HOME": str(home), "PATH": f"{python.parent}:{SYSTEM_PATH}", "TMPDIR": tempfile.gettempdir()}
+        environment = {
+            "HOME": str(home),
+            "PATH": f"{python.parent}:{confine.system_path()}",
+            "TMPDIR": tempfile.gettempdir(),
+        }
         with tempfile.TemporaryDirectory() as source:
             self.export(Path(source))
             argv = [str(python), "cli.py", "install", "--runtime", runtime, "--home", str(home)]
@@ -100,7 +104,7 @@ def make_repository(workspace: Path, home: Path, previous: dict[str, str], commi
     (home / ".gitconfig").write_text(
         "[user]\n\tname = Dev\n\temail = dev@example.invalid\n[init]\n\tdefaultBranch = main\n"
     )
-    env = {"HOME": str(home), "PATH": SYSTEM_PATH, "GIT_CONFIG_NOSYSTEM": "1"}
+    env = {"HOME": str(home), "PATH": confine.system_path(), "GIT_CONFIG_NOSYSTEM": "1"}
 
     def git(*args: str) -> None:
         subprocess.run(["/usr/bin/git", *args], cwd=workspace, env=env, check=True, capture_output=True)  # noqa: S603

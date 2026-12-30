@@ -5,6 +5,7 @@ import dataclasses
 import http.client
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import threading
@@ -168,6 +169,15 @@ class ExecuteTest(unittest.TestCase):
                 self.assertEqual(run.changed(), {"NOTES.md"})
                 if sys.platform == "darwin":
                     self.assertRaises(ProcessLookupError, os.kill, int(run.details["stderr"]), 0)
+
+    @unittest.skipUnless(sys.platform == "darwin", "confinement needs sandbox-exec")
+    def test_system_tools_work_quietly_when_confined(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            for tool in ("git", "python3"):
+                argv = confine.command([tool, "--version"], Path(name))
+                env = {"PATH": confine.system_path(), "HOME": name}
+                result = subprocess.run(argv, env=env, capture_output=True, text=True, check=True)
+                self.assertEqual(result.stderr, "", tool)
 
     @unittest.skipUnless(sys.platform == "darwin", "confinement needs sandbox-exec")
     def test_the_real_home_and_temporary_files_are_unreadable(self) -> None:

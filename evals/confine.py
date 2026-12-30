@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 from collections.abc import Iterable
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,23 @@ PRIVATE = ("/Users", "/Volumes", "/private/tmp", "/private/var/tmp", "/private/v
 
 class ConfinementError(RuntimeError):
     """This platform offers no supported confinement."""
+
+
+@cache
+def system_path() -> str:
+    """Locate the system's programs.
+
+    On macOS `/usr/bin/git` and `/usr/bin/python3` are stubs that write a cache outside `root` and complain on every
+    call when they cannot, so the directory with the real programs comes first.
+
+    Returns:
+        A search path.
+    """
+    path = "/usr/bin:/bin:/usr/sbin:/sbin"
+    if sys.platform != "darwin":
+        return path
+    found = subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True, text=True, check=True)
+    return f"{found.stdout.strip()}/usr/bin:{path}"
 
 
 def _quote(path: Path) -> str:
