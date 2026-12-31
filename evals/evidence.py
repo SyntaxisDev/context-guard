@@ -17,9 +17,12 @@ UNDECIDED = "undecided"  # a person has to read the result
 VERDICTS = (MET, NOT_MET, UNDECIDED)
 
 EXITED = "exited"
+TIME_LIMIT = "time limit"
+REQUEST_LIMIT = "request limit"
+CANCELLED = "cancelled"
 CHECK_SECONDS = 60
 MAX_FILE_BYTES = 200_000
-IGNORED_PARTS = frozenset({".git", "__pycache__", ".claude"})
+IGNORED_PARTS = frozenset({".git", "__pycache__"})
 
 
 @dataclass(frozen=True)
@@ -43,18 +46,24 @@ def read_tree(root: Path, pattern: str = "*") -> dict[str, str]:
         pattern: The file name pattern.
 
     Returns:
-        Contents by relative path; a file too large or not text is represented by a note.
+        Contents by relative path; a link, or a file too large or not text, is represented by a note. Empty
+        directories, permissions, git's own files and compiled Python are left out.
     """
     found = {}
     for path in sorted(root.rglob(pattern)):
         relative = path.relative_to(root)
-        if IGNORED_PARTS.intersection(relative.parts) or path.is_symlink() or not path.is_file():
+        if IGNORED_PARTS.intersection(relative.parts):
             continue
-        data = path.read_bytes()
+        if path.is_symlink():
+            found[relative.as_posix()] = f"<link to {path.readlink()}>"
+            continue
+        if not path.is_file():
+            continue
+        size = path.stat().st_size
         try:
-            text = data.decode() if len(data) <= MAX_FILE_BYTES else f"<{len(data)} bytes, not kept>"
+            text = path.read_bytes().decode() if size <= MAX_FILE_BYTES else f"<{size} bytes, not kept>"
         except UnicodeDecodeError:
-            text = f"<{len(data)} bytes, not text>"
+            text = f"<{size} bytes, not text>"
         found[relative.as_posix()] = text
     return found
 
@@ -93,15 +102,23 @@ def _run_python(root: Path, args: tuple[str, ...]) -> subprocess.CompletedProces
     argv = confine.command([python, "-B", *args], root)
     env = {"PATH": path, "HOME": str(root), "TMPDIR": str(root), "LANG": "en_US.UTF-8"}
     with subprocess.Popen(  # noqa: S603
-        argv, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True
+        argv,
+        cwd=root,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        start_new_session=True,
     ) as process:
         try:
             out, err = process.communicate(timeout=CHECK_SECONDS)
+            status = process.returncode
         except subprocess.TimeoutExpired:  # also when something it started still holds the output open
+            status, out, err = 124, "", f"no result after {CHECK_SECONDS} s"
+        finally:
             confine.stop(process, root)
-            return subprocess.CompletedProcess(argv, 124, "", f"no result after {CHECK_SECONDS} s")
-        confine.stop_group(process)
-    return subprocess.CompletedProcess(argv, process.returncode, out, err)
+    return subprocess.CompletedProcess(argv, status, out, err)
 
 
 @cache
@@ -126,7 +143,7 @@ class Evidence:
         case: The case that ran.
         inputs: The digest of what the agent was given.
         before: The workspace at the start, by relative path.
-        files: The workspace at the end.
+        files: The workspace at the end, as `read_tree` describes it.
         answer: The final answer to the user.
         briefs: BRIEFs in the run's home, by path below the store.
         actions: Tool calls in order: `tool`, `input` and whether a `subagent` made them.

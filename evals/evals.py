@@ -91,7 +91,7 @@ def check() -> Scorer:
             value={name: item.verdict for name, item in found.items()},
             answer=run.answer,
             explanation=f"{reasons}\n\n{run.diff()}",
-            metadata={"check": case.check},
+            metadata={"check": case.check, "criteria": case.criteria},
         )
 
     return score

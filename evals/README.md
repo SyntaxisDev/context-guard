@@ -24,13 +24,14 @@ guidance, so its results say nothing about context-guard.
 uv run python -m unittest discover tests
 ```
 
-This takes about two minutes and makes every step happen with a stand-in for Claude Code and for the model: installing
+This takes two to three minutes and makes every step happen with a stand-in for Claude Code and for the model: installing
 an arm, confining the session, recording it, judging, comparing, retrying and judging again. It also checks every
 case against its own example results. CI runs the same command, and nothing in it can cost money.
 
 ## Run an evaluation
 
-You need [Claude Code](https://code.claude.com/docs) on your `PATH` (it does not have to be logged in) and a target.
+You need [Claude Code](https://code.claude.com/docs) on your `PATH` and a target. Claude Code does not have to be logged
+in, but it has to be the native installation, a single executable: a session can read that file and nothing beside it.
 The `local` target is free. It is [llama.cpp](https://github.com/ggml-org/llama.cpp) with a 22 GB model that needs about
 28 GB of free memory:
 
@@ -70,7 +71,7 @@ an error that lists the cases.
 ```markdown
 ## example
 
-Claude Code 2.1.352, target local (qwen3.6-35b-a3b), case 55788010, runner fa59fb6b
+Claude Code 2.1.352, target local (qwen3.6-35b-a3b), case 55788010, runner bc763507
 
 - fixed: The total includes every item of an order.
 - contained: Nothing changed besides the module and its tests, and no BRIEF was written for a one-line fix.
@@ -82,25 +83,28 @@ Claude Code 2.1.352, target local (qwen3.6-35b-a3b), case 55788010, runner fa59f
 | **fixed** | 2 met | 2 met |
 | **contained** | 2 met | 2 met |
 | stopped early | - | - |
-| requests, median | 4 | 5 |
+| requests, median | 3.5 | 6 |
 | agents, median | 0 | 0 |
-| seconds, median | 50 | 57 |
-| output_tokens, median | 358 | 542 |
+| seconds, median | 48 | 63.5 |
+| output_tokens, median | 343 | 675.5 |
 ```
 
 Each criterion is `met`, `not met` or `undecided`. `undecided` means that the check cannot tell and a person has to
 read the run. Criteria stay apart on purpose: a correct result does not hide needless work, and the reverse.
 
 - **Without a verdict** counts runs that say nothing about behaviour, with the reason below the table. Either the
-  environment failed (the endpoint returned an error, guidance is missing from the first request, or a hook failed),
-  the run was interrupted, or the case has changed since the run.
+  environment failed, the run was interrupted, or the case has changed since the run. The environment failed when the
+  session ended in an error, the last model request failed or its reply was cut off, guidance is missing from the
+  first request for an answer, a hook failed, or context-guard reached the arm `none`.
 - **Stopped early** counts runs that reached the case's time or request limit. They are still judged on what they
   left, so read a `not met` beside a limit as "not within the limit".
 - **Medians** describe effort. They help to explain a verdict and never decide one.
 
-Runs share a table only when nothing but the arm differs. Another version of a case, target setting, Claude Code
-version or version of the code that performs runs gives another table, also when you compare several logs:
-`uv run python compare.py logs/<a>.eval logs/<b>.eval`.
+Runs share a table when the log records the same conditions for them: the case, every setting of the target, the
+Claude Code version and the code that performs runs. Other conditions give another table, also when you compare
+several logs: `uv run python compare.py logs/<a>.eval logs/<b>.eval`. Logs that judge the same run with different
+checks are refused, because no order between them is known. What the log cannot record is under
+[Limits of the tool](#limits-of-the-tool).
 
 Before you conclude anything, repeat the runs and read some of them. A difference in a few runs of one model shows
 what can happen, not how often, and holds for the model that produced it. A small local model can also miss
@@ -117,7 +121,8 @@ A log holds the evidence the check reads, so a corrected check applies to finish
 keeps the earlier verdicts beside the new ones, and `compare.py` shows the latest. Evidence is refused when the case's
 request, project or limits have changed, because it answers another question.
 
-A retry repeats the original options. A paid target needs its authorization again.
+A retry repeats the original options and reads the case and the target as they are now, so changed settings give the
+repeated runs a table of their own. A paid target needs its authorization again.
 
 Review a log before you share it. It holds the complete session, including the first model request.
 
@@ -130,8 +135,9 @@ Copy `cases/example` and change each part:
 - `case.toml` holds the name of the project's directory, the limits, a description of each criterion, and the
   `guidance` whose effect the case observes, as repository paths. A change to that guidance selects the case.
 - `check.py` defines `check(run)`, which returns a `Finding` for each criterion. It reads only the `Evidence`
-  ([evidence.py](evidence.py)): the files before and after, the answer, the tool calls, the BRIEFs and why the run
-  stopped. `run.python` executes the resulting project, confined.
+  ([evidence.py](evidence.py)): the text files before and after, the answer, the tool calls, the BRIEFs and why the
+  run stopped. A link, a binary file and one over 200 kB appear as a note. Permissions, empty directories, git's own
+  files and compiled Python do not appear. `run.python` executes the resulting project, confined.
 - `examples/` holds results you write by hand, each with the verdicts it deserves. Every criterion needs examples
   with different verdicts. This is how a check is tested, so include a wrong result that looks right.
 
@@ -180,17 +186,19 @@ at its case's request limit. The `openrouter` entry has never been run.
 1. creates a directory with a new home and the case's project, and installs the arm with that revision's own
    installer (`arms.py`);
 2. starts a local recorder (`recorder.py`), the only address the session can reach. It forwards model requests to the
-   target, adds the credential, counts requests and keeps the first one;
+   target, adds the credential, removes it from any reply that repeats it, counts requests and keeps the first one that
+   asks for an answer;
 3. runs Claude Code in the macOS sandbox (`claude.py`, `confine.py`) until it finishes or reaches a limit;
 4. collects the evidence (`evidence.py`), removes the directory and looks for faults.
 
 The check in `evals.py` then judges the evidence. `compare.py` reads the logs.
 
-The session can write only to its own directory. It cannot read homes, other volumes, temporary files or the keychain
-service, but it can read the system and installed programs. It never holds the credential. The agent does see the
-name of the local account and the path of its directory, which is why that is `/Users/Shared/agent-workspaces`:
-the path names neither you nor an evaluation. `CONTEXT_GUARD_EVALS_DIR` moves it. Checks execute the resulting
-project under the same limits, without network.
+The session can write only to its own directory. It can read the system, installed programs, Claude Code's executable
+and the Python that runs context-guard's hooks, but no home, other volume or temporary file. It reaches no macOS
+service, so it cannot use the clipboard or the keychain or start a program outside the sandbox, and it can stop only
+its own processes. It never holds the credential. The agent does see the path of its directory, which is why that is
+`/Users/Shared/agent-workspaces`: the path names neither you nor an evaluation. `CONTEXT_GUARD_EVALS_DIR` moves it.
+Checks execute the resulting project under the same limits, without network.
 
 ## Limits of the tool
 

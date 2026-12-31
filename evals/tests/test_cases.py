@@ -91,22 +91,28 @@ class CopiedCaseTest(unittest.TestCase):
         git("add", ".")
         git("commit", "--quiet", "--message=start")
         self.edit("first", "guidance = []", "guidance = [ ]")
-        (self.root / "new.txt").touch()
+        (self.root / "n\u00e9w.txt").touch()
         (self.root / "ignored.txt").touch()
         with mock.patch.object(cases, "REPOSITORY", self.root):
-            self.assertEqual(cases.changed_since("HEAD"), ["first/case.toml", "new.txt"])
+            self.assertEqual(cases.changed_since("HEAD"), ["first/case.toml", "n\u00e9w.txt"])
             with self.assertRaisesRegex(cases.CaseError, "no-such-revision"):
                 cases.changed_since("no-such-revision")
 
     def test_malformed_cases_are_refused(self) -> None:
-        for new, reason in (
-            ("guidance = []\nlimit = 3", "limit"),
-            ("", "guidance"),
-            ('guidance = ["content/missing.md"]', "content/missing.md"),
+        for old, new, reason in (
+            ("guidance = []", "guidance = []\nlimit = 3", "limit"),
+            ("guidance = []", "", "guidance"),
+            ("guidance = []", 'guidance = ["content/missing.md"]', "content/missing.md"),
+            ("seconds = 600", "seconds = 0", "seconds"),
+            ("requests = 40", 'requests = "40"', "requests"),
+            ('"orders"', '"/Users/Shared/elsewhere"', "workspace"),
+            ('"orders"', '"../elsewhere"', "workspace"),
+            ('"orders"', '"home"', "workspace"),
+            ('"orders"', '""', "workspace"),
         ):
-            with self.subTest(reason=reason):
+            with self.subTest(new=new):
                 shutil.copy(cases.CASES / "example" / "case.toml", self.root / "first" / "case.toml")
-                self.edit("first", "guidance = []", new)
+                self.edit("first", old, new)
                 with self.assertRaisesRegex(cases.CaseError, reason):
                     cases.load(self.root)
 

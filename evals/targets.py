@@ -5,6 +5,9 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
+
+from settings import build
 
 PAID = "CONTEXT_GUARD_EVALS_PAID"
 FILE = Path(__file__).with_name("targets.toml")
@@ -47,7 +50,7 @@ class Target:
         Returns:
             The settings by name.
         """
-        names = ("name", "base_url", "model", "accepts_later_system_messages", "body", "environment")
+        names = ("name", "base_url", "model", "parallel", "accepts_later_system_messages", "body", "environment")
         return {name: getattr(self, name) for name in names}
 
     def credential(self) -> str | None:
@@ -82,14 +85,18 @@ def load(name: str, file: Path = FILE) -> Target:
         The target.
 
     Raises:
-        TargetError: If it is unknown, or an entry has a missing or unknown field.
+        TargetError: If it is unknown, or its entry is malformed.
     """
     entries = tomllib.loads(file.read_text())
     if name not in entries:
         msg = f"unknown target {name!r}; {file.name} has: {', '.join(entries)}"
         raise TargetError(msg)
     try:
-        return Target(name=name, **entries[name])
-    except TypeError as error:
+        target = build(Target, {**entries[name], "name": name})
+    except ValueError as error:
         msg = f"target {name}: {error}"
         raise TargetError(msg) from None
+    if urlsplit(target.base_url).scheme not in {"http", "https"} or not urlsplit(target.base_url).hostname:
+        msg = f"target {name}: {target.base_url!r} is not an HTTP address"
+        raise TargetError(msg)
+    return target

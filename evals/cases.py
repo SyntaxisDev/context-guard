@@ -4,15 +4,20 @@ import fnmatch
 import hashlib
 import importlib.util
 import json
+import re
 import subprocess
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from evidence import VERDICTS, Evidence, Finding
+from settings import build
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 CASES = Path(__file__).with_name("cases")
+JUDGING = ("confine.py", "evidence.py")  # what every check relies on
+WORKSPACE = re.compile(r"[a-z0-9][a-z0-9_-]*")
+RESERVED = frozenset({"home", "tmp"})  # the other directories of a run
 
 
 class CaseError(ValueError):
@@ -68,7 +73,8 @@ class Case:
     @property
     def check(self) -> str:
         """A digest of how the result is judged."""
-        return digest((self.directory / "check.py").read_text(), self.criteria)
+        shared = [Path(__file__).with_name(name).read_text() for name in JUDGING]
+        return digest((self.directory / "check.py").read_text(), self.criteria, shared)
 
     def judge(self, run: Evidence) -> dict[str, Finding]:
         """Apply the case's check.
@@ -116,7 +122,7 @@ def load(root: Path = CASES) -> dict[str, Case]:
         The cases by name.
 
     Raises:
-        CaseError: If a case has a missing or unknown field, or names guidance that does not exist.
+        CaseError: If a case has a missing, unknown or unusable field, or names guidance that does not exist.
     """
     found = {}
     for path in sorted(root.glob("*/case.toml")):
@@ -128,10 +134,14 @@ def load(root: Path = CASES) -> dict[str, Case]:
         }
         prompt = (path.parent / "prompt.md").read_text().strip()
         try:
-            case = Case(directory=path.parent, prompt=prompt, files=files, **tomllib.loads(path.read_text()))
-        except TypeError as error:
+            given = {"directory": path.parent, "prompt": prompt, "files": files}
+            case = build(Case, {**tomllib.loads(path.read_text()), **given})
+        except ValueError as error:
             msg = f"{path}: {error}"
             raise CaseError(msg) from None
+        if not WORKSPACE.fullmatch(case.workspace) or case.workspace in RESERVED:
+            msg = f"{path}: workspace {case.workspace!r} has to be a plain lower-case name other than home and tmp"
+            raise CaseError(msg)
         if missing := [name for name in case.guidance if not (REPOSITORY / name).exists()]:
             msg = f"{path}: no such guidance: {', '.join(missing)}"
             raise CaseError(msg)
@@ -153,15 +163,15 @@ def changed_since(revision: str) -> list[str]:
     """
     paths: list[str] = []
     for command in (
-        ("diff", "--no-ext-diff", "--name-only", "--merge-base", revision, "--"),
-        ("ls-files", "--others", "--exclude-standard"),
+        ("diff", "--no-ext-diff", "--name-only", "-z", "--merge-base", revision, "--"),
+        ("ls-files", "--others", "--exclude-standard", "-z"),
     ):
         argv = ["git", "-C", str(REPOSITORY), *command]
         result = subprocess.run(argv, capture_output=True, text=True, check=False)  # noqa: S603
         if result.returncode:
             msg = f"cannot compare with {revision!r}: {result.stderr.strip()}"
             raise CaseError(msg)
-        paths += result.stdout.splitlines()
+        paths += result.stdout.split("\0")[:-1]
     return paths
 
 

@@ -85,6 +85,17 @@ class EvaluationTest(StubTest):
         again = self.serving(lambda: eval_retry(log.location, **self.options()), write=FIX)
         self.assertIn("| **fixed** | 1 met | 1 met |", compare.report([again.location]))
 
+    def test_a_retry_keeps_the_runs_that_succeeded(self) -> None:
+        with endpoint(failures=1) as (url, _), mock.patch.object(targets, "load", return_value=stub_target(url)):
+            [log] = run_eval(evals.behaviour(cases="example", arms="none,HEAD"), max_samples=1, **self.options())
+            [again] = eval_retry(log.location, **self.options())
+        kept = {run.uuid for run in log.samples if not run.error}
+        self.assertEqual(len(kept), 1)
+        self.assertLess(kept, {run.uuid for run in again.samples})
+        report = compare.report([log.location, again.location])
+        self.assertEqual(report.count("## example"), 1)
+        self.assertIn("| **fixed** | 1 not met | 1 not met |", report)
+
     def test_runs_under_other_conditions_get_their_own_table(self) -> None:
         logs = [self.evaluate(write=write).location for write in ({}, FIX)]  # the script is the model's name
         self.assertEqual(compare.report(logs).count("| runs | 1 | 1 |"), 2)
@@ -99,10 +110,26 @@ class EvaluationTest(StubTest):
         newer = str(self.root / "newer.eval")
         write_eval_log(again, newer)
         self.assertIn("| **contained** | 1 undecided | 1 undecided |", compare.report([newer]))
-        with self.assertRaisesRegex(compare.ComparisonError, "different checks"):
-            log.samples[0].uuid = "another run"
-            write_eval_log(log, log.location)
-            compare.report([newer, log.location])
+        for logs in ([newer, log.location], [log.location, newer]):  # the same runs, judged differently
+            with self.assertRaisesRegex(compare.ComparisonError, "different checks"):
+                compare.report(logs)
+
+    def test_a_verdict_is_shown_with_the_criteria_it_answers(self) -> None:
+        log = self.evaluate()
+
+        def rename(case: Path) -> None:
+            for name in ("case.toml", "check.py"):
+                text = (case / name).read_text()
+                (case / name).write_text(text.replace("contained =", "extent =").replace('"contained"', '"extent"'))
+
+        with mock.patch.object(cases, "load", self.changed_case(rename)):
+            again = score(log, evals.check(), action="append", display="none")
+        newer = str(self.root / "newer.eval")
+        write_eval_log(again, newer)
+        report = compare.report([newer])
+        self.assertIn("- extent: Nothing changed besides", report)
+        self.assertIn("| **extent** | 1 met | 1 met |", report)
+        self.assertNotIn("contained", report)
 
     def changed_case(self, change: Callable[[Path], object]) -> Callable[[], dict[str, cases.Case]]:
         """Copy the cases with a change to the example.

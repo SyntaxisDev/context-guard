@@ -2,7 +2,6 @@
 
 import dataclasses
 import os
-import shutil
 import stat
 import subprocess
 import sys
@@ -16,16 +15,13 @@ import claude
 import confine
 from arms import Arm
 from cases import Case, digest
-from evidence import EXITED, Evidence, read_tree, write_tree
+from evidence import CANCELLED, EXITED, REQUEST_LIMIT, TIME_LIMIT, Evidence, read_tree, write_tree
 from recorder import Recording, recorder
 from targets import Target
 
-TIME_LIMIT = "time limit"
-REQUEST_LIMIT = "request limit"
-CANCELLED = "cancelled"
 POLL_SECONDS = 0.5
 BRIEFS = Path(".context-guard") / "briefs"
-RUNNER = ("arms.py", "claude.py", "confine.py", "recorder.py", "run.py")
+RUNNER = ("arms.py", "claude.py", "confine.py", "evidence.py", "recorder.py", "run.py")
 
 
 def conditions(case: Case, target: Target) -> dict[str, Any]:
@@ -106,7 +102,7 @@ def _collect(root: Path, pattern: str = "*") -> dict[str, str]:
 
 def _supervise(
     argv: list[str], run: Path, case: Case, environment: dict[str, str], recording: Recording, cancel: threading.Event
-) -> tuple[str, str, str]:
+) -> tuple[str, int, str, str]:
     """Run the CLI until it exits or has to stop, then stop everything it started.
 
     Its output goes to files without a name, which it cannot replace by a link to something outside the run.
@@ -120,7 +116,7 @@ def _supervise(
         cancel: Set when nobody waits for the result any more.
 
     Returns:
-        `EXITED` or why the run was stopped, standard output and standard error.
+        `EXITED` or why the run was stopped, the exit status, standard output and standard error.
     """
     deadline = time.monotonic() + case.seconds
     stop = ""
@@ -149,7 +145,7 @@ def _supervise(
         for file in (out, err):
             file.seek(0)
         output, errors = (file.read().decode(errors="replace") for file in (out, err))
-    return stop, output, errors
+    return stop, process.returncode, output, errors
 
 
 def _prepare(run: Path, case: Case, arm: Arm) -> dict[str, str] | None:
@@ -175,7 +171,8 @@ def _prepare(run: Path, case: Case, arm: Arm) -> dict[str, str] | None:
 def execute(case: Case, arm: Arm, target: Target, cancel: threading.Event | None = None) -> Evidence:
     """Run a case with one version of context-guard against one target.
 
-    The disposable directory is removed afterwards; the evidence is all that remains.
+    The disposable directory is removed afterwards, and one that cannot be removed is an error; the evidence is all
+    that remains.
 
     Args:
         case: The case.
@@ -187,17 +184,19 @@ def execute(case: Case, arm: Arm, target: Target, cancel: threading.Event | None
         The evidence, with any faults that keep it from saying anything about behaviour.
     """
     key, (binary, _) = target.credential(), claude.find()
-    run = Path(tempfile.mkdtemp(dir=runs_directory()))
-    try:
+    with tempfile.TemporaryDirectory(dir=runs_directory()) as name:
+        run = Path(name)
         guidance = _prepare(run, case, arm)
         home, started = run / "home", time.monotonic()
         with recorder(target, key, case.requests) as (port, recording):
             arguments, extra = claude.launch(run, case, target, port, recording.token)
             environment = {"PATH": confine.system_path(), "HOME": str(home), "TMPDIR": str(run / "tmp"), "TERM": "dumb"}
             environment |= {"LANG": "en_US.UTF-8", "SHELL": "/bin/zsh", **extra}
-            readable = (binary.parent, Path(sys.base_prefix))
+            readable = (binary, Path(sys.base_prefix))  # context-guard's hooks run with this Python
             argv = confine.command([str(binary), *arguments], run, readable, port)
-            stop, output, errors = _supervise(argv, run, case, environment, recording, cancel or threading.Event())
+            stop, status, output, errors = _supervise(
+                argv, run, case, environment, recording, cancel or threading.Event()
+            )
         seconds, stream = round(time.monotonic() - started), claude.events(output)
         result = Evidence(
             case=case.name,
@@ -213,10 +212,9 @@ def execute(case: Case, arm: Arm, target: Target, cancel: threading.Event | None
                 "exchanges": recording.exchanges,
                 "first_request": recording.first_request,
                 "stream": stream,
+                "exit_status": status,
                 "stderr": errors[-4000:],
             },
         )
         faults = claude.faults(result, guidance)
         return dataclasses.replace(result, faults=faults)
-    finally:
-        shutil.rmtree(run, ignore_errors=True)

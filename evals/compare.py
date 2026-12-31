@@ -17,6 +17,7 @@ from typing import Any
 from arms import Arm
 from evidence import EXITED, VERDICTS
 from inspect_ai.log import EvalSample, read_eval_log
+from inspect_ai.scorer import Score
 
 LOGS = Path(__file__).with_name("logs")
 MEDIANS = ("requests", "agents", "seconds", "output_tokens")
@@ -27,17 +28,17 @@ class ComparisonError(ValueError):
     """The logs do not support a comparison."""
 
 
-def _verdicts(run: EvalSample) -> dict[str, str]:
-    """Read the latest verdicts of a run.
+def _latest(run: EvalSample) -> Score | None:
+    """Read the latest judgement of a run.
 
     Args:
         run: The run.
 
     Returns:
-        Verdicts by criterion; empty when the run has none.
+        The score, or None when the run has no verdict.
     """
     scores = list((run.scores or {}).values())
-    return scores[-1].value if scores and isinstance(scores[-1].value, dict) else {}
+    return scores[-1] if scores and isinstance(scores[-1].value, dict) else None
 
 
 def _missing(run: EvalSample) -> str:
@@ -83,14 +84,14 @@ def _rows(columns: dict[str, list[EvalSample]], criteria: list[str]) -> list[lis
     Returns:
         A label and one cell per arm, for each row.
     """
-    judged = {arm: [run for run in runs if _verdicts(run)] for arm, runs in columns.items()}
+    judged = {arm: [run for run in runs if _latest(run)] for arm, runs in columns.items()}
     evidence = {arm: [run.store["evidence"] for run in runs] for arm, runs in judged.items()}
     rows = [
         ["runs", *(str(len(runs)) for runs in columns.values())],
         ["without a verdict", *(str(len(runs) - len(judged[arm])) for arm, runs in columns.items())],
     ]
     rows += [
-        [f"**{name}**", *(_counts([_verdicts(run)[name] for run in runs], VERDICTS) for runs in judged.values())]
+        [f"**{name}**", *(_counts([_latest(run).value[name] for run in runs], VERDICTS) for runs in judged.values())]
         for name in criteria
     ]
     stops = [[item["stop"] for item in runs if item["stop"] != EXITED] for runs in evidence.values()]
@@ -115,11 +116,12 @@ def _section(runs: list[EvalSample]) -> str:
     Raises:
         ComparisonError: If the verdicts come from different versions of the check.
     """
-    conditions, criteria = runs[0].metadata["conditions"], runs[-1].metadata["criteria"]
-    checks = {list(run.scores.values())[-1].metadata["check"] for run in runs if _verdicts(run)}
+    conditions = runs[0].metadata["conditions"]
+    checks = {found.metadata["check"]: found.metadata["criteria"] for run in runs if (found := _latest(run))}
     if len(checks) > 1:
         msg = f"runs of {conditions['case']} were judged by different checks; judge the older logs again first"
         raise ComparisonError(msg)
+    [criteria] = checks.values() or [runs[0].metadata["criteria"]]
     columns: dict[str, list[EvalSample]] = defaultdict(list)
     names: dict[str, str] = {}
     for run in sorted(runs, key=lambda item: item.metadata["commit"] != ""):  # the arm without context-guard first
@@ -138,7 +140,7 @@ def _section(runs: list[EvalSample]) -> str:
         *(f"| {' | '.join(row)} |" for row in _rows(columns, list(criteria))),
     ]
     missing = [
-        f"- {arm}, epoch {run.epoch}: {_missing(run)}" for arm in columns for run in columns[arm] if not _verdicts(run)
+        f"- {arm}, epoch {run.epoch}: {_missing(run)}" for arm in columns for run in columns[arm] if not _latest(run)
     ]
     return "\n".join([*lines, *(["", "Without a verdict:", "", *missing] if missing else [])])
 
@@ -152,9 +154,15 @@ def report(logs: Iterable[str | Path]) -> str:
     Returns:
         Markdown.
     """
-    runs = {run.uuid: run for log in logs for run in read_eval_log(str(log)).samples or []}
+    runs: dict[tuple[str | None, str], EvalSample] = {}
+    for run in (run for log in logs for run in read_eval_log(str(log)).samples or []):
+        found = _latest(run)
+        runs[run.uuid, found.metadata["check"] if found else ""] = run
+    judged = {uuid for uuid, check in runs if check}
     groups: dict[str, list[EvalSample]] = defaultdict(list)
-    for run in runs.values():
+    for (uuid, check), run in runs.items():
+        if not check and uuid in judged:
+            continue  # another copy of this run has a verdict
         groups[json.dumps(run.metadata["conditions"], sort_keys=True)].append(run)
     return "\n\n".join(_section(group) for group in groups.values())
 

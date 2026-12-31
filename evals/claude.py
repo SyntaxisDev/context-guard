@@ -6,12 +6,12 @@ import shutil
 import subprocess
 import tempfile
 from functools import cache
-from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
 from cases import Case
-from evidence import EXITED, Evidence
+from evidence import EXITED, REQUEST_LIMIT, Evidence
+from recorder import GENERATION
 from targets import Target
 
 RUNTIME = "claude"
@@ -207,17 +207,21 @@ def faults(run: Evidence, guidance: dict[str, str] | None) -> list[str]:
         Faults of the environment: a failed session or endpoint, guidance missing from the first request, hooks that
         did not run or failed, or guidance in an arm that has none.
     """
-    stream, exchanges, errors = (run.details[name] for name in ("stream", "exchanges", "stderr"))
+    stream, status, errors = (run.details[name] for name in ("stream", "exit_status", "stderr"))
     if not run.details["first_request"]:
         return [f"no model request was made: {errors[-500:]}"]
     found = []
     results = [event for event in stream if event.get("type") == "result"]
-    if run.stop == EXITED and (not results or results[-1].get("is_error")):
-        found.append(f"the session failed: {(results[-1].get('result') if results else errors[-500:])!s}")
-    if not exchanges:
+    failed = bool(results) and results[-1].get("is_error") and run.stop != REQUEST_LIMIT  # a refusal ends in an error
+    if failed or (run.stop == EXITED and (status or not results)):
+        found.append(
+            f"the session failed with status {status}: {results[-1].get('result') if failed else errors[-500:]}"
+        )
+    answered = [item for item in run.details["exchanges"] if item["path"] == GENERATION]
+    if not answered:
         found.append("the endpoint finished no request")
-    elif exchanges[-1]["status"] != HTTPStatus.OK:  # a session can report success after its last request failed
-        found.append(f"the last model request failed: {exchanges[-1].get('error', '')[:500]}")
+    elif "error" in answered[-1]:  # a session can report success after its last request failed
+        found.append(f"the last model request failed: {answered[-1]['error'][:500]}")
     received = request_text(run.details["first_request"])
     if guidance is None:
         return [*found, "context-guard reached an arm without it"] if MARKER in received else found
@@ -226,7 +230,7 @@ def faults(run: Evidence, guidance: dict[str, str] | None) -> list[str]:
     missing = [name for name, text in sorted(guidance.items()) if not text or " ".join(text.split()) not in received]
     found += [f"the endpoint did not receive {name}" for name in missing]
     hooks = [event for event in stream if event.get("subtype") == "hook_response"]
-    failed = sorted({str(event.get("hook_event")) for event in hooks if event.get("exit_code") != 0})
-    found += [f"the {name} hook failed" for name in failed]
+    broken = sorted({str(event.get("hook_event")) for event in hooks if event.get("exit_code") != 0})
+    found += [f"the {name} hook failed" for name in broken]
     started = any(event.get("hook_event") == "SessionStart" for event in hooks)
     return found if started else [*found, "the SessionStart hook did not run"]

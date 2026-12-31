@@ -22,8 +22,14 @@ from urllib.parse import urlsplit
 from targets import Target
 
 DROPPED_HEADERS = frozenset({"host", "content-length", "connection", "accept-encoding", "authorization", "x-api-key"})
-ROUTES = frozenset({"/v1/messages", "/v1/messages/count_tokens"})
+GENERATION = "/v1/messages"
+ROUTES = frozenset({GENERATION, f"{GENERATION}/count_tokens"})
 UPSTREAM_SECONDS = 900
+SHOWN_ERROR = 2000
+
+
+class _CallerGoneError(Exception):
+    """The runtime stopped listening, which says nothing about the endpoint."""
 
 
 @dataclass
@@ -31,9 +37,9 @@ class Recording:
     """What passed through.
 
     Args:
-        exchanges: Path, status, duration and any error text of each finished request.
-        first_request: The body forwarded for the first request that offered tools, which shows what guidance
-            the endpoint received.
+        exchanges: Path, status and duration of each finished request, and an error for one without a complete reply.
+        first_request: The body forwarded for the first request for an answer that offered tools, which shows what
+            guidance the endpoint received.
         admitted: Requests forwarded, finished or not.
         exhausted: Whether a request was refused because the limit was reached.
         token: What a caller has to present, so other local programs cannot spend the credential.
@@ -109,14 +115,8 @@ def _connect(url: str) -> http.client.HTTPConnection:
 
     Returns:
         An unopened connection for the URL's scheme.
-
-    Raises:
-        ValueError: If the URL is not HTTP or HTTPS.
     """
     parts = urlsplit(url)
-    if parts.scheme not in {"http", "https"} or not parts.hostname:
-        msg = f"unsupported model endpoint {url!r}"
-        raise ValueError(msg)
     kind = http.client.HTTPSConnection if parts.scheme == "https" else http.client.HTTPConnection
     return kind(parts.hostname, parts.port, timeout=UPSTREAM_SECONDS)
 
@@ -136,10 +136,11 @@ class _Server(ThreadingHTTPServer):
         self.recording, self.lock = Recording(), threading.Lock()
         self.closed = False
 
-    def admit(self, body: bytes) -> bool:
+    def admit(self, route: str, body: bytes) -> bool:
         """Count a request against the limit before it is forwarded.
 
         Args:
+            route: The path without its query.
             body: The request body.
 
         Returns:
@@ -150,7 +151,7 @@ class _Server(ThreadingHTTPServer):
                 self.recording.exhausted |= not self.closed
                 return False
             self.recording.admitted += 1
-            if not self.recording.first_request and json.loads(body).get("tools"):
+            if route == GENERATION and not self.recording.first_request and json.loads(body).get("tools"):
                 self.recording.first_request = body.decode()
             return True
 
@@ -165,13 +166,13 @@ class _Server(ThreadingHTTPServer):
                 self.recording.exchanges.append(entry)
 
     def redact(self, text: bytes) -> bytes:
-        """Remove the credential from an error an endpoint returned.
+        """Remove the credential from what an endpoint returned.
 
         Args:
-            text: The error.
+            text: A whole reply, or a line of one.
 
         Returns:
-            The error without it.
+            The text without it.
         """
         return text.replace(self.credential.encode(), b"[credential]") if self.credential else text
 
@@ -200,9 +201,10 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         """Forward a model request of the run and refuse everything else."""
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        route = urlsplit(self.path).path
         if self.headers.get("authorization") != f"Bearer {self.server.recording.token}":
             self.send_error(HTTPStatus.FORBIDDEN)
-        elif urlsplit(self.path).path not in ROUTES:
+        elif route not in ROUTES:
             self.send_error(HTTPStatus.NOT_FOUND)
         else:
             try:
@@ -210,50 +212,80 @@ class _Handler(BaseHTTPRequestHandler):
             except ValueError, TypeError, KeyError, AttributeError:  # not a Messages request
                 self.send_error(HTTPStatus.BAD_REQUEST)
                 return
-            if self.server.admit(body):
-                self.forward(body)
+            if self.server.admit(route, body):
+                self.forward(route, body)
             else:
                 self.send_error(HTTPStatus.TOO_MANY_REQUESTS)
 
-    def forward(self, body: bytes) -> None:
-        """Forward the request; an unreachable endpoint answers 502 and is recorded.
+    @contextmanager
+    def replying(self) -> Iterator[None]:
+        """Tell a caller that has gone from an endpoint that fails.
+
+        Yields:
+            Nothing.
+
+        Raises:
+            _CallerGoneError: If the caller no longer reads the reply.
+        """
+        try:
+            yield
+        except OSError as error:
+            raise _CallerGoneError from error
+
+    def forward(self, route: str, body: bytes) -> None:
+        """Forward the request; an endpoint that gives no reply answers 502.
 
         Args:
+            route: The path without its query.
             body: The request body.
         """
         target, started = self.server.target, time.monotonic()
-        failure, status = b"", int(HTTPStatus.BAD_GATEWAY)
+        entry: dict[str, Any] = {"path": route, "status": int(HTTPStatus.BAD_GATEWAY)}
         upstream = _connect(target.base_url)
         try:
             path = urlsplit(target.base_url).path.rstrip("/") + self.path
             upstream.request("POST", path, body, _headers(self.headers, self.server.credential))
-            reply = upstream.getresponse()
-            status = reply.status
-            self.send_response(status)
-            self.send_header("content-type", reply.getheader("content-type") or "application/json")
-            self.send_header("connection", "close")
-            self.end_headers()
-            if status != HTTPStatus.OK:
-                failure = self.server.redact(reply.read())
-                self.wfile.write(failure)
-            while chunk := reply.read1(65536):
-                self.wfile.write(chunk)
-                self.wfile.flush()
+            self.copy(upstream.getresponse(), entry)
+        except _CallerGoneError:
+            pass
         except (OSError, http.client.HTTPException) as error:
-            failure += f"\n{type(error).__name__}: {error}".encode()
-            if status == HTTPStatus.BAD_GATEWAY:
+            entry["error"] = f"{type(error).__name__}: {error}"
+            if entry["status"] == HTTPStatus.BAD_GATEWAY:
                 with suppress(OSError):  # the caller has gone too
-                    self.send_error(status)
+                    self.send_error(HTTPStatus.BAD_GATEWAY)
         finally:
             upstream.close()
-            entry: dict[str, Any] = {
-                "path": self.path,
-                "status": status,
-                "seconds": round(time.monotonic() - started, 2),
-            }
-            if status != HTTPStatus.OK:
-                entry["error"] = failure.decode("utf-8", "replace")[-2000:]
-            self.server.keep(entry)
+            self.server.keep({**entry, "seconds": round(time.monotonic() - started, 2)})
+
+    def copy(self, reply: http.client.HTTPResponse, entry: dict[str, Any]) -> None:
+        """Copy a reply to the caller, a stream line by line as it arrives.
+
+        No line of a stream holds only a part of the credential, so removing it from each line is enough.
+
+        Args:
+            reply: The endpoint's reply.
+            entry: Receives the status, and an error when the reply is one or ends before the model has finished.
+        """
+        kind = reply.getheader("content-type") or "application/json"
+        streamed = kind.startswith("text/event-stream")
+        lines = reply if streamed else [reply.read()]
+        entry["status"], tail = reply.status, b""
+        with self.replying():
+            self.send_response(reply.status)
+            self.send_header("content-type", kind)
+            self.send_header("connection", "close")
+            self.end_headers()
+        for line in lines:
+            shown = self.server.redact(line)
+            tail = (tail + shown)[-SHOWN_ERROR:]
+            with self.replying():
+                self.wfile.write(shown)
+                self.wfile.flush()
+        text = tail.decode("utf-8", "replace")
+        if reply.status != HTTPStatus.OK:
+            entry["error"] = text
+        elif streamed and "message_stop" not in text:
+            entry["error"] = f"the reply ended early: {text}"
 
 
 @contextmanager

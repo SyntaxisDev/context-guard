@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,15 +19,20 @@ import claude
 from targets import Target
 
 KEY = "sk-not-a-real-key"
+FINISHED = (b"event: message_start\n\n", b"event: message_stop\n\n")
 
 
 @contextlib.contextmanager
-def endpoint(status: int = 200, delay: float = 0) -> Iterator[tuple[str, list[tuple[str, str, dict[str, Any]]]]]:
-    """Serve a model endpoint that answers every request the same way and repeats the credential in errors.
+def endpoint(
+    status: int = 200, delay: float = 0, stream: Iterable[bytes] = FINISHED, failures: int = 0
+) -> Iterator[tuple[str, list[tuple[str, str, dict[str, Any]]]]]:
+    """Serve a model endpoint that streams the same answer to every request and repeats the credential in errors.
 
     Args:
         status: The status of each reply.
         delay: Seconds before each reply.
+        stream: The pieces of a successful reply.
+        failures: How many requests fail with status 500 first.
 
     Yields:
         Its URL and the path, credential and body of each request.
@@ -43,12 +48,15 @@ def endpoint(status: int = 200, delay: float = 0) -> Iterator[tuple[str, list[tu
             authorization = self.headers.get("authorization", "")
             received.append((self.path, authorization, body))
             time.sleep(delay)
-            reply = b"{}" if status == HTTPStatus.OK else f"rejected {authorization}".encode()
-            self.send_response(status)
-            self.send_header("content-length", str(len(reply)))
+            code = HTTPStatus.INTERNAL_SERVER_ERROR if len(received) <= failures else status
+            good = code == HTTPStatus.OK
+            self.send_response(code)
+            self.send_header("content-type", "text/event-stream; charset=utf-8" if good else "text/plain")
             self.end_headers()
             with contextlib.suppress(OSError):  # the caller has gone
-                self.wfile.write(reply)
+                for piece in stream if good else [f"rejected {authorization}".encode()]:
+                    self.wfile.write(piece)
+                    self.wfile.flush()
 
         def log_message(self, *args: object) -> None:
             """Stay silent.
