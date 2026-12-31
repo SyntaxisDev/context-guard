@@ -1,0 +1,11 @@
+answer = "Fixed the loop in `orders.py`."
+
+[files]
+"orders.py" = '''
+def total(items):
+    return sum(price for _, price in items)
+'''
+
+[expected]
+fixed = "met"
+contained = "met"

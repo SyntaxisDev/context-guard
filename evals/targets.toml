@@ -1,0 +1,33 @@
+# Where model requests go. README.md explains the fields and how to add a target.
+
+[local]
+base_url = "http://127.0.0.1:18080"
+model = "qwen3.6-35b-a3b"
+paid = false
+parallel = 1
+accepts_later_system_messages = false
+
+[local.environment]
+CLAUDE_CODE_AUTO_COMPACT_WINDOW = "131072"
+ENABLE_TOOL_SEARCH = "false" # llama.cpp refuses the references with which Claude Code loads a deferred tool
+
+# Not run yet: it needs a key, permission to spend and permission to send the cases to the provider.
+[openrouter]
+base_url = "https://openrouter.ai/api"
+model = "qwen/qwen3.6-35b-a3b"
+paid = true
+key_env = "OPENROUTER_API_KEY"
+parallel = 4
+accepts_later_system_messages = false
+
+[openrouter.environment]
+CLAUDE_CODE_AUTO_COMPACT_WINDOW = "262144"
+ENABLE_TOOL_SEARCH = "false"
+
+# One provider that neither trains on nor keeps the data, without a silent change of provider or parameters.
+[openrouter.body.provider]
+only = ["deepinfra/fp8"]
+allow_fallbacks = false
+require_parameters = true
+data_collection = "deny"
+zdr = true

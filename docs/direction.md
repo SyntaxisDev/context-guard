@@ -67,8 +67,9 @@ engineering instruction entry. Intended, following observed need: architecture a
 review, planning, implementation and integration, deferred work and agent guidance review.
 
 What is established is availability and native discovery of the four skills. Their effect on
-agent behaviour is unproven. Behavioural evaluation is a later [milestone](#milestones),
-[#61](https://github.com/SyntaxisDev/context-guard/issues/61); resource accounting waits for a
+agent behaviour is unproven. The [tool to evaluate it](../evals/README.md) exists; the cases that observe the
+guidance are a later [milestone](#milestones),
+[#61](https://github.com/SyntaxisDev/context-guard/issues/61). Resource accounting waits for a
 concrete question and a measurement method that can answer it.
 
 ## Independent and modular adoption
@@ -198,7 +199,8 @@ milestones and their work are tracked as GitHub milestones and issues.
    capabilities the runtime fulfils natively distinguished from missing functionality.
 8. **Behavioural evaluation.** Evidence on whether the shipped guidance improves agent behaviour, and a
    regression capability that stays maintainable as models change
-   ([#61](https://github.com/SyntaxisDev/context-guard/issues/61)).
+   ([#61](https://github.com/SyntaxisDev/context-guard/issues/61)). Delivered: the [tool](../evals/README.md) that
+   runs and compares cases on Claude Code. No case observes the guidance yet.
 9. **Product review and v1 readiness.** A final independent product review, simplification and
    readiness for v1.
 

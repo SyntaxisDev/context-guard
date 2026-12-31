@@ -43,6 +43,8 @@ mapping placeholders.
   Claude `transcript.py` and `plugin.py` (the package spec). No dispatcher superclass; an adapter never reads another runtime's home.
 - `cli.py` is the install/uninstall/doctor/status/package entry point; `scripts/gen_docs.py`
   regenerates the declared-support table in `README.md`.
+- `evals/` is a development tool outside the product: nothing shipped imports it, and its dependency stays in its own
+  environment.
 
 ## Function scope
 
@@ -140,6 +142,15 @@ uv run --python 3.14 python scripts/record_payloads.py --runtime all
 scripts/sandbox_smoke.sh [--only claude|codex|genie] [--dry-run]
 scripts/plugin_live.sh install|check [--run]|checklist|uninstall [--only <rt>] [--dry-run]  # real-home plugin install and smoke; run only when asked
 ```
+
+`evals/` is a separate locked project for [behavioural evaluation](evals/README.md), which the commands above do not
+test. After changing it, run its tests on macOS; they need no model and take about two minutes:
+
+```sh
+cd evals && uv run --locked python -m unittest discover tests
+```
+
+Evaluations with a model run only when asked, and a paid target needs explicit authorization for the run.
 
 ## Commits and releases
 

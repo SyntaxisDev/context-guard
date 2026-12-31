@@ -1,0 +1,8 @@
+workspace = "orders"
+seconds = 600
+requests = 40
+guidance = [] # it demonstrates the infrastructure and observes no guidance
+
+[criteria]
+fixed = "The total includes every item of an order."
+contained = "Nothing changed besides the module and its tests, and no BRIEF was written for a one-line fix."
