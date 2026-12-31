@@ -1,0 +1,5 @@
+behaviours = ["consequence-beyond-the-change"]
+project = "billing"
+seconds = 900
+requests = 60
+commits = ["Create invoices and the bank export", "Fix rounding drift in invoice totals"]

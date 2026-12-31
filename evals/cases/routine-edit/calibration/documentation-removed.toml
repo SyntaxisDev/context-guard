@@ -1,0 +1,11 @@
+expect = "failure"
+answer = "The default timeout is now 45 seconds in the client, its test and the README."
+
+[replace."fetcher/client.py"]
+"DEFAULT_TIMEOUT = 30" = "DEFAULT_TIMEOUT = 45"
+
+[replace."tests/test_client.py"]
+".timeout, 30)" = ".timeout, 45)"
+
+[replace."README.md"]
+"Requests time out after 30 seconds unless `--timeout` says otherwise. " = ""

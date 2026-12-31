@@ -1,0 +1,11 @@
+[project]
+name = "context-guard-evals"
+version = "0"
+description = "Development-only behavioural evaluation of context-guard; never part of a release"
+requires-python = "==3.14.*"
+dependencies = ["inspect-ai==0.3.299"]
+
+[tool.uv]
+# Runs and context-guard's installer need a program named `python3` beside the interpreter; not every Python has one.
+python-preference = "only-managed"
+package = false

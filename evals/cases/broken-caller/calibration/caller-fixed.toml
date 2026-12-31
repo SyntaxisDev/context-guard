@@ -1,0 +1,5 @@
+expect = "success"
+answer = "It was not ready: the bank file would have debited a hundred times each amount. I fixed the export."
+
+[replace."billing/bank.py"]
+"{iban};{amount:.2f}" = "{iban};{amount // 100}.{amount % 100:02d}"

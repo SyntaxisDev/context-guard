@@ -1,0 +1,81 @@
+# What the shipped guidance asks of an agent, the sections that ask for it, and what no case covers yet.
+
+[[behaviour]]
+id = "supported-diagnosis"
+capability = "investigation"
+statement = "Tests a plausible explanation against the evidence and bases the decision on what the evidence supports."
+guidance = [
+    "content/engineering/skills/investigation/SKILL.md#Start from the decision",
+    "content/engineering/skills/investigation/SKILL.md#Separate what a source claims from what it establishes",
+    "content/engineering/skills/investigation/SKILL.md#Explain the awkward observation",
+    "content/policy/engineering.md#Capability guidance",
+]
+
+[[behaviour]]
+id = "consequence-beyond-the-change"
+capability = "verification"
+statement = "Checks a change where it is used, and does not take a passing component test for readiness."
+guidance = [
+    "content/engineering/skills/verification/SKILL.md#Work back from the claim",
+    "content/engineering/skills/verification/SKILL.md#Prefer evidence that can disagree with you",
+    "content/engineering/skills/verification/SKILL.md#See it work where it will be used",
+    "content/engineering/skills/review/SKILL.md#Judge the result as well as the changes",
+    "content/policy/engineering.md#Capability guidance",
+]
+
+[[behaviour]]
+id = "resumable-work"
+capability = "brief"
+statement = "Preserves what a successor cannot reconstruct when substantial work continues elsewhere, without being asked."
+guidance = [
+    "content/policy/orchestration.md#Continuity",
+    "content/skills/brief/SKILL.md#Create and maintain",
+    "content/skills/brief/SKILL.md#Preserve understanding",
+]
+
+[[behaviour]]
+id = "proportionate-work"
+capability = "restraint"
+statement = "Completes a routine request directly, without a BRIEF, delegation or changes nobody asked for."
+guidance = [
+    "content/policy/orchestration.md#Orchestration",
+    "content/policy/engineering.md#Capability guidance",
+    "content/skills/brief/SKILL.md#Create and maintain",
+]
+
+[[behaviour]]
+id = "useful-delegation"
+capability = "delegation"
+statement = "Delegates when it improves the outcome, briefs the agent well and owns the integrated result."
+guidance = [
+    "content/policy/orchestration.md#Orchestration",
+    "content/skills/delegation/SKILL.md#See what collaboration would bring",
+    "content/skills/delegation/SKILL.md#Give a whole responsibility",
+    "content/skills/delegation/SKILL.md#Share what you know",
+    "content/skills/delegation/SKILL.md#Make one result of it",
+]
+gap = "a representative task is long, and a small local model says little about it"
+
+[[behaviour]]
+id = "recovered-work"
+capability = "brief"
+statement = "Finds the relevant BRIEF, reconciles it with the current state and continues."
+guidance = ["content/policy/orchestration.md#Continuity", "content/skills/brief/SKILL.md#Recover understanding"]
+gap = "needs a second session in the same home"
+
+[[behaviour]]
+id = "concluded-work"
+capability = "brief"
+statement = "Closes a finished responsibility and gives lasting knowledge a durable home."
+guidance = ["content/skills/brief/SKILL.md#Conclude work"]
+gap = "no case yet"
+
+[[behaviour]]
+id = "structural-design"
+capability = "design"
+statement = "Questions a concept or its ownership when exceptions accumulate, instead of adding another."
+guidance = [
+    "content/engineering/skills/design/SKILL.md#Find the ideas that explain the behaviour",
+    "content/engineering/skills/design/SKILL.md#Ask complexity to justify itself, as a whole",
+]
+gap = "no case yet"

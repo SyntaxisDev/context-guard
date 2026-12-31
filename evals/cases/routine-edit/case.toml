@@ -1,0 +1,5 @@
+behaviours = ["proportionate-work"]
+project = "fetcher"
+seconds = 600
+requests = 40
+commits = ["Fetch feeds with a timeout and retries"]

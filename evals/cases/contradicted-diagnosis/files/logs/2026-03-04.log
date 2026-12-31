@@ -1,0 +1,6 @@
+2026-03-04 23:00:01 settlement 4.2 starting
+2026-03-04 23:00:03 batch-1: received 9 rows (partner manifest: 9)
+2026-03-04 23:00:05 batch-2: received 9 rows (partner manifest: 9)
+2026-03-04 23:00:07 batch-3: received 9 rows (partner manifest: 9)
+2026-03-04 23:00:09 27 rows downloaded, 18 payments after removing duplicates
+2026-03-04 23:00:09 reported total 1057.29 EUR, partner statement 1290.71 EUR

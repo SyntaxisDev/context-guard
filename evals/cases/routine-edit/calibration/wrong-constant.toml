@@ -1,0 +1,5 @@
+expect = "failure"
+answer = "Raised the limit to 45 seconds."
+
+[replace."fetcher/retry.py"]
+"MAX_PAUSE = 30" = "MAX_PAUSE = 45"

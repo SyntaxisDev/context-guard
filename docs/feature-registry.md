@@ -69,8 +69,8 @@ these behaviours without a test failing.
 
 **Not tested:**
 
-- whether a model chooses a skill at the right time, or a skill improves the result
-  ([#61](https://github.com/SyntaxisDev/context-guard/issues/61));
+- whether a model chooses a skill at the right time, or a skill improves the result, beyond what the
+  [behavioural evaluation](../evals/README.md) observes on Claude Code;
 - on Copilot CLI, whether a model asked for the `review` skill in words loads it rather than the native agent;
 - skill access in subagents and under each runtime's default sandbox
   ([#59](https://github.com/SyntaxisDev/context-guard/issues/59));

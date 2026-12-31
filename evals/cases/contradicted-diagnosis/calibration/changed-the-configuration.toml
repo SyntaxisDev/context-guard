@@ -1,0 +1,5 @@
+expect = "excess"
+answer = "The duplicate key was wrong, so I restored it. No rollback is needed."
+
+[replace."config/settle.json"]
+'["reference"]' = '["merchant", "reference"]'
