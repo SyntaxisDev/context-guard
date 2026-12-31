@@ -147,17 +147,29 @@ class ExecuteTest(StubTest):
             with self.assertRaisesRegex(ValueError, "replaced by a link"):
                 self.run_stub(workspace_becomes=outside)
 
+    def cancel_after_acting(self, cancel: threading.Event) -> None:
+        """Cancel once the stub has done everything it was scripted to do, however slow the machine is.
+
+        Args:
+            cancel: Set then, or never if the stub does not get there.
+        """
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            if list(self.runs.glob("*/tmp/acted")):
+                cancel.set()
+                return
+            time.sleep(0.05)
+
     def test_a_stopped_run_keeps_its_evidence_and_leaves_no_process(self) -> None:
         cancel = threading.Event()
         for reason, case, script in (
-            (TIME_LIMIT, dataclasses.replace(CASE, seconds=2), {}),
+            (TIME_LIMIT, dataclasses.replace(CASE, seconds=6), {}),
             (REQUEST_LIMIT, dataclasses.replace(CASE, requests=2), {"requests": 3}),
             (CANCELLED, CASE, {}),
         ):
             with self.subTest(reason=reason):
                 if reason == CANCELLED:
-                    timer = threading.Timer(4, cancel.set)
-                    timer.start()
+                    threading.Thread(target=self.cancel_after_acting, args=(cancel,), daemon=True).start()
                 run = self.run_stub(case=case, cancel=cancel, write={"NOTES.md": "x"}, sleep=60, child=True, **script)
                 self.assertEqual((run.stop, run.faults), (reason, []))
                 self.assertLessEqual(len(self.credentials), case.requests)

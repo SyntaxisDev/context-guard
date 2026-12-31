@@ -84,6 +84,7 @@ if "--include-hook-events" in options and not script.get("no_hook"):
     report(type="system", subtype="hook_response", hook_event=event, exit_code=script.get("hook", 0))
 call = {"type": "tool_use", "name": "Write", "input": {"file_path": "x"}}
 report(type="assistant", message={"content": [call]})
+(Path(os.environ["TMPDIR"]) / "acted").touch()
 time.sleep(script.get("sleep", 0))
 failed = script.get("fails", False) or not (all(sent) or script.get("hides_error"))
 report(type="result", is_error=failed, result=answer, modelUsage={"m": {"inputTokens": 7, "outputTokens": 3}})
