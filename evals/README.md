@@ -208,7 +208,9 @@ name as an arm, and the `check.py` of a case. Read both before you run somebody 
 
 ## Limits of the tool
 
-- Only Claude Code is implemented, and only on macOS.
+- Only Claude Code is implemented, and only on macOS. The sandbox's rules are Apple's to change and are tested on
+  macOS 26. On another version, run the tests before you use a target with a credential: they fail when a session
+  could read it or leave the sandbox in a way they know.
 - Delivery is checked for the first request. Whether a long session still holds the guidance after compaction is not.
 - A log names the model it asked for. It cannot tell which weights or sampling settings a local server used, so
   restart a comparison when you change the server.
