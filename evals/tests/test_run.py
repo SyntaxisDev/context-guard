@@ -95,6 +95,8 @@ class ExecuteTest(StubTest):
             ({"status": 500}, "the session failed"),
             ({"status": 500, "hides_error": True}, "the last model request failed"),
             ({"stream": FINISHED[:1]}, "the reply ended early"),
+            ({"stream": (*FINISHED[:1], b"data: message_stop\n\n")}, "the reply ended early"),
+            ({"stream": (*FINISHED[:1], b"event: message_stop\n")}, "the reply ended early"),
             ({"counts_guidance": True}, "the endpoint did not receive"),
             ({"counts_guidance": True, "requests": 0}, "no model request was made"),
             ({"exit": 1}, "the session failed with status 1"),
@@ -102,6 +104,13 @@ class ExecuteTest(StubTest):
         ):
             with self.subTest(script=script):
                 self.assertIn(fault, "\n".join(self.run_stub(**script).faults))
+
+    def test_a_complete_reply_may_end_in_a_comment(self) -> None:
+        self.assertEqual(self.run_stub(stream=(*FINISHED, b":" + b" " * 5000 + b"\n\n")).faults, [])
+
+    def test_a_workspace_that_cannot_be_read_is_no_evidence(self) -> None:
+        with self.assertRaises(PermissionError):
+            self.run_stub(write={".claude/settings.json": "{}"}, locks=".claude", mode=0)
 
     def test_every_kind_of_change_is_visible(self) -> None:
         run = self.run_stub(write={".claude/settings.json": "{}"}, links={"home": "/Users"}, locks=".claude")
@@ -112,6 +121,14 @@ class ExecuteTest(StubTest):
         neighbour = self.root / "bin" / "private.txt"
         neighbour.write_text("private")
         self.assertEqual(self.run_stub(read=str(neighbour)).answer, "PermissionError")
+
+    def test_code_under_check_gets_no_input_of_the_host(self) -> None:
+        script = "from evidence import Evidence; r = Evidence('case', '', {}, {}).python('-c', 'print(input())'); "
+        script += "print(r.returncode, r.stdout)"
+        argv = [sys.executable, "-c", script]
+        source = Path(confine.__file__).parent
+        result = subprocess.run(argv, cwd=source, input="private", capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.split(), ["1"])
 
     def test_code_under_check_may_print_anything(self) -> None:
         result = Evidence("case", "", {}, {}).python("-c", "import sys; sys.stdout.buffer.write(b'\\xff')")
@@ -382,6 +399,9 @@ class TargetTest(unittest.TestCase):
             ({"parallel": "0"}, "parallel"),
             ({"parallel": "true"}, "parallel"),
             ({"base_url": '"ftp://x"'}, "not an HTTP address"),
+            ({"base_url": '"http://x:bad"'}, "[Pp]ort"),
+            ({"base_url": '"http://x:70000"'}, "[Pp]ort"),
+            ({"name": '"other"'}, "name"),
             ({"environment": "{ A = 1 }"}, "environment"),
             ({"typo": "1"}, "typo"),
         ):

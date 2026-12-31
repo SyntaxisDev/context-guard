@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from functools import cache
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -47,10 +48,16 @@ def read_tree(root: Path, pattern: str = "*") -> dict[str, str]:
 
     Returns:
         Contents by relative path; a link, or a file too large or not text, is represented by a note. Empty
-        directories, permissions, git's own files and compiled Python are left out.
+        directories, permissions, git's own files and compiled Python are left out. A directory or file that
+        cannot be read is an error, because what it hides would pass for unchanged.
     """
+
+    def fail(error: OSError) -> None:
+        raise error
+
     found = {}
-    for path in sorted(root.rglob(pattern)):
+    entries = [parent / name for parent, *names in root.walk(on_error=fail) for name in chain(*names)]
+    for path in sorted(path for path in entries if path.match(pattern)):
         relative = path.relative_to(root)
         if IGNORED_PARTS.intersection(relative.parts):
             continue
@@ -105,6 +112,7 @@ def _run_python(root: Path, args: tuple[str, ...]) -> subprocess.CompletedProces
         argv,
         cwd=root,
         env=env,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

@@ -19,7 +19,7 @@ import claude
 from targets import Target
 
 KEY = "sk-not-a-real-key"
-FINISHED = (b"event: message_start\n\n", b"event: message_stop\n\n")
+FINISHED = (b"event: message_start\n\n", b"event: message_stop\ndata: {}\n\n")
 
 
 @contextlib.contextmanager

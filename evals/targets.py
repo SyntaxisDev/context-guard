@@ -92,11 +92,13 @@ def load(name: str, file: Path = FILE) -> Target:
         msg = f"unknown target {name!r}; {file.name} has: {', '.join(entries)}"
         raise TargetError(msg)
     try:
-        target = build(Target, {**entries[name], "name": name})
+        target = build(Target, entries[name], name=name)
+        address = urlsplit(target.base_url)
+        usable = address.scheme in {"http", "https"} and address.hostname and address.port != 0
     except ValueError as error:
         msg = f"target {name}: {error}"
         raise TargetError(msg) from None
-    if urlsplit(target.base_url).scheme not in {"http", "https"} or not urlsplit(target.base_url).hostname:
+    if not usable:
         msg = f"target {name}: {target.base_url!r} is not an HTTP address"
         raise TargetError(msg)
     return target

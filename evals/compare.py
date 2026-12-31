@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from arms import Arm
+from cases import digest
 from evidence import EXITED, VERDICTS
 from inspect_ai.log import EvalSample, read_eval_log
 from inspect_ai.scorer import Score
@@ -131,7 +132,7 @@ def _section(runs: list[EvalSample]) -> str:
     lines = [
         f"## {conditions['case']}",
         "",
-        f"{conditions['runtime']}, target {target['name']} ({target['model']}), {versions}",
+        f"{conditions['runtime']}, target {target['name']} ({target['model']}, settings {digest(target)}), {versions}",
         "",
         *(f"- {name}: {text}" for name, text in criteria.items()),
         "",

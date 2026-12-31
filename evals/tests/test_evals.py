@@ -97,8 +97,16 @@ class EvaluationTest(StubTest):
         self.assertIn("| **fixed** | 1 not met | 1 not met |", report)
 
     def test_runs_under_other_conditions_get_their_own_table(self) -> None:
-        logs = [self.evaluate(write=write).location for write in ({}, FIX)]  # the script is the model's name
-        self.assertEqual(compare.report(logs).count("| runs | 1 | 1 |"), 2)
+        log = self.evaluate()
+        other = str(self.root / "other.eval")
+        first = log.location
+        for run in log.samples:
+            run.uuid = f"another {run.uuid}"
+            run.metadata["conditions"]["target"]["parallel"] = 9
+        write_eval_log(log, other)
+        report = compare.report([first, other])
+        self.assertEqual(report.count("| runs | 1 | 1 |"), 2)
+        self.assertEqual(len({line for line in report.splitlines() if line.startswith("Claude Code")}), 2)
 
     def test_a_changed_check_judges_old_runs_again_and_keeps_the_earlier_verdict(self) -> None:
         log = self.evaluate()

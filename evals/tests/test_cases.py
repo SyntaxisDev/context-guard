@@ -102,6 +102,7 @@ class CopiedCaseTest(unittest.TestCase):
         for old, new, reason in (
             ("guidance = []", "guidance = []\nlimit = 3", "limit"),
             ("guidance = []", "", "guidance"),
+            ("guidance = []", "guidance = []\nprompt = 'another'", "prompt"),
             ("guidance = []", 'guidance = ["content/missing.md"]', "content/missing.md"),
             ("seconds = 600", "seconds = 0", "seconds"),
             ("requests = 40", 'requests = "40"', "requests"),

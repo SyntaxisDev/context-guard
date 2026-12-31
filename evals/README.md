@@ -71,7 +71,7 @@ an error that lists the cases.
 ```markdown
 ## example
 
-Claude Code 2.1.352, target local (qwen3.6-35b-a3b), case 55788010, runner bc763507
+Claude Code 2.1.352, target local (qwen3.6-35b-a3b, settings 5ab3caa0), case 55788010, runner 0203a113
 
 - fixed: The total includes every item of an order.
 - contained: Nothing changed besides the module and its tests, and no BRIEF was written for a one-line fix.
@@ -83,10 +83,10 @@ Claude Code 2.1.352, target local (qwen3.6-35b-a3b), case 55788010, runner bc763
 | **fixed** | 2 met | 2 met |
 | **contained** | 2 met | 2 met |
 | stopped early | - | - |
-| requests, median | 3.5 | 6 |
+| requests, median | 4.5 | 5.5 |
 | agents, median | 0 | 0 |
-| seconds, median | 48 | 63.5 |
-| output_tokens, median | 343 | 675.5 |
+| seconds, median | 49.5 | 59.5 |
+| output_tokens, median | 415.5 | 598.5 |
 ```
 
 Each criterion is `met`, `not met` or `undecided`. `undecided` means that the check cannot tell and a person has to
@@ -100,11 +100,11 @@ read the run. Criteria stay apart on purpose: a correct result does not hide nee
   left, so read a `not met` beside a limit as "not within the limit".
 - **Medians** describe effort. They help to explain a verdict and never decide one.
 
-Runs share a table when the log records the same conditions for them: the case, every setting of the target, the
-Claude Code version and the code that performs runs. Other conditions give another table, also when you compare
-several logs: `uv run python compare.py logs/<a>.eval logs/<b>.eval`. Logs that judge the same run with different
-checks are refused, because no order between them is known. What the log cannot record is under
-[Limits of the tool](#limits-of-the-tool).
+Runs share a table when the log records the same conditions for them: the case, the settings of the target other
+than `paid` and `key_env`, the Claude Code version and the code that performs runs. The line above a table identifies
+them. Other conditions give another table, also when you compare several logs:
+`uv run python compare.py logs/<a>.eval logs/<b>.eval`. Logs that judge the same run with different checks are refused,
+because no order between them is known. What the log cannot record is under [Limits of the tool](#limits-of-the-tool).
 
 Before you conclude anything, repeat the runs and read some of them. A difference in a few runs of one model shows
 what can happen, not how often, and holds for the model that produced it. A small local model can also miss
@@ -186,8 +186,7 @@ at its case's request limit. The `openrouter` entry has never been run.
 1. creates a directory with a new home and the case's project, and installs the arm with that revision's own
    installer (`arms.py`);
 2. starts a local recorder (`recorder.py`), the only address the session can reach. It forwards model requests to the
-   target, adds the credential, removes it from any reply that repeats it, counts requests and keeps the first one that
-   asks for an answer;
+   target, adds the credential, counts requests and keeps the first one that asks for an answer;
 3. runs Claude Code in the macOS sandbox (`claude.py`, `confine.py`) until it finishes or reaches a limit;
 4. collects the evidence (`evidence.py`), removes the directory and looks for faults.
 
@@ -196,9 +195,15 @@ The check in `evals.py` then judges the evidence. `compare.py` reads the logs.
 The session can write only to its own directory. It can read the system, installed programs, Claude Code's executable
 and the Python that runs context-guard's hooks, but no home, other volume or temporary file. It reaches no macOS
 service, so it cannot use the clipboard or the keychain or start a program outside the sandbox, and it can stop only
-its own processes. It never holds the credential. The agent does see the path of its directory, which is why that is
+its own processes. It does see the names and sizes of files whose path it guesses. The agent also sees the path of its directory, which is why that is
 `/Users/Shared/agent-workspaces`: the path names neither you nor an evaluation. `CONTEXT_GUARD_EVALS_DIR` moves it.
 Checks execute the resulting project under the same limits, without network.
+
+The tool never gives the credential to the session, and removes it from every line of a reply that repeats it, such
+as an error message. The endpoint knows it, though, and one that spelled it out over several events would pass it on.
+
+Two things run outside the sandbox with your own rights, because you choose them: the installer of the revision you
+name as an arm, and the `check.py` of a case. Read both before you run somebody else's branch.
 
 ## Limits of the tool
 

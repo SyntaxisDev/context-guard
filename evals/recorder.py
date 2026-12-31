@@ -1,8 +1,8 @@
 """A local pass-through between a runtime and its model endpoint.
 
-It keeps what an evaluation needs from each exchange and adds the credential itself, so neither the
-runtime, nor the model's commands, nor the stored evidence ever contain one. Whatever a run sends, only
-model requests to the target's own model and provider settings leave, and no more than the run's limit.
+It keeps what an evaluation needs from each exchange and adds the credential itself, so that a session never
+receives one from this tool. Whatever a run sends, only model requests to the target's own model and provider
+settings leave, and no more than the run's limit.
 """
 
 import http.client
@@ -260,7 +260,7 @@ class _Handler(BaseHTTPRequestHandler):
     def copy(self, reply: http.client.HTTPResponse, entry: dict[str, Any]) -> None:
         """Copy a reply to the caller, a stream line by line as it arrives.
 
-        No line of a stream holds only a part of the credential, so removing it from each line is enough.
+        The credential is removed from each line. An endpoint that spreads it over several events gets it through.
 
         Args:
             reply: The endpoint's reply.
@@ -269,7 +269,7 @@ class _Handler(BaseHTTPRequestHandler):
         kind = reply.getheader("content-type") or "application/json"
         streamed = kind.startswith("text/event-stream")
         lines = reply if streamed else [reply.read()]
-        entry["status"], tail = reply.status, b""
+        entry["status"], tail, event, finished = reply.status, b"", b"", not streamed
         with self.replying():
             self.send_response(reply.status)
             self.send_header("content-type", kind)
@@ -278,13 +278,17 @@ class _Handler(BaseHTTPRequestHandler):
         for line in lines:
             shown = self.server.redact(line)
             tail = (tail + shown)[-SHOWN_ERROR:]
+            if line.startswith(b"event:"):
+                event = line.removeprefix(b"event:").strip()
+            elif not line.strip():  # an empty line completes an event
+                finished, event = finished or event == b"message_stop", b""
             with self.replying():
                 self.wfile.write(shown)
                 self.wfile.flush()
         text = tail.decode("utf-8", "replace")
         if reply.status != HTTPStatus.OK:
             entry["error"] = text
-        elif streamed and "message_stop" not in text:
+        elif not finished:
             entry["error"] = f"the reply ended early: {text}"
 
 

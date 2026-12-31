@@ -134,8 +134,7 @@ def load(root: Path = CASES) -> dict[str, Case]:
         }
         prompt = (path.parent / "prompt.md").read_text().strip()
         try:
-            given = {"directory": path.parent, "prompt": prompt, "files": files}
-            case = build(Case, {**tomllib.loads(path.read_text()), **given})
+            case = build(Case, tomllib.loads(path.read_text()), directory=path.parent, prompt=prompt, files=files)
         except ValueError as error:
             msg = f"{path}: {error}"
             raise CaseError(msg) from None

@@ -69,7 +69,7 @@ for name, text in script.get("write", {}).items():
 for name, link in script.get("links", {}).items():
     Path(name).symlink_to(link)
 if locked := script.get("locks"):
-    Path(locked).chmod(0o500)
+    Path(locked).chmod(script.get("mode", 0o500))
 answer = "".join(replies) if script.get("repeats_reply") else "done"
 if probe := script.get("read"):
     try:
