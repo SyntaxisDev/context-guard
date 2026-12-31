@@ -11,6 +11,7 @@ from settings import build
 
 PAID = "CONTEXT_GUARD_EVALS_PAID"
 FILE = Path(__file__).with_name("targets.toml")
+LOOPBACK = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 class TargetError(ValueError):
@@ -100,5 +101,8 @@ def load(name: str, file: Path = FILE) -> Target:
         raise TargetError(msg) from None
     if not usable:
         msg = f"target {name}: {target.base_url!r} is not an HTTP address"
+        raise TargetError(msg)
+    if target.key_env and address.scheme == "http" and address.hostname not in LOOPBACK:
+        msg = f"target {name}: a credential needs https, except on this machine"
         raise TargetError(msg)
     return target

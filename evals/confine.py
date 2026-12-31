@@ -70,7 +70,9 @@ def profile(root: Path, readable: Iterable[Path] = (), port: int | None = None) 
     `readable`; only file metadata remains visible there, which path resolution needs. The system and installed
     programs stay readable. The one reachable address is a local port. No macOS service is reachable, because
     through them a process reads the clipboard or the keychain and starts programs outside the confinement. It
-    can signal only what it started itself, and use no terminal.
+    can signal only what it started itself, and use no terminal. It cannot inspect other processes either: the
+    arguments and environment of each are readable to its user, and the evaluator's hold the credential. macOS
+    checks two operations for that and allows it when either is allowed.
 
     Args:
         root: The disposable directory of this run.
@@ -93,6 +95,9 @@ def profile(root: Path, readable: Iterable[Path] = (), port: int | None = None) 
         "(deny network*)",
         "(deny mach-lookup lsopen appleevent-send job-creation signal)",
         "(allow signal (target same-sandbox))",
+        "(deny process-info*)",
+        "(allow process-info* (target same-sandbox))",
+        '(deny sysctl-read (sysctl-name-regex #"procargs"))',
     ]
     if port is not None:
         lines.append(f'(allow network-outbound (remote ip "localhost:{port}"))')

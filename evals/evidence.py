@@ -1,6 +1,7 @@
 """What a run left behind, and the vocabulary for judging it. Checks read this and nothing else."""
 
 import difflib
+import os
 import shutil
 import subprocess
 import tempfile
@@ -24,6 +25,7 @@ CANCELLED = "cancelled"
 CHECK_SECONDS = 60
 MAX_FILE_BYTES = 200_000
 IGNORED_PARTS = frozenset({".git", "__pycache__"})
+READ_DIRECTLY = os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW_ANY", 0)  # only macOS has the last one
 
 
 @dataclass(frozen=True)
@@ -42,8 +44,11 @@ class Finding:
 def read_tree(root: Path, pattern: str = "*") -> dict[str, str]:
     """Read the text files below a directory without following links.
 
+    A process that outlived the run may still be changing the directory, so a path that turns into a link after
+    it was listed is an error too.
+
     Args:
-        root: The directory to read.
+        root: The directory to read, as an absolute path without links.
         pattern: The file name pattern.
 
     Returns:
@@ -66,9 +71,10 @@ def read_tree(root: Path, pattern: str = "*") -> dict[str, str]:
             continue
         if not path.is_file():
             continue
-        size = path.stat().st_size
+        with os.fdopen(os.open(path, READ_DIRECTLY), "rb") as file:
+            size, content = os.fstat(file.fileno()).st_size, file.read(MAX_FILE_BYTES + 1)
         try:
-            text = path.read_bytes().decode() if size <= MAX_FILE_BYTES else f"<{size} bytes, not kept>"
+            text = content.decode() if len(content) <= MAX_FILE_BYTES else f"<{size} bytes, not kept>"
         except UnicodeDecodeError:
             text = f"<{size} bytes, not text>"
         found[relative.as_posix()] = text

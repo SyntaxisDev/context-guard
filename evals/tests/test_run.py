@@ -1,6 +1,7 @@
 """One run from a fresh home to evidence, and what may pass between it and an endpoint."""
 
 import dataclasses
+import errno
 import http.client
 import json
 import os
@@ -22,7 +23,7 @@ import claude
 import confine
 import targets
 from arms import NONE, Arm
-from evidence import CANCELLED, EXITED, REQUEST_LIMIT, TIME_LIMIT, Evidence
+from evidence import CANCELLED, EXITED, REQUEST_LIMIT, TIME_LIMIT, Evidence, read_tree
 from recorder import recorder, system_first
 from run import conditions, execute, runs_directory
 from support import FINISHED, KEY, StubTest, endpoint, stub_target
@@ -147,6 +148,23 @@ class ExecuteTest(StubTest):
             with self.assertRaisesRegex(ValueError, "replaced by a link"):
                 self.run_stub(workspace_becomes=outside)
 
+    def test_a_directory_that_becomes_a_link_while_it_is_read_is_not_followed(self) -> None:
+        inside, outside = self.root / "inside", self.root / "outside"
+        for directory in (inside / "notes", outside):
+            directory.mkdir(parents=True)
+            (directory / "a.txt").write_text(directory.name)
+        self.assertEqual(read_tree(inside), {"notes/a.txt": "notes"})
+
+        def swap(path: Path) -> bool:
+            if path.name == "a.txt":
+                path.parent.rename(self.root / "moved")
+                path.parent.symlink_to(outside)
+            return False
+
+        with mock.patch.object(Path, "is_symlink", swap), self.assertRaises(OSError) as caught:
+            read_tree(inside)
+        self.assertEqual(caught.exception.errno, errno.ELOOP)
+
     def cancel_after_acting(self, cancel: threading.Event) -> None:
         """Cancel once the stub has done everything it was scripted to do, however slow the machine is.
 
@@ -224,6 +242,18 @@ class ConfinementTest(StubTest):
                     self.assertNotEqual(result.returncode, 0)
             self.assertIsNone(other.poll())
             other.kill()
+
+    def test_the_environment_of_other_processes_is_unreadable(self) -> None:
+        self.runs.mkdir()
+        code = "import ctypes, sys; libc = ctypes.CDLL(None, use_errno=True); size = ctypes.c_size_t(1 << 20)\n"
+        code += "for kind in (38, 49):  # KERN_PROCARGS and KERN_PROCARGS2\n"
+        code += "    name, data = (ctypes.c_int * 3)(1, kind, int(sys.argv[1])), ctypes.create_string_buffer(1 << 20)\n"
+        code += "    failed = libc.sysctl(name, 3, data, ctypes.byref(size), None, 0)\n"
+        code += "    print(ctypes.get_errno() if failed else data.raw[:size.value])"
+        argv = confine.command(["python3", "-c", code, str(os.getpid())], self.runs)
+        env = {"PATH": confine.system_path(), "HOME": str(self.runs)}
+        result = subprocess.run(argv, cwd=self.runs, env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.split("\n")[:2], [str(errno.EPERM)] * 2)
 
     def test_other_platforms_are_refused(self) -> None:
         with mock.patch.object(sys, "platform", "linux"), self.assertRaises(confine.ConfinementError):
@@ -410,6 +440,9 @@ class TargetTest(unittest.TestCase):
             ({"paid": "0"}, "paid"),
             ({"parallel": "0"}, "parallel"),
             ({"parallel": "true"}, "parallel"),
+            ({"key_env": '"KEY"'}, "https"),
+            ({"key_env": '"KEY"', "base_url": '"https://x"'}, None),
+            ({"key_env": '"KEY"', "base_url": '"http://[::1]:1"'}, None),
             ({"base_url": '"ftp://x"'}, "not an HTTP address"),
             ({"base_url": '"http://x:bad"'}, "[Pp]ort"),
             ({"base_url": '"http://x:70000"'}, "[Pp]ort"),

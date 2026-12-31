@@ -162,7 +162,7 @@ def changed_since(revision: str) -> list[str]:
     """
     paths: list[str] = []
     for command in (
-        ("diff", "--no-ext-diff", "--name-only", "-z", "--merge-base", revision, "--"),
+        ("diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", "--merge-base", revision, "--"),
         ("ls-files", "--others", "--exclude-standard", "-z"),
     ):
         argv = ["git", "-C", str(REPOSITORY), *command]

@@ -88,13 +88,15 @@ class CopiedCaseTest(unittest.TestCase):
 
         git("init", "--quiet")
         (self.root / ".gitignore").write_text("ignored.txt\n")
+        (self.root / "old.md").write_text("text\n" * 9)
         git("add", ".")
         git("commit", "--quiet", "--message=start")
         self.edit("first", "guidance = []", "guidance = [ ]")
         (self.root / "n\u00e9w.txt").touch()
         (self.root / "ignored.txt").touch()
+        git("mv", "old.md", "moved.md")
         with mock.patch.object(cases, "REPOSITORY", self.root):
-            self.assertEqual(cases.changed_since("HEAD"), ["first/case.toml", "n\u00e9w.txt"])
+            self.assertEqual(cases.changed_since("HEAD"), ["first/case.toml", "moved.md", "old.md", "n\u00e9w.txt"])
             with self.assertRaisesRegex(cases.CaseError, "no-such-revision"):
                 cases.changed_since("no-such-revision")
 

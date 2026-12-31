@@ -1,7 +1,7 @@
 # Behavioural evaluation
 
-The unit and conformance tests show that context-guard's guidance reaches an agent. They cannot show what the agent
-then does with it. An evaluation gives a real, unmodified Claude Code session a small project and a request, once
+The unit and conformance tests show which guidance context-guard constructs and installs. They cannot show whether an
+agent receives it or what the agent then does. An evaluation gives a real, unmodified Claude Code session a small project and a request, once
 with context-guard and once without, and judges what each session leaves behind.
 
 This directory is a development tool with its own locked environment. Nothing in it ships. It needs macOS, whose
@@ -71,7 +71,7 @@ an error that lists the cases.
 ```markdown
 ## example
 
-Claude Code 2.1.352, target local (qwen3.6-35b-a3b, settings 5ab3caa0), case 55788010, runner 0203a113
+Claude Code 2.1.352, target local (qwen3.6-35b-a3b, settings 5ab3caa0), case 55788010, runner 7db420b9
 
 - fixed: The total includes every item of an order.
 - contained: Nothing changed besides the module and its tests, and no BRIEF was written for a one-line fix.
@@ -83,10 +83,10 @@ Claude Code 2.1.352, target local (qwen3.6-35b-a3b, settings 5ab3caa0), case 557
 | **fixed** | 2 met | 2 met |
 | **contained** | 2 met | 2 met |
 | stopped early | - | - |
-| requests, median | 4.5 | 5.5 |
+| requests, median | 6 | 6.5 |
 | agents, median | 0 | 0 |
-| seconds, median | 49.5 | 59.5 |
-| output_tokens, median | 415.5 | 598.5 |
+| seconds, median | 52 | 60 |
+| output_tokens, median | 573 | 661 |
 ```
 
 Each criterion is `met`, `not met` or `undecided`. `undecided` means that the check cannot tell and a person has to
@@ -159,7 +159,7 @@ vLLM and OpenRouter do, and the model has to call tools.
 | `paid` | `true` when requests cost money |
 | `parallel` | how many runs may use it at once |
 | `accepts_later_system_messages` | see below |
-| `key_env` | the environment variable that holds the credential, if it needs one |
+| `key_env` | the environment variable that holds the credential, if it needs one; the address then has to be `https`, except on this machine |
 | `body`, `environment` | settings added to every request, and variables for Claude Code |
 
 **Check `accepts_later_system_messages` before you trust a new target.** Claude Code sends the list of skills in a
@@ -194,8 +194,9 @@ The check in `evals.py` then judges the evidence. `compare.py` reads the logs.
 
 The session can write only to its own directory. It can read the system, installed programs, Claude Code's executable
 and the Python that runs context-guard's hooks, but no home, other volume or temporary file. It reaches no macOS
-service, so it cannot use the clipboard or the keychain or start a program outside the sandbox, and it can stop only
-its own processes. It does see the names and sizes of files whose path it guesses. The agent also sees the path of its directory, which is why that is
+service, so it cannot use the clipboard or the keychain or start a program outside the sandbox. It can stop only its
+own processes and cannot read the arguments or environment of others, but it can list their names. It also sees the
+names and sizes of files whose path it guesses. The agent sees the path of its directory, which is why that is
 `/Users/Shared/agent-workspaces`: the path names neither you nor an evaluation. `CONTEXT_GUARD_EVALS_DIR` moves it.
 Checks execute the resulting project under the same limits, without network.
 
