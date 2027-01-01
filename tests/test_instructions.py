@@ -430,6 +430,77 @@ class CompositionTests(InstructionsCase):
                 self.assertEqual(self.script("uninstall"), cli.EXIT_OK)
                 self.assertEqual((shared.read_bytes(), self.guidance.readlink()), (placed, shared))
 
+    def doctor(self) -> tuple[int, str]:
+        """Run doctor for the case's runtime.
+
+        Returns:
+            The exit status and output.
+        """
+        out = io.StringIO()
+        argv = ["doctor", "--runtime", self.runtime, "--home", str(self.home)]
+        return cli.main(argv, toolchain=TOOLCHAIN, source=harness.ROOT, out=out), out.getvalue()
+
+    def test_a_script_install_reports_a_link_until_it_is_replaced_by_a_file(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            with self.case(runtime):
+                shared = self.home / "shared.md"
+                shared.write_text("# Shared\n")
+                self.guidance.parent.mkdir(parents=True)
+                self.guidance.symlink_to(shared)
+                for component in COMPONENTS:
+                    self.assertEqual(self.script("install", component), cli.EXIT_ISSUES)
+                    self.assertIn(f"is a symlink to {shared}; kept", self.printed)
+                self.assertEqual((shared.read_text(), self.guidance.readlink()), ("# Shared\n", shared))
+                code, text = self.doctor()
+                self.assertEqual(code, cli.EXIT_ISSUES)
+                self.assertIn(f"it is a symlink to {shared}", text)
+                self.guidance.unlink()
+                shutil.copyfile(shared, self.guidance)
+                for component in COMPONENTS:
+                    self.assertEqual(self.script("install", component), cli.EXIT_OK)
+                self.assertEqual(self.blocks(), [1, 1])
+                self.assertEqual(self.doctor()[0], cli.EXIT_OK)
+                for component in COMPONENTS:
+                    self.assertEqual(self.script("uninstall", component), cli.EXIT_OK)
+                self.assertEqual((self.guidance.read_text(), shared.read_text()), ("# Shared\n", "# Shared\n"))
+
+    def test_reinstalling_over_a_file_that_became_a_link_keeps_the_block_recorded(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            with self.case(runtime):
+                self.guidance.parent.mkdir(parents=True)
+                self.guidance.write_text("# Shared\n")
+                self.assertEqual(self.script("install"), cli.EXIT_OK)
+                shared = self.home / "shared.md"
+                self.guidance.rename(shared)
+                self.guidance.symlink_to(shared)
+                installed = shared.read_text()
+                self.assertEqual(self.script("install"), cli.EXIT_OK)
+                self.assertEqual(self.script("uninstall"), cli.EXIT_ISSUES)
+                self.assertIn(f"Remove that section from {shared}", self.printed)
+                self.assertEqual((shared.read_text(), self.guidance.readlink()), (installed, shared))
+
+    def test_a_file_that_became_a_link_uninstalls_once_its_target_lacks_the_block(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            with self.case(runtime):
+                self.guidance.parent.mkdir(parents=True)
+                self.guidance.write_text("# Shared\n")
+                self.assertEqual(self.script("install"), cli.EXIT_OK)
+                shared = self.home / "shared.md"
+                self.guidance.rename(shared)
+                self.guidance.symlink_to(shared)
+                installed = shared.read_text()
+                edited = installed.replace(render.ORCHESTRATION_END, f"My rule.\n{render.ORCHESTRATION_END}")
+                unclosed = installed.replace(render.ORCHESTRATION_END, "")
+                for target in (installed, edited, unclosed):
+                    shared.write_text(target)
+                    self.assertEqual(self.script("uninstall"), cli.EXIT_ISSUES)
+                    self.assertIn(f"Remove that section from {shared}", self.printed)
+                    self.assertEqual((shared.read_text(), self.guidance.readlink()), (target, shared))
+                shared.write_text("# Shared\n")
+                self.assertEqual(self.script("uninstall"), cli.EXIT_OK)
+                self.assertEqual((shared.read_text(), self.guidance.readlink()), ("# Shared\n", shared))
+                self.assertEqual(installation.load(self.home)[installation.TARGETS], [])
+
     def test_an_override_file_that_hides_the_entry_is_noted(self) -> None:
         for runtime in OVERRIDE_RUNTIMES:
             with self.case(runtime):

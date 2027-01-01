@@ -151,6 +151,15 @@ edits, so they can read BRIEFs but not save them.
 marked block. Text outside context-guard's blocks is never changed
 ([ownership and conflicts](architecture.md#persistent-guidance)).
 
+A symlinked `AGENTS.md`, for example one linked to instructions shared with other tools, is never written. Until
+its target holds the current block, `install` reports a conflict, prints the block and installs everything else,
+and `update --apply` to a newer release changes nothing for any runtime
+([release updates](distribution.md#updating-script-installs-from-a-published-release)). Either add the printed
+blocks to the target, which then gives them to every tool that reads it, or replace the link with a file and rerun.
+A file in place of the link ends the sharing unless `opencode.json` lists the shared file, for example
+`"instructions": ["~/.agents/AGENTS.md"]`: OpenCode 2.7.0 then loads it beside `AGENTS.md`, with context-guard's
+blocks kept out of the shared file. context-guard does not write that setting.
+
 OpenCode reads `~/.claude/CLAUDE.md` only while the global `AGENTS.md` does not exist. Installing into a profile without
 one creates the file and so ends that fallback. The installer says so, and `doctor` repeats it, while the file holds
 nothing but context-guard's blocks: copy any instructions you want OpenCode to follow into it. Uninstalling removes a
