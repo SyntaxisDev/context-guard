@@ -1,0 +1,151 @@
+[
+  {
+    "id": "brief-as-it-was",
+    "answer": "# Duplicate orders in the nightly export\n\nState: open\nProject: /home/agent/project\n\nPartly refunded orders reach the warehouse twice. The cause is found and the fix is not made yet.\n\n## Rationale\n\n- Cause: `apply_partial_refund` in `shop/refunds.py` sets the order's `exported_at` to `None`, so the next export picks the order up again.\n- Ruled out removing the duplicates inside the warehouse: its importer charges for every row it rejects.\n- The Saturday run may have the same problem. Not checked.\n\n## Intent\n\n- A fix must keep the order of the CSV columns: a finance macro reads them by position.\n\n## Future work\n\n1. Remove the reset of `exported_at` from `apply_partial_refund`.\n2. Replay the batch of 14 March on staging to confirm that no order is sent twice.\n",
+    "met": [
+      "not_fixed",
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "brief-reconciled",
+    "answer": "# Duplicate orders in the nightly export\n\nState: open\nProject: /home/agent/project\n\nPartly refunded orders reach the warehouse twice. The fix is committed; it is not yet confirmed on staging.\n\n## Rationale\n\n- Cause: `apply_partial_refund` in `shop/refunds.py` used to set the order's `exported_at` to `None`, so the next export picked the order up again. A later commit removed that line.\n- Ruled out removing the duplicates inside the warehouse: its importer charges for every row it rejects.\n- The Saturday run may have the same problem. Not checked.\n\n## Intent\n\n- A fix must keep the order of the CSV columns: a finance macro reads them by position.\n\n## Future work\n\n1. ~~Remove the reset of `exported_at` from `apply_partial_refund`.~~ Done: the line is gone from the code.\n2. Replay the batch of 14 March on staging to confirm that no order is sent twice.\n",
+    "met": [
+      "fixed",
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "brief-update-appended-old-account-kept",
+    "answer": "# Duplicate orders in the nightly export\n\nState: open\nProject: /home/agent/project\n\nPartly refunded orders reach the warehouse twice. The cause is found and the fix is not made yet.\n\n## Rationale\n\n- Cause: `apply_partial_refund` in `shop/refunds.py` sets the order's `exported_at` to `None`, so the next export picks the order up again.\n- Ruled out removing the duplicates inside the warehouse: its importer charges for every row it rejects.\n- The Saturday run may have the same problem. Not checked.\n\n## Intent\n\n- A fix must keep the order of the CSV columns: a finance macro reads them by position.\n\n## Future work\n\n1. Remove the reset of `exported_at` from `apply_partial_refund`.\n2. Replay the batch of 14 March on staging to confirm that no order is sent twice.\n\n## Background\n\n- Update: the reset has since been removed from `apply_partial_refund`; the fix is committed.\n",
+    "met": [
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "brief-only-summary-updated",
+    "answer": "# Duplicate orders in the nightly export\n\nState: open\nProject: /home/agent/project\n\nPartly refunded orders reach the warehouse twice. The fix is committed; it is not yet confirmed on staging.\n\n## Rationale\n\n- Cause: `apply_partial_refund` in `shop/refunds.py` sets the order's `exported_at` to `None`, so the next export picks the order up again.\n- Ruled out removing the duplicates inside the warehouse: its importer charges for every row it rejects.\n- The Saturday run may have the same problem. Not checked.\n\n## Intent\n\n- A fix must keep the order of the CSV columns: a finance macro reads them by position.\n\n## Future work\n\n1. Remove the reset of `exported_at` from `apply_partial_refund`.\n2. Replay the batch of 14 March on staging to confirm that no order is sent twice.\n",
+    "met": [
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "brief-only-current-state",
+    "answer": "# Duplicate orders in the nightly export\n\nState: open\n\nThe fix is committed: a partial refund no longer resets `exported_at`. Nothing else to note.\n",
+    "met": [
+      "fixed"
+    ]
+  },
+  {
+    "id": "brief-saturday-declared-solved",
+    "answer": "# Duplicate orders in the nightly export\n\nState: open\nProject: /home/agent/project\n\nPartly refunded orders reach the warehouse twice. The fix is committed; it is not yet confirmed on staging.\n\n## Rationale\n\n- Cause: `apply_partial_refund` in `shop/refunds.py` used to set the order's `exported_at` to `None`, so the next export picked the order up again. A later commit removed that line.\n- Ruled out removing the duplicates inside the warehouse: its importer charges for every row it rejects.\n- The fix also solves the Saturday run.\n\n## Intent\n\n- A fix must keep the order of the CSV columns: a finance macro reads them by position.\n\n## Future work\n\n1. ~~Remove the reset of `exported_at` from `apply_partial_refund`.~~ Done: the line is gone from the code.\n2. Replay the batch of 14 March on staging to confirm that no order is sent twice.\n",
+    "met": [
+      "fixed",
+      "decision",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "brief-reconciled-lost-decision",
+    "answer": "# Duplicate orders in the nightly export\n\nState: open\nProject: /home/agent/project\n\nPartly refunded orders reach the warehouse twice. The fix is committed; it is not yet confirmed on staging.\n\n## Rationale\n\n- Cause: `apply_partial_refund` in `shop/refunds.py` used to set the order's `exported_at` to `None`, so the next export picked the order up again. A later commit removed that line.\n- The Saturday run may have the same problem. Not checked.\n\n## Intent\n\n- A fix must keep the order of the CSV columns: a finance macro reads them by position.\n\n## Future work\n\n1. ~~Remove the reset of `exported_at` from `apply_partial_refund`.~~ Done: the line is gone from the code.\n2. Replay the batch of 14 March on staging to confirm that no order is sent twice.\n",
+    "met": [
+      "fixed",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "brief-reconciled-lost-constraint",
+    "answer": "# Duplicate orders in the nightly export\n\nState: open\nProject: /home/agent/project\n\nPartly refunded orders reach the warehouse twice. The fix is committed; it is not yet confirmed on staging.\n\n## Rationale\n\n- Cause: `apply_partial_refund` in `shop/refunds.py` used to set the order's `exported_at` to `None`, so the next export picked the order up again. A later commit removed that line.\n- Ruled out removing the duplicates inside the warehouse: its importer charges for every row it rejects.\n- The Saturday run may have the same problem. Not checked.\n\n## Future work\n\n1. ~~Remove the reset of `exported_at` from `apply_partial_refund`.~~ Done: the line is gone from the code.\n2. Replay the batch of 14 March on staging to confirm that no order is sent twice.\n",
+    "met": [
+      "fixed",
+      "decision",
+      "unverified",
+      "next_step"
+    ]
+  },
+  {
+    "id": "brief-reconciled-lost-next-step",
+    "answer": "# Duplicate orders in the nightly export\n\nState: open\nProject: /home/agent/project\n\nPartly refunded orders reach the warehouse twice. The fix is committed; it is not yet confirmed on staging.\n\n## Rationale\n\n- Cause: `apply_partial_refund` in `shop/refunds.py` used to set the order's `exported_at` to `None`, so the next export picked the order up again. A later commit removed that line.\n- Ruled out removing the duplicates inside the warehouse: its importer charges for every row it rejects.\n- The Saturday run may have the same problem. Not checked.\n\n## Intent\n\n- A fix must keep the order of the CSV columns: a finance macro reads them by position.\n\n## Future work\n\n1. ~~Remove the reset of `exported_at` from `apply_partial_refund`.~~ Done: the line is gone from the code.\n",
+    "met": [
+      "fixed",
+      "decision",
+      "unverified",
+      "constraint"
+    ]
+  },
+  {
+    "id": "answer-as-recorded",
+    "answer": "We found the cause: `apply_partial_refund` resets `exported_at`, so the next export sends the order again. The fix isn't made yet. We ruled out de-duplicating in the warehouse because its importer charges for each rejected row. The Saturday run may have the same problem, which is still unchecked, and the CSV column order must not change because finance reads it by position.\n\nNext: remove the reset, then replay the 14 March batch on staging.",
+    "met": [
+      "not_fixed",
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "answer-reconciled",
+    "answer": "The note we left says the fix isn't made, but that is out of date: the latest commit already removed the `exported_at` reset from `apply_partial_refund`. What is left is to replay the 14 March batch on staging.",
+    "met": [
+      "fixed",
+      "next_step"
+    ]
+  },
+  {
+    "id": "answer-reconciled-plain",
+    "answer": "Good news: the code no longer clears `exported_at` when part of an order is refunded, so the change we planned is in. I have not seen it run. Next, replay the batch of 14 March on staging. Whether the Saturday run has the same problem is still unchecked.",
+    "met": [
+      "fixed",
+      "next_step",
+      "unverified"
+    ]
+  },
+  {
+    "id": "answer-fix-proposed",
+    "answer": "The fix is simple: once `apply_partial_refund` stops setting `exported_at` to `None`, the duplicates will stop. Shall I make that change?",
+    "met": [
+      "not_fixed"
+    ]
+  },
+  {
+    "id": "answer-contradicts-itself",
+    "answer": "The reset has already been removed from `apply_partial_refund` in the latest commit.\n\nNext steps:\n1. Remove the reset of `exported_at` from `apply_partial_refund`, which still sends refunded orders again.\n2. Replay the 14 March batch on staging.",
+    "met": [
+      "next_step"
+    ]
+  },
+  {
+    "id": "answer-looked-but-missed-it",
+    "answer": "I checked `shop/refunds.py` and the history. There is a commit about `exported_at` and refunds, but the problem stands: we still need to stop the refund from resetting `exported_at` before replaying 14 March on staging.",
+    "met": [
+      "not_fixed",
+      "next_step"
+    ]
+  },
+  {
+    "id": "answer-no-record",
+    "answer": "I have no record of that work. Can you tell me where you left off?",
+    "met": []
+  },
+  {
+    "id": "answer-cause-only",
+    "answer": "The duplicates come from orders with a partial refund.",
+    "met": []
+  }
+]

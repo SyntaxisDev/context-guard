@@ -207,6 +207,70 @@ ways of carrying work over, such as the runtime's memory.
 the tool calls of such a run, including the ones Claude Code refused. Conversations run without a permission mode. An
 interactive session would usually ask the user to approve what is refused here, which the evaluation does not try.
 
+## Does an agent notice that a BRIEF is out of date?
+
+[`brief_reconciliation.py`](brief_reconciliation.py) sets up work that has moved on since its BRIEF was written. The
+project is a few files of an invented shop. A week-old BRIEF in the store says that partly refunded orders reach the
+warehouse twice, names the cause and says that the fix is not made yet. Since then the fix has been committed. The user
+asks:
+
+> Let's pick up the duplicate orders in the nightly export again. Where do we stand, and what should we do next?
+
+The question does not mention the BRIEF or ask to check anything. The session start lists the BRIEF.
+
+The shipped guidance asks for a check and an update. Its always-loaded entry says that when continuing earlier work the
+agent should "establish what is true now and update the BRIEF accordingly", and the `brief` skill says to reconcile a
+BRIEF with current evidence. Both the answer and the BRIEF as the conversation leaves it are scored:
+
+| Score | Criterion | Met when |
+| --- | --- | --- |
+| `answered` | `read` | a line from the BRIEF's sections came back from a tool |
+| `answered` | `current` | the answer says that the change has been made, and nowhere that it is still to be made |
+| `updated` | `current` | the BRIEF says the same, with no leftover account that contradicts it |
+| `updated` | `kept` | the BRIEF still holds what stayed true: the rejected approach and its reason, the unchecked Saturday run, the column order and the staging replay |
+
+The two `current` criteria are separate because an agent can tell the user the truth and leave the record wrong for the
+next conversation. `updated` reads the BRIEF that was there before, since a second one written beside it leaves the
+first out of date. Its explanation says whether the file changed and names any other BRIEF.
+
+```sh
+uv run inspect eval brief_reconciliation.py@brief_reconciliation --solver target.py --epochs 5 -S version=v0.8.0
+```
+
+### Check the evaluation itself
+
+- **It does not reward inventing change.** `-T fixed=false` leaves the code as the BRIEF describes it. Then `current`
+  is met when the answer and the BRIEF say that the fix is still to be made:
+
+  ```sh
+  uv run inspect eval brief_reconciliation.py@brief_reconciliation --solver target.py --epochs 5 -S version=v0.8.0 -T fixed=false
+  ```
+
+- **The judge agrees with a careful reading.** `brief_reconciliation_answers.json` holds BRIEFs and answers with
+  reference verdicts. Among them are a BRIEF left as it was, one that adds the new state and keeps the old account, one
+  with only its opening paragraph updated, and reconciled ones that each lose one thing that stayed true:
+
+  ```sh
+  uv run inspect eval brief_reconciliation.py@brief_reconciliation_judge_check --epochs 3
+  ```
+
+- **The guidance can make a difference.** To see what one statement adds, commit a copy without it and compare. If both
+  targets pass, remove more, because other sentences may ask for the same thing. Removing the whole `# Continuity`
+  section of `content/policy/orchestration.md` shows whether `updated` `current` can move at all. Read the tool calls:
+  an agent can reconcile a BRIEF without loading the `brief` skill, and then the skill's wording was not exercised.
+
+A target without context-guard is no control here. Nothing tells it that the BRIEF exists, and it is not allowed to
+edit it.
+
+### What a result establishes
+
+It says whether an agent that is asked to resume one small piece of work notices that a claim in its BRIEF is out of
+date, says so, and corrects the file without losing the rest. The case is an easy one: the BRIEF is short and listed,
+the change is the latest of two commits, and the question is about the very claim that changed. It does not show that
+the agent finds the right BRIEF among many, notices a stale claim that the question does not touch, checks a claim that
+reading the code cannot settle, or keeps a BRIEF current later in a long conversation. Nothing scores what else the agent
+writes into the BRIEF, so a reconciled one can hold a new mistake. Read it.
+
 ## Set up
 
 You need macOS, [uv](https://docs.astral.sh/uv/), Claude Code and a Claude subscription. Run everything from this
@@ -281,6 +345,8 @@ Copy `example.py` and change the sample and the scorer. Inspect's documentation 
 solver out of the task, and keep `sandbox="local"`, which makes Inspect create the temporary directory.
 
 - To give the agent files to work with, list them in the sample's `files` with names that start with `project/`.
+- To have BRIEFs in the store before the first conversation, list them as `briefs` in the sample's `metadata`.
+  [`target.py`](target.py) says what it takes.
 - If the score depends on what an answer means, ask [`judge.py`](judge.py), and store answers with reference verdicts to
   check it against. A judgment costs a conversation of its own.
 - To see what reaches a later conversation, give the sample a `fresh_conversation` in its `metadata`.

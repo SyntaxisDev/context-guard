@@ -1,11 +1,13 @@
 """The target of an evaluation: Claude Code in a fresh home, with or without context-guard.
 
+A sample may start with BRIEFs in the store, as `metadata={"briefs": [...]}`. Each has a `name`, a `text` in which
+`{project}` stands for the project's path, and optionally `age_days` since it was last changed (default 0).
+
 A sample may ask for a second, fresh conversation with `metadata={"fresh_conversation": {...}}`:
 
 - `prompt`: what the user says in it.
 - `carry`: whether the BRIEFs that exist after the first conversation are still there (default true).
-- `briefs`: other BRIEFs to add before it, each with a `name`, a `text` in which `{project}` stands for the
-  project's path, and optionally `age_days` since it was last changed (default 0).
+- `briefs`: other BRIEFs to add before it, described in the same way.
 """
 
 import json
@@ -186,13 +188,13 @@ def return_home(home: Path, snapshot: Path, *, carry: bool) -> None:
 
 
 def add_briefs(home: Path, briefs: list[dict], saved: list[str]) -> None:
-    """Put BRIEFs of other work into the store.
+    """Put a sample's BRIEFs into the store.
 
     Args:
         home: The home.
-        briefs: The BRIEFs, as a sample's `fresh_conversation` describes them.
-        saved: Paths in the store of the BRIEFs the first conversation left. The others join the first of them, so
-            that their folder does not tell them apart; without any, they go in `general`.
+        briefs: The BRIEFs, as a sample describes them.
+        saved: Paths in the store of the BRIEFs the first conversation left. The added ones join the first of them,
+            so that their folder does not tell them apart; without any, they go in `general`.
     """
     folder = home / STORE / (Path(saved[0]).parent if saved else "general")
     folder.mkdir(parents=True, exist_ok=True)
@@ -261,6 +263,8 @@ def claude_code(version: str = "", components: str | list[str] = "", model: str 
     async def solve(state: TaskState, generate: Generate) -> TaskState:  # noqa: ARG001
         home = await create_home(profile)
         commit = await install(home, version, selected) if version else None
+        if briefs := state.metadata.get("briefs"):
+            add_briefs(Path(home), briefs, [])
         fresh = state.metadata.get("fresh_conversation")
         # Each record is added as its conversation ends, so that a failure in a later one keeps the earlier ones.
         conversations: list[dict] = []
