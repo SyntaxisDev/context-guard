@@ -175,7 +175,7 @@ def serve(model: Model) -> Iterator[str]:
             """
 
         def do_POST(self) -> None:
-            """Stream the scripted response to one request, a subagent's only once the main session is idle."""
+            """Stream the scripted response to one request, a subagent's only after the main session's final answer."""
             request = json.loads(self.rfile.read(int(self.headers["content-length"])))
             with lock:
                 reply = model.answer(request)
@@ -411,7 +411,7 @@ def check_compaction(sandbox: Sandbox, model: Model, seeded: Path) -> str:
     require(model.child, "the subagent did not run")
     require(GUIDANCE_TEXT in model.child[0], "the subagent did not get the instructions")
     require(SEEDED_TITLE not in model.child[0], "the subagent got the BRIEF list")
-    require(CHILD_RESULT in model.main[-1], "the subagent's result did not start a turn of the idle parent")
+    require(CHILD_RESULT in model.main[-1], "the subagent's result did not reach the parent after its final answer")
     require(CHILD_RESULT not in model.main[before + 1], "the parent waited for the subagent")
     return "a compacted session gets its recovery pointer; a subagent gets the guidance only, and its result returns"
 

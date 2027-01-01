@@ -121,9 +121,9 @@ use `@review` for the installed skill
 
 - **The step hook is experimental.** OpenCode can change or remove it in any release. If it disappeared, sessions would
   go on without BRIEF lists, reminders and recovery, and with no error. Guidance, skills and the `permission` hook do not
-  depend on it. While the hook works with default settings, the second prompt of a session adds a
-  `prompt` record to `~/.context-guard/state/opencode/events.jsonl`, unless a compaction came just before it. The native
-  check below tests a new release.
+  depend on it. While the hook works with default settings, the second prompt of a session normally adds a
+  `prompt` record to `~/.context-guard/state/opencode/events.jsonl`, unless a compaction came just before it. The log is
+  best effort, so one missing record proves nothing. The native check below tests a new release.
 - **Not checked:** Windows; the desktop and web apps; whether a model acts on a reminder or a BRIEF list; very
   long histories, which the plugin reads at each step.
 
@@ -141,8 +141,8 @@ It sets every tool except `subagent` to `ask` and establishes that:
 
 - a new session gets the guidance and the BRIEF list, can create, read and edit BRIEFs without a question, and gets a
   reminder in the middle of a turn;
-- a compacted session is pointed at its BRIEFs, a subagent gets only the guidance, and its result starts a turn of the
-  idle parent;
+- a compacted session is pointed at its BRIEFs, a subagent gets only the guidance, and its result reaches the
+  parent in a new request, without a prompt, after the parent gave its final answer;
 - other shell commands still ask, including ones that also run `brief`. This part asks about `shell` only, because
   another open question would hide a wrong answer from the plugin. One of its commands hides a second one behind a shell
   comment, in text that OpenCode cannot split into separate commands.
