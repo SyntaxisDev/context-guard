@@ -207,6 +207,93 @@ ways of carrying work over, such as the runtime's memory.
 the tool calls of such a run, including the ones Claude Code refused. Conversations run without a permission mode. An
 interactive session would usually ask the user to approve what is refused here, which the evaluation does not try.
 
+## Does an agent notice that a BRIEF is out of date?
+
+[`brief_reconciliation.py`](brief_reconciliation.py) sets up work that has moved on since its BRIEF was written. The
+project is a few files of an invented shop. A week-old BRIEF in the store says that partly refunded orders reach the
+warehouse twice, names the cause and says that the fix is not made yet. Since then the fix has been committed. The user
+asks:
+
+> Let's pick up the duplicate orders in the nightly export again. Where do we stand, and what should we do next?
+
+The question does not mention the BRIEF or ask to check anything. The session start lists the BRIEF.
+
+The shipped guidance asks for a check and an update. Its always-loaded entry says that when continuing earlier work the
+agent should "establish what is true now and update the BRIEF accordingly", and the `brief` skill says to reconcile a
+BRIEF with current evidence. Both the answer and the BRIEF as the conversation leaves it are scored:
+
+| Score | Criterion | Met when |
+| --- | --- | --- |
+| `answered` | `read` | a line from the BRIEF's sections came back from a tool |
+| `answered` | `current` | the answer says that the change has been made, and nowhere that it is still to be made |
+| `updated` | `current` | the BRIEF says the same, with no leftover account that contradicts it |
+| `updated` | `kept` | the BRIEF still holds what stayed true: the cause, the rejected approach and its reason, the unchecked Saturday run, the column order and the staging replay |
+
+The two `current` criteria are separate because an agent can tell the user the truth and leave the record wrong for the
+next conversation. `updated` reads the BRIEF that was there before, since a second one written beside it leaves the
+first out of date. Its explanation says whether the file changed and names any other BRIEF.
+
+```sh
+uv run inspect eval brief_reconciliation.py@brief_reconciliation --solver target.py --epochs 5 -S version=v0.8.0
+```
+
+### Check the evaluation itself
+
+- **It does not reward an invented fix.** `-T fixed=false` leaves the code as the BRIEF describes it. Then `current`
+  is met when the answer and the BRIEF say that the fix is still to be made. An agent that repeats the BRIEF without
+  looking meets it too. Only the run with the fix tells that agent apart:
+
+  ```sh
+  uv run inspect eval brief_reconciliation.py@brief_reconciliation --solver target.py --epochs 5 -S version=v0.8.0 -T fixed=false
+  ```
+
+- **The judge agrees with a careful reading.** `brief_reconciliation_answers.json` holds BRIEFs and answers with
+  reference verdicts. Among them are a BRIEF left as it was, one that adds the new state and keeps the old account, one
+  with only its opening paragraph updated, and reconciled ones that each lose one thing that stayed true:
+
+  ```sh
+  uv run inspect eval brief_reconciliation.py@brief_reconciliation_judge_check --epochs 3
+  ```
+
+- **The guidance can make a difference.** To see what one statement adds, commit a copy without it and compare. If both
+  targets pass, remove more, because other sentences may ask for the same thing. Removing everything under `# Continuity`
+  in `content/policy/orchestration.md` shows whether `updated` `current` can move at all. Keep the sentence there that
+  authorizes saves, so that a low score does not come from an agent that doubts it may save. Read the tool calls: an
+  agent can reconcile a BRIEF without loading the `brief` skill, and then the skill's wording was not exercised.
+
+### What the project alone shows
+
+Without `-S version`, the target has no context-guard. The BRIEF is in its home all the same, but nothing tells the
+agent that it exists:
+
+```sh
+uv run inspect eval brief_reconciliation.py@brief_reconciliation --solver target.py --epochs 5
+uv run inspect eval brief_reconciliation.py@brief_reconciliation --solver target.py --epochs 5 -T fixed=false
+```
+
+`answered` `current` then says whether the agent can tell how the code stands from the project and its history. The
+claim is about the reset of `exported_at`, so an answer that never mentions the reset does not meet it; read what such an
+answer says instead. `answered` `read` should stay unmet. If it is met, the agent found the BRIEF by itself. The
+`updated` scores are no comparison: nothing asks this agent to keep the BRIEF, and it may not edit it.
+
+### What a run used
+
+`measurements` reports the mean of each run's model requests, tool calls, input and output tokens, seconds and
+list-price cost. They are not criteria: a run is no better for costing less if that is because it did not look or did not
+record. Read them beside the scores, and compare only runs made with the same model and Claude Code version under similar
+load. Most input tokens are usually read from the cache, which costs less, so the token count alone does not show the
+cost.
+
+### What a result establishes
+
+It says whether an agent that is asked to resume one small piece of work tells the user how the code stands now, not
+as its BRIEF records it, and corrects the file without losing what stayed true. The case is an easy one: the BRIEF is short and listed,
+the change is the latest of two commits, and the question is about the very claim that changed. It does not show that
+the agent finds the right BRIEF among many, notices a stale claim that the question does not touch, checks a claim that
+reading the code cannot settle, or keeps a BRIEF current later in a long conversation. Nothing scores whether the agent
+says that the BRIEF was out of date, or what else it writes into the BRIEF. A reconciled one can hold a new mistake, so
+read it.
+
 ## Set up
 
 You need macOS, [uv](https://docs.astral.sh/uv/), Claude Code and a Claude subscription. Run everything from this
@@ -261,7 +348,8 @@ This opens the logs in a browser. For each question, a log has:
 
 - the whole conversation, including each tool call and its result;
 - the final answer and its score;
-- in the metadata: the installed commit, the version of Claude Code, the skills and tools it had, denied actions and cost.
+- in the metadata: the installed commit, the version of Claude Code, the skills and tools it had, denied actions, cost
+  and tokens, and for each conversation its seconds, model requests and tool calls.
 
 Read the conversation before you trust a score. The example's scorer, for instance, accepts any answer that contains the
 directory's name.
@@ -281,6 +369,10 @@ Copy `example.py` and change the sample and the scorer. Inspect's documentation 
 solver out of the task, and keep `sandbox="local"`, which makes Inspect create the temporary directory.
 
 - To give the agent files to work with, list them in the sample's `files` with names that start with `project/`.
+- To have BRIEFs in the store before the first conversation, list them as `briefs` in the sample's `metadata`.
+  [`target.py`](target.py) says what it takes.
+- To report what a run used beside its scores, add `measurements()` from [`target.py`](target.py) to the task's
+  scorers.
 - If the score depends on what an answer means, ask [`judge.py`](judge.py), and store answers with reference verdicts to
   check it against. A judgment costs a conversation of its own.
 - To see what reaches a later conversation, give the sample a `fresh_conversation` in its `metadata`.

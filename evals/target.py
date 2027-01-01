@@ -1,11 +1,14 @@
 """The target of an evaluation: Claude Code in a fresh home, with or without context-guard.
 
+A sample may start with BRIEFs in the store, as `metadata={"briefs": [...]}`. Each has a `name`, a `text` in which
+`{project}` stands for the project's path, and optionally `age_days` since it was last changed (default 0).
+
 A sample may ask for a second, fresh conversation with `metadata={"fresh_conversation": {...}}`:
 
 - `prompt`: what the user says in it.
-- `carry`: whether the BRIEFs that exist after the first conversation are still there (default true).
-- `briefs`: other BRIEFs to add before it, each with a `name`, a `text` in which `{project}` stands for the
-  project's path, and optionally `age_days` since it was last changed (default 0).
+- `carry`: whether the second conversation gets the BRIEF store as the first one left it (default true), rather than
+  as the first one found it.
+- `briefs`: other BRIEFs to add before it, described in the same way.
 """
 
 import json
@@ -14,9 +17,11 @@ import shutil
 import sys
 import tempfile
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 from inspect_ai.model import ChatMessageAssistant, ChatMessageUser, ModelOutput, messages_from_anthropic
+from inspect_ai.scorer import Score, Scorer, Target, mean, scorer
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import sandbox
 
@@ -26,6 +31,8 @@ PROJECT = "project"
 TIME_LIMIT = 600
 # context-guard's default BRIEF store, relative to the home.
 STORE = Path(".context-guard") / "briefs"
+# The kinds of input token in Claude Code's usage of one model.
+INPUT_TOKENS = ("inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
 
 
 async def run(*command: str, cwd: str | None = None) -> str:
@@ -186,13 +193,13 @@ def return_home(home: Path, snapshot: Path, *, carry: bool) -> None:
 
 
 def add_briefs(home: Path, briefs: list[dict], saved: list[str]) -> None:
-    """Put BRIEFs of other work into the store.
+    """Put a sample's BRIEFs into the store.
 
     Args:
         home: The home.
-        briefs: The BRIEFs, as a sample's `fresh_conversation` describes them.
-        saved: Paths in the store of the BRIEFs the first conversation left. The others join the first of them, so
-            that their folder does not tell them apart; without any, they go in `general`.
+        briefs: The BRIEFs, as a sample describes them.
+        saved: Paths in the store of the BRIEFs the first conversation left. The added ones join the first of them,
+            so that their folder does not tell them apart; without any, they go in `general`.
     """
     folder = home / STORE / (Path(saved[0]).parent if saved else "general")
     folder.mkdir(parents=True, exist_ok=True)
@@ -214,10 +221,15 @@ async def converse(state: TaskState, home: str, prompt: str, model: str) -> dict
 
     Returns:
         The conversation's record: where its replies start in the sample's messages, its final answer, how it
-        started and ended, what the session start hooks added, and the BRIEF store afterwards.
+        started and ended, what the session start hooks added, the BRIEF store afterwards, the seconds Claude Code
+        ran, and its model requests and tool calls.
     """
     first_reply = len(state.messages)
+    # The result event's duration, turns and usage can cover the last turn only, as after a background subagent.
+    started = time.monotonic()
     events = await ask(home, prompt, model)
+    seconds = time.monotonic() - started
+    replies = [event["message"] for event in events if event["type"] == "assistant"]
     messages = [event["message"] for event in events if event["type"] in {"assistant", "user"}]
     state.messages += await messages_from_anthropic(messages)
     # Installed hooks report before Claude Code says how it started, so the start is not always the first event.
@@ -234,7 +246,61 @@ async def converse(state: TaskState, home: str, prompt: str, model: str) -> dict
         "result": events[-1],
         "context": context,
         "briefs": read_briefs(Path(home)),
+        "seconds": seconds,
+        # A reply comes as one event for each of its blocks, all with the same id.
+        "requests": len({reply["id"] for reply in replies}),
+        "tool_calls": sum(block["type"] == "tool_use" for reply in replies for block in reply["content"]),
     }
+
+
+def total(amounts: Iterable[float]) -> float | None:
+    """Add up amounts from Claude Code's results.
+
+    Args:
+        amounts: The amounts, read as they are added.
+
+    Returns:
+        The sum, or None when Claude Code did not report one of them.
+    """
+    try:
+        return sum(amounts)
+    except KeyError:
+        return None
+
+
+@scorer(metrics={"*": [mean()]})
+def measurements() -> Scorer:
+    """Report what a sample's conversations used. These are measurements and not criteria.
+
+    Returns:
+        A scorer whose values are totals over the conversations: model requests and tool calls, subagents' included;
+        input tokens, cached ones included, and output tokens of every model; seconds from starting Claude Code until
+        it exited; and Claude Code's estimate of the cost in US dollars at list prices. The installation and the judge
+        are not included. Tokens or cost that Claude Code did not report are None, which the mean leaves out, so that
+        a measurement never stops the other scores.
+    """
+
+    async def score(state: TaskState, target: Target) -> Score:  # noqa: ARG001
+        conversations = state.metadata["conversations"]
+        return Score(
+            value={
+                "requests": sum(each["requests"] for each in conversations),
+                "tool_calls": sum(each["tool_calls"] for each in conversations),
+                "input_tokens": total(
+                    model[kind]
+                    for each in conversations
+                    for model in each["result"]["modelUsage"].values()
+                    for kind in INPUT_TOKENS
+                ),
+                "output_tokens": total(
+                    model["outputTokens"] for each in conversations for model in each["result"]["modelUsage"].values()
+                ),
+                "seconds": sum(each["seconds"] for each in conversations),
+                "cost_usd": total(each["result"]["total_cost_usd"] for each in conversations),
+            }
+        )
+
+    return score
 
 
 @solver
@@ -261,6 +327,8 @@ def claude_code(version: str = "", components: str | list[str] = "", model: str 
     async def solve(state: TaskState, generate: Generate) -> TaskState:  # noqa: ARG001
         home = await create_home(profile)
         commit = await install(home, version, selected) if version else None
+        if briefs := state.metadata.get("briefs"):
+            add_briefs(Path(home), briefs, [])
         fresh = state.metadata.get("fresh_conversation")
         # Each record is added as its conversation ends, so that a failure in a later one keeps the earlier ones.
         conversations: list[dict] = []
