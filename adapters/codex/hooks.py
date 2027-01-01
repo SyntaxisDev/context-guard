@@ -103,7 +103,7 @@ def observe(event_name: str, payload: dict[str, object], config: dict, home: Pat
         compacted=compacted,
         cwd=cwd,
         prompt=payload.get("prompt") if event == PROMPT else None,
-        tool=tool,
+        tools=(tool,) if tool else (),
     )
 
 

@@ -77,6 +77,7 @@ def observe(event_name: str, payload: dict[str, object], config: dict, copilot_h
     path = events.events_path(copilot_home, session, payload.get("transcriptPath"))
     usage = None if subagent else events.latest_usage(path, config["events"]["tail_bytes"])
     event = EVENTS[event_name]
+    tool = tools.tool_use(payload, config, home) if event == TOOL else None
     return Observation(
         RUNTIME,
         session,
@@ -85,7 +86,7 @@ def observe(event_name: str, payload: dict[str, object], config: dict, copilot_h
         window=usage.window if usage else None,
         model=usage.model if usage else None,
         is_subagent=subagent,
-        tool=tools.tool_use(payload, config, home) if event == TOOL else None,
+        tools=(tool,) if tool else (),
         cwd=payload.get("cwd") or "",
         prompt=payload.get("prompt") if event == PROMPT else None,
     )
@@ -152,7 +153,7 @@ def recovery(obs: Observation, path: Path | None, config: dict, home: Path) -> t
         adapter = state.setdefault("adapter", {})
         if adapter.get("compaction") == identity:
             return None
-    return identity, replace(obs, event=COMPACT, compacted=True, tokens=None, tool=None)
+    return identity, replace(obs, event=COMPACT, compacted=True, tokens=None, tools=())
 
 
 def respond(decision: Decision, event_name: str) -> dict[str, object]:
@@ -259,7 +260,7 @@ def recovery_contribution(
     if obs.event == SESSION:
         return policy.Contribution()
     ctx = policy.Context(config, config_mod.brief_dir(config, home), home)
-    parts = policy.session_context(replace(obs, event=COMPACT, tokens=None, tool=None), state, ctx)
+    parts = policy.session_context(replace(obs, event=COMPACT, tokens=None, tools=()), state, ctx)
     return policy.Contribution(groups=parts.groups, recovery=True)
 
 
