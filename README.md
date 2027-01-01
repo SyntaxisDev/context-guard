@@ -44,8 +44,8 @@ uv run --python 3.14 python cli.py doctor --runtime all
 uv run --python 3.14 python cli.py uninstall --runtime all
 ```
 
-Options: `--runtime` (repeatable; `grok`, `codex`, `genie`, `claude`, `copilot` or `all`), `--home DIR` (install into
-another home, for testing), `--component orchestration|engineering` (install and uninstall; repeatable, every
+Options: `--runtime` (repeatable; `grok`, `codex`, `genie`, `claude`, `copilot` or `all`), `--home DIR` (use
+another home, for testing; see below for the runtimes' own directories), `--component orchestration|engineering` (install and uninstall; repeatable, every
 component by default; see below), `--dry-run`. Settings are changed with `config set` ([Configuration](#configuration)), not at install time.
 Exit codes: 0 ok, 1 conflicts, doctor problems or (doctor) nothing installed, 2 the command could not run.
 
@@ -74,7 +74,9 @@ CLAUDE_CONFIG_DIR="$HOME/.claude_personal" uv run --python 3.14 python cli.py in
 ```
 
 `--home` changes context-guard's user home; it does not override these native directory
-variables. For sandbox checks, unset them or point them inside the temporary home.
+variables, because the runtime itself reads the directory its variable names. With a variable set, `--home <dir>` puts
+the kit in `<dir>` and the hooks, guidance and skills in the variable's directory. For sandbox checks, unset the
+variables or point them inside the temporary home; otherwise the check changes the profile you use.
 
 Installation copies one kit to `~/.context-guard/kit` with a pinned Python 3.14 venv; hooks
 call that interpreter. Start a new session afterwards and, in

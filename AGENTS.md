@@ -87,7 +87,8 @@ findings rather than extending it, and keep any `noqa` targeted to one rule.
 - No backward-compatibility layers; only user-owned files are preserved, which includes BRIEFs and the handoff files
   of earlier versions: outside a store the user chose, no command reads, changes or removes `~/.context-guard/handoffs`.
 - Never touch live homes (`~/.grok`, `~/.codex`, `~/.genie`, `~/.claude`, `~/.copilot`, `~/.context-guard`) in tests or
-  verification; use `--home` with a temporary directory.
+  verification; use `--home` with a temporary directory and unset `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GENIE_HOME`,
+  `COPILOT_HOME` and `GROK_HOME`, which `--home` does not override.
 - Routine BRIEF saves in `~/.context-guard/briefs` are expected agent bookkeeping,
   with standing user authorization; save them without requesting permission again. They are
   separate from test or verification mutations of runtime homes. Requiring renewed approval

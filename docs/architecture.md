@@ -665,8 +665,8 @@ Hook trust is never written; each runtime reviews new hooks itself. Exit codes: 
 
 Run `uv run --python 3.14 python -m unittest discover -s tests -t .`; it discovers the shared
 tests and every `adapters/<runtime>/tests` suite. Installer checks use `--home` with a
-temporary directory, never a live home. Fixture tests prove contracts; hook execution inside a real runtime needs a live
-smoke run, `scripts/sandbox_smoke.sh`, which uses the real logins and sandboxes only the hook
+temporary directory and unset the runtimes' directory variables, which `--home` does not override; they never use a live
+home. Fixture tests prove contracts; hook execution inside a real runtime needs a live smoke run, `scripts/sandbox_smoke.sh`, which uses the real logins and sandboxes only the hook
 and config wiring. Each runtime doc ends with an Unverified list of facts not yet observed.
 
 The offline suite proves response construction: every composed response stays within its

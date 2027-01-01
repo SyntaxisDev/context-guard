@@ -1623,7 +1623,13 @@ def parser() -> argparse.ArgumentParser:
         choices=COMPONENTS,
         help="install/uninstall: repeatable; defaults to every component",
     )
-    result.add_argument("--home", type=Path, default=Path.home(), help="home directory to install into")
+    result.add_argument(
+        "--home",
+        type=Path,
+        default=Path.home(),
+        help="user home for the kit, configuration and BRIEFs; a runtime's own directory is below it unless the "
+        "runtime's variable, such as CLAUDE_CONFIG_DIR, names another",
+    )
     result.add_argument("--release-update", action="store_true", help=argparse.SUPPRESS)
     result.add_argument(
         "--apply", action="store_true", help="update: reinstall every recorded target from the newer source"
