@@ -183,6 +183,9 @@ agent.
 
 ## Write an evaluation
 
+First read the [principles of good evaluations](good-evaluations.md): what to test, how to judge it and what evidence to
+keep.
+
 Copy `example.py` and change the sample and the scorer. Inspect's documentation covers
 [samples](https://inspect.aisi.org.uk/datasets.html) and [scorers](https://inspect.aisi.org.uk/scorers.html). Keep the
 solver out of the task, and keep `sandbox="local"`, which makes Inspect create the temporary directory.
