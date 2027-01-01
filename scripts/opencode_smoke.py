@@ -39,6 +39,9 @@ REMINDER_TEXT = "approaching compaction. When appropriate"
 POINTER_TEXT = "last read and written: "
 GUIDANCE_TEXT = "# Orchestration"
 SUMMARY_REQUEST = "structured summary"
+ASK_ALL = {"*": "ask", "subagent": "allow"}
+# With any other question open, OpenCode would refuse a command before the plugin's answer about it matters.
+ASK_SHELL = {"shell": "ask"}
 CAPTURE_FILE = "capture.json"
 CAPTURE = """
 import subprocess, sys, uuid, pathlib
@@ -277,11 +280,12 @@ class Sandbox:
         """
         return self.run([self.opencode, "--version"], self.base).strip()
 
-    def configure(self, url: str) -> None:
-        """Point OpenCode at the scripted model and make it ask about every tool but subagents.
+    def configure(self, url: str, permissions: dict[str, str]) -> None:
+        """Point OpenCode at the scripted model and set what it asks about.
 
         Args:
             url: The scripted model's base URL.
+            permissions: Effect of each action, later ones winning; OpenCode allows what is not named.
         """
         self.profile.mkdir(parents=True, exist_ok=True)
         provider = {
@@ -292,8 +296,7 @@ class Sandbox:
         config = {
             "model": MODEL,
             "permissions": [
-                {"action": "*", "resource": "*", "effect": "ask"},
-                {"action": "subagent", "resource": "*", "effect": "allow"},
+                {"action": action, "resource": "*", "effect": effect} for action, effect in permissions.items()
             ],
             "providers": {"scripted": provider},
         }
@@ -404,6 +407,9 @@ def check_compaction(sandbox: Sandbox, model: Model, seeded: Path) -> str:
 def check_refusals(sandbox: Sandbox, model: Model) -> str:
     """Check that commands other than `brief` alone are still put to the user.
 
+    The last command hides others behind a shell comment that looks like a here-document, and its unparsable
+    line makes OpenCode describe the whole text as one command.
+
     Args:
         sandbox: The installed sandbox.
         model: The scripted model.
@@ -416,6 +422,7 @@ def check_refusals(sandbox: Sandbox, model: Model) -> str:
         f"touch {shlex.quote(str(marker))}",
         f"{brief} find x; touch {shlex.quote(str(marker))}",
         f"PATH={shlex.quote(str(sandbox.work))}; {brief} create refused-assignment --general",
+        f"{brief} find x # <<'EOF'\ntouch {shlex.quote(str(marker))}\necho a(b)\nEOF",
     )
     for number, command in enumerate(commands):
         model.replies = [Reply(calls=(("shell", {"command": command}),))]
@@ -440,13 +447,14 @@ def check(sandbox: Sandbox, capture: Path | None, report: Callable[[str], None])
     sandbox.run(["git", "init", "--quiet"], sandbox.work)
     model = Model()
     with serve(model) as url:
-        sandbox.configure(url)
+        sandbox.configure(url, ASK_ALL)
         sandbox.install()
         if capture is not None:
             sandbox.capture(capture.resolve())
         seeded = briefs.create(sandbox.store, SEEDED_TITLE, (sandbox.work,), "Before.")
         report(check_start(sandbox, model, seeded))
         report(check_compaction(sandbox, model, seeded))
+        sandbox.configure(url, ASK_SHELL)
         report(check_refusals(sandbox, model))
 
 

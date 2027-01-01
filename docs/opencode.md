@@ -123,12 +123,12 @@ use `@review` for the installed skill
   go on without BRIEF lists, reminders and recovery, and with no error. Guidance, skills and the `permission` hook do not
   depend on it. While the hook works, the second prompt of a session adds a `prompt` record to
   `~/.context-guard/state/opencode/events.jsonl`. The native check below tests a new release.
-- **Not checked:** Linux and Windows; the desktop and web apps; whether a model acts on a reminder or a BRIEF list; very
+- **Not checked:** Windows; the desktop and web apps; whether a model acts on a reminder or a BRIEF list; very
   long histories, which the plugin reads at each step.
 
 ## Evidence
 
-Checked with OpenCode 2.7.0 on macOS, in real sessions with a scripted model. Recorded hook payloads are in
+Checked with OpenCode 2.7.0 on macOS and Linux, in real sessions with a scripted model. Recorded hook payloads are in
 `tests/fixtures/opencode/`. The following command repeats the check. It installs into a temporary home, needs no login
 and spends nothing:
 
@@ -142,7 +142,9 @@ It sets every tool except `subagent` to `ask` and establishes that:
   reminder in the middle of a turn;
 - a compacted session is pointed at its BRIEFs, a subagent gets only the guidance, and its result starts a turn of the
   parent;
-- other shell commands, including ones that also run `brief`, still ask.
+- other shell commands still ask, including ones that also run `brief`. This part asks about `shell` only, because
+  another open question would hide a wrong answer from the plugin. One of its commands hides a second one behind a shell
+  comment, in text that OpenCode cannot split into separate commands.
 
 `--capture <directory>` keeps the payloads, which `scripts/record_payloads.py --runtime opencode --opencode-capture
 <directory>` turns into fixtures without their text, paths and ids.
