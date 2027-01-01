@@ -49,7 +49,7 @@ class HookTests(harness.HookBoundaryChecks, harness.RuntimeHookCase):
             The hook's response.
         """
         data = harness.payload(self.runtime, f"step-{fixture}", self.home, self.project)
-        return hooks.handle("step", {**data, "sessionID": SESSION_ID, **extra}, self.config, self.home)
+        return hooks.handle("step", {**data, "sessionID": SESSION_ID, **extra}, self.config, self.home, {})
 
     def last(self, number: int, tokens: int = 1000, *calls: dict) -> dict:
         """Build the last message of a step.

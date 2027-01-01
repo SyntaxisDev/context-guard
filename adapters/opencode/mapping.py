@@ -1,13 +1,13 @@
-"""OpenCode native mapping: skills, the kit-owned plugin file and the global AGENTS.md entries."""
+"""OpenCode native mapping: skills, the plugin that OpenCode loads and the global AGENTS.md entries."""
 
 import dataclasses
 import json
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from core import install, render
+from core import install, instructions, render
 from core.deadline import HOOK_TIMEOUT_SECONDS
 from core.install_spec import InstallSpec, TextEdit
 from core.render import RuntimeMapping
@@ -64,16 +64,20 @@ def runtime_mapping(config: dict, command: str) -> RuntimeMapping:
     )
 
 
-def plugin_text(command: str) -> str:
+def plugin_text(command: str, skills: Sequence[Mapping[str, str]] = ()) -> str:
     """Render the plugin that OpenCode loads.
 
     Args:
-        command: JavaScript expression for the program and arguments that run `hooks.py`.
+        command: JavaScript expression for the program and arguments that run `hooks.py`. It can name a file of the
+            plugin's own directory with `beside("<relative path>")`.
+        skills: The skills that the plugin adds to OpenCode, each with its `id`, `name`, `description` and
+            `content`, and its file at `skills/<id>/SKILL.md` beside the plugin.
 
     Returns:
         The module's source.
     """
-    values = {"command": command, "timeout_ms": str(HOOK_TIMEOUT_SECONDS * 1000)}
+    timeout = str(HOOK_TIMEOUT_SECONDS * 1000)
+    values = {"command": command, "timeout_ms": timeout, "skills": json.dumps(list(skills), indent=2)}
     return render.render(PLUGIN_SOURCE.read_text(), values)
 
 
@@ -144,6 +148,20 @@ def instructions_spec(profile: Path) -> InstallSpec:
     """
     edit = instruction_edit(profile, render.orchestration_block(), render.ORCHESTRATION_BEGIN, render.ORCHESTRATION_END)
     return InstallSpec(runtime=RUNTIME, text_edits=[edit])
+
+
+def instructions_entry(home: Path, profile: Path) -> instructions.Entry:
+    """Describe a profile's orchestration entry for the plugin's helper and offer.
+
+    Args:
+        home: User home.
+        profile: The profile, from `profile_dir`.
+
+    Returns:
+        The entry.
+    """
+    default = default_profile(home, {})
+    return instructions.Entry(RUNTIME, RUNTIME_NAME, profile, default, PROFILE_ENV, instructions_spec(profile))
 
 
 def engineering_spec(kit: Path, profile: Path) -> InstallSpec:

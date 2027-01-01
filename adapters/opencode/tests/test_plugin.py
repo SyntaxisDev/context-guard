@@ -9,7 +9,8 @@ import time
 import unittest
 from pathlib import Path
 
-from adapters.opencode import mapping
+from adapters.opencode import hooks, mapping, plugin
+from core import kit, package
 
 NODE = shutil.which("node")
 HOST = """
@@ -17,7 +18,9 @@ import { readFileSync } from "node:fs"
 import plugin from "./plugin.mjs"
 const { missing, messages, event, name } = JSON.parse(readFileSync(process.argv[2], "utf8"))
 const hooks = {}
+const skills = []
 const ctx = {
+  skill: { transform: async (change) => change({ add: (skill) => skills.push(skill) }) },
   session: {
     hook: async (kind, callback) => { hooks[kind] = callback },
     get: async () => ({ parentID: "ses_parent", location: { directory: "/project" } }),
@@ -31,8 +34,8 @@ const ctx = {
 }
 if (missing) delete ctx.session[missing]
 await plugin.setup(ctx)
-await hooks[name](event)
-console.log(JSON.stringify(event))
+if (name) await hooks[name](event)
+console.log(JSON.stringify(name ? event : skills))
 """
 HOOK = """
 import json, pathlib, sys
@@ -167,6 +170,61 @@ class PluginTests(unittest.TestCase):
         hang = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
         self.assertEqual(self.host(STEP, event, [sys.executable, "-c", hang]), event)
         self.assertLess(time.monotonic() - started, 15)
+
+
+@unittest.skipUnless(NODE, "node is needed to run the plugin")
+class PackagedPluginTests(unittest.TestCase):
+    """The packaged plugin finds its own files from wherever OpenCode put it."""
+
+    def setUp(self) -> None:
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve() / "a directory"
+        self.root.mkdir()
+        self.files = package.plan(
+            kit.SOURCE_ROOT, mapping.RUNTIME, plugin.plugin_spec(hooks.load_config(self.root, {}))
+        )
+        self.manifest = json.loads(self.files[plugin.MANIFEST_FILE])
+
+    def host(self, name: str | None) -> object:
+        """Load the packaged module and send it one step, or none.
+
+        Args:
+            name: The plugin hook, or None to only load the plugin.
+
+        Returns:
+            The step as the plugin left it, or the skills that the plugin added.
+        """
+        (self.root / "plugin.mjs").write_text(self.files[plugin.MODULE_FILE])
+        (self.root / "host.mjs").write_text(HOST)
+        given = self.root / "given.json"
+        event = {"sessionID": "ses_1", "first": True, "messages": []}
+        given.write_text(json.dumps({"name": name, "event": event, "messages": []}))
+        run = subprocess.run(
+            [NODE, str(self.root / "host.mjs"), str(given)], capture_output=True, text=True, timeout=30, check=False
+        )
+        self.assertEqual((run.returncode, run.stderr), (0, ""))
+        return json.loads(run.stdout)
+
+    def test_the_manifest_exports_the_module_at_the_project_version(self) -> None:
+        self.assertEqual(
+            (self.manifest["name"], self.manifest["version"], self.manifest["exports"]),
+            (plugin.NAME, kit.source_version(), f"./{plugin.MODULE_FILE}"),
+        )
+
+    def test_it_adds_the_packaged_skills_without_their_frontmatter(self) -> None:
+        skills = self.host(None)
+        self.assertEqual([skill["id"] for skill in skills], ["brief", "delegation"])
+        for skill in skills:
+            with self.subTest(skill=skill["id"]):
+                path = f"skills/{skill['id']}/SKILL.md"
+                self.assertEqual(skill["path"], str(self.root / path))
+                header = f"---\nname: {skill['name']}\ndescription: {skill['description']}\n---\n\n"
+                self.assertEqual(self.files[path].strip(), header + skill["content"])
+
+    def test_a_step_runs_the_hook_script_through_the_packaged_launcher(self) -> None:
+        launcher = self.root / package.LAUNCHER
+        launcher.parent.mkdir()
+        launcher.write_text('printf \'{"text": "%s %s"}\' "$1" "$2"\n')
+        self.assertEqual(self.host(STEP)["messages"], [{"text": f"{mapping.HOOK_SCRIPT} step"}])
 
 
 if __name__ == "__main__":

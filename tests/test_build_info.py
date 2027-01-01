@@ -247,7 +247,7 @@ class PackageIdentityTests(unittest.TestCase):
                     if path.relative_to(tree).parts[0] != package.PLUGINS_DIR
                 ]
                 entries = [entry for listing in listings for entry in listing.get("plugins", [])]
-                self.assertTrue(entries)
+                self.assertEqual(bool(entries), hasattr(plugin, "marketplace"))
                 self.assertEqual([entry.get("version") for entry in entries], [manifest["version"]] * len(entries))
 
     def test_repackaging_yields_identical_build_info_bytes(self) -> None:

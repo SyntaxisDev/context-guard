@@ -30,7 +30,7 @@ defines declared support separately from executable conformance results.
 
 There are two ways to install, and each runtime should use only one: an installed kit and a
 plugin in the same runtime would both run their hooks. Both need Python 3.14+ on the machine;
-without it the hooks do nothing. Grok Build and OpenCode are supported by the script installer only.
+without it the hooks do nothing. Grok Build is supported by the script installer only.
 
 ### Script installer
 
@@ -121,16 +121,16 @@ See the Kit section of [docs/architecture.md](docs/architecture.md#install-engin
 
 ### Plugins from GitHub Releases
 
-Each [release](https://github.com/SyntaxisDev/context-guard/releases) attaches, for each runtime except Grok Build and OpenCode, a plugin
+Each [release](https://github.com/SyntaxisDev/context-guard/releases) attaches, for each runtime except Grok Build, a plugin
 zip `context-guard-<runtime>-<version>.zip` (plugin at the zip root), one combined marketplace zip
-`context-guard-marketplace-<version>.zip` (each packaged runtime's listing plus `plugins/<runtime>/`), and
+`context-guard-marketplace-<version>.zip` (the runtimes' native listings plus `plugins/<runtime>/`), and
 `SHA256SUMS`.
 
 A plugin cannot carry instructions, so a main session offers, once and with your consent, the command that
 installs the persistent guidance; without it there is none
 ([details](docs/architecture.md#persistent-guidance)). The offer waits for a later session when the context
 budget has no room for it. To install without waiting, run this from any directory, with `claude`, `codex`,
-`genie` or `copilot` as `<runtime>`; `uninstall` removes it:
+`genie`, `copilot` or `opencode` as `<runtime>`; `uninstall` removes it:
 
 ```sh
 sh "<plugin root>/hooks/context-guard-hook" adapters/<runtime>/instructions.py install
@@ -156,6 +156,10 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/<runtime>/instructions.py i
 - Copilot CLI: unzip the combined marketplace zip, then `copilot plugin marketplace add <dir>` and
   `copilot plugin install context-guard@context-guard`; a main session offers the command above once. Plugin
   layout: [docs/copilot.md](docs/copilot.md#plugin-package).
+- OpenCode: `opencode plugin add 'github:SyntaxisDev/context-guard#marketplace::path:plugins/opencode/context-guard'`, or
+  unzip the OpenCode plugin zip and add its absolute path to `plugins` in `opencode.json`. Added from the branch, the
+  plugin updates itself; a main session offers the command above once. Updates, pinning and removal:
+  [docs/opencode.md](docs/opencode.md#plugin-package).
 
 To build the same packages from a checkout, with settings baked in through `--set section.key=value` (the only command that takes `--set`; the values go into
 the package, not into a user config):

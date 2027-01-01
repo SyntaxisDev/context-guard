@@ -7,6 +7,9 @@ OpenCode has no command hooks. It loads JavaScript plugins, so context-guard ins
 facts to `adapters/opencode/hooks.py` and applies the answer. Every decision is made in Python, by the same core that
 serves the other runtimes.
 
+There are two ways to install, and a profile should use one: the script installer, which writes the files below, or the
+[plugin package](#plugin-package).
+
 ## Installed files
 
 `<profile>` is `$OPENCODE_CONFIG_DIR` when set, otherwise `opencode` in `$XDG_CONFIG_HOME` or `~/.config`.
@@ -20,6 +23,57 @@ serves the other runtimes.
 `opencode.json` and `opencode.jsonc` are never changed. OpenCode loads every file in `<profile>/plugins` and asks for no
 trust, so the plugin is active from the next session, without a step like Codex's `/hooks`. To keep the plugin installed
 but turned off, add `"-context-guard"` to `plugins` in OpenCode's own configuration.
+
+## Plugin package
+
+The package is an npm package directory that holds the same plugin with its own copy of the Python code, so it needs no
+script install. It does need Python 3.14 or later on the machine, which its
+[launcher](distribution.md#claude-plugin-layout) finds.
+
+```sh
+uv run --python 3.14 python cli.py package --runtime opencode --out /tmp/opencode-package
+```
+
+| file | role |
+| --- | --- |
+| `package.json` | name, version and the module to load |
+| `plugin.js` | the plugin, which starts `adapters/opencode/hooks.py` through the launcher and adds the skills |
+| `hooks/context-guard-hook`, `skills/`, `core/`, `content/`, `adapters/opencode/` | the launcher, the skills' files and the vendored code |
+
+OpenCode reads no skills directory from a plugin, so `plugin.js` carries the text of each skill and registers it.
+OpenCode also has no marketplace listing. It installs a package from a directory of a Git repository, and the
+[`marketplace` branch](distribution.md#marketplace-branch) holds one:
+
+```sh
+opencode plugin add 'github:SyntaxisDev/context-guard#marketplace::path:plugins/opencode/context-guard'
+```
+
+The command adds the package to `plugins` in OpenCode's global configuration file and rewrites that file's formatting.
+To install without Git, unzip the plugin zip of a [release](distribution.md#releases) and add the absolute path of its
+directory to `plugins` yourself.
+
+- **Updates.** With the branch `marketplace`, OpenCode checks for a new release at startup and every 24 hours and
+  installs it without asking. To decide yourself, name a release instead, as in
+  `#marketplace/v<version>::path:plugins/opencode/context-guard`. It stays at that version.
+- **Roll back.** Remove the package, then add it at the release you want.
+- **Remove.** First remove the persistent guidance with the command below, which lives in the plugin. Then run
+  `opencode plugin remove` with the same text that `plugin add` received; OpenCode does not accept the plugin's name.
+- **Both ways installed.** OpenCode loads the script-installed plugin and reports the package as
+  `Duplicate plugin ID: context-guard`, so nothing is added twice.
+
+A plugin cannot carry instructions. A main session therefore offers once to run this command, which writes the
+orchestration entry to the global `AGENTS.md` ([persistent guidance](#persistent-guidance)); `uninstall` removes it:
+
+```sh
+sh "<plugin root>/hooks/context-guard-hook" adapters/opencode/instructions.py install
+```
+
+The plugin root is the directory you named, or for a Git package
+`~/.cache/opencode/npm/git-*/<time>/node_modules/context-guard`, in which the time changes with each update. The
+command supports `--dry-run`, `--home` and `--profile`. The package does not include the
+[engineering foundations](#engineering-foundations).
+
+`opencode plugin` commands start OpenCode's background service. `opencode service stop` stops it.
 
 ## Model steps
 
@@ -93,7 +147,7 @@ edits, so they can read BRIEFs but not save them.
 
 ## Persistent guidance
 
-`install` adds the orchestration entry (`content/policy/orchestration.md`) to the global `<profile>/AGENTS.md` as a
+`install`, or the package's command, adds the orchestration entry (`content/policy/orchestration.md`) to the global `<profile>/AGENTS.md` as a
 marked block. Text outside context-guard's blocks is never changed
 ([ownership and conflicts](architecture.md#persistent-guidance)).
 
@@ -137,18 +191,26 @@ and spends nothing:
 uv run --python 3.14 python scripts/opencode_smoke.py
 ```
 
-It sets every tool except `subagent` to `ask` and establishes that:
+With `--package` it builds the plugin package and loads that instead.
+
+It sets every tool except `subagent` and `skill` to `ask` and establishes that:
 
 - a new session gets the guidance and the BRIEF list, can create, read and edit BRIEFs without a question, and gets a
   reminder in the middle of a turn;
 - a compacted session is pointed at its BRIEFs, a subagent gets only the guidance, and its result reaches the
   parent in a new request, without a prompt, after the parent gave its final answer;
+- the `brief` skill loads with its text and its directory;
 - other shell commands still ask, including ones that also run `brief`. This part asks about `shell` only, because
   another open question would hide a wrong answer from the plugin. One of its commands hides a second one behind a shell
   comment, in text that OpenCode cannot split into separate commands.
 
 `--capture <directory>` keeps the payloads, which `scripts/record_payloads.py --runtime opencode --opencode-capture
 <directory>` turns into fixtures without their text, paths and ids.
+
+Checked separately with a local Git repository laid out like the `marketplace` branch: `opencode plugin add` installs the
+package and the same checks pass, a new commit on the branch is installed as an update, a package added at a tag stays at
+it, and `plugin remove` removes it. The `github:` form itself has not been tried, because the branch holds no OpenCode
+package until a release publishes one.
 
 Checked separately in the interactive interface: the BRIEF list reaches the first request, `@design` and `@review` load
 the installed skills, and `/review` runs OpenCode's command.

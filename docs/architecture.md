@@ -12,7 +12,7 @@ core/      config, observation, policy, compose, briefs, brief_command, brief_co
            install_spec, installation, instructions, kit, package, deadline, processes
 adapters/<runtime>/  adapter.py, mapping.py, hooks.py, config.json, instructions.py, tests/
            (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py;
-           opencode plugin.js, tools.py, permissions.py)
+           opencode plugin.js, plugin.py, tools.py, permissions.py)
 cli.py     install | uninstall | doctor | status | package | update | config | brief
 ```
 
