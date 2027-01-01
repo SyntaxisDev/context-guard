@@ -178,7 +178,8 @@ use `@review` for the installed skill
   depend on it. While the hook works with default settings, the second prompt of a session normally adds a
   `prompt` record to `~/.context-guard/state/opencode/events.jsonl`, unless a compaction came just before it. The log is
   best effort, so one missing record proves nothing. The native check below tests a new release.
-- **Not checked:** Windows; the desktop and web apps; whether a model acts on a reminder or a BRIEF list; very
+- **Not checked:** Windows; the desktop and web apps; installing the package with the `github:` form, as opposed to
+  another Git URL; whether a model acts on a reminder or a BRIEF list; very
   long histories, which the plugin reads at each step.
 
 ## Evidence
@@ -209,8 +210,7 @@ It sets every tool except `subagent` and `skill` to `ask` and establishes that:
 
 Checked separately with a local Git repository laid out like the `marketplace` branch: `opencode plugin add` installs the
 package and the same checks pass, a new commit on the branch is installed as an update, a package added at a tag stays at
-it, and `plugin remove` removes it. The `github:` form itself has not been tried, because the branch holds no OpenCode
-package until a release publishes one.
+it, and `plugin remove` removes it.
 
 Checked separately in the interactive interface: the BRIEF list reaches the first request, `@design` and `@review` load
 the installed skills, and `/review` runs OpenCode's command.
