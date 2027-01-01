@@ -86,9 +86,10 @@ holds, and its objective, which an ordinary project brief also states.
 Run these again after changing a criterion, the question or the judge.
 
 - **The judge agrees with a careful reading.** A score means something only if this holds. `brief_answers.json` holds
-  answers with reference verdicts, which define what the judge should decide. Read them before relying on a score. Among them are a list of the right words,
-  a correct description with the practice reversed, recorded answers that mistake a BRIEF for the instructions to a
-  subagent, and for each criterion an answer that states all the others but not that one.
+  answers with reference verdicts, which define what the judge should decide. Read them before relying on a score. Among
+  them are a list of the right words, a correct description with the practice reversed, recorded answers that mistake a
+  BRIEF for the instructions to a subagent, and for each criterion an answer that states all the others but not that
+  one.
 
   A verdict is `met` only when the answer states the whole claim and does not also deny it. Naming decisions is not
   giving their reasons, updates that start late are not early preservation, and saying that a BRIEF carries work across
