@@ -1,9 +1,12 @@
 // context-guard for OpenCode: reports each model step and each permission question to hooks.py.
 // Every failure leaves OpenCode as it was: the step goes on without added context, and the question is asked.
 import { execFile } from "node:child_process"
+import { fileURLToPath } from "node:url"
 
+const beside = (relative) => fileURLToPath(new URL(relative, import.meta.url))
 const COMMAND = {{command}}
 const TIMEOUT_MS = {{timeout_ms}}
+const SKILLS = {{skills}}
 const ACCESS_ACTIONS = ["external_directory", "read", "edit", "shell"]
 
 const run = (event, payload) =>
@@ -62,10 +65,14 @@ const permission = async (ctx, event) => {
   if (reply.effect === "allow") event.effect = "allow"
 }
 
+// The directory of a skill's path is what OpenCode tells the model to run the skill's files from.
+const located = (skill) => ({ ...skill, path: beside(`skills/${skill.id}/SKILL.md`) })
+
 export default {
   id: "context-guard",
   setup: async (ctx) => {
     await ctx.session.hook("experimental.step", (event) => step(ctx, event).catch(() => {}))
     await ctx.permission.hook("evaluate", (event) => permission(ctx, event).catch(() => {}))
+    if (SKILLS.length) await ctx.skill.transform((editor) => SKILLS.forEach((skill) => editor.add(located(skill))))
   },
 }

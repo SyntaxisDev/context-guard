@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import uuid
 from collections.abc import Callable, Iterator
 from functools import partial
 from pathlib import Path
@@ -23,7 +24,8 @@ from tests.test_cli import TOOLCHAIN
 from tests.test_install import snapshot
 
 ENTRY = (harness.ROOT / "content" / "policy" / "orchestration.md").read_text()
-BLOCK_RUNTIMES = ("codex", "genie")
+BLOCK_RUNTIMES = ("codex", "genie", "opencode")
+OVERRIDE_RUNTIMES = ("codex", "genie")
 FILE_RUNTIMES = ("claude", "copilot")
 COMPONENTS = (installation.ORCHESTRATION, installation.ENGINEERING)
 
@@ -71,7 +73,7 @@ class InstructionsCase(unittest.TestCase):
                 yield
 
     def start(self, root: Path | None = None) -> str:
-        """Run the packaged session-start hook through the launcher.
+        """Start a new session: run the packaged hook through the launcher.
 
         Args:
             root: The package to run; the shared one by default.
@@ -79,7 +81,7 @@ class InstructionsCase(unittest.TestCase):
         Returns:
             The context the model receives.
         """
-        driver = load_driver(self.runtime, self.home, self.project, "session-instructions")
+        driver = load_driver(self.runtime, self.home, self.project, f"session-{uuid.uuid4()}")
         data = driver.payload("start")
         command = [
             *("sh", str((root or self.root) / package.LAUNCHER)),
@@ -262,8 +264,8 @@ class HelperTests(InstructionsCase):
                 if user is not None and runtime in FILE_RUNTIMES:
                     continue
                 with self.case(runtime, user=user):
-                    profile = self.home / Path(GUIDANCE_FILES[runtime]).parts[0]
-                    profile.mkdir()
+                    profile = harness.profile_dir(self.home, runtime)
+                    profile.mkdir(parents=True)
                     if user is not None:
                         self.guidance.write_bytes(user)
                     before = snapshot(profile)
@@ -385,7 +387,7 @@ class CompositionTests(InstructionsCase):
                 for added in orders:
                     for removed in orders:
                         with self.case(runtime, user=user, added=added, removed=removed):
-                            self.guidance.parent.mkdir()
+                            self.guidance.parent.mkdir(parents=True)
                             if user is not None:
                                 self.guidance.write_bytes(user)
                             for component in (*added, *added):
@@ -412,7 +414,7 @@ class CompositionTests(InstructionsCase):
             with self.case(runtime):
                 shared = self.home / "shared.md"
                 shared.write_text("# Shared\n")
-                self.guidance.parent.mkdir()
+                self.guidance.parent.mkdir(parents=True)
                 self.guidance.symlink_to(shared)
                 code, text = self.helper(install.INSTALL)
                 self.assertEqual(code, 1)
@@ -421,11 +423,7 @@ class CompositionTests(InstructionsCase):
                 self.assertEqual((shared.read_text(), self.guidance.readlink()), ("# Shared\n", shared))
                 shared.write_text(f"# Shared\n\n{render.orchestration_block()}")
                 placed = shared.read_bytes()
-                override = self.guidance.with_name("AGENTS.override.md")
-                override.write_text("# Override\n")
-                code, text = self.helper(install.INSTALL)
-                self.assertEqual(code, 0)
-                self.assertIn(str(override), text)
+                self.assertEqual(self.helper(install.INSTALL)[0], 0)
                 [helper] = installation.load(self.home)[installation.HELPERS]
                 self.assertEqual(helper["edits"], {})
                 self.assertEqual(self.script("install"), cli.EXIT_OK)
@@ -433,7 +431,7 @@ class CompositionTests(InstructionsCase):
                 self.assertEqual((shared.read_bytes(), self.guidance.readlink()), (placed, shared))
 
     def test_an_override_file_that_hides_the_entry_is_noted(self) -> None:
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in OVERRIDE_RUNTIMES:
             with self.case(runtime):
                 override = self.guidance.with_name("AGENTS.override.md")
                 override.parent.mkdir()

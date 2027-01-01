@@ -74,12 +74,11 @@ class MarketplaceLayoutTests(unittest.TestCase):
 
     def test_layout_constants_match_the_adapters(self) -> None:
         runtimes = publish_check.runtimes(build_release.ROOT)
-        self.assertEqual(sorted(marketplace_layout.LISTINGS), runtimes)
         self.assertEqual(sorted(marketplace_layout.MANIFESTS), runtimes)
         for runtime in runtimes:
             adapter = importlib.import_module(f"adapters.{runtime}.plugin")
             with self.subTest(runtime=runtime):
-                self.assertEqual(marketplace_layout.LISTINGS[runtime], adapter.MARKETPLACE_FILE)
+                self.assertEqual(marketplace_layout.LISTINGS.get(runtime), getattr(adapter, "MARKETPLACE_FILE", None))
                 self.assertEqual(marketplace_layout.MANIFESTS[runtime], adapter.MANIFEST_FILE)
 
     def test_a_combined_tree_lists_each_runtime_at_its_own_directory_codex_before_genie(self) -> None:

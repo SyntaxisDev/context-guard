@@ -1132,7 +1132,8 @@ def package_runtime(
         ctx: The command context.
         runtime: The runtime name.
         out: This runtime's package output directory; the plugin and listing go below it.
-        marketplace: Name of a marketplace listing to write as well, or None.
+        marketplace: Name of a marketplace listing to write as well, or None. A runtime without native
+            marketplaces has no `marketplace` in its plugin module and gets no listing.
         overrides: Settings baked into the package.
         identity: The build identity recorded in the package.
         dry_run: Whether to plan and validate without writing.
@@ -1142,7 +1143,7 @@ def package_runtime(
     """
     try:
         module = ctx.load_plugin(runtime)
-        build, listing_for = module.plugin_spec, module.marketplace
+        build = module.plugin_spec
     except (ImportError, AttributeError) as exc:
         msg = f"{runtime} has no plugin package (adapters/{runtime}/plugin.py): {exc}"
         raise CliError(msg) from exc
@@ -1152,7 +1153,8 @@ def package_runtime(
     except ValueError as exc:
         msg = f"{runtime}: cannot render the package: {exc}"
         raise CliError(msg) from exc
-    listing = listing_for(marketplace, spec) if marketplace else None
+    listing_for = getattr(module, "marketplace", None)
+    listing = listing_for(marketplace, spec) if marketplace and listing_for else None
     target = package.plugin_dir(out, spec)
     if dry_run:
         ctx.say(

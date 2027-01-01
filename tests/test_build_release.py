@@ -70,7 +70,7 @@ class BuildReleaseTests(unittest.TestCase):
         self.work = Path(work.name)
         self.out = self.work / "dist"
         shutil.copytree(self.packaged, self.out)
-        self.runtimes = sorted(marketplace_layout.LISTINGS)
+        self.runtimes = sorted(marketplace_layout.MANIFESTS)
         self.market_zip = self.out / f"context-guard-marketplace-{self.version}.zip"
 
     def plugin_zip(self, runtime: str) -> Path:
@@ -89,8 +89,7 @@ class BuildReleaseTests(unittest.TestCase):
         zips = [self.plugin_zip(runtime) for runtime in self.runtimes]
         self.assertEqual(said.splitlines(), [*map(str, zips), str(self.market_zip), str(sums)])
         self.assertEqual(
-            sorted(path.name for path in self.out.glob("*.zip")),
-            [*sorted(path.name for path in zips), self.market_zip.name],
+            {path.name for path in self.out.glob("*.zip")}, {path.name for path in (*zips, self.market_zip)}
         )
         for runtime in self.runtimes:
             with self.subTest(runtime=runtime):
@@ -118,8 +117,8 @@ class BuildReleaseTests(unittest.TestCase):
         marketplace_layout.check_tree(tree, self.version)
         with zipfile.ZipFile(self.market_zip) as opened:
             names = set(opened.namelist())
-        for runtime, listing in marketplace_layout.LISTINGS.items():
-            self.assertIn(listing, names)
+        self.assertLessEqual(set(marketplace_layout.LISTINGS.values()), names)
+        for runtime in self.runtimes:
             [root] = (self.out / runtime / package.PLUGINS_DIR).iterdir()
             self.assertIn(f"{package.PLUGINS_DIR}/{runtime}/{root.name}/{package.BUILD_INFO}", names)
 
