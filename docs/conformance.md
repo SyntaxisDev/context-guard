@@ -1,6 +1,6 @@
 # Adapter infrastructure and conformance
 
-The registry and shared test infrastructure discover five adapters, including Copilot CLI.
+The registry and shared test infrastructure discover six adapters.
 Structural completeness is a separate gate from behavioral conformance. Shared scenarios
 construct temporary native drivers and invoke source hooks by default; scenarios that call
 the driver's install operation instead invoke the registered installed-kit commands.

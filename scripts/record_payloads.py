@@ -15,6 +15,8 @@
   same logs, and an output contract checked against the SDK hook contracts d.ts (`--copilot-contract`).
   Optional `--copilot-lifecycle-root` records native ACP wake with scrubbed source identities;
   ordinary tests only replay the scrubbed fixture and never access those capture roots.
+- OpenCode: payloads that `opencode_smoke.py --capture` saved from real sessions with a scripted model
+  (`--opencode-capture`, never defaulted).
 
 Output: tests/fixtures/<runtime>/<event>-<case>.json = {"source", "event", "payload"} plus
 telemetry templates. Prompts, commands, file contents and tool output are replaced, paths
@@ -41,7 +43,8 @@ from adapters.registry import discover
 from scripts.claude_lifecycle import record_claude_lifecycle
 
 FIXTURES = ROOT / "tests" / "fixtures"
-RECORDER_RUNTIMES = frozenset({"codex", "genie", "claude", "copilot"})
+RECORDER_RUNTIMES = frozenset({"codex", "genie", "claude", "copilot", "opencode"})
+EXPLICIT_SOURCES = {"copilot": "copilot_home", "opencode": "opencode_capture"}
 HOME_TOKEN, PROJECT_TOKEN = "{HOME}", "{PROJECT}"
 SCRUBBED, PROMPT_TEXT, EMAIL = "<scrubbed>", "recorded prompt (scrubbed)", "user@example.com"
 KEEP_KEYS = frozenset(
@@ -1423,6 +1426,72 @@ def record_copilot_lifecycle(root: Path, scrub: Scrubber) -> dict[str, dict]:
     return {"lifecycle/idle-parent-wake": fixture}
 
 
+OPENCODE_IDS = frozenset({"id", "sessionID", "parentID"})
+OPENCODE_KEEP = frozenset({"name", "action", "agent"})
+
+
+class OpenCodeScrubber(Scrubber):
+    """Scrubber that also understands OpenCode's ids, tool names and permission resources."""
+
+    def text(self, key: str, value: str) -> str:
+        """Scrub a string by the OpenCode key that holds it.
+
+        Args:
+            key: The JSON key of the value.
+            value: The string.
+
+        Returns:
+            A fake id, a kept safe token or a path resource with its `/*` suffix; otherwise as `Scrubber.text`.
+        """
+        if value and key in OPENCODE_IDS:
+            return self.fake_id(value)
+        if key in OPENCODE_KEEP and SAFE_TOKEN.fullmatch(value):
+            return value
+        if key == "resources" and value.startswith("/") and " " not in value:
+            return self.path(value.removesuffix("/*")) + ("/*" if value.endswith("/*") else "")
+        return super().text(key, value)
+
+
+def opencode_case(event: str, payload: dict) -> str:
+    """Name the case that one OpenCode payload shows.
+
+    Args:
+        event: The hook event.
+        payload: The captured payload.
+
+    Returns:
+        The permission's action, or for a step what led to it: `child`, `new`, `compacted`, `prompt`, the
+        first tool that ran, or `result` for the turn that a background result starts.
+    """
+    if event == "permission":
+        return payload["action"]
+    last, tools = payload.get("last"), (payload.get("last") or {}).get("tools")
+    if payload.get("parentID"):
+        return "child"
+    if last is None:
+        return "compacted" if payload.get("compaction") else "new"
+    return "prompt" if payload["first"] else tools[0]["name"] if tools else "result"
+
+
+def record_opencode(capture: Path) -> tuple[dict[str, dict], Scrubber]:
+    """Build OpenCode fixtures from a capture, one per event and case.
+
+    Args:
+        capture: Directory that `opencode_smoke.py --capture` filled.
+
+    Returns:
+        The fixtures, each the first payload of its case, and the scrubber that made them.
+    """
+    sandbox = json.loads((capture / "capture.json").read_text())
+    scrub, found = OpenCodeScrubber(Path(sandbox["home"])), {}
+    for path in sorted(capture.glob("*-*.json")):
+        event, payload = path.stem.rpartition("-")[2], json.loads(path.read_text())
+        source = f"{sandbox['version']} payload captured by opencode_smoke.py"
+        name = f"{event}-{opencode_case(event, payload)}"
+        found.setdefault(name, entry(source, event, scrub.payload(payload, [sandbox["project"]])))
+    return found, scrub
+
+
 def write(found: dict[str, dict], runtime: str, out: Path, *, dry_run: bool, scrub: Scrubber) -> None:
     """Check and write one runtime's fixtures, printing each path.
 
@@ -1546,6 +1615,31 @@ def record_copilot_inputs(args: argparse.Namespace, scrub: Scrubber) -> dict[str
     return found
 
 
+def record(runtime: str, args: argparse.Namespace) -> tuple[dict[str, dict], Scrubber]:
+    """Record one runtime's fixtures from its selected sources.
+
+    Args:
+        runtime: The runtime to record.
+        args: Parsed native source paths.
+
+    Returns:
+        The fixtures by name and the scrubber that made them.
+    """
+    if runtime == "opencode":
+        return record_opencode(args.opencode_capture)
+    if runtime == "copilot":
+        scrub = CopilotScrubber(args.copilot_home)
+        return record_copilot_inputs(args, scrub), scrub
+    scrub = Scrubber(args.home)
+    if runtime == "codex":
+        return record_codex(args.home, args.codex_binary or default_codex_binary(), scrub), scrub
+    if runtime == "genie":
+        return record_genie(args.home, args.genie_binary or default_genie_binary(), scrub), scrub
+    if args.claude_lifecycle_root is not None:
+        return record_claude_lifecycle(args.claude_lifecycle_root, scrub.fake_id), scrub
+    return record_claude(args.home, scrub), scrub
+
+
 def main(argv: list[str] | None = None) -> int:
     """Record the selected runtimes' fixtures.
 
@@ -1579,6 +1673,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--copilot-extra-home", type=Path, action="append", default=[], help="additional explicit native capture root"
     )
+    parser.add_argument(
+        "--opencode-capture", type=Path, help="directory filled by opencode_smoke.py --capture (read only)"
+    )
     parser.add_argument("--codex-binary", type=Path, default=None)
     parser.add_argument("--genie-binary", type=Path, default=None)
     parser.add_argument("--out", type=Path, default=FIXTURES)
@@ -1596,7 +1693,8 @@ def main(argv: list[str] | None = None) -> int:
         tuple(
             runtime
             for runtime, adapter in discover().items()
-            if adapter.hooks is not None and (runtime != "copilot" or args.copilot_home is not None)
+            if adapter.hooks is not None
+            and (runtime not in EXPLICIT_SOURCES or getattr(args, EXPLICIT_SOURCES[runtime]) is not None)
         )
         if args.runtime == "all"
         else (args.runtime,)
@@ -1604,22 +1702,12 @@ def main(argv: list[str] | None = None) -> int:
     missing = set(runtimes) - RECORDER_RUNTIMES
     if missing:
         parser.error(f"no native fixture recorder for: {', '.join(sorted(missing))}")
-    if "copilot" in runtimes and args.copilot_home is None:
-        parser.error("--runtime copilot requires an explicit --copilot-home")
     for runtime in runtimes:
-        scrub = CopilotScrubber(args.copilot_home) if runtime == "copilot" else Scrubber(args.home)
-        if runtime == "copilot":
-            found = record_copilot_inputs(args, scrub)
-        elif runtime == "codex":
-            found = record_codex(args.home, args.codex_binary or default_codex_binary(), scrub)
-        elif runtime == "genie":
-            found = record_genie(args.home, args.genie_binary or default_genie_binary(), scrub)
-        elif runtime == "claude":
-            found = (
-                record_claude_lifecycle(args.claude_lifecycle_root, scrub.fake_id)
-                if args.claude_lifecycle_root is not None
-                else record_claude(args.home, scrub)
-            )
+        source = EXPLICIT_SOURCES.get(runtime)
+        if source is not None and getattr(args, source) is None:
+            parser.error(f"--runtime {runtime} requires an explicit --{source.replace('_', '-')}")
+    for runtime in runtimes:
+        found, scrub = record(runtime, args)
         write(found, runtime, args.out, dry_run=args.dry_run, scrub=scrub)
     return 0
 

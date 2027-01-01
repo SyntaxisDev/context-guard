@@ -39,5 +39,5 @@ User configuration lives in `~/.context-guard/config.json` (optional
 `runtimes.<runtime>` section); BRIEFs stay in `{{brief_dir}}`.
 
 Use `--home <temporary dir>` for checks; never test against a live home. `--home` does not override
-`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GENIE_HOME`, `COPILOT_HOME` or `GROK_HOME`: unset them for the check, or it changes
-the live profile they name.
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GENIE_HOME`, `COPILOT_HOME`, `GROK_HOME`, `OPENCODE_CONFIG_DIR` or `XDG_CONFIG_HOME`:
+unset them for the check, or it changes the live profile they name.

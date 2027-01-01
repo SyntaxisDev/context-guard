@@ -126,7 +126,7 @@ class DriverBoundaryTests(unittest.TestCase):
                 self.assertFalse(outcome.blocked)
                 self.assertIn("Your context has grown significantly and is approaching compaction", outcome.text)
                 self.assertTrue(outcome.raw)
-                self.assertEqual(outcome.channel, "additionalContext")
+                self.assertEqual(outcome.channel, "text" if runtime == "opencode" else "additionalContext")
 
     def test_a_native_prompt_block_decodes_as_blocked(self) -> None:
         for runtime in ("codex", "genie", "claude"):

@@ -1,0 +1,13 @@
+{
+  "event": "step",
+  "payload": {
+    "compaction": {
+      "created": 1798806822348,
+      "id": "msg_5cceaec7a87ae2614f94b59b98"
+    },
+    "cwd": "{PROJECT}",
+    "first": false,
+    "sessionID": "ses_5c1c502f6d33d019"
+  },
+  "source": "opencode v2.7.0 payload captured by opencode_smoke.py"
+}

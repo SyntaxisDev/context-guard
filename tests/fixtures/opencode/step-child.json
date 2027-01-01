@@ -1,0 +1,10 @@
+{
+  "event": "step",
+  "payload": {
+    "cwd": "{PROJECT}",
+    "first": true,
+    "parentID": "ses_5c1c502f6d33d019",
+    "sessionID": "ses_13c3bf8362d56bda87cbe9f2e0"
+  },
+  "source": "opencode v2.7.0 payload captured by opencode_smoke.py"
+}

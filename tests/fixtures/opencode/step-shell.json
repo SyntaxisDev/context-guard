@@ -1,0 +1,57 @@
+{
+  "event": "step",
+  "payload": {
+    "cwd": "{PROJECT}",
+    "first": false,
+    "last": {
+      "created": 1798806820081,
+      "id": "msg_9082e678357add455ec4d19de2",
+      "model": "scripted",
+      "tokens": {
+        "cache": {
+          "read": 0,
+          "write": 0
+        },
+        "input": 1000,
+        "output": 10,
+        "reasoning": 0
+      },
+      "tools": [
+        {
+          "executed": false,
+          "id": "call_1_c",
+          "name": "shell",
+          "state": {
+            "content": [
+              {
+                "text": "<scrubbed>",
+                "type": "text"
+              }
+            ],
+            "input": {
+              "command": "<scrubbed>"
+            },
+            "metadata": {
+              "exit": 0,
+              "status": "completed",
+              "truncated": false
+            },
+            "status": "completed"
+          },
+          "time": {
+            "completed": 1798806820628,
+            "created": 1798806820150,
+            "ran": 1798806820151
+          },
+          "type": "tool"
+        }
+      ]
+    },
+    "limit": {
+      "context": 200000,
+      "output": 8000
+    },
+    "sessionID": "ses_5c1c502f6d33d019"
+  },
+  "source": "opencode v2.7.0 payload captured by opencode_smoke.py"
+}

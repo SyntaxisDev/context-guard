@@ -42,7 +42,7 @@ class InstructionsCase(unittest.TestCase):
         (interpreters / "python3").symlink_to(sys.executable)
         cls.env = {"PATH": f"{interpreters}:/usr/bin:/bin", "CONTEXT_GUARD_SEARCH_PATH": ""}
         cls.plugins = {}
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             code = cli.main(["package", "--runtime", runtime, "--out", str(cls.base / "out")], out=io.StringIO())
             if code != cli.EXIT_OK:
                 msg = f"packaging {runtime} exited {code}"
@@ -146,7 +146,7 @@ class OfferTests(InstructionsCase):
     """A packaged session start offers the missing entry once and never carries its text."""
 
     def test_the_offer_names_a_working_command_once_and_never_repeats_the_guidance(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             with self.case(runtime):
                 text = self.start()
                 self.assertIn(str(self.guidance), text)
@@ -158,7 +158,7 @@ class OfferTests(InstructionsCase):
                 self.assertEqual(self.copies(), 1)
 
     def test_the_offered_command_works_from_a_plugin_directory_the_shell_would_expand(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             with self.case(runtime):
                 root = self.home / 'a "$HOME" plugin'
                 shutil.copytree(self.root, root)
@@ -168,7 +168,7 @@ class OfferTests(InstructionsCase):
                 self.assertEqual(self.copies(), 1)
 
     def test_only_a_main_session_of_a_package_starting_or_compacting_is_offered_it(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             with self.case(runtime):
                 mapping = importlib.import_module(f"adapters.{runtime}.mapping")
                 entry = partial(mapping.instructions_entry, self.home, self.guidance.parent)
@@ -204,14 +204,14 @@ class OfferTests(InstructionsCase):
             "symlink to a file that holds it": by_hand,
             "unreadable record": unreadable,
         }
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             for name, prepare in states.items():
                 with self.case(runtime, state=name):
                     prepare()
                     self.assertIsNone(self.offered())
 
     def test_the_offer_for_another_profile_works_without_the_variable_that_selected_it(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             with self.case(runtime):
                 mapping = importlib.import_module(f"adapters.{runtime}.mapping")
                 profile = self.home / "other profile"
@@ -227,7 +227,7 @@ class OfferTests(InstructionsCase):
                 self.assertFalse(profile.exists())
 
     def test_changed_guidance_is_offered_again(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             with self.case(runtime):
                 self.helper(install.INSTALL)
                 self.assertIsNone(self.offered())
@@ -257,7 +257,7 @@ class HelperTests(InstructionsCase):
     """The helper installs and removes only the entry."""
 
     def test_install_and_uninstall_restore_the_profile_and_keep_user_text(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             for user in (None, b"# Mine\r\n\r\nShort answers.", b"# Mine\n"):
                 if user is not None and runtime in FILE_RUNTIMES:
                     continue
@@ -277,7 +277,7 @@ class HelperTests(InstructionsCase):
                     self.assertFalse(installation.record_path(self.home).exists())
 
     def test_dry_run_writes_nothing(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             with self.case(runtime):
                 before = snapshot(self.home)
                 code, text = self.helper(install.INSTALL, "--dry-run")
@@ -285,7 +285,7 @@ class HelperTests(InstructionsCase):
                 self.assertIn(f"would write {self.guidance}", text)
 
     def test_an_edited_entry_is_kept_and_reported(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             with self.case(runtime):
                 self.helper(install.INSTALL)
                 edited = self.guidance.read_text().replace("You own the integrated result.", "I own it.")
@@ -301,7 +301,7 @@ class OwnershipTests(InstructionsCase):
     """The script install and the helper keep one copy with one owner, in either order."""
 
     def test_the_script_install_takes_over_the_helpers_entry(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             with self.case(runtime):
                 self.helper(install.INSTALL)
                 self.assertEqual(self.script("install"), cli.EXIT_OK)
@@ -316,7 +316,7 @@ class OwnershipTests(InstructionsCase):
                 self.assertFalse(installation.record_path(self.home).exists())
 
     def test_the_helper_leaves_a_script_install_alone(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             with self.case(runtime):
                 self.assertEqual(self.script("install"), cli.EXIT_OK)
                 before = installation.load(self.home)
@@ -342,7 +342,7 @@ class OwnershipTests(InstructionsCase):
         installation.save(self.home, record)
 
     def test_a_takeover_interrupted_before_or_after_the_write_is_finished_by_a_rerun(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             for stage in ("apply_change", "record_entry"):
                 with self.case(runtime, stage=stage):
                     self.older_helper_entry()
@@ -497,7 +497,7 @@ class AdapterTests(unittest.TestCase):
     """Every adapter that ships a plugin exposes the entry; none leaves a slot unfilled."""
 
     def test_the_native_text_is_the_content_file(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             with self.subTest(runtime=runtime):
                 mapping = importlib.import_module(f"adapters.{runtime}.mapping")
                 spec = mapping.instructions_entry(Path("/home"), Path("/home/profile")).spec

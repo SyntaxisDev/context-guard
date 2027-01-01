@@ -55,16 +55,19 @@ and how a user invokes a skill differ:
 | Genie | name and description | `$<name>` | **native command**: a review preset picker; use `$review` |
 | Copilot CLI | name and description | `/<name>` in the interactive interface, except `/review`; `-p "/design"` is not expanded | **native command**: runs Copilot's `code-review` agent; ask for the `review` skill in words |
 | Grok Build | name and description | `/<name>` | the installed skill |
+| OpenCode | name and description | `@<name>` | **native command**: OpenCode's review prompt; use `@review` |
 
 Where `/review` is native, the installed skill stays available but that command does not load it. The skills
 keep one name on every runtime, and the activation section of the engineering entry names them where the
 listing has no description.
 
 **Verified** by running each runtime's own CLI on an installed profile and reading the request it sent:
-Claude Code 2.1.352, Codex 0.179.0, Genie 0.6.0, Copilot CLI 1.0.129, Grok Build 2.0.25. The listing and the
+Claude Code 2.1.352, Codex 0.179.0, Genie 0.6.0, Copilot CLI 1.0.129, Grok Build 2.0.25,
+OpenCode 2.7.0. The listing and the
 loading of all four skills were checked non-interactively, on Copilot CLI through its `skill` tool. In the interactive
 interface, `/review` was checked on every runtime, `$review` on Codex and Genie, and the other three `/<name>` forms on
-Claude Code, Copilot CLI and Grok Build. The conformance suite checks placement only, so a runtime release can change
+Claude Code, Copilot CLI and Grok Build. On OpenCode the listing, `@design` and `@review` were checked in the interactive
+interface. The conformance suite checks placement only, so a runtime release can change
 these behaviours without a test failing.
 
 **Not tested:**
@@ -83,8 +86,8 @@ A gap covers a whole runtime and skips its scenarios.
 
 Every gap has a kind (`runtime_limit`, `not_applicable`, or `not_implemented`), reason and link
 to its runtime's documentation. A missing implementation is not evidence that the runtime cannot
-support it. Codex, Claude and Copilot implement every catalogue capability through their native adapter
-mechanisms or explicit setup helpers. Genie has a runtime limit for starting an idle parent
+support it. Codex, Claude, Copilot and OpenCode implement every catalogue capability through their native adapter
+mechanisms or explicit setup helpers, except that OpenCode starts the parent's turn by itself. Genie has a runtime limit for starting an idle parent
 turn. Grok Build supports `PERSISTENT_GUIDANCE` and the
 guarantees that need no hooks; its hooks receive no context size and cannot add session or prompt
 context, and it compacts, wakes the parent and gates writes by itself ([grok.md](grok.md#gaps)).
@@ -93,5 +96,5 @@ Copilot meets `BRIEF_ACCESS` only through its explicit per-workspace helper: ins
 no grant, no session offers the helper and `doctor` does not check it
 ([copilot.md](copilot.md#brief-access)).
 
-Claude, Copilot and Grok Build wake an idle parent natively, Codex uses a waker, and Genie cannot wake one.
+Claude, Copilot, Grok Build and OpenCode wake an idle parent natively, Codex uses a waker, and Genie cannot wake one.
 See each runtime's documentation for details and limits.

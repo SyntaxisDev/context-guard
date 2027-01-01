@@ -36,6 +36,7 @@ ROOT_EXPECTED = {
     "PostCompact": "pass",
     "userPromptSubmitted": "note",
     "subagentStart": "pass",
+    "step": "context",
 }
 ROOT_TOKENS, LEAF_TOKENS, WINDOW = 195_000, 160_000, 200_000
 CODEX_TOKENS, CODEX_WINDOW = 250_000, 258_400
@@ -53,11 +54,13 @@ def expected(rec: harness.Recorded, state: str = "armed") -> str:
     """The decision class a recorded payload must produce in a state.
 
     Without telemetry or open BRIEFs nothing speaks. Subagents get nothing, and an event the runtime does not
-    register passes.
+    register passes. A permission question about a file of the store needs neither.
 
     Returns:
-        pass, block, note or context.
+        pass, block, note, context or allow.
     """
+    if rec.event == "permission":
+        return "allow" if state != "corrupt" and rec.payload["action"] != "shell" else "pass"
     if state != "armed":
         return "pass"
     if rec.event not in registered_events(rec.runtime):
@@ -70,8 +73,10 @@ def classify(response: dict) -> str:
         return "pass"
     if response.get("continue") is False or response.get("decision") == "block":
         return "block"
+    if response.get("effect") == "allow":
+        return "allow"
     specific = response.get("hookSpecificOutput") or {}
-    text = response.get("additionalContext") or specific.get("additionalContext") or ""
+    text = response.get("text") or response.get("additionalContext") or specific.get("additionalContext") or ""
     return "note" if text.startswith(NOTE_OPENINGS) else "context"
 
 

@@ -83,7 +83,7 @@ Today, infrastructure and orchestration ship together for each runtime. Modulari
 configuration toggles such as `brief_list` and `brief_access`, and Codex and
 Genie plugins that work without their optional instruction entry and BRIEF access. Content packs, per-pack policy composition and
 pack selection are not implemented. Their boundaries follow capabilities that actually ship, not
-the layer table, and every pack combination multiplies the five-runtime verification matrix, so
+the layer table, and every pack combination multiplies the six-runtime verification matrix, so
 packs must earn that cost.
 
 Runtime-specific mechanisms stay in adapters, and shared meaning stays in `content/` and `core/`
