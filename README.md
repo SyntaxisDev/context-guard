@@ -24,6 +24,7 @@ See [docs/architecture.md](docs/architecture.md) and the runtime pages
 The [conformance guide](docs/conformance.md) explains registry discovery, adapter-owned drivers,
 structural validation and behavioral checks. The [feature registry](docs/feature-registry.md)
 defines declared support separately from executable conformance results.
+[Behavioural evaluations](evals/README.md) show what an agent does with the guidance.
 
 ## Install
 

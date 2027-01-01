@@ -1,0 +1,139 @@
+# Behavioural evaluations
+
+These evaluations show what an agent does with context-guard's guidance. Each one gives the real Claude Code a prompt in
+a fresh, temporary home and scores what comes back. The same evaluation can run without context-guard, or with any
+version and components of it, so that the results can be compared.
+
+[Inspect AI](https://inspect.aisi.org.uk/) runs the evaluations, creates and removes the temporary homes, and records the
+evidence. This directory adds two things:
+
+- **An evaluation** says what to ask and how to score the answer. It is an Inspect task, such as
+  [`example.py`](example.py).
+- **A target** says who answers: Claude Code in an empty home, or in a home where a chosen version of context-guard is
+  installed. [`target.py`](target.py) implements it as an Inspect solver.
+
+An evaluation does not name its target. You choose the target when you run it.
+
+## One run, step by step
+
+The example asks "In which directory are BRIEFs kept?" and expects the answer to contain `.context-guard/briefs`. Claude
+Code does not know this by itself. The orchestration component of context-guard says it.
+
+```sh
+uv run inspect eval example.py --solver target.py -S version=v0.8.0
+```
+
+1. Inspect creates a temporary directory. The target makes it the home of a new user, with an empty directory `project`
+   and a link to a separate Claude login.
+2. The target takes `v0.8.0` from this repository's history and runs the installer of that version with
+   `--home <temporary directory>`, as a user's installation would.
+3. The target starts `claude -p` with the question and the model Haiku, in `project`, with a cleared environment.
+4. The example's scorer looks for the expected directory in the final answer.
+5. Inspect writes a log to `logs/` and removes the temporary directory.
+
+On 2027-01-01 the example gave these results, with one run for each target:
+
+| Target | Answer | Score |
+| --- | --- | --- |
+| no context-guard | has no information about it | incorrect |
+| `v0.8.0` | loads the `brief` skill and names the directory | correct |
+| `v0.8.0`, only `engineering` | has no information about it | incorrect |
+| `v0.8.0`, `orchestration` and `engineering` | loads the `brief` skill and names the directory | correct |
+
+The example shows that an evaluation can tell targets apart. It does not show that the guidance improves anyone's work.
+
+## Set up
+
+You need macOS, [uv](https://docs.astral.sh/uv/), Claude Code and a Claude subscription. Run everything from this
+directory.
+
+Evaluations use a Claude login of their own, kept in a directory called the profile, so that your own settings and
+instructions stay out. Create it once:
+
+```sh
+mkdir -p <profile>/.claude <profile>/Library/Keychains
+echo '{"disableClaudeAiConnectors": true, "syncClaudeAiSkills": false, "syncClaudeAiPlugins": false}' \
+  > <profile>/.claude/settings.json
+env -i HOME=<profile> USER="$USER" PATH="$PATH" claude auth login
+echo 'CONTEXT_GUARD_EVAL_PROFILE=<profile>' > .env
+```
+
+The settings keep the connectors, skills and plugins of the Claude account out of the evaluations. Settings managed by an
+organization still apply.
+
+## Choose and compare targets
+
+Options of the target follow `-S`:
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `version` | A git revision of this repository: a tag, a branch or a commit | no context-guard |
+| `components` | `orchestration`, `engineering`, or both separated by a comma | the installer's default |
+| `model` | A model name that Claude Code accepts | `haiku` |
+
+To compare, run the same evaluation once for each target:
+
+```sh
+uv run inspect eval example.py --solver target.py --epochs 5
+uv run inspect eval example.py --solver target.py --epochs 5 -S version=v0.8.0
+uv run inspect eval example.py --solver target.py --epochs 5 -S version=my-branch -S components=engineering
+```
+
+`--epochs` repeats each question. Answers vary between runs, so one run of each target is not a comparison. A version is
+always a commit: to evaluate new wording, commit it first.
+
+Always give `--solver target.py`. Without it Inspect ignores the `-S` options and stops because no model is specified.
+
+In the runs above, a conversation with Haiku took about 12 seconds and cost about a third of a cent at list prices,
+charged to the subscription of the login.
+
+## Read the evidence
+
+```sh
+uv run inspect view
+```
+
+This opens the logs in a browser. For each question, a log has:
+
+- the whole conversation, including each tool call and its result;
+- the final answer and its score;
+- in the metadata: the installed commit, the version of Claude Code, the skills and tools it had, denied actions and cost.
+
+Read the conversation before you trust a score. The example's scorer, for instance, accepts any answer that contains the
+directory's name.
+
+If the installation or Claude Code fails, Inspect reports an error and gives no score. An error says nothing about the
+agent.
+
+`logs/` is not committed. Logs contain local paths and everything the agent read, so review one before you share it.
+
+## Write an evaluation
+
+Copy `example.py` and change the sample and the scorer. Inspect's documentation covers
+[samples](https://inspect.aisi.org.uk/datasets.html) and [scorers](https://inspect.aisi.org.uk/scorers.html). Keep the
+solver out of the task, and keep `sandbox="local"`, which makes Inspect create the temporary directory.
+
+- To give the agent files to work with, list them in the sample's `files` with names that start with `project/`.
+- To score what the agent left behind, read it in the scorer with `sandbox().read_file(...)` or `sandbox().exec(...)`.
+  Paths start at the temporary home, so BRIEFs are in `.context-guard/briefs`.
+
+`test_target.py` tests the targets with a stand-in for Claude Code. It needs no login or model and runs in CI:
+
+```sh
+uv run --locked python -m unittest
+```
+
+## Limits
+
+- **One conversation for each question.** An evaluation cannot yet create a BRIEF in one conversation and look for it in
+  the next.
+- **Few permissions.** The agent can do what Claude Code allows without asking, plus what context-guard's installer allows,
+  such as saving BRIEFs. Everything else is denied, including edits to the project.
+- **No confinement.** The temporary home separates settings, not access: Inspect's `local` sandbox does not stop a
+  program from reading or changing other files. The denied permissions are the protection. Do not loosen them, and do not
+  run evaluations with files you do not trust, without adding real isolation.
+- **An undocumented login link.** Claude Code finds its macOS login through the home directory, so the target links the
+  profile's `Library/Keychains` into each temporary home. Claude Code can renew the login there, as in ordinary use. An
+  update can break this. The documented alternative is a token from `claude setup-token`, which the target would have to
+  pass to Claude Code in `CLAUDE_CODE_OAUTH_TOKEN`.
+- **Claude Code only.** Other runtimes need a target of their own.
