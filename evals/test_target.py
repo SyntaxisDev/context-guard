@@ -70,7 +70,7 @@ class TargetTest(unittest.TestCase):
             brief_location(), solver=claude_code(**target), log_dir=str(self.root / "logs"), display="none"
         )[0]
 
-    def test_empty_target_is_an_isolated_home_without_context_guard(self) -> None:
+    def test_empty_target_is_a_new_home_without_context_guard(self) -> None:
         log = self.run_example()
         self.assertEqual(log.status, "success", log.error)
         sample = log.samples[0]

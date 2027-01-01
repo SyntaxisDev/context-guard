@@ -14,6 +14,11 @@ evidence. This directory adds two things:
 
 An evaluation does not name its target. You choose the target when you run it.
 
+**A temporary home is not operating-system isolation.** It gives Claude Code and the installer a separate place for
+settings, so your usual ones neither influence the result nor get changed. Everything still runs under your user
+account, with its access to your files and the network. Only evaluate versions of context-guard that you would run on
+this machine, and see [Limits](#limits) before you give the agent more to do.
+
 ## One run, step by step
 
 The example asks "In which directory are BRIEFs kept?" and expects the answer to contain `.context-guard/briefs`. Claude
@@ -26,7 +31,7 @@ uv run inspect eval example.py --solver target.py -S version=v0.8.0
 1. Inspect creates a temporary directory. The target makes it the home of a new user, with an empty directory `project`
    and a link to a separate Claude login.
 2. The target takes `v0.8.0` from this repository's history and runs the installer of that version with
-   `--home <temporary directory>` and a cleared environment, so your own installation is not touched.
+   `--home <temporary directory>` and a cleared environment, so that it installs there instead of in your own home.
 3. The target starts `claude -p` with the question and the model Haiku, in `project`, again with a cleared
    environment.
 4. The example's scorer looks for the expected directory in the final answer.
@@ -129,9 +134,10 @@ uv run --locked python -m unittest
   the next.
 - **Few permissions.** The agent can do what Claude Code allows without asking, plus what context-guard's installer allows,
   such as saving BRIEFs. Everything else is denied, including edits to the project.
-- **No confinement.** The temporary home separates settings, not access: Inspect's `local` sandbox does not stop a
-  program from reading or changing other files. The denied permissions are the protection. Do not loosen them, and do not
-  run evaluations with files you do not trust, without adding real isolation.
+- **No operating-system isolation.** Inspect calls `local` a sandbox, but it is only a temporary directory: it does not
+  stop a program from reading or changing other files. Claude Code's own permissions are all that restricts the agent.
+  Nothing restricts the installer and hooks of the version you evaluate. Before you loosen the permissions or use files
+  you do not trust, run the evaluation in a container or virtual machine.
 - **An undocumented login link.** Claude Code finds its macOS login through the home directory, so the target links the
   profile's `Library/Keychains` into each temporary home. Claude Code can renew the login there, as in ordinary use. An
   update can break this. The documented alternative is a token from `claude setup-token`, which the target would have to

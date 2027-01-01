@@ -36,11 +36,11 @@ async def run(*command: str, cwd: str | None = None) -> str:
     return result.stdout
 
 
-def isolated(home: str) -> list[str]:
-    """Build the start of a command that runs as the new user.
+def in_home(home: str) -> list[str]:
+    """Build the start of a command that uses the temporary home.
 
     Without it, variables of the evaluator such as `CLAUDE_CONFIG_DIR` would send the installer or Claude Code to the
-    evaluator's own files.
+    evaluator's own files. The command still runs under the evaluator's account and can access the same files.
 
     Args:
         home: The home.
@@ -89,7 +89,7 @@ async def install(home: str, version: str, components: list[str]) -> str:
     python = str(Path(sys.base_prefix) / "bin" / "python3")
     selected = [argument for component in components for argument in ("--component", component)]
     command = [python, "cli.py", "install", "--runtime", "claude", "--home", home, *selected]
-    await run(*isolated(home), *command, cwd="source")
+    await run(*in_home(home), *command, cwd="source")
     await run("rm", "-r", "source", "source.tar")
     return commit
 
@@ -115,7 +115,7 @@ async def ask(home: str, prompt: str, model: str) -> list[dict]:
         msg = "Claude Code is not on PATH"
         raise RuntimeError(msg)
     options = ["--model", model, "--output-format", "stream-json", "--verbose"]
-    output = await run(*isolated(home), claude, "-p", prompt, *options, cwd=PROJECT)
+    output = await run(*in_home(home), claude, "-p", prompt, *options, cwd=PROJECT)
     events = [json.loads(line) for line in output.splitlines()]
     if events[-1]["type"] != "result" or events[-1]["is_error"]:
         msg = f"Claude Code did not finish: {events[-1]}"
