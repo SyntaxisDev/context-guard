@@ -1,5 +1,6 @@
 """Targets prepared and run with a stand-in for Claude Code, so no model or login is needed."""
 
+import contextlib
 import json
 import os
 import sys
@@ -31,10 +32,11 @@ class TargetTest(unittest.TestCase):
     """Each test runs the example evaluation against one target."""
 
     def setUp(self) -> None:
-        """Create a profile and put the stand-in first on PATH."""
+        """Create a profile, named by a relative path, and put the stand-in first on PATH."""
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        self.enterContext(contextlib.chdir(self.root))
         profile = self.root / "profile"
         self.keychain = profile / "Library" / "Keychains" / "login.keychain-db"
         self.keychain.parent.mkdir(parents=True)
@@ -46,7 +48,7 @@ class TargetTest(unittest.TestCase):
         program.write_text(STAND_IN)
         program.chmod(0o755)
         environment = {
-            PROFILE_VARIABLE: str(profile),
+            PROFILE_VARIABLE: "profile",
             "PATH": f"{program.parent}{os.pathsep}{os.environ['PATH']}",
             "EVALUATOR_SECRET": "secret",
         }

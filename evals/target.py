@@ -36,15 +36,17 @@ async def run(*command: str, cwd: str | None = None) -> str:
     return result.stdout
 
 
-async def create_home() -> str:
+async def create_home(profile: Path) -> str:
     """Turn the sample's directory into the home of a new user who is logged in.
 
     The home takes the profile's settings and refers to its keychain, so the login itself is never read or copied.
 
+    Args:
+        profile: The absolute path of the home that holds the login.
+
     Returns:
         The home.
     """
-    profile = Path(os.environ[PROFILE_VARIABLE]).expanduser().resolve()
     home = (await run("pwd", "-P")).strip()
     await run("mkdir", "-p", PROJECT, ".claude", "Library")
     await run("cp", str(profile / ".claude" / "settings.json"), ".claude/settings.json")
@@ -125,9 +127,10 @@ def claude_code(version: str = "", components: str | list[str] = "", model: str 
     if selected and not version:
         msg = "components need a version"
         raise ValueError(msg)
+    profile = Path(os.environ[PROFILE_VARIABLE]).expanduser().resolve()
 
     async def solve(state: TaskState, generate: Generate) -> TaskState:  # noqa: ARG001
-        home = await create_home()
+        home = await create_home(profile)
         commit = await install(home, version, selected) if version else None
         events = await ask(home, state.input_text, model)
         messages = [event["message"] for event in events if event["type"] in {"assistant", "user"}]
