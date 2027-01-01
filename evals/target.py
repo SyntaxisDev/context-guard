@@ -262,11 +262,14 @@ def claude_code(version: str = "", components: str | list[str] = "", model: str 
         home = await create_home(profile)
         commit = await install(home, version, selected) if version else None
         fresh = state.metadata.get("fresh_conversation")
+        # Each record is added as its conversation ends, so that a failure in a later one keeps the earlier ones.
+        conversations: list[dict] = []
+        state.metadata |= {"commit": commit, "conversations": conversations}
         with tempfile.TemporaryDirectory() as directory:
             snapshot = Path(directory) / "home"
             if fresh:
                 shutil.copytree(home, snapshot, symlinks=True)
-            conversations = [await converse(state, home, state.input_text, model)]
+            conversations.append(await converse(state, home, state.input_text, model))
             if fresh:
                 return_home(Path(home), snapshot, carry=fresh.get("carry", True))
                 add_briefs(Path(home), fresh.get("briefs", []), list(conversations[0]["briefs"]))
@@ -274,12 +277,7 @@ def claude_code(version: str = "", components: str | list[str] = "", model: str 
                 conversations.append(await converse(state, home, fresh["prompt"], model))
         last = conversations[-1]
         state.output = ModelOutput(model=model, choices=[{"message": ChatMessageAssistant(content=last["answer"])}])
-        state.metadata |= {
-            "commit": commit,
-            "start": last["start"],
-            "result": last["result"],
-            "conversations": conversations,
-        }
+        state.metadata |= {"start": last["start"], "result": last["result"]}
         return state
 
     return solve

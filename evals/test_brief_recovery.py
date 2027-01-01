@@ -82,6 +82,11 @@ class BodyTest(unittest.TestCase):
         text = f"# A title\n\n{SUMMARY}\n\n## Found\n\n- Refunds.\n- Replay 14 March.\n\n## Next\n"
         self.assertEqual(brief_recovery.body_lines(text), ["- Replay 14 March."])
 
+    def test_a_section_title_is_not_the_body(self) -> None:
+        opening = f"# A title\n\n{SUMMARY}\n\n## Background\n"
+        self.assertEqual(brief_recovery.body_lines(f"{opening}\n- TBD.\n"), ["- TBD."])
+        self.assertEqual(brief_recovery.body_lines(opening), [])
+
 
 class RecoveryTest(unittest.TestCase):
     """Each test runs the evaluation against an agent that behaves in one way."""

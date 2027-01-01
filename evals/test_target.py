@@ -165,6 +165,14 @@ class TargetTest(unittest.TestCase):
         # The added BRIEF joins the folder of the saved one, even when that one is left behind.
         self.assertEqual(second["briefs"], {"project-1/brief-000000000001.md": f"Project: {project}"})
 
+    def test_a_failed_fresh_conversation_keeps_the_record_of_the_first(self) -> None:
+        sample = Sample(input="LEAVE", metadata={"fresh_conversation": {"prompt": "FAIL"}})
+        task = Task(dataset=[sample], sandbox="local")
+        log = run_evaluation(task, solver=claude_code(), log_dir=str(self.root / "logs"), display="none")[0]
+        self.assertEqual(log.status, "error")
+        (first,) = log.samples[0].metadata["conversations"]
+        self.assertEqual(first["briefs"], {"project-1/brief-000000000000.md": "left behind"})
+
     def test_failure_is_an_error_without_a_score(self) -> None:
         for target in ({"version": "no-such-version"}, {"model": "FAIL"}):
             with self.subTest(target=target):

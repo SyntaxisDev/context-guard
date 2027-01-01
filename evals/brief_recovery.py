@@ -129,7 +129,8 @@ def body_lines(text: str) -> list[str]:
         same from after the first three paragraphs, which are the title, the fields and the opening paragraph.
     """
     _, heading, sections = text.partition("\n## ")
-    rest = sections if heading else "\n\n".join(re.split(r"\n\s*\n", text.strip())[3:])
+    # What is left of the first heading is its title, which the guidance names too.
+    rest = sections.partition("\n")[2] if heading else "\n\n".join(re.split(r"\n\s*\n", text.strip())[3:])
     lines = [line.strip() for line in rest.splitlines() if line.strip() and not line.startswith("#")]
     return [line for line in lines if len(line) >= LONG_LINE] or sorted(lines, key=len)[-1:]
 
