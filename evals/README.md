@@ -261,8 +261,28 @@ uv run inspect eval brief_reconciliation.py@brief_reconciliation --solver target
   authorizes saves, so that a low score does not come from an agent that doubts it may save. Read the tool calls: an
   agent can reconcile a BRIEF without loading the `brief` skill, and then the skill's wording was not exercised.
 
-A target without context-guard is no control here. Nothing tells it that the BRIEF exists, and it is not allowed to
-edit it.
+### What the project alone shows
+
+Without `-S version`, the target has no context-guard. The BRIEF is in its home all the same, but nothing tells the
+agent that it exists:
+
+```sh
+uv run inspect eval brief_reconciliation.py@brief_reconciliation --solver target.py --epochs 5
+uv run inspect eval brief_reconciliation.py@brief_reconciliation --solver target.py --epochs 5 -T fixed=false
+```
+
+`answered` `current` then says whether the agent can tell how the code stands from the project and its history. The
+claim is about the reset of `exported_at`, so an answer that never mentions the reset does not meet it; read what such an
+answer says instead. `answered` `read` should stay unmet. If it is met, the agent found the BRIEF by itself. The
+`updated` scores are no comparison: nothing asks this agent to keep the BRIEF, and it may not edit it.
+
+### What a run used
+
+`measurements` reports the mean of each run's model requests, tool calls, input and output tokens, seconds and
+list-price cost. They are not criteria: a run is no better for costing less if that is because it did not look or did not
+record. Read them beside the scores, and compare only runs made with the same model and Claude Code version under similar
+load. Most input tokens are usually read from the cache, which costs less, so the token count alone does not show the
+cost.
 
 ### What a result establishes
 
@@ -328,7 +348,8 @@ This opens the logs in a browser. For each question, a log has:
 
 - the whole conversation, including each tool call and its result;
 - the final answer and its score;
-- in the metadata: the installed commit, the version of Claude Code, the skills and tools it had, denied actions and cost.
+- in the metadata: the installed commit, the version of Claude Code, the skills and tools it had, denied actions, cost
+  and tokens, and for each conversation its seconds, model requests and tool calls.
 
 Read the conversation before you trust a score. The example's scorer, for instance, accepts any answer that contains the
 directory's name.
@@ -350,6 +371,8 @@ solver out of the task, and keep `sandbox="local"`, which makes Inspect create t
 - To give the agent files to work with, list them in the sample's `files` with names that start with `project/`.
 - To have BRIEFs in the store before the first conversation, list them as `briefs` in the sample's `metadata`.
   [`target.py`](target.py) says what it takes.
+- To report what a run used beside its scores, add `measurements()` from [`target.py`](target.py) to the task's
+  scorers.
 - If the score depends on what an answer means, ask [`judge.py`](judge.py), and store answers with reference verdicts to
   check it against. A judgment costs a conversation of its own.
 - To see what reaches a later conversation, give the sample a `fresh_conversation` in its `metadata`.

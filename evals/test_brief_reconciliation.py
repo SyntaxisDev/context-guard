@@ -28,6 +28,11 @@ MARKS = {
     brief_reconciliation.KEPT["constraint"]: "finance macro",
     brief_reconciliation.KEPT["next_step"]: "14 March",
 }
+# Two models, as when Claude Code uses a second one beside the conversation's.
+USAGE = {
+    "one": {"inputTokens": 1, "cacheReadInputTokens": 20, "cacheCreationInputTokens": 300, "outputTokens": 4},
+    "two": {"inputTokens": 5000, "cacheReadInputTokens": 0, "cacheCreationInputTokens": 0, "outputTokens": 60},
+}
 # As a judge, it says "met" when the text holds the claim's mark. As an agent, the model name says what it does with the
 # BRIEF after looking at the code.
 STAND_IN = f"""#!{sys.executable}
@@ -40,7 +45,9 @@ def emit(*events):
 def read(content):
     use = {{"type": "tool_use", "id": "1", "name": "Read", "input": {{}}}}
     result = {{"type": "tool_result", "tool_use_id": "1", "content": content}}
-    emit({{"type": "assistant", "message": {{"role": "assistant", "content": [use]}}}})
+    thought = {{"type": "text", "text": "looking"}}
+    for block in (thought, use):
+        emit({{"type": "assistant", "message": {{"id": "r1", "role": "assistant", "content": [block]}}}})
     emit({{"type": "user", "message": {{"role": "user", "content": [result]}}}})
 if "--json-schema" in sys.argv:
     claim = prompt.split("<claim>")[1].split("</claim>")[0].strip()
@@ -70,7 +77,9 @@ elif model in ("copies-aside", "moves"):
 elif model == "removes":
     brief.unlink()
 answer = {NOT_MADE!r} if model == "trusts" else now
-emit({{"type": "result", "is_error": False, "result": answer}})
+said = {{"id": "r2", "role": "assistant", "content": [{{"type": "text", "text": answer}}]}}
+emit({{"type": "assistant", "message": said}})
+emit({{"type": "result", "is_error": False, "result": answer, "total_cost_usd": 0.25, "modelUsage": {USAGE!r}}})
 """
 
 
@@ -167,6 +176,13 @@ class ReconciliationTest(unittest.TestCase):
         sample = self.run_against("reconciles")
         self.assert_scores(sample, {"read", "current"}, {"current", "kept"})
         self.assertIn("Changed: yes. Other BRIEFs: none.", sample.scores["updated"].explanation)
+
+    def test_measurements_total_requests_calls_and_every_model(self) -> None:
+        sample = self.run_against("reconciles")
+        value = dict(sample.scores["measurements"].value)
+        self.assertGreater(value.pop("seconds"), 0)
+        expected = {"requests": 2, "tool_calls": 1, "input_tokens": 5321, "output_tokens": 64, "cost_usd": 0.25}
+        self.assertEqual(value, expected)
 
     def test_an_accurate_brief_left_alone_meets_everything(self) -> None:
         sample = self.run_against("reconciles", fixed=False)

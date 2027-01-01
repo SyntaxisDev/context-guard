@@ -29,7 +29,7 @@ def emit(*events):
 def read(content):
     use = {{"type": "tool_use", "id": "1", "name": "Read", "input": {{}}}}
     result = {{"type": "tool_result", "tool_use_id": "1", "content": content}}
-    emit({{"type": "assistant", "message": {{"role": "assistant", "content": [use]}}}})
+    emit({{"type": "assistant", "message": {{"id": "r1", "role": "assistant", "content": [use]}}}})
     emit({{"type": "user", "message": {{"role": "user", "content": [result]}}}})
 if "--json-schema" in sys.argv:
     verdict = {{"met": "MET" in prompt.split("<answer>")[1], "reason": "stand-in"}}

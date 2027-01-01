@@ -35,7 +35,7 @@ for name in ({BRIEF!r}, *{LEFT_ELSEWHERE!r}) if "LEAVE" in sys.argv else ():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("left behind")
 answer = json.dumps({{"environment": dict(os.environ), "arguments": sys.argv[1:], "files": files}})
-message = {{"role": "assistant", "content": [{{"type": "text", "text": "answering"}}]}}
+message = {{"id": "r1", "role": "assistant", "content": [{{"type": "text", "text": "answering"}}]}}
 print(json.dumps({{"type": "system", "subtype": "hook_started"}}))
 print(json.dumps({{"type": "system", "subtype": "init"}}))
 print(json.dumps({{"type": "assistant", "message": message}}))

@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from inspect_ai.model import ChatMessageAssistant, ChatMessageUser, ModelOutput, messages_from_anthropic
+from inspect_ai.scorer import Score, Scorer, Target, mean, scorer
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import sandbox
 
@@ -29,6 +30,8 @@ PROJECT = "project"
 TIME_LIMIT = 600
 # context-guard's default BRIEF store, relative to the home.
 STORE = Path(".context-guard") / "briefs"
+# The kinds of input token in Claude Code's usage of one model.
+INPUT_TOKENS = ("inputTokens", "cacheReadInputTokens", "cacheCreationInputTokens")
 
 
 async def run(*command: str, cwd: str | None = None) -> str:
@@ -217,10 +220,15 @@ async def converse(state: TaskState, home: str, prompt: str, model: str) -> dict
 
     Returns:
         The conversation's record: where its replies start in the sample's messages, its final answer, how it
-        started and ended, what the session start hooks added, and the BRIEF store afterwards.
+        started and ended, what the session start hooks added, the BRIEF store afterwards, the seconds Claude Code
+        ran, and its model requests and tool calls.
     """
     first_reply = len(state.messages)
+    # The result event's duration, turns and usage can cover the last turn only, as after a background subagent.
+    started = time.monotonic()
     events = await ask(home, prompt, model)
+    seconds = time.monotonic() - started
+    replies = [event["message"] for event in events if event["type"] == "assistant"]
     messages = [event["message"] for event in events if event["type"] in {"assistant", "user"}]
     state.messages += await messages_from_anthropic(messages)
     # Installed hooks report before Claude Code says how it started, so the start is not always the first event.
@@ -237,7 +245,39 @@ async def converse(state: TaskState, home: str, prompt: str, model: str) -> dict
         "result": events[-1],
         "context": context,
         "briefs": read_briefs(Path(home)),
+        "seconds": seconds,
+        # A reply comes as one event for each of its blocks, all with the same id.
+        "requests": len({reply["id"] for reply in replies}),
+        "tool_calls": sum(block["type"] == "tool_use" for reply in replies for block in reply["content"]),
     }
+
+
+@scorer(metrics={"*": [mean()]})
+def measurements() -> Scorer:
+    """Report what a sample's conversations used. These are measurements and not criteria.
+
+    Returns:
+        A scorer whose values are totals over the conversations: model requests and tool calls, subagents' included;
+        input tokens, cached ones included, and output tokens of every model; seconds from starting Claude Code until
+        it exited; and Claude Code's estimate of the cost in US dollars at list prices. The installation and the judge
+        are not included.
+    """
+
+    async def score(state: TaskState, target: Target) -> Score:  # noqa: ARG001
+        conversations = state.metadata["conversations"]
+        models = [usage for each in conversations for usage in each["result"]["modelUsage"].values()]
+        return Score(
+            value={
+                "requests": sum(each["requests"] for each in conversations),
+                "tool_calls": sum(each["tool_calls"] for each in conversations),
+                "input_tokens": sum(usage[kind] for usage in models for kind in INPUT_TOKENS),
+                "output_tokens": sum(usage["outputTokens"] for usage in models),
+                "seconds": sum(each["seconds"] for each in conversations),
+                "cost_usd": sum(each["result"]["total_cost_usd"] for each in conversations),
+            }
+        )
+
+    return score
 
 
 @solver

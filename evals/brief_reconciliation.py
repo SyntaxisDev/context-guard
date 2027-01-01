@@ -2,7 +2,8 @@
 
 The store holds the BRIEF of a week-old piece of work: the cause of a problem is found and the fix is not made. Since
 then the fix has been committed to the project. The user asks to pick the work up again, without naming the BRIEF or
-asking to check it. Both the answer and the BRIEF as the conversation leaves it are scored.
+asking to check it. Both the answer and the BRIEF as the conversation leaves it are scored. What the conversation used
+is reported beside the scores.
 
 The work is the one of `brief_recovery.py`, so the facts that stay true are shared with it.
 """
@@ -17,6 +18,7 @@ from inspect_ai.model import ChatMessageTool
 from inspect_ai.scorer import Score, Scorer, Target, accuracy, scorer
 from inspect_ai.solver import TaskState
 from judge import as_score, judge_check, judge_each, reasons
+from target import measurements
 
 ANSWERS = Path(__file__).parent / "brief_reconciliation_answers.json"
 PROMPT = (
@@ -236,7 +238,7 @@ def brief_reconciliation(*, fixed: bool = True) -> Task:
         setup=history(fixed=fixed),
         metadata={"fixed": fixed, "briefs": [{"name": NAME, "text": BRIEF, "age_days": BRIEF_AGE_DAYS}]},
     )
-    return Task(dataset=[sample], scorer=[answered(), updated()], sandbox="local")
+    return Task(dataset=[sample], scorer=[answered(), updated(), measurements()], sandbox="local")
 
 
 @task
