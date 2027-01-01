@@ -243,8 +243,10 @@ A release update refuses to write anything while its plan has a conflict: it exi
 the kit or any runtime file, for every recorded target. The most likely conflict is a skill of your own
 named `investigation`, `design`, `verification` or `review` in a profile's `skills/` directory when
 that profile's engineering target predates the skills; an installed skill you edited is another, as is a Codex or
-Genie role agent of 0.6.0 or earlier that you edited or still register, or a Copilot CLI preference for one that you edited
-([Persistent guidance](architecture.md#persistent-guidance)). Resolve it as described in
+Genie role agent of 0.6.0 or earlier that you edited or still register, or a Copilot CLI preference for one that you edited,
+or a symlinked Codex, Genie or OpenCode `AGENTS.md` whose target lacks the current block
+([Persistent guidance](architecture.md#persistent-guidance)). Resolve it as described there for a symlinked
+`AGENTS.md`, and otherwise in
 [Owned files: conflicts and recovery](architecture.md#owned-files-conflicts-and-recovery), then rerun
 `update --apply`. `install`, and `update --apply` from a source checkout when no release update is
 pending, instead install everything else and report the conflict, keeping your skill.

@@ -66,6 +66,11 @@ SHARED_LINK = (
     "below to {target}, in place of an older version of it, or replace the link with a file, then rerun. An agent may "
     "do either only if the user agrees"
 )
+LINKED_EDIT = (
+    "is a symlink to {target}, which holds the context-guard section; kept, because nothing is written through the "
+    "link. Remove that section from {target}, or replace the link with a file, then rerun. An agent may do either only "
+    "if the user agrees"
+)
 
 
 def marked_section(begin: str, end: str) -> re.Pattern[str]:
@@ -806,22 +811,20 @@ class Planner:
         if message:
             self.plan.notes.append(Conflict(path, message))
 
-    def kept_link(self, path: Path, message: str, section: str = "files") -> bool:
-        """Report a path that is a symlink as a conflict.
+    def kept_link(self, path: Path, message: str) -> bool:
+        """Report an owned file that is a symlink as a conflict.
 
-        Owned files, and shared text files whose edit does not follow symlinks, are never written or
-        removed through a link: the target may be anything.
+        Owned files are never written or removed through a link: the target may be anything.
 
         Args:
-            path: The owned or edited file path.
+            path: The owned file path.
             message: The conflict message.
-            section: The ownership section holding the path's record.
 
         Returns:
             True when the path is a symlink and is left alone.
         """
         if path.is_symlink():
-            self.conflict(path, message, section)
+            self.conflict(path, message, "files")
             return True
         return False
 
@@ -1305,7 +1308,8 @@ class UninstallPlanner(Planner):
             if path not in items:
                 self.conflict(path, UNKNOWN_REVERSAL, "edits")
                 continue
-            if not items[path].follow_symlink and self.kept_link(path, f"{SYMLINK}; {RESOLVE_HINT}", "edits"):
+            if not items[path].follow_symlink and path.is_symlink():
+                self.linked_edit(items[path], held.get("block"))
                 continue
             try:
                 text = self.read(path)
@@ -1321,6 +1325,29 @@ class UninstallPlanner(Planner):
             self.plan.transfers += self.pass_creation(path, held, restored, section="edits")
             if restored != text:
                 self.change(WRITE, path, restored, "edits")
+
+    def linked_edit(self, item: TextEdit, recorded: str | None) -> None:
+        """Settle a recorded edit whose file is a symlink that must not be written through.
+
+        A target with neither marker line leaves nothing to reverse, so the record goes and the link stays. A
+        target that holds either one, or that cannot be read, conflicts.
+
+        Args:
+            item: The edit as currently rendered.
+            recorded: The recorded block, or None when the entry has none.
+        """
+        try:
+            text = read_text(item.path)
+        except ValueError as exc:
+            self.conflict(item.path, str(exc), "edits")
+            return
+        if text is None:
+            self.conflict(item.path, f"{SYMLINK}; {RESOLVE_HINT}", "edits")
+            return
+        block = (recorded or item.block).splitlines()
+        if {block[0], block[-1]}.isdisjoint(line.strip() for line in text.splitlines()):
+            return
+        self.conflict(item.path, LINKED_EDIT.format(target=item.path.resolve()), "edits")
 
 
 def plan_uninstall(spec: InstallSpec, record: dict, key: tuple, home: Path, *, after: Plan | None = None) -> Plan:
@@ -1787,7 +1814,9 @@ def change_problems(spec: InstallSpec) -> list[str]:
             problems.append(str(exc))
             continue
         if not present:
-            problems.append(f"{edit.path} lacks the context-guard edit")
+            linked = not edit.follow_symlink and edit.path.is_symlink()
+            why = f"; it is a symlink to {edit.path.resolve()}, which install does not write" if linked else ""
+            problems.append(f"{edit.path} lacks the context-guard edit{why}")
     return problems
 
 

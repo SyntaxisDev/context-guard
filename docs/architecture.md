@@ -239,7 +239,10 @@ Offers are low-priority keyed items that come after BRIEFs and are recorded only
   would duplicate the guidance and let one runtime's removal break another's. A link whose target already holds
   the current block is not a conflict: the install does not claim it and uninstall leaves it. Otherwise the
   message names the target and prints the block: the user adds it there, or replaces the link with a file, and
-  reruns. An agent does either only with the user's agreement. On Codex and Genie an `AGENTS.override.md` in the
+  reruns. An agent does either only with the user's agreement. A file that became a link after the install
+  is not written either. While its target holds either marker line of the block, uninstall reports a conflict:
+  remove the block from the target or replace the link with a file. Once the target holds neither, uninstall
+  drops its record and leaves the link. On Codex and Genie an `AGENTS.override.md` in the
   profile replaces `AGENTS.md`, so an install, and `doctor` for a script install, note that neither block is
   loaded while it exists. A conflict never falls back to a hook.
 - **Role agents of an earlier version.** Versions up to 0.6.0 installed role agents, by script or through a
