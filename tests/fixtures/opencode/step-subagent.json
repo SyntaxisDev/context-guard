@@ -1,0 +1,64 @@
+{
+  "event": "step",
+  "payload": {
+    "compaction": {
+      "created": 1798806822348,
+      "id": "msg_5cceaec7a87ae2614f94b59b98"
+    },
+    "cwd": "{PROJECT}",
+    "first": false,
+    "last": {
+      "created": 1798806822472,
+      "id": "msg_2ec2be469f3e7cb7b44ee819e6",
+      "model": "scripted",
+      "tokens": {
+        "cache": {
+          "read": 0,
+          "write": 0
+        },
+        "input": 1000,
+        "output": 10,
+        "reasoning": 0
+      },
+      "tools": [
+        {
+          "executed": false,
+          "id": "call_5_b",
+          "name": "subagent",
+          "state": {
+            "content": [
+              {
+                "text": "<scrubbed>",
+                "type": "text"
+              }
+            ],
+            "input": {
+              "agent": "general",
+              "description": "<scrubbed>",
+              "model": "scripted/scripted",
+              "prompt": "recorded prompt (scrubbed)"
+            },
+            "metadata": {
+              "sessionID": "ses_13c3bf8362d56bda87cbe9f2e0",
+              "status": "running",
+              "truncated": false
+            },
+            "status": "completed"
+          },
+          "time": {
+            "completed": 1798806822519,
+            "created": 1798806822512,
+            "ran": 1798806822513
+          },
+          "type": "tool"
+        }
+      ]
+    },
+    "limit": {
+      "context": 200000,
+      "output": 8000
+    },
+    "sessionID": "ses_5c1c502f6d33d019"
+  },
+  "source": "opencode v2.7.0 payload captured by opencode_smoke.py"
+}

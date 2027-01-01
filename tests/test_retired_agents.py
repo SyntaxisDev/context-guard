@@ -38,7 +38,7 @@ class RetiredAgentsCase(InstructionsCase):
     @property
     def profile(self) -> Path:
         """The runtime's profile directory in the case's home."""
-        return self.home / Path(GUIDANCE_FILES[self.runtime]).parts[0]
+        return harness.profile_dir(self.home, self.runtime)
 
     @property
     def settings(self) -> Path:
@@ -220,7 +220,7 @@ class ScriptInstallTests(RetiredAgentsCase):
                         self.assertEqual((self.preferences_left(), held), (kept, ["reviewer"] if edited else []))
 
     def test_the_plugins_helper_leaves_them_and_names_the_command_that_removes_them(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             for leave in (self.leave_files, *([self.leave_preferences] if runtime == COPILOT else [])):
                 with self.case(runtime, left=leave.__name__):
                     self.script("install")
@@ -234,7 +234,7 @@ class ScriptInstallTests(RetiredAgentsCase):
                     self.assertEqual(self.helper(install.INSTALL)[0], cli.EXIT_OK)
 
     def test_the_printed_command_updates_the_profile_and_home_the_helper_ran_for(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in harness.PACKAGED_RUNTIMES:
             with self.case(runtime):
                 chosen = self.home / "my profile"
                 selected = {PROFILE_ENV[runtime]: str(chosen)}

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 424" role="img" aria-labelledby="title desc">
   <title id="title">context-guard architecture</title>
-  <desc id="desc">Human intent and authority directs three layers: orchestration, engineering and continuity. They rest on shared infrastructure and distribution for Claude Code, Codex, Genie, Copilot CLI and Grok Build.</desc>
+  <desc id="desc">Human intent and authority directs three layers: orchestration, engineering and continuity. They rest on shared infrastructure and distribution for Claude Code, Codex, Genie, Copilot CLI, Grok Build and OpenCode.</desc>
   <style>
     text { font: 13px system-ui, -apple-system, "Segoe UI", sans-serif; text-anchor: middle; fill: #1f2937 }
     .name { font-size: 17px; font-weight: 600 }
@@ -47,5 +47,5 @@
 
   <rect class="base" x="16" y="368" width="648" height="44" rx="8"/>
   <text x="340" y="386">Shared infrastructure and distribution</text>
-  <text x="340" y="403">Claude Code · Codex · Genie · Copilot CLI · Grok Build</text>
+  <text x="340" y="403">Claude Code · Codex · Genie · Copilot CLI · Grok Build · OpenCode</text>
 </svg>

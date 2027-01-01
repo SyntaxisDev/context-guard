@@ -3,7 +3,8 @@
 Fixtures under tests/fixtures/<runtime>/ come from scripts/record_payloads.py: payloads hold
 {HOME}/{PROJECT} placeholders that materialize() fills with a temporary home. Response
 contracts are the hook output schemas embedded in the codex binary (recorded beside the
-payloads) and, for Claude Code, the documented response fields as JSON schemas.
+payloads), the documented response fields as JSON schemas for Claude Code, and the fields the
+plugin reads for OpenCode.
 """
 
 import datetime as dt
@@ -30,7 +31,19 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 RUNTIMES = tuple(discover())
 HOOK_RUNTIMES = tuple(name for name, adapter in discover().items() if adapter.hooks is not None)
+PACKAGED_RUNTIMES = tuple(name for name in RUNTIMES if (ROOT / "adapters" / name / "plugin.py").is_file())
 HOOK_SECONDS = 30
+RUNTIME_ENV = (
+    "PYTHONPATH",
+    "CODEX_HOME",
+    "GENIE_HOME",
+    "CLAUDE_CONFIG_DIR",
+    "COPILOT_HOME",
+    "GROK_HOME",
+    "OPENCODE_CONFIG_DIR",
+    "XDG_CONFIG_HOME",
+)
+"""Variables of the developer's environment that would lead a test out of its temporary home."""
 WAKE_PARENT_ENV = "CONTEXT_GUARD_SUBAGENTS_WAKE_PARENT"
 STRING = {"type": "string"}
 COMMON_CLAUDE = {
@@ -80,6 +93,8 @@ CLAUDE_RESPONSES = {
     "SubagentStop": obj({**COMMON_CLAUDE, **BLOCK}),
     "PostCompact": obj(COMMON_CLAUDE),
 }
+OPENCODE_RESPONSES = {"step": obj({"text": STRING}), "permission": obj({"effect": {"enum": ["allow"]}})}
+"""What `adapters/opencode/plugin.js` reads from its hook process."""
 
 
 @dataclass(frozen=True)
@@ -103,7 +118,7 @@ class Recorded:
     @property
     def subagent(self) -> bool:
         """Whether the payload was sent from inside a subagent."""
-        return bool(self.payload.get("agent_id") or self.payload.get("agentId"))
+        return any(self.payload.get(field) for field in ("agent_id", "agentId", "parentID"))
 
 
 def read_fixture(runtime: str, name: str) -> dict:
@@ -312,7 +327,7 @@ def response_schema(runtime: str, event: str) -> dict:
     """
     if runtime in ("codex", "genie"):
         return compatible_schema(runtime, event, "output")
-    return CLAUDE_RESPONSES[event]
+    return (OPENCODE_RESPONSES if runtime == "opencode" else CLAUDE_RESPONSES)[event]
 
 
 def response_problems(runtime: str, event: str, response: object) -> list[str]:
@@ -334,6 +349,19 @@ def response_problems(runtime: str, event: str, response: object) -> list[str]:
     return schema_problems(response, schema, schema)
 
 
+def profile_dir(home: Path, runtime: str) -> Path:
+    """Locate the runtime's default profile, independently of its mapping.
+
+    Args:
+        home: The temporary home.
+        runtime: The runtime.
+
+    Returns:
+        The directory the runtime reads its configuration from.
+    """
+    return home / {"opencode": ".config/opencode"}.get(runtime, f".{runtime}")
+
+
 def hook_env(home: Path, extra: dict | None = None) -> dict:
     """The process environment for a hook under a temporary home.
 
@@ -348,8 +376,7 @@ def hook_env(home: Path, extra: dict | None = None) -> dict:
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith("CONTEXT_GUARD_")
-        and key not in ("PYTHONPATH", "CODEX_HOME", "GENIE_HOME", "CLAUDE_CONFIG_DIR", "COPILOT_HOME", "GROK_HOME")
+        if not key.startswith("CONTEXT_GUARD_") and key not in RUNTIME_ENV
     }
     env.update({"HOME": str(home), WAKE_PARENT_ENV: "0", **(extra or {})})
     return env

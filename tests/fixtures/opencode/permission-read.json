@@ -1,0 +1,10 @@
+{
+  "event": "permission",
+  "payload": {
+    "action": "read",
+    "resources": [
+      "{HOME}/.context-guard/briefs/dir/file.md"
+    ]
+  },
+  "source": "opencode v2.7.0 payload captured by opencode_smoke.py"
+}

@@ -1,0 +1,55 @@
+{
+  "event": "step",
+  "payload": {
+    "cwd": "{PROJECT}",
+    "first": false,
+    "last": {
+      "created": 1798806820762,
+      "id": "msg_366c4602874605beee3fcd80b0",
+      "model": "scripted",
+      "tokens": {
+        "cache": {
+          "read": 0,
+          "write": 0
+        },
+        "input": 1000,
+        "output": 10,
+        "reasoning": 0
+      },
+      "tools": [
+        {
+          "executed": false,
+          "id": "call_2_e",
+          "name": "read",
+          "state": {
+            "content": [
+              {
+                "text": "<scrubbed>",
+                "type": "text"
+              }
+            ],
+            "input": {
+              "path": "{HOME}/.context-guard/briefs/dir/file.md"
+            },
+            "metadata": {
+              "truncated": false
+            },
+            "status": "completed"
+          },
+          "time": {
+            "completed": 1798806820986,
+            "created": 1798806820782,
+            "ran": 1798806820783
+          },
+          "type": "tool"
+        }
+      ]
+    },
+    "limit": {
+      "context": 200000,
+      "output": 8000
+    },
+    "sessionID": "ses_5c1c502f6d33d019"
+  },
+  "source": "opencode v2.7.0 payload captured by opencode_smoke.py"
+}

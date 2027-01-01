@@ -1,0 +1,32 @@
+{
+  "event": "step",
+  "payload": {
+    "compaction": {
+      "created": 1798806822348,
+      "id": "msg_5cceaec7a87ae2614f94b59b98"
+    },
+    "cwd": "{PROJECT}",
+    "first": false,
+    "last": {
+      "created": 1798806822671,
+      "id": "msg_fe863db1e3e52a2c526732de7b",
+      "model": "scripted",
+      "tokens": {
+        "cache": {
+          "read": 0,
+          "write": 0
+        },
+        "input": 1000,
+        "output": 10,
+        "reasoning": 0
+      },
+      "tools": []
+    },
+    "limit": {
+      "context": 200000,
+      "output": 8000
+    },
+    "sessionID": "ses_5c1c502f6d33d019"
+  },
+  "source": "opencode v2.7.0 payload captured by opencode_smoke.py"
+}

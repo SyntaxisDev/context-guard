@@ -22,6 +22,7 @@ PROFILE_ENV = {
     "copilot": "COPILOT_HOME",
     "genie": "GENIE_HOME",
     "grok": "GROK_HOME",
+    "opencode": "OPENCODE_CONFIG_DIR",
 }
 """The environment variable that selects each runtime's profile."""
 HELPERS = ("claude", "codex", "genie")
@@ -83,7 +84,17 @@ class IdentityCase(unittest.TestCase):
         return code, out.getvalue()
 
     def profile(self, runtime: str) -> Path:
-        return self.home / f".{runtime}"
+        """Locate a runtime's profile in a home that holds the directory above it.
+
+        Args:
+            runtime: The runtime.
+
+        Returns:
+            The profile, which may not exist.
+        """
+        profile = harness.profile_dir(self.home, runtime)
+        profile.parent.mkdir(exist_ok=True)
+        return profile
 
     def age_kit(self) -> Path:
         """Make an installed kit file one that an earlier version wrote.
@@ -260,7 +271,7 @@ class ReplacedDirectoryTests(IdentityCase):
             for home in (self.home, other):
                 home.mkdir(exist_ok=True)
                 self.assertEqual(self.script(home, runtime, "install")[0], cli.EXIT_OK)
-            for target in (other / profile.name, self.root / "absent"):
+            for target in (harness.profile_dir(other, runtime), self.root / "absent"):
                 profile.rename(saved)
                 profile.symlink_to(target)
                 before = snapshot(self.root)
