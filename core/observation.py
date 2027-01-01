@@ -78,7 +78,8 @@ class Observation:
         compacted: True when the runtime reports the context was compacted.
         cwd: Working directory of the session, or empty when unknown.
         prompt: The user prompt on prompt events.
-        tool: The completed tool call on tool events.
+        tools: The tool calls completed since the previous event, oldest first. Runtimes with a hook per tool call
+            report one on tool events; others may report several, on any event.
 
     Raises:
         ValueError: When `event` is unknown, `runtime` or `session_id` is empty, or a count is invalid.
@@ -94,7 +95,7 @@ class Observation:
     compacted: bool = False
     cwd: str = ""
     prompt: str | None = None
-    tool: ToolUse | None = None
+    tools: tuple[ToolUse, ...] = ()
 
     def __post_init__(self) -> None:
         if self.event not in OBSERVED_EVENTS:
