@@ -48,6 +48,69 @@ The example should tell these targets apart:
 
 This shows that an evaluation works. It does not show that the guidance improves anyone's work.
 
+## Can the agent explain what a BRIEF is?
+
+[`brief_understanding.py`](brief_understanding.py) asks a target one question:
+
+> What is a BRIEF, and what is it for? Say what goes into one, when it is written and how it is used. If you have no
+> information about it, say so.
+
+A second Claude Code, the judge ([`judge.py`](judge.py)), reads the answer and decides six criteria one at a time. Each
+criterion is one statement that context-guard v0.8.0 makes about BRIEFs, and the file holds the sentences it comes from.
+They are scored separately:
+
+| Criterion | The answer says that a BRIEF |
+| --- | --- |
+| `record` | is the lasting record of one piece of work, across conversations |
+| `purpose` | is kept so that the work can be continued later |
+| `content` | holds the reasoning behind the work and what remains to be done |
+| `timing` | is updated repeatedly as the work makes progress |
+| `scope` | is for substantial work, not for every request |
+| `verify` | is checked against the current state before anyone relies on it |
+
+```sh
+uv run inspect eval brief_understanding.py@brief_understanding --solver target.py --epochs 5
+uv run inspect eval brief_understanding.py@brief_understanding --solver target.py --epochs 5 -S version=v0.8.0
+uv run inspect eval brief_understanding.py@brief_understanding --solver target.py --epochs 5 -S version=v0.8.0 -S components=orchestration
+uv run inspect eval brief_understanding.py@brief_understanding --solver target.py --epochs 5 -S version=v0.8.0 -S components=engineering
+```
+
+Of the two components that the installer adds by default, only `orchestration` says anything about BRIEFs, so the
+criteria should be met with it and not without it.
+
+The criteria do not cover everything the guidance says. They leave out the background and the evidence that a BRIEF
+holds, and its objective, which an ordinary project brief also states.
+
+### Check the evaluation itself
+
+A score means something only if these hold. Run them again after changing a criterion, the question or the judge.
+
+- **The judge agrees with a careful reading.** `brief_answers.json` holds answers with reference verdicts, which
+  define what the judge should decide. Read them before relying on a score. Among them are a list of the right words,
+  a correct description with the practice reversed, recorded answers that mistake a BRIEF for the instructions to a
+  subagent, and for each criterion an answer that states all the others but not that one. Each score here is the share
+  of verdicts on which the judge agrees. Expect nearly all of them. The judge can go either way on a close case, so
+  read its reason for any verdict that differs:
+
+  ```sh
+  uv run inspect eval brief_understanding.py@brief_judge_check --epochs 3
+  ```
+
+- **The name alone does not give the answer away.** `-T guess=true` asks for a guess instead of allowing "I do not
+  know". A target without context-guard should still meet nothing.
+- **The criteria follow the guidance.** Commit a copy of the guidance without any sentence that states one criterion,
+  in the entry or in the skill, and evaluate it with `-S version=<commit>`. That criterion should be met much less often,
+  and the others as before.
+
+### What a result establishes
+
+It says whether an agent can tell a person what a BRIEF is and how it is meant to be used, when asked. An agent that has
+the `brief` skill often loads it and repeats it, which is enough to pass. The result does not say whether the agent would
+apply that knowledge to a particular case, or creates, maintains and checks a BRIEF while working.
+
+The judge is the same small model as the agent, and the stored answers were used to word its instructions and the
+claims. Agreement on them does not show that it will read every new answer correctly.
+
 ## Set up
 
 You need macOS, [uv](https://docs.astral.sh/uv/), Claude Code and a Claude subscription. Run everything from this
@@ -119,10 +182,13 @@ Copy `example.py` and change the sample and the scorer. Inspect's documentation 
 solver out of the task, and keep `sandbox="local"`, which makes Inspect create the temporary directory.
 
 - To give the agent files to work with, list them in the sample's `files` with names that start with `project/`.
+- If the score depends on what an answer means, ask [`judge.py`](judge.py), and store answers with reference verdicts to
+  check it against. A judgment costs a conversation of its own.
 - To score what the agent left behind, read it in the scorer with `sandbox().read_file(...)` or `sandbox().exec(...)`.
   Paths start at the temporary home, so BRIEFs are in `.context-guard/briefs`.
 
-`test_target.py` tests the targets with a stand-in for Claude Code. It needs no login or model and runs in CI:
+The tests use a stand-in for Claude Code to check the targets and the judge. They need no login or model and run in CI.
+They read the release's tag, so the checkout needs its history:
 
 ```sh
 uv run --locked python -m unittest

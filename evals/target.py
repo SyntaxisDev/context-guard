@@ -52,10 +52,23 @@ def in_home(home: str) -> list[str]:
     return ["env", "-i", f"HOME={home}", *kept]
 
 
-async def create_home(profile: Path) -> str:
-    """Turn the sample's directory into the home of a new user who is logged in.
+def prepare_home(home: Path, profile: Path) -> None:
+    """Give a directory what Claude Code needs to run there as a new user who is logged in.
 
     The home takes the profile's settings and refers to its keychain, so the login itself is never read or copied.
+
+    Args:
+        home: An existing directory. It may already hold files for the agent, such as a sample's.
+        profile: The absolute path of the home that holds the login.
+    """
+    for name in (PROJECT, ".claude", "Library"):
+        (home / name).mkdir(exist_ok=True)
+    shutil.copyfile(profile / ".claude" / "settings.json", home / ".claude" / "settings.json")
+    (home / "Library" / "Keychains").symlink_to(profile / "Library" / "Keychains")
+
+
+async def create_home(profile: Path) -> str:
+    """Turn the sample's directory into the home of a new user who is logged in.
 
     Args:
         profile: The absolute path of the home that holds the login.
@@ -64,9 +77,7 @@ async def create_home(profile: Path) -> str:
         The home.
     """
     home = (await run("pwd", "-P")).strip()
-    await run("mkdir", "-p", PROJECT, ".claude", "Library")
-    await run("cp", str(profile / ".claude" / "settings.json"), ".claude/settings.json")
-    await run("ln", "-s", str(profile / "Library" / "Keychains"), "Library/Keychains")
+    prepare_home(Path(home), profile)
     return home
 
 
@@ -153,7 +164,9 @@ def claude_code(version: str = "", components: str | list[str] = "", model: str 
         state.output = ModelOutput(
             model=model, choices=[{"message": ChatMessageAssistant(content=events[-1]["result"])}]
         )
-        state.metadata |= {"commit": commit, "start": events[0], "result": events[-1]}
+        # Installed hooks report before Claude Code says how it started, so the start is not always the first event.
+        start = next(event for event in events if event.get("subtype") == "init")
+        state.metadata |= {"commit": commit, "start": start, "result": events[-1]}
         return state
 
     return solve
