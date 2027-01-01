@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,6 +31,7 @@ WINDOW = 200_000
 REMINDER_TOKENS = 155_000
 COMPACTING_TOKENS = 175_000
 TURN_TIMEOUT = 180
+IDLE_MARGIN = 2
 MAIN_PROMPT = "main task"
 CHILD_PROMPT = "child task"
 CHILD_RESULT = "child result"
@@ -113,11 +115,13 @@ class Model:
         replies: Responses still to give to the main session's steps, in order.
         main: Requests of the main session's steps.
         child: Requests of subagent steps.
+        rested: Set once the main session is given an answer without calls, which ends its turn.
     """
 
     replies: list[Reply] = field(default_factory=list)
     main: list[str] = field(default_factory=list)
     child: list[str] = field(default_factory=list)
+    rested: threading.Event = field(default_factory=threading.Event)
 
     def answer(self, request: dict) -> Reply:
         """Choose the response to one request.
@@ -142,7 +146,10 @@ class Model:
             self.child.append(sent)
             return Reply(CHILD_RESULT)
         self.main.append(sent)
-        return self.replies.pop(0) if self.replies else Reply()
+        reply = self.replies.pop(0) if self.replies else Reply()
+        if not reply.calls:
+            self.rested.set()
+        return reply
 
 
 @contextlib.contextmanager
@@ -168,11 +175,14 @@ def serve(model: Model) -> Iterator[str]:
             """
 
         def do_POST(self) -> None:
-            """Stream the scripted response to one request."""
+            """Stream the scripted response to one request, a subagent's only once the main session is idle."""
             request = json.loads(self.rfile.read(int(self.headers["content-length"])))
             with lock:
                 reply = model.answer(request)
                 number = len(model.main) + len(model.child)
+            if reply.text == CHILD_RESULT:
+                model.rested.wait(TURN_TIMEOUT)
+                time.sleep(IDLE_MARGIN)
             self.send_response(200)
             self.send_header("content-type", "text/event-stream")
             self.end_headers()
@@ -392,6 +402,7 @@ def check_compaction(sandbox: Sandbox, model: Model, seeded: Path) -> str:
     before = len(model.main)
     task = {"agent": "general", "description": "child", "prompt": CHILD_PROMPT, "model": MODEL}
     model.replies = [Reply(calls=(("subagent", task),))]
+    model.rested.clear()
     sandbox.turn("ses_contextguardmain", f"{MAIN_PROMPT} again")
     require(len(model.main) > before, "the session did not continue")
     resumed = model.main[before]
@@ -400,7 +411,8 @@ def check_compaction(sandbox: Sandbox, model: Model, seeded: Path) -> str:
     require(model.child, "the subagent did not run")
     require(GUIDANCE_TEXT in model.child[0], "the subagent did not get the instructions")
     require(SEEDED_TITLE not in model.child[0], "the subagent got the BRIEF list")
-    require(CHILD_RESULT in model.main[-1], "the subagent's result did not start a turn of the parent")
+    require(CHILD_RESULT in model.main[-1], "the subagent's result did not start a turn of the idle parent")
+    require(CHILD_RESULT not in model.main[before + 1], "the parent waited for the subagent")
     return "a compacted session gets its recovery pointer; a subagent gets the guidance only, and its result returns"
 
 
@@ -465,13 +477,14 @@ def main() -> int:
         0 when everything passed, 1 otherwise; a failure keeps the sandbox.
     """
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--opencode", default=shutil.which("opencode"), help="OpenCode executable")
+    parser.add_argument("--opencode", default="opencode", help="OpenCode executable, as a path or a command on PATH")
     parser.add_argument("--capture", type=Path, help="new directory for the hook payloads, for record_payloads.py")
     args = parser.parse_args()
-    if args.opencode is None:
-        print("opencode is not on PATH", file=sys.stderr)
+    opencode = shutil.which(args.opencode)
+    if opencode is None:
+        print(f"{args.opencode} is not an executable file or a command on PATH", file=sys.stderr)
         return 1
-    sandbox = Sandbox(Path(tempfile.mkdtemp(prefix="opencode-smoke-")).resolve(), args.opencode)
+    sandbox = Sandbox(Path(tempfile.mkdtemp(prefix="opencode-smoke-")).resolve(), str(Path(opencode).absolute()))
     try:
         check(sandbox, args.capture, lambda passed: print(f"pass: {passed}"))
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:

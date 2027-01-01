@@ -38,10 +38,10 @@ One step means one thing, and the first that applies wins:
 | the first step for new input | `prompt` | a reminder |
 | any other step | `tool` | a reminder |
 
-A resumed session keeps its history, so it gets no second list unless it was unused for 30 days, after which
-context-guard forgets a session. Tool calls are read from the message that made them, once
-each. `read`, `write` and `edit` name a file; for `shell`, `patch` and `execute` the BRIEF is found in the command, patch
-or script. A call that failed records nothing.
+A resumed session keeps its history, so it gets no second list while context-guard remembers it. A session unused for more
+than 30 days is forgotten when another one next starts or compacts, and then gets a list again. Tool calls are read from
+the message that made them, once each. `read`, `write` and `edit` name a file; for `shell`, `patch` and `execute` the
+BRIEF is found in the command, patch or script. A call that failed records nothing.
 
 The hook runs inside the model step, so a turn with many tool calls gets its reminder while it is still running. Each
 call starts one short Python process. The plugin stops it after the hook timeout of 5 seconds, and any failure leaves the
@@ -121,8 +121,9 @@ use `@review` for the installed skill
 
 - **The step hook is experimental.** OpenCode can change or remove it in any release. If it disappeared, sessions would
   go on without BRIEF lists, reminders and recovery, and with no error. Guidance, skills and the `permission` hook do not
-  depend on it. While the hook works, the second prompt of a session adds a `prompt` record to
-  `~/.context-guard/state/opencode/events.jsonl`. The native check below tests a new release.
+  depend on it. While the hook works with default settings, the second prompt of a session adds a
+  `prompt` record to `~/.context-guard/state/opencode/events.jsonl`, unless a compaction came just before it. The native
+  check below tests a new release.
 - **Not checked:** Windows; the desktop and web apps; whether a model acts on a reminder or a BRIEF list; very
   long histories, which the plugin reads at each step.
 
@@ -141,7 +142,7 @@ It sets every tool except `subagent` to `ask` and establishes that:
 - a new session gets the guidance and the BRIEF list, can create, read and edit BRIEFs without a question, and gets a
   reminder in the middle of a turn;
 - a compacted session is pointed at its BRIEFs, a subagent gets only the guidance, and its result starts a turn of the
-  parent;
+  idle parent;
 - other shell commands still ask, including ones that also run `brief`. This part asks about `shell` only, because
   another open question would hide a wrong answer from the plugin. One of its commands hides a second one behind a shell
   comment, in text that OpenCode cannot split into separate commands.
