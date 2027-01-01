@@ -198,7 +198,8 @@ milestones and their work are tracked as GitHub milestones and issues.
    capabilities the runtime fulfils natively distinguished from missing functionality.
 8. **Behavioural evaluation.** Evidence on whether the shipped guidance improves agent behaviour, and a
    regression capability that stays maintainable as models change
-   ([#61](https://github.com/SyntaxisDev/context-guard/issues/61)).
+   ([#61](https://github.com/SyntaxisDev/context-guard/issues/61)). Evaluations are run by hand today. When their
+   execution is automated, CI and release artifacts are intended to hold the logs.
 9. **Product review and v1 readiness.** A final independent product review, simplification and
    readiness for v1.
 
