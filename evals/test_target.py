@@ -15,12 +15,25 @@ from inspect_ai.dataset import Sample
 from inspect_ai.log import EvalLog
 from target import PROFILE_VARIABLE, claude_code
 
+# What a first conversation leaves in a home when the prompt asks for it, each by a different route to the next one.
+BRIEF = ".context-guard/briefs/project-1/brief-000000000000.md"
+LEFT_ELSEWHERE = (
+    ".claude/projects/project/transcript.jsonl",
+    ".claude/projects/project/memory/MEMORY.md",
+    ".context-guard/state/claude/session.json",
+    ".claude.json",
+    "project/notes.md",
+)
 # Answers with what it was given: its environment, its arguments and the files in its home.
 STAND_IN = f"""#!{sys.executable}
 import json, os, sys
 from pathlib import Path
 home = Path.home()
 files = [str(path.relative_to(home)) for path in home.rglob("*")]
+for name in ({BRIEF!r}, *{LEFT_ELSEWHERE!r}) if "LEAVE" in sys.argv else ():
+    path = home / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("left behind")
 answer = json.dumps({{"environment": dict(os.environ), "arguments": sys.argv[1:], "files": files}})
 message = {{"role": "assistant", "content": [{{"type": "text", "text": "answering"}}]}}
 print(json.dumps({{"type": "system", "subtype": "hook_started"}}))
@@ -110,6 +123,47 @@ class TargetTest(unittest.TestCase):
                 self.assertNotIn("source", files)
                 self.assertRegex(log.samples[0].metadata["commit"], "^[0-9a-f]{40}$")
                 self.assertFalse((self.root / "evaluator").exists(), "installed into the evaluator's own profile")
+
+    def run_two_conversations(self, **fresh: object) -> tuple[dict, dict]:
+        """Run a sample whose first conversation leaves files behind and whose second reports what it finds.
+
+        Args:
+            fresh: Options of the fresh conversation besides its prompt.
+
+        Returns:
+            What the second conversation saw, and the sample's records of both.
+        """
+        sample = Sample(
+            input="LEAVE",
+            files={"project/README.md": "given"},
+            metadata={"fresh_conversation": {"prompt": "look", **fresh}},
+        )
+        task = Task(dataset=[sample], sandbox="local")
+        log = run_evaluation(task, solver=claude_code(), log_dir=str(self.root / "logs"), display="none")[0]
+        self.assertEqual(log.status, "success", log.error)
+        result = log.samples[0]
+        self.assertEqual([message.text for message in result.messages], ["LEAVE", "answering", "look", "answering"])
+        return json.loads(result.output.completion), result.metadata["conversations"]
+
+    def test_only_briefs_reach_a_fresh_conversation(self) -> None:
+        seen, (first, second) = self.run_two_conversations()
+        self.assertIn(BRIEF, seen["files"])
+        self.assertIn("project/README.md", seen["files"])
+        self.assertIn(".claude/settings.json", seen["files"])
+        self.assertIn("Library/Keychains", seen["files"])
+        self.assertFalse(set(LEFT_ELSEWHERE) & set(seen["files"]))
+        self.assertEqual(first["briefs"], {"project-1/brief-000000000000.md": "left behind"})
+        self.assertEqual(second["briefs"], first["briefs"])
+        self.assertEqual(self.keychain.read_text(), "login")
+
+    def test_briefs_can_be_left_behind_and_others_added(self) -> None:
+        other = {"name": "brief-000000000001.md", "text": "Project: {project}", "age_days": 7}
+        seen, (first, second) = self.run_two_conversations(carry=False, briefs=[other])
+        self.assertNotIn(BRIEF, seen["files"])
+        self.assertTrue(first["briefs"], "the first conversation wrote nothing to leave behind")
+        project = str(Path(seen["environment"]["HOME"]) / "project")
+        # The added BRIEF joins the folder of the saved one, even when that one is left behind.
+        self.assertEqual(second["briefs"], {"project-1/brief-000000000001.md": f"Project: {project}"})
 
     def test_failure_is_an_error_without_a_score(self) -> None:
         for target in ({"version": "no-such-version"}, {"model": "FAIL"}):

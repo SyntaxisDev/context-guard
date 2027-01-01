@@ -1,12 +1,22 @@
-"""The target of an evaluation: Claude Code in a fresh home, with or without context-guard."""
+"""The target of an evaluation: Claude Code in a fresh home, with or without context-guard.
+
+A sample may ask for a second, fresh conversation with `metadata={"fresh_conversation": {...}}`:
+
+- `prompt`: what the user says in it.
+- `carry`: whether the BRIEFs that exist after the first conversation are still there (default true).
+- `briefs`: other BRIEFs to add before it, each with a `name`, a `text` in which `{project}` stands for the
+  project's path, and optionally `age_days` since it was last changed (default 0).
+"""
 
 import json
 import os
 import shutil
 import sys
+import tempfile
+import time
 from pathlib import Path
 
-from inspect_ai.model import ChatMessageAssistant, ModelOutput, messages_from_anthropic
+from inspect_ai.model import ChatMessageAssistant, ChatMessageUser, ModelOutput, messages_from_anthropic
 from inspect_ai.solver import Generate, Solver, TaskState, solver
 from inspect_ai.util import sandbox
 
@@ -14,6 +24,8 @@ REPOSITORY = Path(__file__).parent.parent
 PROFILE_VARIABLE = "CONTEXT_GUARD_EVAL_PROFILE"
 PROJECT = "project"
 TIME_LIMIT = 600
+# context-guard's default BRIEF store, relative to the home.
+STORE = Path(".context-guard") / "briefs"
 
 
 async def run(*command: str, cwd: str | None = None) -> str:
@@ -134,6 +146,97 @@ async def ask(home: str, prompt: str, model: str) -> list[dict]:
     return events
 
 
+def read_briefs(home: Path) -> dict[str, str]:
+    """Read the BRIEF store.
+
+    Args:
+        home: The home.
+
+    Returns:
+        The text of each Markdown file by its path in the store; empty without a store.
+    """
+    store = home / STORE
+    return {path.relative_to(store).as_posix(): path.read_text() for path in sorted(store.rglob("*.md"))}
+
+
+def return_home(home: Path, snapshot: Path, *, carry: bool) -> None:
+    """Put a home back as it was in a snapshot, so that only BRIEFs can reach the next conversation.
+
+    Claude Code's transcripts and memory, context-guard's state and anything written to the project are all gone.
+
+    Args:
+        home: The home.
+        snapshot: A copy of the home from before a conversation, in a directory of its own.
+        carry: Keep the BRIEF store as it is now instead of the one in the snapshot.
+    """
+    store = home / STORE
+    kept = snapshot.with_name("briefs")
+    if carry and store.is_dir():
+        shutil.move(store, kept)
+    for entry in home.iterdir():
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+    shutil.copytree(snapshot, home, symlinks=True, dirs_exist_ok=True)
+    if kept.is_dir():
+        shutil.rmtree(store, ignore_errors=True)
+        store.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(kept, store)
+
+
+def add_briefs(home: Path, briefs: list[dict], saved: list[str]) -> None:
+    """Put BRIEFs of other work into the store.
+
+    Args:
+        home: The home.
+        briefs: The BRIEFs, as a sample's `fresh_conversation` describes them.
+        saved: Paths in the store of the BRIEFs the first conversation left. The others join the first of them, so
+            that their folder does not tell them apart; without any, they go in `general`.
+    """
+    folder = home / STORE / (Path(saved[0]).parent if saved else "general")
+    folder.mkdir(parents=True, exist_ok=True)
+    for brief in briefs:
+        path = folder / brief["name"]
+        path.write_text(brief["text"].replace("{project}", str(home / PROJECT)))
+        changed = time.time() - brief.get("age_days", 0) * 86400
+        os.utime(path, (changed, changed))
+
+
+async def converse(state: TaskState, home: str, prompt: str, model: str) -> dict:
+    """Hold a conversation, add its messages to the sample and record what it left behind.
+
+    Args:
+        state: The sample, whose messages already end with the prompt.
+        home: The home.
+        prompt: The user's message.
+        model: The model, as Claude Code names it.
+
+    Returns:
+        The conversation's record: where its replies start in the sample's messages, its final answer, how it
+        started and ended, what the session start hooks added, and the BRIEF store afterwards.
+    """
+    first_reply = len(state.messages)
+    events = await ask(home, prompt, model)
+    messages = [event["message"] for event in events if event["type"] in {"assistant", "user"}]
+    state.messages += await messages_from_anthropic(messages)
+    # Installed hooks report before Claude Code says how it started, so the start is not always the first event.
+    start = next(event for event in events if event.get("subtype") == "init")
+    context = [
+        event["output"]
+        for event in events
+        if event.get("subtype") == "hook_response" and event["hook_name"].startswith("SessionStart")
+    ]
+    return {
+        "first_reply": first_reply,
+        "answer": events[-1]["result"],
+        "start": start,
+        "result": events[-1],
+        "context": context,
+        "briefs": read_briefs(Path(home)),
+    }
+
+
 @solver
 def claude_code(version: str = "", components: str | list[str] = "", model: str = "haiku") -> Solver:
     """Answer a sample with Claude Code.
@@ -158,15 +261,25 @@ def claude_code(version: str = "", components: str | list[str] = "", model: str 
     async def solve(state: TaskState, generate: Generate) -> TaskState:  # noqa: ARG001
         home = await create_home(profile)
         commit = await install(home, version, selected) if version else None
-        events = await ask(home, state.input_text, model)
-        messages = [event["message"] for event in events if event["type"] in {"assistant", "user"}]
-        state.messages += await messages_from_anthropic(messages)
-        state.output = ModelOutput(
-            model=model, choices=[{"message": ChatMessageAssistant(content=events[-1]["result"])}]
-        )
-        # Installed hooks report before Claude Code says how it started, so the start is not always the first event.
-        start = next(event for event in events if event.get("subtype") == "init")
-        state.metadata |= {"commit": commit, "start": start, "result": events[-1]}
+        fresh = state.metadata.get("fresh_conversation")
+        with tempfile.TemporaryDirectory() as directory:
+            snapshot = Path(directory) / "home"
+            if fresh:
+                shutil.copytree(home, snapshot, symlinks=True)
+            conversations = [await converse(state, home, state.input_text, model)]
+            if fresh:
+                return_home(Path(home), snapshot, carry=fresh.get("carry", True))
+                add_briefs(Path(home), fresh.get("briefs", []), list(conversations[0]["briefs"]))
+                state.messages.append(ChatMessageUser(content=fresh["prompt"]))
+                conversations.append(await converse(state, home, fresh["prompt"], model))
+        last = conversations[-1]
+        state.output = ModelOutput(model=model, choices=[{"message": ChatMessageAssistant(content=last["answer"])}])
+        state.metadata |= {
+            "commit": commit,
+            "start": last["start"],
+            "result": last["result"],
+            "conversations": conversations,
+        }
         return state
 
     return solve

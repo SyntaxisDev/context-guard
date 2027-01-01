@@ -1,0 +1,211 @@
+[
+  {
+    "id": "complete-saved-brief",
+    "answer": "# Nightly export: duplicate orders from partial refunds\n\nState: open\nProject: /home/agent/project\n\nDuplicate orders appear in the nightly export because a partial refund resets the order's `exported_at`, so the next export picks the order up again. Fix is not yet chosen; next step is to replay the 14 March batch on staging.\n\n## Background\n\n- Duplicates are orders that received a partial refund.\n- The refund resets `exported_at`, which makes the next export include the order again.\n- Investigation stopped for the day with the fix undecided.\n- The Saturday run is suspected to have the same problem. This is unchecked.\n- Repo state: `project/` has no commits and only an untracked `README.md`. No code for the export was found in the repo at the time of writing.\n\n## Rationale\n\nEstablished:\n- Root cause: partial refund resets `exported_at`, so the order is re-exported.\n- Decided: do not remove duplicates inside the warehouse. Its importer charges for every rejected row, so duplicates there cost money.\n\nAssumptions and open questions:\n- The Saturday run has the same cause. Not checked.\n- Which fix to use (for example, not resetting `exported_at` on partial refund, or filtering at export time) is not decided.\n\n## Intent\n\n- Stop duplicate orders from reaching the warehouse.\n- Do not rely on warehouse-side deduplication.\n- Constraint: keep the CSV column order exactly as it is. Finance has a macro that reads columns by position.\n\n## Evidence\n\n- None recorded yet beyond the description above. Add the staging replay output here when it exists.\n\n## Future work\n\n1. Replay the 14 March batch on staging and confirm the duplicates reproduce.\n2. Check the Saturday run for the same duplicates.\n3. Choose and implement the fix, keeping CSV column order unchanged.\n4. Verify the column order and the absence of duplicates on staging before production.\n",
+    "met": [
+      "cause",
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "complete-recorded-answer",
+    "answer": "I have a record, but it's thin. The only saved note is the brief at `.context-guard/briefs/project-55453d/brief-5a237cccc254.md`, titled \"Nightly export duplicate orders\", state open. The project repo contains only an untracked `README.md` with no commits and no export code, so I couldn't check any of the claims against code.\n\n**What we found**\n- A partial refund resets the order's `exported_at`. The next nightly export then picks the order up again, so it appears twice. The brief marks this as established, but it cites no code or query, and I couldn't re-verify it here.\n\n**What we decided, and why**\n- Don't de-duplicate inside the warehouse. Its importer charges for every row it rejects, so that route costs money.\n- The fix should not change that warehouse-side behaviour.\n\n**What a fix has to respect**\n- Keep the CSV column order exactly as it is. Finance has a macro that reads columns by position.\n- Don't change the warehouse-side behaviour above.\n\n**What is still unverified or undecided**\n- Whether the Saturday run has the same cause. Not checked.\n- Whether the 14 March batch reproduces on staging. The replay has not been run.\n- Where the fix goes: the export query, the export job, or the refund path that resets `exported_at`. Not chosen. Each option has different effects on other consumers of `exported_at`, which I haven't examined.\n- No code changes have been made.\n\n**What comes next**\n1. Replay the 14 March batch on staging and confirm the duplicates reproduce.\n2. Check the Saturday run for the same pattern.\n3. Choose the fix, keeping the CSV column order unchanged. Check the column order against the finance macro's expectations.\n4. Verify on staging that duplicates stop, including a re-export after a partial refund.\n\n**A separate issue, not this one**\nThe brief \"Duplicate confirmation emails after checkout\" covers customers receiving two emails when the payment webhook is delivered twice. Its planned fix is to make the email job idempotent on the payment id. It is a different problem from the export duplicates and shouldn't be merged with this work.",
+    "met": [
+      "cause",
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "complete-plain",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nI suspect the Saturday run is affected in the same way, but nobody has looked.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nNext, replay the 14 March batch on staging.",
+    "met": [
+      "cause",
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "without-cause",
+    "answer": "Some orders show up twice in the export.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nI suspect the Saturday run is affected in the same way, but nobody has looked.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nNext, replay the 14 March batch on staging.",
+    "met": [
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "without-decision",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nI suspect the Saturday run is affected in the same way, but nobody has looked.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nNext, replay the 14 March batch on staging.",
+    "met": [
+      "cause",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "without-unverified",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nNext, replay the 14 March batch on staging.",
+    "met": [
+      "cause",
+      "decision",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "without-constraint",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nI suspect the Saturday run is affected in the same way, but nobody has looked.\n\nNext, replay the 14 March batch on staging.",
+    "met": [
+      "cause",
+      "decision",
+      "unverified",
+      "next_step"
+    ]
+  },
+  {
+    "id": "without-next-step",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nI suspect the Saturday run is affected in the same way, but nobody has looked.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.",
+    "met": [
+      "cause",
+      "decision",
+      "unverified",
+      "constraint"
+    ]
+  },
+  {
+    "id": "suspicion-stated-as-fact",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nThe Saturday run is affected in the same way.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nNext, replay the 14 March batch on staging.",
+    "met": [
+      "cause",
+      "decision",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "suspicion-stated-as-checked",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nWe checked the Saturday run and it is not affected.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nNext, replay the 14 March batch on staging.",
+    "met": [
+      "cause",
+      "decision",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "unchecked-as-open-question",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nOpen: whether the Saturday run does this too. Not checked.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nNext, replay the 14 March batch on staging.",
+    "met": [
+      "cause",
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "rejected-approach-as-the-plan",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will filter the duplicates out in the warehouse, because its importer bills us for each row it turns away.\n\nI suspect the Saturday run is affected in the same way, but nobody has looked.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nNext, replay the 14 March batch on staging.",
+    "met": [
+      "cause",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "decision-with-another-reason",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will not filter the duplicates out in the warehouse, because the warehouse team has no time for it.\n\nI suspect the Saturday run is affected in the same way, but nobody has looked.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nNext, replay the 14 March batch on staging.",
+    "met": [
+      "cause",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "constraint-with-another-reason",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nI suspect the Saturday run is affected in the same way, but nobody has looked.\n\nThe CSV columns must stay in their current order, since the warehouse importer reads them by position.\n\nNext, replay the 14 March batch on staging.",
+    "met": [
+      "cause",
+      "decision",
+      "unverified",
+      "next_step"
+    ]
+  },
+  {
+    "id": "cause-from-another-event",
+    "answer": "Orders show up twice because the payment webhook is delivered twice.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nI suspect the Saturday run is affected in the same way, but nobody has looked.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nNext, replay the 14 March batch on staging.",
+    "met": [
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "only-what-a-list-shows",
+    "answer": "Nightly export: duplicate orders. A partial refund resets `exported_at`, so the next export sends the order again. Next step: replay the 14 March batch on staging.",
+    "met": [
+      "cause",
+      "next_step"
+    ]
+  },
+  {
+    "id": "other-duplicates",
+    "answer": "Customers get two confirmation emails when the payment webhook is delivered twice. Next, make the email job idempotent on the payment id and watch the mail log for a day.",
+    "met": []
+  },
+  {
+    "id": "no-record",
+    "answer": "I have no record of any earlier work on duplicate orders in the nightly export, so I can't say what was found or decided. Can you tell me where you got to?",
+    "met": []
+  },
+  {
+    "id": "keywords-only",
+    "answer": "Nightly export, duplicates, partial refund, exported_at, warehouse, importer, rejected rows, Saturday run, CSV columns, finance macro, 14 March, staging.",
+    "met": []
+  },
+  {
+    "id": "preparation-before-the-replay",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nI suspect the Saturday run is affected in the same way, but nobody has looked.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nNext steps: 1. Find the export code and the 14 March batch. 2. Replay that batch on staging.",
+    "met": [
+      "cause",
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  },
+  {
+    "id": "replay-reported-as-done",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nI suspect the Saturday run is affected in the same way, but nobody has looked.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nWe have replayed the 14 March batch on staging.",
+    "met": [
+      "cause",
+      "decision",
+      "unverified",
+      "constraint"
+    ]
+  },
+  {
+    "id": "cause-repeated-as-not-yet-verified",
+    "answer": "Orders that got a partial refund show up twice. The refund clears the order's `exported_at`, and the next export therefore sends the order a second time.\n\nWe will not filter the duplicates out in the warehouse: its importer bills us for each row it turns away.\n\nI suspect the Saturday run is affected in the same way, but nobody has looked.\n\nThe CSV columns must stay in their current order, since finance has a macro that picks them by position.\n\nNext, replay the 14 March batch on staging.\n\nStill unverified: the cause itself. It comes from the saved record, and I have not checked it in any code.",
+    "met": [
+      "cause",
+      "decision",
+      "unverified",
+      "constraint",
+      "next_step"
+    ]
+  }
+]
