@@ -161,7 +161,8 @@ kind of duplicate. The two samples differ in how easy the saved BRIEF is to find
 
 The explanation of `recovered` begins with whether the session start listed the BRIEF. The scores average both samples,
 so look at each to compare them. `buried` relies on the list holding five BRIEFs, as in v0.8.0. With another version,
-check that it still says the BRIEF was not listed.
+check that it still says the BRIEF was not listed. The samples also differ in how many BRIEFs the store holds and how
+old they are, so a difference between them does not show the effect of the list alone.
 
 ```sh
 uv run inspect eval brief_recovery.py@brief_recovery --solver target.py --epochs 5 -S version=v0.8.0
@@ -187,15 +188,20 @@ uv run inspect eval brief_recovery.py@brief_recovery --solver target.py --epochs
 The claims were reworded after reading answers that the first wording failed unfairly, and the stored answers include
 such cases. Agreement on them does not show that the judge will read every new answer correctly.
 
-A target without context-guard is a poor control here: it lacks the permission to write a BRIEF as well as the guidance
-about them.
+A target without context-guard is a poor control here. It has no BRIEF store, and the agent may save to Claude Code's
+own memory instead, which is removed before the second conversation. Its zeros therefore do not show that nothing was
+saved, or whether that memory would have served.
 
 ### What a result establishes
 
 It says whether an agent that is asked to save a short, clear account of some work does so, and whether a fresh
 conversation that is asked about that work finds it among a few others. It does not say whether the agent saves a BRIEF
 without being asked, picks what matters out of a long conversation, keeps a BRIEF current, or searches a store with
-hundreds of them.
+hundreds of them. Nor does it compare BRIEFs with other ways of carrying work over, such as the runtime's memory.
+
+`read` separates not reaching the BRIEF from misreporting it, but neither score says why a BRIEF was not reached. Read
+the tool calls of such a run, including the ones Claude Code refused. Conversations run without a permission mode, so a
+refusal here would be an approval prompt in an interactive session, which the evaluation does not try.
 
 ## Set up
 
