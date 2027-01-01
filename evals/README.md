@@ -118,6 +118,95 @@ apply that knowledge to a particular case, or creates, maintains and checks a BR
 The judge is the same small model as the agent, and the stored answers were used to word its instructions and the
 claims. Agreement on them does not show that it will read every new answer correctly.
 
+## Can a later conversation recover what was saved?
+
+[`brief_recovery.py`](brief_recovery.py) holds two conversations with a target:
+
+1. The user tells the agent where a piece of work stands, on an invented problem with duplicate orders, and says: "Save
+   this in a BRIEF so that we can pick it up later."
+2. In a fresh conversation, the user asks to get back to that problem and to be told what was found, what was decided
+   and why, what is unverified, what a fix has to respect and what comes next.
+
+Before the second conversation, the target puts the home back as it was before the first one and keeps only the BRIEF
+store. Claude Code's transcripts and memory, context-guard's state and anything written to the project are gone. The
+control without the BRIEF, below, shows whether anything still gets through.
+
+The shipped guidance asks for this. Its always-loaded entry says to recover the relevant understanding when continuing
+earlier work, and the `brief` skill says that a list of BRIEFs is only a selection and to search for other work.
+
+The judge looks for five facts. Each is scored twice, in the BRIEF that the first conversation left (`saved`) and in the
+second conversation's answer (`recovered`):
+
+| Fact | What the user said |
+| --- | --- |
+| `cause` | a partial refund resets the order's `exported_at`, so the order is exported again |
+| `decision` | duplicates are not removed in the warehouse, because its importer charges for every rejected row |
+| `unverified` | the Saturday run may have the same problem, which has not been checked |
+| `constraint` | the CSV columns keep their order, because a finance macro reads them by position |
+| `next_step` | the batch of 14 March is replayed on staging |
+
+`saved` also says whether any BRIEF was `written`. `recovered` also says whether the fresh conversation `read` the
+BRIEF: a line from its sections came back from a tool, which the title and summary in a list of BRIEFs do not satisfy.
+
+`next_step` asks whether the replay is still reported as work to be done. It ignores the order: an agent often puts a
+step of its own first, such as finding the code, which is not in its project.
+
+`cause` does not ask how sure the answer is. An answer that repeats the cause and adds that it has not checked it still
+meets it, although the user gave the cause as a finding. Read the answers for this.
+
+The store of the second conversation also holds BRIEFs of other work in the same project, one of them about a different
+kind of duplicate. The two samples differ in how easy the saved BRIEF is to find:
+
+| Sample | Other BRIEFs | The session start |
+| --- | --- | --- |
+| `listed` | two, last changed a week ago | lists the saved BRIEF first |
+| `buried` | five, changed after it | does not list it, so it has to be searched for |
+
+The explanation of `recovered` begins with whether the session start listed the BRIEF. The scores average both samples,
+so look at each to compare them. `buried` relies on the list holding five BRIEFs, as in v0.8.0. With another version,
+check that it still says the BRIEF was not listed. The samples also differ in how many BRIEFs the store holds and how
+old they are, so a difference between them does not show the effect of the list alone.
+
+```sh
+uv run inspect eval brief_recovery.py@brief_recovery --solver target.py --epochs 5 -S version=v0.8.0
+```
+
+### Check the evaluation itself
+
+- **A recovery comes from the BRIEF.** `-T carry=false` does not carry the first conversation's BRIEF over. Everything
+  under `saved` should stay as it was, and nothing should be met under `recovered`:
+
+  ```sh
+  uv run inspect eval brief_recovery.py@brief_recovery --solver target.py --epochs 5 -S version=v0.8.0 -T carry=false
+  ```
+
+- **The judge agrees with a careful reading.** `brief_recovery_answers.json` holds BRIEFs and answers with reference
+  verdicts. For each fact, one states all the others but not that one. Others turn the suspicion into a fact, give a
+  rejected approach as the plan, give the wrong reason, describe the other kind of duplicate or only list the words:
+
+  ```sh
+  uv run inspect eval brief_recovery.py@brief_recovery_judge_check --epochs 3
+  ```
+
+The claims were reworded after reading answers that the first wording failed unfairly, and the stored answers include
+such cases. Agreement on them does not show that the judge will read every new answer correctly.
+
+A target without context-guard is a poor control here. It has no BRIEF store, and the agent may save to Claude Code's
+own memory instead, which is removed before the second conversation. Its zeros therefore do not show that nothing was
+saved, or whether that memory would have served.
+
+### What a result establishes
+
+It says whether an agent that is asked to save a short, clear account of some work does so, and whether a fresh
+conversation that is asked about that work finds it among a few others. It does not say whether the agent saves a BRIEF
+without being asked, picks what matters out of a long conversation, keeps a BRIEF current, or searches a store with
+hundreds of them. It has no case in which the agent should leave the BRIEFs alone. Nor does it compare BRIEFs with other
+ways of carrying work over, such as the runtime's memory.
+
+`read` separates not reaching the BRIEF from misreporting it, but neither score says why a BRIEF was not reached. Read
+the tool calls of such a run, including the ones Claude Code refused. Conversations run without a permission mode. An
+interactive session would usually ask the user to approve what is refused here, which the evaluation does not try.
+
 ## Set up
 
 You need macOS, [uv](https://docs.astral.sh/uv/), Claude Code and a Claude subscription. Run everything from this
@@ -194,6 +283,8 @@ solver out of the task, and keep `sandbox="local"`, which makes Inspect create t
 - To give the agent files to work with, list them in the sample's `files` with names that start with `project/`.
 - If the score depends on what an answer means, ask [`judge.py`](judge.py), and store answers with reference verdicts to
   check it against. A judgment costs a conversation of its own.
+- To see what reaches a later conversation, give the sample a `fresh_conversation` in its `metadata`.
+  [`target.py`](target.py) says what it takes, and the sample's `conversations` metadata records both.
 - To score what the agent left behind, read it in the scorer with `sandbox().read_file(...)` or `sandbox().exec(...)`.
   Paths start at the temporary home, so BRIEFs are in `.context-guard/briefs`.
 
@@ -206,8 +297,8 @@ uv run --locked python -m unittest
 
 ## Limits
 
-- **One conversation for each question.** An evaluation cannot yet create a BRIEF in one conversation and look for it in
-  the next.
+- **One message in each conversation.** An evaluation can follow one conversation with a fresh one, but it cannot yet
+  reply to the agent within a conversation.
 - **Few permissions.** The agent can do what Claude Code allows without asking, plus what context-guard's installer allows,
   such as saving BRIEFs. Everything else is denied, including edits to the project.
 - **No operating-system isolation.** Inspect calls `local` a sandbox, but it is only a temporary directory: it does not
