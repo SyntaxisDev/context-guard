@@ -17,6 +17,7 @@ import shutil
 import sys
 import tempfile
 import time
+from collections.abc import Iterable
 from pathlib import Path
 
 from inspect_ai.model import ChatMessageAssistant, ChatMessageUser, ModelOutput, messages_from_anthropic
@@ -252,6 +253,21 @@ async def converse(state: TaskState, home: str, prompt: str, model: str) -> dict
     }
 
 
+def total(amounts: Iterable[float]) -> float | None:
+    """Add up amounts from Claude Code's results.
+
+    Args:
+        amounts: The amounts, read as they are added.
+
+    Returns:
+        The sum, or None when Claude Code did not report one of them.
+    """
+    try:
+        return sum(amounts)
+    except KeyError:
+        return None
+
+
 @scorer(metrics={"*": [mean()]})
 def measurements() -> Scorer:
     """Report what a sample's conversations used. These are measurements and not criteria.
@@ -260,20 +276,27 @@ def measurements() -> Scorer:
         A scorer whose values are totals over the conversations: model requests and tool calls, subagents' included;
         input tokens, cached ones included, and output tokens of every model; seconds from starting Claude Code until
         it exited; and Claude Code's estimate of the cost in US dollars at list prices. The installation and the judge
-        are not included.
+        are not included. Tokens or cost that Claude Code did not report are None, which the mean leaves out, so that
+        a measurement never stops the other scores.
     """
 
     async def score(state: TaskState, target: Target) -> Score:  # noqa: ARG001
         conversations = state.metadata["conversations"]
-        models = [usage for each in conversations for usage in each["result"]["modelUsage"].values()]
         return Score(
             value={
                 "requests": sum(each["requests"] for each in conversations),
                 "tool_calls": sum(each["tool_calls"] for each in conversations),
-                "input_tokens": sum(usage[kind] for usage in models for kind in INPUT_TOKENS),
-                "output_tokens": sum(usage["outputTokens"] for usage in models),
+                "input_tokens": total(
+                    model[kind]
+                    for each in conversations
+                    for model in each["result"]["modelUsage"].values()
+                    for kind in INPUT_TOKENS
+                ),
+                "output_tokens": total(
+                    model["outputTokens"] for each in conversations for model in each["result"]["modelUsage"].values()
+                ),
                 "seconds": sum(each["seconds"] for each in conversations),
-                "cost_usd": sum(each["result"]["total_cost_usd"] for each in conversations),
+                "cost_usd": total(each["result"]["total_cost_usd"] for each in conversations),
             }
         )
 

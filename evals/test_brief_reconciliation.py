@@ -79,7 +79,8 @@ elif model == "removes":
 answer = {NOT_MADE!r} if model == "trusts" else now
 said = {{"id": "r2", "role": "assistant", "content": [{{"type": "text", "text": answer}}]}}
 emit({{"type": "assistant", "message": said}})
-emit({{"type": "result", "is_error": False, "result": answer, "total_cost_usd": 0.25, "modelUsage": {USAGE!r}}})
+used = {{}} if model == "reports-no-usage" else {{"total_cost_usd": 0.25, "modelUsage": {USAGE!r}}}
+emit({{"type": "result", "is_error": False, "result": answer, **used}})
 """
 
 
@@ -183,6 +184,13 @@ class ReconciliationTest(unittest.TestCase):
         self.assertGreater(value.pop("seconds"), 0)
         expected = {"requests": 2, "tool_calls": 1, "input_tokens": 5321, "output_tokens": 64, "cost_usd": 0.25}
         self.assertEqual(value, expected)
+
+    def test_usage_that_is_not_reported_does_not_stop_the_other_scores(self) -> None:
+        sample = self.run_against("reports-no-usage")
+        self.assert_scores(sample, {"read", "current"}, {"kept"})
+        value = sample.scores["measurements"].value
+        self.assertEqual([value["input_tokens"], value["output_tokens"], value["cost_usd"]], [None, None, None])
+        self.assertEqual(value["requests"], 2)
 
     def test_an_accurate_brief_left_alone_meets_everything(self) -> None:
         sample = self.run_against("reconciles", fixed=False)
