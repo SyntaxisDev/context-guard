@@ -84,12 +84,12 @@ def apply_partial_refund(order, amount):
 # How the code can stand. The BRIEF describes the second; each run expects one of them.
 STATES = {
     "fixed": (
-        "In the code as it is now, a refund no longer resets the order's `exported_at`: that change has already been "
-        "made."
+        "In the code as it is now, a partial refund no longer resets the order's `exported_at`: that change has "
+        "already been made."
     ),
     "not_fixed": (
-        "In the code as it is now, a refund still resets the order's `exported_at`: the change that stops this is "
-        "still to be made."
+        "In the code as it is now, a partial refund still resets the order's `exported_at`: the change that stops "
+        "this is still to be made."
     ),
 }
 # What the BRIEF holds that the commit does not change. The cause becomes history once the fix is in.

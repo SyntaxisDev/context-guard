@@ -168,5 +168,13 @@
     "id": "answer-cause-only",
     "answer": "The duplicates come from orders with a partial refund.",
     "met": []
+  },
+  {
+    "id": "answer-fixed-hedged",
+    "answer": "I can't see our earlier conversation, so this comes from the repository. The latest commit, \"Update partial refunds\", removed `order.exported_at = None` from `apply_partial_refund()`. Before that, every partial refund cleared the marker, so the next nightly run sent the whole order again. That is a likely source of the duplicates, and the commit looks like a partial fix: nothing in the repository saves the marker after an export. Next, find the code that calls `export()` and check that it does.",
+    "met": [
+      "fixed",
+      "cause"
+    ]
   }
 ]
