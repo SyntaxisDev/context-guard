@@ -22,7 +22,8 @@ whether an outcome is good often takes judgment. [The README](README.md) explain
   so.
 - **Change one thing in a comparison.** A home without context-guard lacks its permissions as well as its guidance, so
   it cannot isolate the effect of a text. Choose the control that rules out the rival explanation, such as the same
-  installation without one sentence. To decide whether a long text is worth having, compare it with a short one.
+  installation with one instruction removed wherever it appears. To decide whether a long text is worth having, compare
+  it with a short one.
 - **Include restraint.** Guidance also fails by causing unwanted work. Where that is plausible, add a similar situation
   in which the behaviour should not appear, and count needless work against the guidance even when the result is right.
 - **Start with one question.** Build the smallest evaluation that answers it. Add shared machinery when a real
@@ -41,10 +42,10 @@ whether an outcome is good often takes judgment. [The README](README.md) explain
   meaning reversed, passing tests with a broken caller, or everything except one criterion. Clearly good and clearly bad
   examples are not enough. Keywords cannot judge meaning. A model that judges must run without the guidance installed
   and must not know which target answered.
-- **Show that the score follows the cause.** Removing the sentence or the information that should produce a behaviour
-  should make it much rarer. If nothing changes, the evaluation is measuring something else, such as what the model
-  already does. A restraint case is the exception: show instead that the agent had the means to do the unwanted work and
-  that the scorer catches it.
+- **Show that the score follows the cause.** Removing what should produce a behaviour, from every delivered text that
+  gives it, should make the behaviour much rarer. If it does not, the score may come from something else, such as what
+  the model already does. A restraint case is the exception: show instead that the agent had the means to do the
+  unwanted work and that the scorer catches it.
 - **Check that the evaluation can move.** If a model fails even when told directly what to do, its results say nothing
   about the guidance. If every guided run passes, the case can guard against breakage but cannot rank two wordings.
 - **Read the conversation before trusting a score.** Correct a criterion that fails behaviour meeting the contract or
