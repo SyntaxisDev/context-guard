@@ -1157,7 +1157,8 @@ class InstallPlanner(Planner):
     def edits(self) -> None:
         """Plan every text edit; unreadable files, edited blocks and symlinks that must not be followed conflict.
 
-        A symlink whose target already holds the edit needs no change, and the edit there is the user's.
+        A symlink whose target already holds the edit needs no change. An edit the entry never recorded is the
+        user's; one it recorded before the path became a link stays recorded, so uninstall still reports it.
         """
         for item in self.spec.text_edits:
             held = self.held("edits", item.path)
@@ -1166,11 +1167,13 @@ class InstallPlanner(Planner):
                 new = item.apply(text or "")
                 note = item.notice(new) if item.notice else ""
                 if not item.follow_symlink and item.path.is_symlink():
-                    if new == text:
-                        self.note(item.path, note)
-                    else:
+                    if new != text:
                         reason = SHARED_LINK.format(target=item.path.resolve())
                         self.conflict(item.path, f"{reason}\n{item.block}", "edits")
+                        continue
+                    self.note(item.path, note)
+                    if held:
+                        self.recorded["edits"][str(item.path)] = {**held, "block": item.block}
                     continue
                 if item.block and new != text:
                     revert_edit(item, text or "", held.get("block"))

@@ -464,6 +464,21 @@ class CompositionTests(InstructionsCase):
                     self.assertEqual(self.script("uninstall", component), cli.EXIT_OK)
                 self.assertEqual((self.guidance.read_text(), shared.read_text()), ("# Shared\n", "# Shared\n"))
 
+    def test_reinstalling_over_a_file_that_became_a_link_keeps_the_block_recorded(self) -> None:
+        for runtime in BLOCK_RUNTIMES:
+            with self.case(runtime):
+                self.guidance.parent.mkdir(parents=True)
+                self.guidance.write_text("# Shared\n")
+                self.assertEqual(self.script("install"), cli.EXIT_OK)
+                shared = self.home / "shared.md"
+                self.guidance.rename(shared)
+                self.guidance.symlink_to(shared)
+                installed = shared.read_text()
+                self.assertEqual(self.script("install"), cli.EXIT_OK)
+                self.assertEqual(self.script("uninstall"), cli.EXIT_ISSUES)
+                self.assertIn(f"Remove that section from {shared}", self.printed)
+                self.assertEqual((shared.read_text(), self.guidance.readlink()), (installed, shared))
+
     def test_a_file_that_became_a_link_uninstalls_once_its_target_lacks_the_block(self) -> None:
         for runtime in BLOCK_RUNTIMES:
             with self.case(runtime):
