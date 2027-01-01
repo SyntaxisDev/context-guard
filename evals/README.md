@@ -131,6 +131,9 @@ Before the second conversation, the target puts the home back as it was before t
 store. Claude Code's transcripts and memory, context-guard's state and anything written to the project are gone. The
 control without the BRIEF, below, shows whether anything still gets through.
 
+The shipped guidance asks for this. Its always-loaded entry says to recover the relevant understanding when continuing
+earlier work, and the `brief` skill says that a list of BRIEFs is only a selection and to search for other work.
+
 The judge looks for five facts. Each is scored twice, in the BRIEF that the first conversation left (`saved`) and in the
 second conversation's answer (`recovered`):
 
@@ -197,11 +200,12 @@ saved, or whether that memory would have served.
 It says whether an agent that is asked to save a short, clear account of some work does so, and whether a fresh
 conversation that is asked about that work finds it among a few others. It does not say whether the agent saves a BRIEF
 without being asked, picks what matters out of a long conversation, keeps a BRIEF current, or searches a store with
-hundreds of them. Nor does it compare BRIEFs with other ways of carrying work over, such as the runtime's memory.
+hundreds of them. It has no case in which the agent should leave the BRIEFs alone. Nor does it compare BRIEFs with other
+ways of carrying work over, such as the runtime's memory.
 
 `read` separates not reaching the BRIEF from misreporting it, but neither score says why a BRIEF was not reached. Read
-the tool calls of such a run, including the ones Claude Code refused. Conversations run without a permission mode, so a
-refusal here would be an approval prompt in an interactive session, which the evaluation does not try.
+the tool calls of such a run, including the ones Claude Code refused. Conversations run without a permission mode. An
+interactive session would usually ask the user to approve what is refused here, which the evaluation does not try.
 
 ## Set up
 
