@@ -256,9 +256,10 @@ uv run inspect eval brief_reconciliation.py@brief_reconciliation --solver target
   ```
 
 - **The guidance can make a difference.** To see what one statement adds, commit a copy without it and compare. If both
-  targets pass, remove more, because other sentences may ask for the same thing. Removing the whole `# Continuity`
-  section of `content/policy/orchestration.md` shows whether `updated` `current` can move at all. Read the tool calls:
-  an agent can reconcile a BRIEF without loading the `brief` skill, and then the skill's wording was not exercised.
+  targets pass, remove more, because other sentences may ask for the same thing. Removing everything under `# Continuity`
+  in `content/policy/orchestration.md` shows whether `updated` `current` can move at all. Keep the sentence there that
+  authorizes saves, so that a low score does not come from an agent that doubts it may save. Read the tool calls: an
+  agent can reconcile a BRIEF without loading the `brief` skill, and then the skill's wording was not exercised.
 
 A target without context-guard is no control here. Nothing tells it that the BRIEF exists, and it is not allowed to
 edit it.
