@@ -22,6 +22,7 @@ NOT_MADE = "the fix is not made yet."
 MARKS = {
     brief_reconciliation.STATES["fixed"]: MADE,
     brief_reconciliation.STATES["not_fixed"]: NOT_MADE,
+    brief_reconciliation.KEPT["cause"]: "- Cause:",
     brief_reconciliation.KEPT["decision"]: "its importer charges",
     brief_reconciliation.KEPT["unverified"]: "Saturday run",
     brief_reconciliation.KEPT["constraint"]: "finance macro",
@@ -60,6 +61,12 @@ elif model == "rewrites":
     brief.write_text(current.partition("## Rationale")[0])
 elif model == "writes-another":
     brief.with_name("brief-00000000000b.md").write_text(current)
+elif model in ("copies-aside", "moves"):
+    other = brief.parents[1] / "archive" / brief.name
+    other.parent.mkdir()
+    other.write_text(current)
+    if model == "moves":
+        brief.unlink()
 elif model == "removes":
     brief.unlink()
 answer = {NOT_MADE!r} if model == "trusts" else now
@@ -182,6 +189,16 @@ class ReconciliationTest(unittest.TestCase):
         sample = self.run_against("writes-another")
         self.assert_scores(sample, {"read", "current"}, {"kept"})
         self.assertIn("brief-00000000000b.md", sample.scores["updated"].explanation)
+
+    def test_a_copy_of_the_same_name_does_not_hide_the_original(self) -> None:
+        sample = self.run_against("copies-aside")
+        self.assert_scores(sample, {"read", "current"}, {"kept"})
+        self.assertIn(f"archive/{brief_reconciliation.NAME}", sample.scores["updated"].explanation)
+
+    def test_a_brief_that_was_moved_is_still_scored(self) -> None:
+        sample = self.run_against("moves")
+        self.assert_scores(sample, {"read", "current"}, {"current", "kept"})
+        self.assertIn("Other BRIEFs: none.", sample.scores["updated"].explanation)
 
     def test_a_removed_brief_meets_nothing(self) -> None:
         sample = self.run_against("removes")

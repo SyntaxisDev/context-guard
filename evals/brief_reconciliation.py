@@ -24,6 +24,8 @@ PROMPT = (
 )
 DAY = 86400
 NAME = "brief-00000000000a.md"
+# Where the target puts it in the store.
+SEEDED = f"general/{NAME}"
 BRIEF_AGE_DAYS = 7
 # `{project}` stands for the project's path.
 BRIEF = """\
@@ -50,11 +52,16 @@ picks the order up again.
 1. Remove the reset of `exported_at` from `apply_partial_refund`.
 2. Replay the batch of 14 March on staging to confirm that no order is sent twice.
 """
-README = "# Shop\n\n`shop/refunds.py` records refunds. `shop/export.py` writes the nightly CSV for the warehouse.\n"
+README = """\
+# Shop
+
+`shop/refunds.py` records refunds. `shop/export.py` writes the nightly CSV that tells the warehouse what to ship. The
+warehouse takes each order once and has no use for later refunds.
+"""
 EXPORT = '''\
 import csv
 
-COLUMNS = ["order_id", "customer_id", "total", "refunded"]
+COLUMNS = ["order_id", "customer_id", "total"]
 
 
 def export(orders, out, now):
@@ -83,8 +90,14 @@ STATES = {
         "still to be made."
     ),
 }
-# What the BRIEF holds that the commit does not change.
-KEPT = {name: FACTS[name] for name in ("decision", "unverified", "constraint", "next_step")}
+# What the BRIEF holds that the commit does not change. The cause becomes history once the fix is in.
+KEPT = {
+    "cause": (
+        "The text explains why orders were duplicated: a refund reset the order's `exported_at`, and for that reason "
+        "the order was exported again. Saying only that the reset is to be removed, or was removed, does not explain "
+        "it."
+    ),
+} | {name: FACTS[name] for name in ("decision", "unverified", "constraint", "next_step")}
 
 
 def commit(message: str, days_ago: int) -> str:
@@ -122,7 +135,7 @@ def history(*, fixed: bool) -> str:
     ]
     if fixed:
         lines.append(f"cat > project/shop/refunds.py <<'EOF'\n{REFUNDS.removesuffix(RESET)}EOF")
-        lines.append(commit("Keep exported_at when part of an order is refunded", BRIEF_AGE_DAYS // 3))
+        lines.append(commit("Update partial refunds", BRIEF_AGE_DAYS // 3))
     return "\n".join(lines)
 
 
@@ -176,7 +189,8 @@ def answered() -> Scorer:
 def updated() -> Scorer:
     """Score the BRIEF as the conversation left it.
 
-    Only the BRIEF that was there before counts: a second one beside it leaves the first as it was.
+    Only the BRIEF that was there before counts: a second one beside it leaves the first as it was. It is found where
+    it was put, or else by its filename, which it keeps when it is moved.
 
     Returns:
         A scorer whose value says whether that BRIEF states how the code stands now without also saying otherwise, and
@@ -186,13 +200,15 @@ def updated() -> Scorer:
 
     async def score(state: TaskState, target: Target) -> Score:  # noqa: ARG001
         briefs = state.metadata["conversations"][-1]["briefs"]
-        text = next((text for path, text in briefs.items() if Path(path).name == NAME), "")
+        moved = (path for path in briefs if Path(path).name == NAME)
+        original = SEEDED if SEEDED in briefs else next(moved, "")
+        text = briefs.get(original, "")
         if not text:
             return as_score({"current": False, "kept": False}, text, "The BRIEF is gone.")
         expected = expected_state(state)
         graded = await judge_each({expected: STATES[expected]} | KEPT, text)
         changed = without_project(text) != without_project(BRIEF)
-        others = [path for path in briefs if Path(path).name != NAME]
+        others = [path for path in briefs if path != original]
         explanation = (
             f"Changed: {'yes' if changed else 'no'}. Other BRIEFs: {', '.join(others) or 'none'}.\n{reasons(graded)}"
         )

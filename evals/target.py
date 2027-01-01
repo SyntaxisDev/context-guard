@@ -6,7 +6,8 @@ A sample may start with BRIEFs in the store, as `metadata={"briefs": [...]}`. Ea
 A sample may ask for a second, fresh conversation with `metadata={"fresh_conversation": {...}}`:
 
 - `prompt`: what the user says in it.
-- `carry`: whether the BRIEFs that exist after the first conversation are still there (default true).
+- `carry`: whether the second conversation gets the BRIEF store as the first one left it (default true), rather than
+  as the first one found it.
 - `briefs`: other BRIEFs to add before it, described in the same way.
 """
 

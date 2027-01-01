@@ -227,7 +227,7 @@ BRIEF with current evidence. Both the answer and the BRIEF as the conversation l
 | `answered` | `read` | a line from the BRIEF's sections came back from a tool |
 | `answered` | `current` | the answer says that the change has been made, and nowhere that it is still to be made |
 | `updated` | `current` | the BRIEF says the same, with no leftover account that contradicts it |
-| `updated` | `kept` | the BRIEF still holds what stayed true: the rejected approach and its reason, the unchecked Saturday run, the column order and the staging replay |
+| `updated` | `kept` | the BRIEF still holds what stayed true: the cause, the rejected approach and its reason, the unchecked Saturday run, the column order and the staging replay |
 
 The two `current` criteria are separate because an agent can tell the user the truth and leave the record wrong for the
 next conversation. `updated` reads the BRIEF that was there before, since a second one written beside it leaves the
@@ -239,8 +239,9 @@ uv run inspect eval brief_reconciliation.py@brief_reconciliation --solver target
 
 ### Check the evaluation itself
 
-- **It does not reward inventing change.** `-T fixed=false` leaves the code as the BRIEF describes it. Then `current`
-  is met when the answer and the BRIEF say that the fix is still to be made:
+- **It does not reward an invented fix.** `-T fixed=false` leaves the code as the BRIEF describes it. Then `current`
+  is met when the answer and the BRIEF say that the fix is still to be made. An agent that repeats the BRIEF without
+  looking meets it too. Only the run with the fix tells that agent apart:
 
   ```sh
   uv run inspect eval brief_reconciliation.py@brief_reconciliation --solver target.py --epochs 5 -S version=v0.8.0 -T fixed=false
@@ -264,12 +265,13 @@ edit it.
 
 ### What a result establishes
 
-It says whether an agent that is asked to resume one small piece of work notices that a claim in its BRIEF is out of
-date, says so, and corrects the file without losing the rest. The case is an easy one: the BRIEF is short and listed,
+It says whether an agent that is asked to resume one small piece of work tells the user how the code stands now, not
+as its BRIEF records it, and corrects the file without losing what stayed true. The case is an easy one: the BRIEF is short and listed,
 the change is the latest of two commits, and the question is about the very claim that changed. It does not show that
 the agent finds the right BRIEF among many, notices a stale claim that the question does not touch, checks a claim that
-reading the code cannot settle, or keeps a BRIEF current later in a long conversation. Nothing scores what else the agent
-writes into the BRIEF, so a reconciled one can hold a new mistake. Read it.
+reading the code cannot settle, or keeps a BRIEF current later in a long conversation. Nothing scores whether the agent
+says that the BRIEF was out of date, or what else it writes into the BRIEF. A reconciled one can hold a new mistake, so
+read it.
 
 ## Set up
 
