@@ -1,7 +1,7 @@
 # context-guard
 
 Context warnings, BRIEFs of ongoing work and delegation support for AI coding runtimes: Grok Build,
-Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content source; thin per-runtime adapters.
+Codex, Genie, Claude Code, GitHub Copilot CLI and OpenCode. One core and one content source; thin per-runtime adapters.
 
 - Reminds the agent as chat context grows, at every 150,000 tokens and once as it nears compaction, and suggests
   updating the BRIEF. Context size never blocks a prompt or tool call. Grok Build gives hooks no context size, so it
@@ -15,12 +15,12 @@ Codex, Genie, Claude Code and GitHub Copilot CLI. One core and one content sourc
   The `delegation` skill covers briefing, coordinating and integrating work given to the runtime's own
   subagents, while `brief` covers writing, finding and using BRIEFs. Hooks add only dynamic context.
 
-![context-guard architecture: one content source and core, thin adapters, native files and hooks for five runtimes](docs/architecture.svg)
+![context-guard architecture: one content source and core, thin adapters, native files and hooks for six runtimes](docs/architecture.svg)
 
 Purpose, current capabilities and intended direction are in [docs/direction.md](docs/direction.md).
 See [docs/architecture.md](docs/architecture.md) and the runtime pages
 [Grok Build](docs/grok.md), [Codex](docs/codex.md), [Genie](docs/genie.md),
-[Claude Code](docs/claude-code.md), [Copilot CLI](docs/copilot.md).
+[Claude Code](docs/claude-code.md), [Copilot CLI](docs/copilot.md), [OpenCode](docs/opencode.md).
 The [conformance guide](docs/conformance.md) explains registry discovery, adapter-owned drivers,
 structural validation and behavioral checks. The [feature registry](docs/feature-registry.md)
 defines declared support separately from executable conformance results.
@@ -38,13 +38,13 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.14+. From the repository 
 
 ```sh
 uv run --python 3.14 python cli.py install --runtime all --dry-run   # preview, writes nothing
-uv run --python 3.14 python cli.py install --runtime grok   # or codex, genie, claude, copilot, all
+uv run --python 3.14 python cli.py install --runtime grok   # or codex, genie, claude, copilot, opencode, all
 uv run --python 3.14 python cli.py status --runtime all
 uv run --python 3.14 python cli.py doctor --runtime all
 uv run --python 3.14 python cli.py uninstall --runtime all
 ```
 
-Options: `--runtime` (repeatable; `grok`, `codex`, `genie`, `claude`, `copilot` or `all`), `--home DIR` (use
+Options: `--runtime` (repeatable; `grok`, `codex`, `genie`, `claude`, `copilot`, `opencode` or `all`), `--home DIR` (use
 another home, for testing; see below for the runtimes' own directories), `--component orchestration|engineering` (install and uninstall; repeatable, every
 component by default; see below), `--dry-run`. Settings are changed with `config set` ([Configuration](#configuration)), not at install time.
 Exit codes: 0 ok, 1 conflicts, doctor problems or (doctor) nothing installed, 2 the command could not run.
@@ -63,7 +63,8 @@ as a conflict until you rename or remove it, and blocks release updates meanwhil
 
 Claude Code uses `CLAUDE_CONFIG_DIR` (default `~/.claude`), Codex uses `CODEX_HOME`
 (default `~/.codex`), Genie uses `GENIE_HOME` (default `~/.genie`), Copilot uses
-`COPILOT_HOME` (default `~/.copilot`), and Grok Build uses `GROK_HOME` (default `~/.grok`). Set the same variable
+`COPILOT_HOME` (default `~/.copilot`), Grok Build uses `GROK_HOME` (default `~/.grok`), and OpenCode uses
+`OPENCODE_CONFIG_DIR` (default `opencode` in `$XDG_CONFIG_HOME` or `~/.config`). Set the same variable
 when installing, checking or uninstalling a profile. `~/.context-guard/installation.json` records
 each installed profile as its own target; BRIEFs and the kit remain shared under
 `~/.context-guard`, and the kit stays while any target is installed. Updating covers every recorded
@@ -93,6 +94,12 @@ command. Opt out with `config set brief_access.enabled false`, then reinstall; d
 Code's configuration by default, which duplicates the guidance when both are installed
 ([how to turn it off](docs/grok.md#claude-code-imports)).
 
+On OpenCode the install adds a plugin file, which OpenCode loads without a trust prompt. The plugin also answers
+OpenCode's permission questions about BRIEFs, so a configuration that asks before edits does not ask for each save
+([BRIEF access](docs/opencode.md#brief-access)). The persistent guidance goes into OpenCode's global `AGENTS.md`; while
+that file does not exist, OpenCode reads `~/.claude/CLAUDE.md` instead
+([what changes](docs/opencode.md#persistent-guidance)).
+
 Copilot local packaging is described in [Copilot packaging](docs/copilot.md#plugin-package). Durable
 BRIEF access is configured per workspace through an explicit helper;
 [the Copilot contract](docs/copilot.md#brief-access) states the boundary.
@@ -116,14 +123,14 @@ See the Kit section of [docs/architecture.md](docs/architecture.md#install-engin
 
 Each [release](https://github.com/SyntaxisDev/context-guard/releases) attaches, for each runtime except Grok Build, a plugin
 zip `context-guard-<runtime>-<version>.zip` (plugin at the zip root), one combined marketplace zip
-`context-guard-marketplace-<version>.zip` (each packaged runtime's listing plus `plugins/<runtime>/`), and
+`context-guard-marketplace-<version>.zip` (the runtimes' native listings plus `plugins/<runtime>/`), and
 `SHA256SUMS`.
 
 A plugin cannot carry instructions, so a main session offers, once and with your consent, the command that
 installs the persistent guidance; without it there is none
 ([details](docs/architecture.md#persistent-guidance)). The offer waits for a later session when the context
 budget has no room for it. To install without waiting, run this from any directory, with `claude`, `codex`,
-`genie` or `copilot` as `<runtime>`; `uninstall` removes it:
+`genie`, `copilot` or `opencode` as `<runtime>`; `uninstall` removes it:
 
 ```sh
 sh "<plugin root>/hooks/context-guard-hook" adapters/<runtime>/instructions.py install
@@ -149,6 +156,10 @@ sh "<plugin root>/hooks/context-guard-hook" adapters/<runtime>/instructions.py i
 - Copilot CLI: unzip the combined marketplace zip, then `copilot plugin marketplace add <dir>` and
   `copilot plugin install context-guard@context-guard`; a main session offers the command above once. Plugin
   layout: [docs/copilot.md](docs/copilot.md#plugin-package).
+- OpenCode: `opencode plugin add 'github:SyntaxisDev/context-guard#marketplace::path:plugins/opencode/context-guard'`, or
+  unzip the OpenCode plugin zip and add its absolute path to `plugins` in `opencode.json`. Added from the branch, the
+  plugin updates itself; a main session offers the command above once. Updates, pinning and removal:
+  [docs/opencode.md](docs/opencode.md#plugin-package).
 
 To build the same packages from a checkout, with settings baked in through `--set section.key=value` (the only command that takes `--set`; the values go into
 the package, not into a user config):
@@ -225,15 +236,15 @@ Declared support (capability declarations, not test results).
 
 Gap links explain the reason and kind; universal guarantees cannot be opted out.
 
-| Capability | claude | codex | copilot | genie | grok |
-| --- | --- | --- | --- | --- | --- |
-| `persistent_guidance` | supported | supported | supported | supported | supported |
-| `session_context` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-session-or-prompt-context) |
-| `prompt_warning` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
-| `tool_warning` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) |
-| `compaction_recovery` | supported | supported | supported | supported | [not_applicable](docs/grok.md#native-compaction) |
-| `background_result_wake` | supported | supported | supported | [runtime_limit](docs/genie.md#unsupported) | [not_applicable](docs/grok.md#background-agents) |
-| `brief_access` | supported | supported | supported | supported | [not_applicable](docs/grok.md#brief-writes) |
+| Capability | claude | codex | copilot | genie | grok | opencode |
+| --- | --- | --- | --- | --- | --- | --- |
+| `persistent_guidance` | supported | supported | supported | supported | supported | supported |
+| `session_context` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-session-or-prompt-context) | supported |
+| `prompt_warning` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) | supported |
+| `tool_warning` | supported | supported | supported | supported | [runtime_limit](docs/grok.md#no-context-measurements) | supported |
+| `compaction_recovery` | supported | supported | supported | supported | [not_applicable](docs/grok.md#native-compaction) | supported |
+| `background_result_wake` | supported | supported | supported | [runtime_limit](docs/genie.md#unsupported) | [not_applicable](docs/grok.md#background-agents) | [not_applicable](docs/opencode.md#subagents) |
+| `brief_access` | supported | supported | supported | supported | [not_applicable](docs/grok.md#brief-writes) | supported |
 <!-- END generated: declared-support -->
 
 Copilot's `brief_access` needs its explicit per-workspace helper: installation adds no grant,

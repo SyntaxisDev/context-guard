@@ -122,7 +122,7 @@ class SessionContextTests(PolicyFixture):
         return policy.composed(obs, decision, 9000, policy.NO_CONTRIBUTION)[0].message
 
     def use(self, action: str, path: Path) -> list[str]:
-        obs = self.observe("tool", 1000, tool=ToolUse("Edit", action, str(path)))
+        obs = self.observe("tool", 1000, tools=(ToolUse("Edit", action, str(path)),))
         return self.names(policy.decide(obs, self.state, self.ctx()))
 
     def test_a_start_lists_briefs_and_can_be_turned_off(self) -> None:
@@ -149,6 +149,16 @@ class SessionContextTests(PolicyFixture):
         self.assertIn(str(third), text)
         self.assertNotIn(first.name, text)
         self.assertNotIn(str(second), text)
+
+    def test_every_tool_call_an_event_reports_is_recorded_before_its_context(self) -> None:
+        written, read = (briefs.create(self.store, name, (self.project,)) for name in ("Written", "Read"))
+        calls = (ToolUse("write", "write", str(written)), ToolUse("task", "spawn"), ToolUse("read", "read", str(read)))
+        obs = self.observe("compact", cwd=str(self.project), tools=calls)
+        decision = policy.decide(obs, self.state, self.ctx())
+        self.assertEqual(self.names(decision)[:3], ["brief_written", "subagent_spawn", "brief_read"])
+        text = policy.composed(obs, decision, 9000, policy.NO_CONTRIBUTION)[0].message
+        self.assertIn(f"last written: {written}", text)
+        self.assertIn(f"last read: {read}", text)
 
     def test_a_brief_both_written_and_read_is_named_once_and_a_removed_one_never(self) -> None:
         path = briefs.create(self.store, "Only one", (self.project,))
@@ -180,7 +190,7 @@ class EventTests(PolicyFixture):
     def test_spawn_and_reads_are_logged_with_schema(self) -> None:
         requested = {"agent": "worker", "model": "m", "effort": "low"}
         spawn = ToolUse("Task", "spawn", detail=requested)
-        decision = policy.decide(self.observe("tool", 1000, 200_000, tool=spawn), self.state, self.ctx())
+        decision = policy.decide(self.observe("tool", 1000, 200_000, tools=(spawn,)), self.state, self.ctx())
         [entry] = decision.events
         self.assertEqual(
             set(entry),
@@ -188,11 +198,11 @@ class EventTests(PolicyFixture):
         )
         self.assertEqual(entry["detail"], requested)
         unstated = ToolUse("Task", "spawn", detail={"agent": "worker", "model": None})
-        [entry] = policy.decide(self.observe("tool", 1000, tool=unstated), self.state, self.ctx()).events
+        [entry] = policy.decide(self.observe("tool", 1000, tools=(unstated,)), self.state, self.ctx()).events
         self.assertEqual(entry["detail"], {"agent": "worker"})
         outside = ToolUse("Read", "read", str(self.home / "notes.md"))
         self.assertEqual(
-            policy.decide(self.observe("tool", 1000, tool=outside), self.state, self.ctx()).events,
+            policy.decide(self.observe("tool", 1000, tools=(outside,)), self.state, self.ctx()).events,
             [],
         )
 

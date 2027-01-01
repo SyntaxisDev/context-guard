@@ -29,6 +29,7 @@ ROOT_PROMPTS = {
     "genie": "UserPromptSubmit-root",
     "claude": "UserPromptSubmit-root",
     "copilot": "userPromptSubmitted-root",
+    "opencode": "step-prompt",
 }
 USER_FILES = {
     ".copilot/hooks/user.json": '{"version":1,"hooks":{"agentStop":[{"type":"command","bash":"true"}]}}\n',
@@ -58,6 +59,9 @@ USER_FILES = {
     )
     + "\n",
     ".claude/CLAUDE.md": "# My global Claude notes\n",
+    ".config/opencode/AGENTS.md": "# My global OpenCode notes\n",
+    ".config/opencode/opencode.jsonc": '{\n  // mine\n  "model": "local/qwen",\n}\n',
+    ".config/opencode/plugins/mine.js": 'export default { id: "mine", setup() {} }\n',
 }
 
 # User data in the context-guard home that uninstall keeps.
@@ -162,7 +166,22 @@ class HomeResolutionTests(unittest.TestCase):
     """Installed hooks log under the kit home and stay inert for another CONTEXT_GUARD_HOME."""
 
     def prompt(self, runtime: str, session: str, env: dict) -> dict:
-        ids = {"sessionId": session} if runtime == "copilot" else {}
+        """Send the recorded prompt of a session, twice to OpenCode, whose first step starts the session.
+
+        Args:
+            runtime: The runtime under test.
+            session: The session id.
+            env: Variables to add to the hook's environment.
+
+        Returns:
+            The last response.
+        """
+        if runtime == "opencode":
+            self.send_prompt(runtime, session, env)
+        return self.send_prompt(runtime, session, env)
+
+    def send_prompt(self, runtime: str, session: str, env: dict) -> dict:
+        ids = {"copilot": {"sessionId": session}, "opencode": {"sessionID": session}}.get(runtime, {})
         data = harness.payload(
             runtime, ROOT_PROMPTS[runtime], Kit.home, Kit.project, session_id=session, transcript_path=None, **ids
         )
@@ -223,6 +242,7 @@ class InstallTests(unittest.TestCase):
             "genie": {"SessionStart", "UserPromptSubmit", "PostToolUse"},
             "copilot": {"sessionStart", "userPromptSubmitted", "postToolUse", "subagentStart"},
             "claude": {"SessionStart", "UserPromptSubmit", "PostToolUse", "PostCompact"},
+            "opencode": {"step", "permission"},
         }
         for runtime, events in expected.items():
             with self.subTest(runtime=runtime):
@@ -250,7 +270,7 @@ class InstallTests(unittest.TestCase):
         self.assertTrue(genie_config.startswith(USER_FILES[".genie/config.toml"]))
         self.assertEqual(tomllib.loads(genie_config)["sandbox_workspace_write"]["writable_roots"], [str(store)])
         self.assertEqual((Kit.home / ".claude/CLAUDE.md").read_text(), USER_FILES[".claude/CLAUDE.md"])
-        for name in (".codex/AGENTS.md", ".genie/AGENTS.md"):
+        for name in (".codex/AGENTS.md", ".genie/AGENTS.md", ".config/opencode/AGENTS.md"):
             text = (Kit.home / name).read_text()
             self.assertTrue(text.startswith(USER_FILES[name] + "\n<!-- BEGIN context-guard "), text)
             for block in COMPONENTS:
@@ -386,6 +406,35 @@ class CopilotInstalledTests(InstalledCase):
         self.assertIn(COMPACTION_TEXT, compaction.text)
         self.assertEqual(driver.fire("prompt", prompt="Next step").raw, {})
         self.assertEqual(self.walked(), WALK)
+
+
+class OpenCodeInstalledTests(InstalledCase):
+    """The command in the installed OpenCode plugin lists BRIEFs, walks the reminders and answers for the store."""
+
+    runtime = "opencode"
+
+    def test_registered_commands_list_briefs_and_walk_both_reminders(self) -> None:
+        driver = load_driver(self.runtime, self.home, self.project, self.session)
+        driver.commands = Kit.commands[self.runtime]
+        brief = self.brief_file()
+        self.assertIn(str(brief), driver.fire("start").text)
+        driver.tokens(120_000)
+        self.assertEqual(driver.fire("prompt").raw, {})
+        driver.tokens(150_000)
+        self.assertTrue(driver.fire("tool").text.startswith(COMBINED_TEXT))
+        self.assertEqual(driver.fire("prompt").raw, {})
+        driver.tokens(300_000)
+        self.assertTrue(driver.fire("prompt").text.startswith(GROWTH_TEXT))
+        self.assertEqual(self.walked(), WALK)
+
+    def test_the_command_in_the_installed_skill_is_allowed(self) -> None:
+        driver = load_driver(self.runtime, self.home, self.project, self.session)
+        driver.commands = Kit.commands[self.runtime]
+        skill = next(path for path in driver.installed_skills() if path.parent.name == "brief").read_text()
+        command = next(line for line in skill.splitlines() if line.endswith(" find <words>")).replace("<words>", "x")
+        self.assertEqual(driver.permission("shell", command, command=command), {"effect": "allow"})
+        other = f"{command}; rm -r x"
+        self.assertEqual(driver.permission("shell", other, command=other), {})
 
 
 class BriefCommandTests(unittest.TestCase):
@@ -528,7 +577,7 @@ class UninstallTests(unittest.TestCase):
         self.assertFalse((home / ".context-guard/state").exists())
         leftovers = [
             str(p.relative_to(home))
-            for runtime in (".grok", ".codex", ".genie", ".claude", ".copilot")
+            for runtime in (".grok", ".codex", ".genie", ".claude", ".copilot", ".config")
             for p in (home / runtime).rglob("*")
             if p.is_file() and p.relative_to(home).as_posix() not in files
         ]
@@ -564,7 +613,7 @@ class UninstallTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         home = Path(temporary.name).resolve()
-        runtimes = (".claude", ".codex", ".copilot", ".genie", ".grok")
+        runtimes = (".claude", ".codex", ".config/opencode", ".copilot", ".genie", ".grok")
         mine = {f"{runtime}/skills/review/SKILL.md": "---\nname: review\n---\nMy own review.\n" for runtime in runtimes}
         seed(home, mine)
         engineering = ("--runtime", "all", "--component", "engineering")

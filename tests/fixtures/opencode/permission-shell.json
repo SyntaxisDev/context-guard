@@ -1,0 +1,11 @@
+{
+  "event": "permission",
+  "payload": {
+    "action": "shell",
+    "command": "<scrubbed>",
+    "resources": [
+      "<scrubbed>"
+    ]
+  },
+  "source": "opencode v2.7.0 payload captured by opencode_smoke.py"
+}

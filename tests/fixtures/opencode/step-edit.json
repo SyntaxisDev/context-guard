@@ -1,0 +1,66 @@
+{
+  "event": "step",
+  "payload": {
+    "cwd": "{PROJECT}",
+    "first": false,
+    "last": {
+      "created": 1798806821104,
+      "id": "msg_01eefbe6ece548bfcb3b51a5c1",
+      "model": "scripted",
+      "tokens": {
+        "cache": {
+          "read": 0,
+          "write": 0
+        },
+        "input": 155000,
+        "output": 10,
+        "reasoning": 0
+      },
+      "tools": [
+        {
+          "executed": false,
+          "id": "call_3_5",
+          "name": "edit",
+          "state": {
+            "content": [
+              {
+                "text": "<scrubbed>",
+                "type": "text"
+              }
+            ],
+            "input": {
+              "newString": "<scrubbed>",
+              "oldString": "<scrubbed>",
+              "path": "{HOME}/.context-guard/briefs/dir/file.md"
+            },
+            "metadata": {
+              "files": [
+                {
+                  "additions": 1,
+                  "deletions": 1,
+                  "file": "<scrubbed>",
+                  "patch": "<scrubbed>",
+                  "status": "modified"
+                }
+              ],
+              "truncated": false
+            },
+            "status": "completed"
+          },
+          "time": {
+            "completed": 1798806821318,
+            "created": 1798806821121,
+            "ran": 1798806821122
+          },
+          "type": "tool"
+        }
+      ]
+    },
+    "limit": {
+      "context": 200000,
+      "output": 8000
+    },
+    "sessionID": "ses_5c1c502f6d33d019"
+  },
+  "source": "opencode v2.7.0 payload captured by opencode_smoke.py"
+}
