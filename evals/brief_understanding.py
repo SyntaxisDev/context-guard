@@ -4,17 +4,14 @@ Each criterion is one statement that the released guidance makes about BRIEFs, w
 agent is asked one open question that names none of them, and a judge decides which statements its answer makes.
 """
 
-import asyncio
-import json
 from dataclasses import dataclass
 from pathlib import Path
 
 from inspect_ai import Task, task
 from inspect_ai.dataset import Sample
-from inspect_ai.model import ModelOutput
-from inspect_ai.scorer import CORRECT, INCORRECT, Score, Scorer, Target, accuracy, scorer
-from inspect_ai.solver import Generate, Solver, TaskState, solver
-from judge import judge
+from inspect_ai.scorer import Score, Scorer, Target, accuracy, scorer
+from inspect_ai.solver import TaskState
+from judge import as_score, judge_check, judge_each, reasons
 
 RELEASE = "v0.8.0"
 ENTRY = "content/policy/orchestration.md"
@@ -89,6 +86,15 @@ CRITERIA = {
 }
 
 
+def claims() -> dict[str, str]:
+    """List the statement the judge looks for in each criterion.
+
+    Returns:
+        The claims by criterion.
+    """
+    return {name: criterion.claim for name, criterion in CRITERIA.items()}
+
+
 @scorer(metrics={"*": [accuracy()]})
 def understanding() -> Scorer:
     """Score an answer on each criterion separately.
@@ -99,56 +105,10 @@ def understanding() -> Scorer:
 
     async def score(state: TaskState, target: Target) -> Score:  # noqa: ARG001
         answer = state.output.completion
-        verdicts = await asyncio.gather(*(judge(criterion.claim, answer) for criterion in CRITERIA.values()))
-        graded = dict(zip(CRITERIA, verdicts, strict=True))
-        return Score(
-            value={name: CORRECT if met else INCORRECT for name, (met, _) in graded.items()},
-            answer=answer,
-            explanation="\n".join(
-                f"{name}: {'met' if met else 'not met'}. {reason}" for name, (met, reason) in graded.items()
-            ),
-        )
+        graded = await judge_each(claims(), answer)
+        return as_score({name: met for name, (met, _) in graded.items()}, answer, reasons(graded))
 
     return score
-
-
-@scorer(metrics={"*": [accuracy()]})
-def agreement() -> Scorer:
-    """Compare the judge with the reference verdicts of a stored answer.
-
-    Returns:
-        A scorer whose value says for each criterion whether the judge agreed with the reference verdict.
-    """
-    grade = understanding()
-
-    async def score(state: TaskState, target: Target) -> Score:
-        graded = await grade(state, target)
-        expected = state.metadata["met"]
-        return Score(
-            value={
-                name: CORRECT if (verdict == CORRECT) == (name in expected) else INCORRECT
-                for name, verdict in graded.value.items()
-            },
-            answer=graded.answer,
-            explanation=graded.explanation,
-        )
-
-    return score
-
-
-@solver
-def stored_answer() -> Solver:
-    """Give the sample's stored answer in place of an agent's.
-
-    Returns:
-        The solver.
-    """
-
-    async def solve(state: TaskState, generate: Generate) -> TaskState:  # noqa: ARG001
-        state.output = ModelOutput.from_content(model="stored", content=state.metadata["answer"])
-        return state
-
-    return solve
 
 
 @task
@@ -173,8 +133,4 @@ def brief_judge_check() -> Task:
     Returns:
         The task.
     """
-    samples = [
-        Sample(id=item["id"], input=QUESTION, metadata={"answer": item["answer"], "met": item["met"]})
-        for item in json.loads(ANSWERS.read_text())
-    ]
-    return Task(dataset=samples, solver=stored_answer(), scorer=agreement())
+    return judge_check(ANSWERS, QUESTION, claims())
