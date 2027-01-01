@@ -69,13 +69,17 @@ whether an outcome is good often takes judgment. [The README](README.md) explain
 
 ## Evidence
 
+- **Run what a consequential decision rests on from committed definitions.** Commit the evaluation, its cases and
+  criteria, and any altered copy of the guidance before the runs that will be relied on, and push the commit so that it
+  can still be found after a squash merge. A log records the commit and whether there were uncommitted changes; after
+  such a run, nothing identifies what those changes were. Develop an evaluation as loosely as you like, then run it again.
 - **Record what was actually tested**: the guidance revision, runtime, model, request, files, criteria and judge.
   Confirm them from the run, not from the command, and confirm that the guidance was delivered. An ignored option can
   turn a comparison into the same run twice.
 - **Keep what was seen, not only the verdict**: the conversation and what the agent left behind. A corrected scorer can
   then judge old runs, as long as the scenario is unchanged and the record holds what it reads. Keep the earlier verdict
-  beside the new one, and mark invalid runs with the reason. Logs are not committed, so keep those that a decision rests
-  on somewhere private that outlasts the checkout.
+  beside the new one, and mark invalid runs with the reason. Logs are not committed and are lost with their worktree, so
+  keep those that a decision rests on somewhere private, such as `evals/logs/` in the main checkout.
 - **State what a pass does not establish** beside each evaluation. Put results, with their counts and conditions, in the
   pull request or issue that relies on them, including what was left undecided or untested.
 - **Keep private material out.** This repository is public: reduce a real incident to a small invented case instead of
