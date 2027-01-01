@@ -1,7 +1,8 @@
 """Check the OpenCode adapter in real OpenCode sessions, with a scripted local model instead of a provider.
 
-Installs context-guard into a temporary home, runs the `opencode` on PATH against it and checks what the model
-received and what the permission hook allowed. It needs no login and spends nothing.
+Installs context-guard into a temporary home, with the script installer or as the built plugin package, runs the
+`opencode` on PATH against it and checks what the model received and what the permission hook allowed. It needs no
+login and spends nothing.
 """
 
 import argparse
@@ -23,7 +24,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from adapters.opencode import plugin  # noqa: E402
 from core import briefs  # noqa: E402
+from core.package import LAUNCHER, PLUGINS_DIR  # noqa: E402
 
 MODEL = "scripted/scripted"
 WINDOW = 200_000
@@ -38,8 +41,9 @@ CREATED_TITLE = "Created in the session"
 REMINDER_TEXT = "approaching compaction. When appropriate"
 POINTER_TEXT = "last read and written: "
 GUIDANCE_TEXT = "# Orchestration"
+SKILL_TEXT = "Preserve understanding rather than conversation history."
 SUMMARY_REQUEST = "structured summary"
-ASK_ALL = {"*": "ask", "subagent": "allow"}
+ASK_ALL = {"*": "ask", "skill": "allow", "subagent": "allow"}
 # With any other question open, OpenCode would refuse a command before the plugin's answer about it matters.
 ASK_SHELL = {"shell": "ask"}
 CAPTURE_FILE = "capture.json"
@@ -197,10 +201,12 @@ class Sandbox:
     Attributes:
         base: Directory that holds everything the check writes.
         opencode: The OpenCode executable.
+        packaged: Whether context-guard is installed as the built plugin package.
     """
 
     base: Path
     opencode: str
+    packaged: bool = False
 
     @property
     def home(self) -> Path:
@@ -216,6 +222,16 @@ class Sandbox:
     def profile(self) -> Path:
         """Locate OpenCode's configuration directory in the temporary home."""
         return self.home / ".config/opencode"
+
+    @property
+    def package(self) -> Path:
+        """Locate the built plugin package."""
+        return self.base / "dist/opencode" / PLUGINS_DIR / plugin.NAME
+
+    @property
+    def skill(self) -> Path:
+        """Locate the directory of the `brief` skill that OpenCode loads."""
+        return (self.package if self.packaged else self.profile) / "skills/brief"
 
     @property
     def store(self) -> Path:
@@ -299,12 +315,22 @@ class Sandbox:
                 {"action": action, "resource": "*", "effect": effect} for action, effect in permissions.items()
             ],
             "providers": {"scripted": provider},
+            "plugins": [str(self.package)] if self.packaged else [],
         }
         (self.profile / "opencode.json").write_text(json.dumps(config))
 
     def install(self) -> None:
-        """Install context-guard into the temporary home with the repository's installer."""
-        self.run([sys.executable, str(ROOT / "cli.py"), "install", "--runtime", "opencode"], ROOT)
+        """Install context-guard into the temporary home.
+
+        The script installer does it in one command. The package is built and its guidance helper run the way the
+        plugin offers it to the user; the configuration already names the package.
+        """
+        cli = [sys.executable, str(ROOT / "cli.py")]
+        if not self.packaged:
+            self.run([*cli, "install", "--runtime", "opencode"], ROOT)
+            return
+        self.run([*cli, "package", "--runtime", "opencode", "--out", str(self.base / "dist")], ROOT)
+        self.run(["sh", str(self.package / LAUNCHER), "adapters/opencode/instructions.py", "install"], self.base)
 
     def capture(self, output: Path) -> None:
         """Make the installed plugin also save every payload it sends to the hook.
@@ -315,13 +341,13 @@ class Sandbox:
         output.mkdir(parents=True)
         source = {"version": self.version(), "home": str(self.home), "project": str(self.work)}
         (output / CAPTURE_FILE).write_text(json.dumps(source))
-        plugin = self.profile / "plugins/context-guard.js"
+        installed = self.profile / "plugins/context-guard.js"
         prefix = "const COMMAND = "
-        lines = plugin.read_text().splitlines()
+        lines = installed.read_text().splitlines()
         index = next(number for number, line in enumerate(lines) if line.startswith(prefix))
         command = json.loads(lines[index].removeprefix(prefix))
         lines[index] = prefix + json.dumps([command[0], "-c", CAPTURE, str(output), *command])
-        plugin.write_text("\n".join(lines))
+        installed.write_text("\n".join(lines))
 
     def turn(self, session: str, prompt: str) -> None:
         """Send one prompt and wait until the session is idle.
@@ -334,20 +360,21 @@ class Sandbox:
 
 
 def brief_command(sandbox: Sandbox) -> str:
-    """Read the `brief` command that the installed skill tells the model to run.
+    """Read the `brief` command that the skill tells the model to run.
 
     Args:
         sandbox: The installed sandbox.
 
     Returns:
-        The command, without its subcommand.
+        The command, without its subcommand and with the skill's directory filled in.
     """
-    skill = (sandbox.profile / "skills/brief/SKILL.md").read_text()
-    return next(line.removesuffix(" find <words>") for line in skill.splitlines() if line.endswith(" find <words>"))
+    lines = (sandbox.skill / "SKILL.md").read_text().splitlines()
+    command = next(line.removesuffix(" find <words>") for line in lines if line.endswith(" find <words>"))
+    return command.replace("<directory of this skill>", str(sandbox.skill))
 
 
 def check_start(sandbox: Sandbox, model: Model, seeded: Path) -> str:
-    """Check a new session: guidance, the BRIEF list, store access and a reminder in the middle of a turn.
+    """Check a new session: guidance, BRIEF list, skill, store access and a reminder in the middle of a turn.
 
     Args:
         sandbox: The installed sandbox.
@@ -360,22 +387,25 @@ def check_start(sandbox: Sandbox, model: Model, seeded: Path) -> str:
     create = f"{brief_command(sandbox)} create \"{CREATED_TITLE}\" --stdin <<'BRIEF'\nState of `it` & $more.\nBRIEF"
     edit = {"path": str(seeded), "oldString": "Before.", "newString": "After."}
     model.replies = [
+        Reply(calls=(("skill", {"id": "brief"}),)),
         Reply(calls=(("shell", {"command": create}),)),
         Reply(calls=(("read", {"path": str(seeded)}),)),
         Reply(calls=(("edit", edit),), tokens=REMINDER_TOKENS),
         Reply(tokens=COMPACTING_TOKENS),
     ]
     sandbox.turn("ses_contextguardmain", MAIN_PROMPT)
-    require(len(model.main) == 4, f"expected 4 steps, got {len(model.main)}")  # noqa: PLR2004
+    require(len(model.main) == 5, f"expected 5 steps, got {len(model.main)}")  # noqa: PLR2004
     first, last = model.main[0], model.main[-1]
     require(GUIDANCE_TEXT in first, "the orchestration entry is missing from the instructions")
     require(SEEDED_TITLE in first, "the BRIEF list is missing from the first step")
+    require(SKILL_TEXT not in first and SKILL_TEXT in model.main[1], "the `brief` skill did not load")
+    require(str(sandbox.skill) in model.main[1], "the `brief` skill does not name its directory")
     created = [path for path in sandbox.store.rglob("*.md") if CREATED_TITLE in path.read_text()]
     require(created, "the `brief` command did not run")
     require("After." in seeded.read_text(), "the BRIEF was not edited")
-    require(REMINDER_TEXT not in model.main[2], "the reminder came before the context was large")
+    require(REMINDER_TEXT not in model.main[3], "the reminder came before the context was large")
     require(last.count(REMINDER_TEXT) == 1, "the reminder did not reach the running turn")
-    return "a new session gets the guidance and the BRIEF list, can use the store, and is reminded during a turn"
+    return "a new session gets the guidance, BRIEF list and skill, can use the store, and is reminded during a turn"
 
 
 def check_compaction(sandbox: Sandbox, model: Model, seeded: Path) -> str:
@@ -466,12 +496,14 @@ def main() -> int:
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--opencode", default=shutil.which("opencode"), help="OpenCode executable")
-    parser.add_argument("--capture", type=Path, help="new directory for the hook payloads, for record_payloads.py")
+    install = parser.add_mutually_exclusive_group()
+    install.add_argument("--package", action="store_true", help="install the built plugin package instead")
+    install.add_argument("--capture", type=Path, help="new directory for the hook payloads, for record_payloads.py")
     args = parser.parse_args()
     if args.opencode is None:
         print("opencode is not on PATH", file=sys.stderr)
         return 1
-    sandbox = Sandbox(Path(tempfile.mkdtemp(prefix="opencode-smoke-")).resolve(), args.opencode)
+    sandbox = Sandbox(Path(tempfile.mkdtemp(prefix="opencode-smoke-")).resolve(), args.opencode, args.package)
     try:
         check(sandbox, args.capture, lambda passed: print(f"pass: {passed}"))
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:

@@ -40,7 +40,7 @@ mapping placeholders.
 - `adapters/<runtime>/` owns `adapter.py` (declared gaps), `mapping.py` (values for shared text,
   `install_spec`) and `tests/`; `config.json`, `hooks.py` (payload to `Observation`,
   `Decision` to native response) where the runtime supports them; `instructions.py` (the plugin helper for the persistent entry, on runtimes with a package); plus runtime-specific extras: Codex `rollout.py` and `tools.py`,
-  Claude `transcript.py` and `plugin.py` (the package spec), OpenCode `plugin.js`, `tools.py` and `permissions.py`. No dispatcher superclass; an adapter never reads another runtime's home.
+  Claude `transcript.py` and `plugin.py` (the package spec), OpenCode `plugin.js`, `plugin.py`, `tools.py` and `permissions.py`. No dispatcher superclass; an adapter never reads another runtime's home.
 - `cli.py` is the install/uninstall/doctor/status/package entry point; `scripts/gen_docs.py`
   regenerates the declared-support table in `README.md`.
 - `evals/` holds the [behavioural evaluations](evals/README.md), a separate `uv` project: nothing shipped imports it. Its

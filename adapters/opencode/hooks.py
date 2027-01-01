@@ -5,6 +5,7 @@ OpenCode is about to ask the user and can allow the use of the BRIEF store. Ever
 (fail open).
 """
 
+import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -14,7 +15,7 @@ if str(KIT) not in sys.path:
     sys.path.insert(0, str(KIT))
 
 from adapters.opencode import mapping, permissions, tools
-from core import config as config_mod, hook, policy, state as state_mod
+from core import config as config_mod, hook, instructions, policy, state as state_mod
 from core.observation import COMPACT, PASS, PROMPT, SESSION, TOOL, Decision, Observation
 
 RUNTIME = mapping.RUNTIME
@@ -145,43 +146,49 @@ def load_config(home: Path, environ: Mapping[str, str] | None = None) -> dict:
     return config_mod.load_config(config_mod.sources_for(RUNTIME, home, ADAPTER_CONFIG), environ)
 
 
-def answer_step(payload: dict[str, object], config: dict, home: Path) -> dict[str, object]:
+def answer_step(payload: dict[str, object], config: dict, home: Path, environ: Mapping[str, str]) -> dict[str, object]:
     """Evaluate one model step.
 
     Args:
         payload: The step payload, already checked.
         config: Loaded OpenCode adapter configuration.
         home: Home directory of the context-guard install.
+        environ: Environment that selects the OpenCode profile.
 
     Returns:
         The text to add to the conversation, or `{}`.
     """
     session = payload.get("sessionID") or ""
 
-    def contribute(_obs: Observation, state: dict) -> policy.Contribution:
+    def contribute(obs: Observation, state: dict) -> policy.Contribution:
         """Record what this step handled, which a failed or late hook leaves for the next step.
 
         Args:
-            _obs: The observation being answered, unused.
+            obs: The observation being answered.
             state: Locked session state.
 
         Returns:
-            No additional context.
+            A packaged plugin's offer of the persistent guidance, when it is due.
         """
         state["adapter"] = handled(payload)
-        return policy.NO_CONTRIBUTION
+        return instructions.contribution(
+            obs, home, KIT, lambda: mapping.instructions_entry(home, mapping.profile_dir(home, environ))
+        )
 
     obs = observe(payload, last_step(config, home, session), config, home)
     return hook.evaluate(obs, config, home, respond, lambda response: "text" in response, contribute)
 
 
-def answer_permission(payload: dict[str, object], config: dict, home: Path) -> dict[str, object]:
+def answer_permission(
+    payload: dict[str, object], config: dict, home: Path, _environ: Mapping[str, str]
+) -> dict[str, object]:
     """Answer one permission question that OpenCode is about to put to the user.
 
     Args:
         payload: The permission payload, already checked.
         config: Loaded OpenCode adapter configuration.
         home: Home directory of the context-guard install.
+        _environ: Unused, as no answer depends on the profile.
 
     Returns:
         `{"effect": "allow"}` for the use of the BRIEF store while `brief_access.enabled` is set, otherwise
@@ -196,7 +203,7 @@ def answer_permission(payload: dict[str, object], config: dict, home: Path) -> d
 ANSWERS = {mapping.STEP: answer_step, mapping.PERMISSION: answer_permission}
 
 
-def handle(event_name: str, payload: object, config: dict, home: Path) -> dict[str, object]:
+def handle(event_name: str, payload: object, config: dict, home: Path, environ: Mapping[str, str]) -> dict[str, object]:
     """Check and answer one hook call.
 
     Invalid payload fields raise ValueError from `check_payload`; `run` turns that into a pass.
@@ -206,6 +213,7 @@ def handle(event_name: str, payload: object, config: dict, home: Path) -> dict[s
         payload: Decoded stdin JSON of the hook call.
         config: Loaded OpenCode adapter configuration.
         home: Home directory of the context-guard install.
+        environ: Environment that selects the OpenCode profile.
 
     Returns:
         The response; `{}` for unknown events and non-object payloads.
@@ -213,7 +221,7 @@ def handle(event_name: str, payload: object, config: dict, home: Path) -> dict[s
     if event_name not in ANSWERS or not isinstance(payload, dict):
         return {}
     check_payload(payload)
-    return ANSWERS[event_name](payload, config, home)
+    return ANSWERS[event_name](payload, config, home, environ)
 
 
 def run(event_name: str, payload: object, home: Path, environ: Mapping[str, str] | None = None) -> dict[str, object]:
@@ -228,7 +236,10 @@ def run(event_name: str, payload: object, home: Path, environ: Mapping[str, str]
     Returns:
         The response, or `{}` for foreign homes and unreadable configuration, state or payloads.
     """
-    return hook.guarded(KIT, lambda: handle(event_name, payload, load_config(home, environ), home), {}, environ)
+    environment = os.environ if environ is None else environ
+    return hook.guarded(
+        KIT, lambda: handle(event_name, payload, load_config(home, environment), home, environment), {}, environ
+    )
 
 
 def main(argv: list[str] | None = None) -> None:

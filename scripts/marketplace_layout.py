@@ -1,9 +1,10 @@
-"""The combined marketplace tree: every runtime's package and native listing under one root.
+"""The combined marketplace tree: every runtime's package, and the native listings, under one root.
 
 `combine` builds the tree from the `<runtime>/` trees `cli.py package --runtime all --marketplace NAME`
 writes, without rebuilding any package: each `<runtime>/plugins/<plugin>` is copied to
 `plugins/<runtime>/<plugin>` and each runtime's listing is copied to its native location with the
-plugin source rewritten to that directory. Codex and Genie share `.agents/plugins/marketplace.json`,
+plugin source rewritten to that directory. OpenCode has no listing, because it installs a plugin
+from a directory. Codex and Genie share `.agents/plugins/marketplace.json`,
 so Codex's entry comes first and Genie's follows. `check_tree` validates a tree, however it was made.
 """
 
@@ -14,8 +15,9 @@ from pathlib import Path
 from core.package import dump_json
 from scripts import build_release
 
-# Runtime -> listing and manifest path inside the tree and the package. Order matters: it is the order
-# of entries in a shared listing. `tests/test_marketplace_layout.py` ties these to the adapters.
+# Runtime -> listing path inside the tree, for runtimes with native marketplaces, and manifest path inside
+# the package, for every packaged runtime. Order matters: it is the order of entries in a shared listing.
+# `tests/test_marketplace_layout.py` ties these to the adapters.
 LISTINGS = {
     "claude": ".claude-plugin/marketplace.json",
     "codex": ".agents/plugins/marketplace.json",
@@ -27,6 +29,7 @@ MANIFESTS = {
     "codex": ".codex-plugin/plugin.json",
     "copilot": ".github/plugin/plugin.json",
     "genie": ".codex-plugin/plugin.json",
+    "opencode": "package.json",
 }
 PROVENANCES = ("git", "declared")
 
@@ -166,15 +169,17 @@ def combine(out: Path, dest: Path) -> None:
         dest: The directory to create; it must not exist.
 
     Raises:
-        ReleaseError: A runtime has no layout entry, no listing or an unexpected listing entry, or
+        ReleaseError: A runtime has no layout entry, lacks its listing or has an unexpected listing entry, or
             the shared listing cannot be merged. `check_tree` validates the result.
     """
     by_path: dict[str, list[tuple[str, dict]]] = {}
     roots = build_release.plugin_roots(out)
     for runtime, _ in roots:
-        if runtime not in LISTINGS:
+        if runtime not in MANIFESTS:
             msg = f"runtime {runtime!r} has no marketplace layout; add it to scripts/marketplace_layout.py"
             raise build_release.ReleaseError(msg)
+        if runtime not in LISTINGS:
+            continue
         if not (out / runtime / LISTINGS[runtime]).is_file():
             msg = f"{out / runtime} has no marketplace listing; package with --marketplace NAME"
             raise build_release.ReleaseError(msg)
@@ -207,7 +212,7 @@ def packages(tree: Path) -> dict[str, Path]:
     base = tree / build_release.PLUGINS_DIR
     found = {}
     for directory in sorted(base.glob("*")) if base.is_dir() else []:
-        if directory.name not in LISTINGS:
+        if directory.name not in MANIFESTS:
             msg = f"unlisted package directory {directory.relative_to(tree)}: unknown runtime"
             raise build_release.ReleaseError(msg)
         children = sorted(path for path in directory.iterdir() if path.is_dir())
@@ -215,11 +220,11 @@ def packages(tree: Path) -> dict[str, Path]:
             msg = f"{directory.relative_to(tree)} holds {len(children)} packages, expected exactly one"
             raise build_release.ReleaseError(msg)
         found[directory.name] = children[0]
-    missing = [runtime for runtime in LISTINGS if runtime not in found]
+    missing = [runtime for runtime in MANIFESTS if runtime not in found]
     if missing:
         msg = f"tree has no package for {', '.join(missing)}"
         raise build_release.ReleaseError(msg)
-    return {runtime: found[runtime] for runtime in LISTINGS}
+    return {runtime: found[runtime] for runtime in MANIFESTS}
 
 
 def check_package(tree: Path, runtime: str, root: Path, version: str) -> None:
@@ -286,9 +291,9 @@ def check_listing(tree: Path, path: str, found: dict[str, Path], version: str) -
 def check_tree(tree: Path, version: str) -> None:
     """Validate a combined marketplace tree.
 
-    Every runtime's listing exists at its native path, names one marketplace and lists exactly the
-    runtime's package at `plugins/<runtime>/<plugin>`, with the package's manifest name and the release
-    version. No package is unlisted, and every package carries one clean build identity of the version
+    Every package's manifest has the name of its directory and the release version. Every native listing exists at
+    its path, names one marketplace and lists exactly its runtimes' packages at `plugins/<runtime>/<plugin>`. No
+    package is of an unknown runtime, and every package carries one clean build identity of the version
     whose provenance is git or declared.
 
     Args:
