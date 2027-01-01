@@ -44,7 +44,7 @@ async def create_home() -> str:
     Returns:
         The home.
     """
-    profile = Path(os.environ[PROFILE_VARIABLE])
+    profile = Path(os.environ[PROFILE_VARIABLE]).expanduser().resolve()
     home = (await run("pwd", "-P")).strip()
     await run("mkdir", "-p", PROJECT, ".claude", "Library")
     await run("cp", str(profile / ".claude" / "settings.json"), ".claude/settings.json")
