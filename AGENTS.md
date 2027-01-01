@@ -43,6 +43,9 @@ mapping placeholders.
   Claude `transcript.py` and `plugin.py` (the package spec). No dispatcher superclass; an adapter never reads another runtime's home.
 - `cli.py` is the install/uninstall/doctor/status/package entry point; `scripts/gen_docs.py`
   regenerates the declared-support table in `README.md`.
+- `evals/` holds the [behavioural evaluations](evals/README.md), a separate `uv` project: nothing shipped imports it. Its
+  tests run with `uv run --locked python -m unittest` from that directory. Evaluations call a real model; run them only
+  when asked.
 
 ## Function scope
 
