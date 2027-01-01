@@ -70,9 +70,11 @@ whether an outcome is good often takes judgment. [The README](README.md) explain
 ## Evidence
 
 - **Run what a consequential decision rests on from committed definitions.** Commit the evaluation, its cases and
-  criteria, and any altered copy of the guidance before the runs that will be relied on, and push the commit so that it
-  can still be found after a squash merge. A log records the commit and whether there were uncommitted changes; after
-  such a run, nothing identifies what those changes were. Develop an evaluation as loosely as you like, then run it again.
+  criteria, and any altered copy of the guidance before the runs that will be relied on. A log records the commits it ran
+  from and whether there were uncommitted changes, but not what those changes were. Keep those commits recoverable for as
+  long as the logs: after a branch is deleted, as following a squash merge, git can eventually discard them. A local tag,
+  or a `git bundle` kept with the logs, is enough, so private or experimental definitions need not be pushed. Develop an
+  evaluation as loosely as you like, then commit it and run it again.
 - **Record what was actually tested**: the guidance revision, runtime, model, request, files, criteria and judge.
   Confirm them from the run, not from the command, and confirm that the guidance was delivered. An ignored option can
   turn a comparison into the same run twice.
