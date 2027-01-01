@@ -11,10 +11,10 @@ EXTERNAL = ("http://", "https://", "mailto:")
 
 
 class DocsTests(unittest.TestCase):
-    """Relative link targets in AGENTS.md and README.md exist."""
+    """Relative link targets in the entry-point documents exist."""
 
     def test_relative_link_targets_in_entry_points_exist(self) -> None:
-        for name in ("AGENTS.md", "README.md"):
+        for name in ("AGENTS.md", "README.md", "evals/AGENTS.md"):
             document = ROOT / name
             for inline, reference in LINK.findall(document.read_text(encoding="utf-8")):
                 target = inline or reference

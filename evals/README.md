@@ -75,20 +75,21 @@ uv run inspect eval brief_understanding.py@brief_understanding --solver target.p
 uv run inspect eval brief_understanding.py@brief_understanding --solver target.py --epochs 5 -S version=v0.8.0 -S components=engineering
 ```
 
-Of the two components that the installer adds by default, only `orchestration` says anything about BRIEFs, so the
-criteria should be met with it and not without it.
+Of the two components that the installer adds by default, only `orchestration` says anything about BRIEFs, so the last
+two commands show what it adds.
 
 The criteria do not cover everything the guidance says. They leave out the background and the evidence that a BRIEF
 holds, and its objective, which an ordinary project brief also states.
 
 ### Check the evaluation itself
 
-A score means something only if these hold. Run them again after changing a criterion, the question or the judge.
+Run these again after changing a criterion, the question or the judge.
 
-- **The judge agrees with a careful reading.** `brief_answers.json` holds answers with reference verdicts, which
-  define what the judge should decide. Read them before relying on a score. Among them are a list of the right words,
-  a correct description with the practice reversed, recorded answers that mistake a BRIEF for the instructions to a
-  subagent, and for each criterion an answer that states all the others but not that one.
+- **The judge agrees with a careful reading.** A score means something only if this holds. `brief_answers.json` holds
+  answers with reference verdicts, which define what the judge should decide. Read them before relying on a score. Among
+  them are a list of the right words, a correct description with the practice reversed, recorded answers that mistake a
+  BRIEF for the instructions to a subagent, and for each criterion an answer that states all the others but not that
+  one.
 
   A verdict is `met` only when the answer states the whole claim and does not also deny it. Naming decisions is not
   giving their reasons, updates that start late are not early preservation, and saying that a BRIEF carries work across
@@ -101,11 +102,11 @@ A score means something only if these hold. Run them again after changing a crit
   uv run inspect eval brief_understanding.py@brief_judge_check --epochs 3
   ```
 
-- **The name alone does not give the answer away.** `-T guess=true` asks for a guess instead of allowing "I do not
-  know". A target without context-guard should still meet nothing.
-- **The criteria follow the guidance.** Commit a copy of the guidance without any sentence that states one criterion,
-  in the entry or in the skill, and evaluate it with `-S version=<commit>`. That criterion should be met much less often,
-  and the others as before.
+- **What the name gives away.** `-T guess=true` asks for a guess instead of allowing "I do not know". A criterion that
+  a target without context-guard still meets is no credit to the guidance.
+
+To see what one statement of the guidance adds, commit a copy without it, removed from both the entry and the skill,
+and evaluate that with `-S version=<commit>`. The [principles](good-evaluations.md) say how to read the comparison.
 
 ### What a result establishes
 
@@ -182,6 +183,9 @@ agent.
 `logs/` is not committed. Logs contain local paths and everything the agent read, so review one before you share it.
 
 ## Write an evaluation
+
+First read the [principles of good evaluations](good-evaluations.md): what to test, how to judge it and what evidence to
+keep.
 
 Copy `example.py` and change the sample and the scorer. Inspect's documentation covers
 [samples](https://inspect.aisi.org.uk/datasets.html) and [scorers](https://inspect.aisi.org.uk/scorers.html). Keep the
