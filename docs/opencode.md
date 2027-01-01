@@ -176,7 +176,7 @@ use `@review` for the installed skill
 - **The step hook is experimental.** OpenCode can change or remove it in any release. If it disappeared, sessions would
   go on without BRIEF lists, reminders and recovery, and with no error. Guidance, skills and the `permission` hook do not
   depend on it. While the hook works, the second prompt of a session adds a `prompt` record to
-  `~/.context-guard/state/opencode/events.jsonl`. The native check below tests a new release.
+  `~/.context-guard/state/opencode/events.jsonl`. The [native check](#evidence) runs weekly against the newest release.
 - **Not checked:** Windows; the desktop and web apps; whether a model acts on a reminder or a BRIEF list; very
   long histories, which the plugin reads at each step.
 
@@ -192,7 +192,10 @@ uv run --python 3.14 python scripts/opencode_smoke.py
 
 With `--package` it builds the plugin package and loads that instead.
 
-It sets every tool except `subagent` and `skill` to `ask` and establishes that:
+The workflow `.github/workflows/opencode.yml` runs both forms on Linux against the newest OpenCode release, every week and
+on pull requests that change what the check covers.
+
+The check sets every tool except `subagent` and `skill` to `ask` and establishes that:
 
 - a new session gets the guidance and the BRIEF list, can create, read and edit BRIEFs without a question, and gets a
   reminder in the middle of a turn;

@@ -1,0 +1,49 @@
+name: opencode
+
+# Runs the OpenCode adapter in real sessions of the newest OpenCode release, because the step hook it depends
+# on is experimental and disappears without an error. The model is scripted and local, so a run needs no login
+# and spends nothing. Weekly for new OpenCode releases, and on pull requests that change what the check covers.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/opencode.yml
+      - scripts/opencode_smoke.py
+      - adapters/opencode/**
+      - core/**
+      - content/**
+      - cli.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: opencode-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Newest OpenCode release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: opencode-linux-x64.tar.gz
+        run: |
+          mkdir "$RUNNER_TEMP/opencode"
+          cd "$RUNNER_TEMP/opencode"
+          gh release download --repo anomalyco/opencode --pattern "$ASSET" --pattern SHA256SUMS
+          sha256sum --ignore-missing --strict --check SHA256SUMS
+          tar -xzf "$ASSET" opencode
+      - name: Script install
+        run: uv run --python 3.14 python scripts/opencode_smoke.py --opencode "$RUNNER_TEMP/opencode/opencode"
+      - name: Plugin package
+        if: success() || failure()
+        run: uv run --python 3.14 python scripts/opencode_smoke.py --package --opencode "$RUNNER_TEMP/opencode/opencode"
