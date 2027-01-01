@@ -2,7 +2,7 @@
 
 context-guard warns about growing chat context, keeps BRIEFs of the work, and guides agents in
 delegating work to the runtime's own subagents. One runtime-neutral core and one content source serve Grok Build, Codex,
-Genie, Claude Code and GitHub Copilot CLI through thin adapters.
+Genie, Claude Code, GitHub Copilot CLI and OpenCode through thin adapters.
 
 ```text
 content/   policy, skills, defaults.json                             (what users receive)
@@ -11,7 +11,8 @@ core/      config, observation, policy, compose, briefs, brief_command, brief_co
            brief_use, projects, access, writable_roots, offers, reminders, state, events, render, install,
            install_spec, installation, instructions, kit, package, deadline, processes
 adapters/<runtime>/  adapter.py, mapping.py, hooks.py, config.json, instructions.py, tests/
-           (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py)
+           (extras: codex rollout.py, tools.py; claude transcript.py, plugin.py;
+           opencode plugin.js, tools.py, permissions.py)
 cli.py     install | uninstall | doctor | status | package | update | config | brief
 ```
 
@@ -214,7 +215,7 @@ Offers are low-priority keyed items that come after BRIEFs and are recorded only
 | --- | --- |
 | Claude Code, Grok Build | owned file `rules/context-guard.md` |
 | Copilot CLI | owned file `instructions/context-guard.instructions.md` (`applyTo: "**"`) |
-| Codex, Genie | second marked block in the global `AGENTS.md`, independent of the engineering block |
+| Codex, Genie, OpenCode | second marked block in the global `AGENTS.md`, independent of the engineering block |
 
 - **Script install.** The entry is part of the `orchestration` component's target and follows the install
   engine's rules for owned files and marked blocks ([Install engine](#install-engine)).
@@ -272,7 +273,7 @@ Offers are low-priority keyed items that come after BRIEFs and are recorded only
   separate. Each runtime page lists what was observed.
 
 User `CLAUDE.md` and project `AGENTS.md` files are never edited; the engineering component adds a marked
-block to the Codex and Genie profile `AGENTS.md` ([Install engine](#install-engine)). Skills (`delegation`,
+block to the Codex, Genie and OpenCode profile `AGENTS.md` ([Install engine](#install-engine)). Skills (`delegation`,
 `brief`, `install-context-guard`) are native files owned through the installation record.
 Formats, layout and CoWork limits are in [distribution.md](distribution.md).
 
@@ -375,6 +376,7 @@ one-time offers at session start and records those that were delivered.
 | Claude Code | allow rules in `settings.json`: `Edit` and `Read` on the store, and `Bash` for the exact `brief` command ([claude-code.md](claude-code.md#brief-access)) |
 | Codex, Genie | the store in `[sandbox_workspace_write].writable_roots` of `config.toml` ([codex.md](codex.md#brief-access), [genie.md](genie.md#brief-access)) |
 | Copilot CLI | per workspace, only through `adapters/copilot/access.py install --home <home> --workspace <dir>`; neither the install nor a session offers it ([copilot.md](copilot.md#brief-access)) |
+| OpenCode | none to configure: the plugin allows BRIEF files and the exact `brief` command when OpenCode would ask ([opencode.md](opencode.md#brief-access)) |
 | Grok Build | none to configure: its approval mode decides writes, and the default mode asks ([grok.md](grok.md#brief-writes)) |
 
 Hooks delete session state files in `paths.state_dir/<runtime>/` untouched for
@@ -403,8 +405,8 @@ installed into a home, in three sections:
   [Build identity](#build-identity)) and `installed_at`.
 - `targets`: script installs. A target is identified by `(runtime, profile, component)`, where `profile` is
   the absolute, resolved runtime configuration directory the adapter's `profile_dir` selects from
-  the environment (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GENIE_HOME`, `COPILOT_HOME`, `GROK_HOME` or the
-  default) and its `component` (`orchestration` or `engineering`). Each component of a profile is
+  the environment (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GENIE_HOME`, `COPILOT_HOME`, `GROK_HOME`,
+  `OPENCODE_CONFIG_DIR`, `XDG_CONFIG_HOME` or the default) and its `component` (`orchestration` or `engineering`). Each component of a profile is
   its own target, with its own ownership.
 - `helpers`: plugin helper integrations run through the plugin launcher (persistent guidance,
   BRIEF access). A helper is identified by
@@ -485,7 +487,7 @@ profile)`:
 | Claude Code | owned file `rules/context-guard-engineering.md`, plus the grant `Read(//<kit>/content/engineering/**)` in `settings.json` |
 | Grok Build | owned file `rules/context-guard-engineering.md` |
 | Copilot CLI | owned file `instructions/context-guard-engineering.instructions.md` (`applyTo: "**"`) |
-| Codex, Genie | marked block in the global `AGENTS.md`, appended after a blank line and removed with it |
+| Codex, Genie, OpenCode | marked block in the global `AGENTS.md`, appended after a blank line and removed with it |
 
 `install --runtime <rt> [--component ...]` installs the requested components (all by default)
 into the profile the environment selects for each runtime; every (runtime, profile, component)
@@ -678,7 +680,7 @@ cross-runtime questions:
 
 - Skill activation: the orchestration entry names the `delegation` skill, but whether
   each runtime's model reads a named skill when instructed has not been measured.
-- Native delivery of the persistent entry to a model is observed on Claude Code, Codex and Copilot CLI and
+- Native delivery of the persistent entry to a model is observed on Claude Code, Codex, Copilot CLI and OpenCode and
   not yet on Genie and Grok Build; each runtime page has the evidence. Whether models follow the entry has
   not been measured on any runtime.
 

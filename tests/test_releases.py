@@ -15,7 +15,15 @@ import cli
 from core import installation, kit, releases
 from tests.test_kit_staleness import body, git
 
-PROFILE_ENV = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME", "GENIE_HOME", "GROK_HOME")
+PROFILE_ENV = (
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "COPILOT_HOME",
+    "GENIE_HOME",
+    "GROK_HOME",
+    "OPENCODE_CONFIG_DIR",
+    "XDG_CONFIG_HOME",
+)
 
 
 @unittest.skipUnless(shutil.which("git"), "git is needed to exercise a release checkout")
