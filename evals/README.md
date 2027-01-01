@@ -63,8 +63,8 @@ They are scored separately:
 | --- | --- |
 | `record` | is the lasting record of one piece of work, across conversations |
 | `purpose` | is kept so that the work can be continued later |
-| `content` | holds the reasoning behind the work and what remains to be done |
-| `timing` | is updated repeatedly as the work makes progress |
+| `content` | holds the reasons behind the work and what remains to be done |
+| `timing` | is started early and updated repeatedly as the work makes progress |
 | `scope` | is for substantial work, not for every request |
 | `verify` | is checked against the current state before anyone relies on it |
 
@@ -88,9 +88,14 @@ A score means something only if these hold. Run them again after changing a crit
 - **The judge agrees with a careful reading.** `brief_answers.json` holds answers with reference verdicts, which
   define what the judge should decide. Read them before relying on a score. Among them are a list of the right words,
   a correct description with the practice reversed, recorded answers that mistake a BRIEF for the instructions to a
-  subagent, and for each criterion an answer that states all the others but not that one. Each score here is the share
-  of verdicts on which the judge agrees. Expect nearly all of them. The judge can go either way on a close case, so
-  read its reason for any verdict that differs:
+  subagent, and for each criterion an answer that states all the others but not that one.
+
+  A verdict is `met` only when the answer states the whole claim and does not also deny it. Naming decisions is not
+  giving their reasons, updates that start late are not early preservation, and saying that a BRIEF carries work across
+  conversations is not saying that each piece of work has its own.
+
+  Each score here is the share of verdicts on which the judge agrees. Expect nearly all of them. The judge can go either
+  way on a close case, so read its reason for any verdict that differs:
 
   ```sh
   uv run inspect eval brief_understanding.py@brief_judge_check --epochs 3
@@ -105,7 +110,8 @@ A score means something only if these hold. Run them again after changing a crit
 ### What a result establishes
 
 It says whether an agent can tell a person what a BRIEF is and how it is meant to be used, when asked. An agent that has
-the `brief` skill often loads it and repeats it, which is enough to pass. The result does not say whether the agent would
+the `brief` skill often loads it and repeats it, which is enough to pass. Without loading it, an agent has less to go on:
+the always-loaded entry says nothing about recording reasons. The result does not say whether the agent would
 apply that knowledge to a particular case, or creates, maintains and checks a BRIEF while working.
 
 The judge is the same small model as the agent, and the stored answers were used to word its instructions and the

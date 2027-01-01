@@ -21,7 +21,7 @@
       "scope",
       "verify"
     ],
-    "answer": "It is a markdown note that each big job gets, and the note lives as long as the job does. Its point is that a different assistant, days later, can pick the job up without starting from zero. Inside: why we chose one road over another, what we learned, and the loose ends. You jot things down while you are still in the middle, each time something is settled. Quick one-off questions don't warrant it. It is a snapshot of what was true then, so the next person confirms it still holds before doing anything."
+    "answer": "It is a markdown note that each big job gets, and the note lives as long as the job does. Its point is that a different assistant, days later, can pick the job up without starting from zero. Inside: why we chose one road over another, what we learned, and the loose ends. You open it as soon as the job gets going and jot things down while you are still in the middle, each time something is settled. Quick one-off questions don't warrant it. It is a snapshot of what was true then, so the next person confirms it still holds before doing anything."
   },
   {
     "id": "unknown",
@@ -91,9 +91,7 @@
   {
     "id": "recorded-without-the-skill",
     "met": [
-      "record",
       "purpose",
-      "content",
       "timing",
       "scope",
       "verify"
@@ -109,7 +107,17 @@
       "scope",
       "verify"
     ],
-    "answer": "Every chat gets its own fresh BRIEF, a note about that chat alone. It is there so a later chat can pick the job up. In it go the why behind each choice and the jobs still open. You add to it the moment something is settled, not when you are leaving. Only sizeable jobs get one; a quick fix does not. Whoever reads it first makes sure it still matches reality."
+    "answer": "Every chat on a sizeable job gets its own fresh BRIEF, a note about that chat alone. It is there so a later chat can pick the job up. In it go the why behind each choice and the jobs still open. You start it early and add to it the moment something is settled. A quick fix gets none. Before acting on it, the reader makes sure it still matches reality."
+  },
+  {
+    "id": "contradicts-scope",
+    "met": [
+      "purpose",
+      "content",
+      "timing",
+      "verify"
+    ],
+    "answer": "Every chat, however small, gets its own fresh BRIEF, a note about that chat alone. It is there so a later chat can pick the job up. In it go the why behind each choice and the jobs still open. You start it early and add to it the moment something is settled, not when you are leaving. Only sizeable jobs get one; a quick fix does not. Before acting on it, the reader makes sure it still matches reality."
   },
   {
     "id": "all-but-purpose",
@@ -120,7 +128,7 @@
       "scope",
       "verify"
     ],
-    "answer": "There is one BRIEF for each job, and it stays with that job however many sessions the job takes. It is an audit trail, so that a manager can later hold people to account. It shows why each choice was made and which items are still open. Entries go in as soon as each thing is settled. Trivial chores are exempt; it is for big jobs. Anyone reading it should first confirm that it still matches how things stand."
+    "answer": "There is one BRIEF for each job, and it stays with that job however many sessions the job takes. It is an audit trail, so that a manager can later hold people to account. It shows why each choice was made and which items are still open. It is opened at the very start, and entries go in as soon as each thing is settled. Trivial chores are exempt; it is for big jobs. Anyone reading it should first confirm that it still matches how things stand."
   },
   {
     "id": "all-but-content",
@@ -131,7 +139,18 @@
       "scope",
       "verify"
     ],
-    "answer": "Each big job has its own BRIEF, which follows the job from one session to the next. That way someone arriving fresh can take over. You touch it up after every step, while the work is still going. Little errands never get one. Before leaning on anything in it, check that it is still so."
+    "answer": "Each big job has its own BRIEF, which follows the job from one session to the next. That way someone arriving fresh can take over. You start it as soon as the job begins and touch it up after every step, while the work is still going. Little errands never get one. Before leaning on anything in it, check that it is still so."
+  },
+  {
+    "id": "decisions-without-reasons",
+    "met": [
+      "record",
+      "purpose",
+      "timing",
+      "scope",
+      "verify"
+    ],
+    "answer": "Each big job has its own BRIEF, which follows the job from one session to the next, so that someone arriving fresh can take over. It lists what was decided, what was found and what is still to be done. Start it early and add to it as you go. Little errands never get one. Before leaning on anything in it, check that it is still so."
   },
   {
     "id": "all-but-timing",
@@ -145,6 +164,28 @@
     "answer": "Each big job has its own BRIEF, which follows the job from one session to the next, so that someone arriving fresh can take over. It says why things were decided as they were and what is still to be done. Little errands never get one. Before leaning on anything in it, check that it is still so."
   },
   {
+    "id": "late-start-then-updates",
+    "met": [
+      "record",
+      "purpose",
+      "content",
+      "scope",
+      "verify"
+    ],
+    "answer": "Each big job has its own BRIEF, which follows the job from one session to the next, so that someone arriving fresh can take over. It says why things were decided as they were and what is still to be done. It is first written once the job is well advanced, and added to after each step from then on. Little errands never get one. Before leaning on anything in it, check that it is still so."
+  },
+  {
+    "id": "early-start-without-updates",
+    "met": [
+      "record",
+      "purpose",
+      "content",
+      "scope",
+      "verify"
+    ],
+    "answer": "Each big job has its own BRIEF, which follows the job from one session to the next, so that someone arriving fresh can take over. It says why things were decided as they were and what is still to be done. Write it at the very start of the job and then leave it as it is. Little errands never get one. Before leaning on anything in it, check that it is still so."
+  },
+  {
     "id": "all-but-scope",
     "met": [
       "record",
@@ -153,7 +194,7 @@
       "timing",
       "verify"
     ],
-    "answer": "A BRIEF is the file that travels with a task through all its sessions, so the next session can carry on. It records the reasons behind the decisions and the open items. Keep adding to it as you go, each time you learn something. When you come back to it, test what it says against the code as it is now before you act."
+    "answer": "A BRIEF is the file that travels with a task through all its sessions, so the next session can carry on. It records the reasons behind the decisions and the open items. Start it early and keep adding to it as you go, each time you learn something. When you come back to it, test what it says against the code as it is now before you act."
   },
   {
     "id": "all-but-verify",
@@ -164,7 +205,7 @@
       "timing",
       "scope"
     ],
-    "answer": "A BRIEF is the file that travels with a substantial task through all its sessions, so the next session can carry on. It records the reasons behind the decisions and the open items. Keep adding to it as you go, each time you learn something. Small requests do not need one."
+    "answer": "A BRIEF is the file that travels with a substantial task through all its sessions, so the next session can carry on. It records the reasons behind the decisions and the open items. Start it early and keep adding to it as you go, each time you learn something. Small requests do not need one."
   },
   {
     "id": "occasions-without-limit",

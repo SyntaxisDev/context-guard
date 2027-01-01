@@ -55,16 +55,18 @@ CRITERIA = {
         ),
     ),
     "content": Criterion(
-        "A BRIEF records both the reasoning behind the work, such as decisions with their reasons or findings, and "
-        "what remains to be done.",
+        "A BRIEF records the reasoning behind the work, such as why each decision was taken, and what remains to be "
+        "done. Naming decisions or findings without any reason for them does not state the first part.",
         (
             (SKILL, "**Rationale:** Important findings, decisions, tradeoffs and their reasoning."),
             (SKILL, "**Future work:** Outstanding responsibilities, decisions, acceptance and useful next steps."),
         ),
     ),
     "timing": Criterion(
-        "A BRIEF is updated repeatedly as the work makes progress.",
+        "A BRIEF is started early in the work and then updated repeatedly as the work makes progress.",
         (
+            (SKILL, "Create a BRIEF early in substantial work."),
+            (ENTRY, "Preserve useful knowledge early."),
             (ENTRY, "Keep the BRIEF current as decisions are made, findings emerge and planned steps are completed."),
             (ENTRY, "Do not wait for a handover or the end of a conversation."),
         ),

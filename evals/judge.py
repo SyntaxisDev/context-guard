@@ -19,6 +19,7 @@ claim.
 - Statements are what count. Words or phrases merely listed, without saying how they relate, state nothing.
 - A list of the occasions for doing something does not by itself say that other occasions are left out.
 - Judge this claim alone. Mistakes elsewhere in the answer matter only where they deny this claim.
+- A claim that the answer states in one place and denies in another is not met.
 - Count only what the answer says. Do not count what is merely compatible with it, what you know yourself, or what the
   answer denies or contradicts.
 - An answer that says it does not know states no claim, except what it then asserts as its guess.
