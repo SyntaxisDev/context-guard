@@ -34,6 +34,7 @@ from core.observation import (
     WRITE,
     Decision,
     Observation,
+    ToolUse,
 )
 
 BRIEF_EVENTS = {READ: "brief_read", WRITE: "brief_written"}
@@ -71,16 +72,28 @@ def tool_events(obs: Observation, state: dict, ctx: Context) -> list[dict]:
     """Log BRIEF reads and writes and subagent spawns, and remember the last BRIEF read and written.
 
     Args:
-        obs: A tool observation.
+        obs: The observation whose tool calls are recorded, in order.
         state: Session state, updated in place.
         ctx: Policy inputs.
 
     Returns:
-        The event records for this tool call; empty for other tools or paths outside the store.
+        The event records of the tool calls; none for other tools or paths outside the store.
     """
-    tool = obs.tool
-    if tool is None:
-        return []
+    return [entry for tool in obs.tools for entry in tool_event(tool, obs, state, ctx)]
+
+
+def tool_event(tool: ToolUse, obs: Observation, state: dict, ctx: Context) -> list[dict]:
+    """Log one tool call, and remember the BRIEF it read or wrote.
+
+    Args:
+        tool: The completed tool call.
+        obs: The observation that reports it.
+        state: Session state, updated in place.
+        ctx: Policy inputs.
+
+    Returns:
+        The event record of a spawn or a BRIEF read or write, else nothing.
+    """
     if tool.action == SPAWN:
         detail = {key: value for key, value in tool.detail.items() if value}
         return [events.record("subagent_spawn", obs, detail=detail)]
@@ -208,7 +221,7 @@ def decide(obs: Observation, state: dict, ctx: Context) -> Decision:
     """
     if rearmed(obs, state, ctx):
         reminders.rearm(state)
-    logged = tool_events(obs, state, ctx) if obs.event == TOOL else []
+    logged = tool_events(obs, state, ctx)
     if obs.is_subagent:
         decision = Decision(PASS)
     elif obs.event in (SESSION, COMPACT):

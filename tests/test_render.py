@@ -40,7 +40,7 @@ def shipped() -> list[tuple[str, RuntimeMapping, dict[str, str]]]:
             config_mod.deep_merge(config, json.loads((adapter / "config.json").read_text()))
         mapping = importlib.import_module(f"adapters.{name}.mapping").runtime_mapping(config, "sh brief")
         has_plugin = (adapter / "plugin.py").is_file()
-        packaged = importlib.import_module(f"adapters.{name}.plugin").native_files(config) if has_plugin else {}
+        packaged = importlib.import_module(f"adapters.{name}.plugin").plugin_spec(config).files if has_plugin else {}
         found.append((name, mapping, packaged))
     return found
 

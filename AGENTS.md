@@ -1,7 +1,7 @@
 # Developing context-guard
 
 Context-guard provides context warnings, BRIEFs of ongoing work and delegation support for
-Grok Build, Codex, Genie, Claude Code and GitHub Copilot CLI. Layout and contracts are in `docs/architecture.md`;
+Grok Build, Codex, Genie, Claude Code, GitHub Copilot CLI and OpenCode. Layout and contracts are in `docs/architecture.md`;
 product purpose and direction are in `docs/direction.md`.
 Python is 3.14+ and standard library only; run everything through `uv`.
 
@@ -40,12 +40,11 @@ mapping placeholders.
 - `adapters/<runtime>/` owns `adapter.py` (declared gaps), `mapping.py` (values for shared text,
   `install_spec`) and `tests/`; `config.json`, `hooks.py` (payload to `Observation`,
   `Decision` to native response) where the runtime supports them; `instructions.py` (the plugin helper for the persistent entry, on runtimes with a package); plus runtime-specific extras: Codex `rollout.py` and `tools.py`,
-  Claude `transcript.py` and `plugin.py` (the package spec). No dispatcher superclass; an adapter never reads another runtime's home.
+  Claude `transcript.py` and `plugin.py` (the package spec), OpenCode `plugin.js`, `plugin.py`, `tools.py` and `permissions.py`. No dispatcher superclass; an adapter never reads another runtime's home.
 - `cli.py` is the install/uninstall/doctor/status/package entry point; `scripts/gen_docs.py`
   regenerates the declared-support table in `README.md`.
-- `evals/` holds the [behavioural evaluations](evals/README.md), a separate `uv` project: nothing shipped imports it. Its
-  tests run with `uv run --locked python -m unittest` from that directory. Evaluations call a real model; run them only
-  when asked.
+- `evals/` holds the [behavioural evaluations](evals/README.md), a separate `uv` project: nothing shipped imports it.
+  Before designing, running, changing or judging an evaluation, read [`evals/AGENTS.md`](evals/AGENTS.md).
 
 ## Function scope
 
@@ -86,9 +85,9 @@ findings rather than extending it, and keep any `noqa` targeted to one rule.
 - Precedence is defaults, adapter config, user config, environment override.
 - No backward-compatibility layers; only user-owned files are preserved, which includes BRIEFs and the handoff files
   of earlier versions: outside a store the user chose, no command reads, changes or removes `~/.context-guard/handoffs`.
-- Never touch live homes (`~/.grok`, `~/.codex`, `~/.genie`, `~/.claude`, `~/.copilot`, `~/.context-guard`) in tests or
+- Never touch live homes (`~/.grok`, `~/.codex`, `~/.genie`, `~/.claude`, `~/.copilot`, `~/.config/opencode`, `~/.context-guard`) in tests or
   verification; use `--home` with a temporary directory and unset `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GENIE_HOME`,
-  `COPILOT_HOME` and `GROK_HOME`, which `--home` does not override.
+  `COPILOT_HOME`, `GROK_HOME`, `OPENCODE_CONFIG_DIR` and `XDG_CONFIG_HOME`, which `--home` does not override.
 - Routine BRIEF saves in `~/.context-guard/briefs` are expected agent bookkeeping,
   with standing user authorization; save them without requesting permission again. They are
   separate from test or verification mutations of runtime homes. Requiring renewed approval

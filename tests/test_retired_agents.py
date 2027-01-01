@@ -16,10 +16,12 @@ from tests import harness
 from tests.driver_support import GUIDANCE_FILES
 from tests.test_cli import TOOLCHAIN
 from tests.test_install import snapshot
-from tests.test_instructions import BLOCK_RUNTIMES, InstructionsCase
+from tests.test_instructions import InstructionsCase
 
 HELPERS = {"codex": "codex-agents", "genie": "genie-agents", "copilot": "copilot-plugin-profiles"}
 """The helper of each plugin that set up agents, by runtime."""
+REGISTERING_RUNTIMES = ("codex", "genie")
+"""The runtimes whose agents an earlier version also registered in `config.toml`."""
 OURS = ("reviewer", "scout")
 MINE = "mine"
 COPILOT = "copilot"
@@ -29,7 +31,7 @@ PROFILE_ENV = {
     "copilot": "COPILOT_HOME",
     "genie": "GENIE_HOME",
 }
-"""The environment variable that selects each runtime's profile."""
+"""The environment variable that selects the profile of each runtime that earlier versions gave agents."""
 
 
 class RetiredAgentsCase(InstructionsCase):
@@ -38,7 +40,7 @@ class RetiredAgentsCase(InstructionsCase):
     @property
     def profile(self) -> Path:
         """The runtime's profile directory in the case's home."""
-        return self.home / Path(GUIDANCE_FILES[self.runtime]).parts[0]
+        return harness.profile_dir(self.home, self.runtime)
 
     @property
     def settings(self) -> Path:
@@ -220,7 +222,7 @@ class ScriptInstallTests(RetiredAgentsCase):
                         self.assertEqual((self.preferences_left(), held), (kept, ["reviewer"] if edited else []))
 
     def test_the_plugins_helper_leaves_them_and_names_the_command_that_removes_them(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime in PROFILE_ENV:
             for leave in (self.leave_files, *([self.leave_preferences] if runtime == COPILOT else [])):
                 with self.case(runtime, left=leave.__name__):
                     self.script("install")
@@ -234,10 +236,10 @@ class ScriptInstallTests(RetiredAgentsCase):
                     self.assertEqual(self.helper(install.INSTALL)[0], cli.EXIT_OK)
 
     def test_the_printed_command_updates_the_profile_and_home_the_helper_ran_for(self) -> None:
-        for runtime in harness.HOOK_RUNTIMES:
+        for runtime, variable in PROFILE_ENV.items():
             with self.case(runtime):
                 chosen = self.home / "my profile"
-                selected = {PROFILE_ENV[runtime]: str(chosen)}
+                selected = {variable: str(chosen)}
                 self.enterContext(mock.patch.object(type(self), "profile", chosen))
                 with mock.patch.dict(self.env, selected), mock.patch.dict(os.environ, selected):
                     self.script("install")
@@ -334,7 +336,7 @@ class LinkedAgentsTests(RegisteredAgentsCase):
         return path
 
     def test_agents_stay_while_a_stray_link_replaces_config_toml(self) -> None:
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
                 for dangling in (False, True):
                     with self.case(runtime, command=command, dangling=dangling):
@@ -355,7 +357,7 @@ class LinkedAgentsTests(RegisteredAgentsCase):
                         self.assertEqual((self.registered(), self.files_left()), ({}, []))
 
     def test_the_plugins_helper_keeps_agents_while_config_toml_leads_nowhere(self) -> None:
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             for command in (HELPER_INSTALL, HELPER_UNINSTALL):
                 with self.case(runtime, command=command):
                     self.leave_agents("", helper=True)
@@ -374,7 +376,7 @@ class LinkedAgentsTests(RegisteredAgentsCase):
             (HELPER_INSTALL, True),
             (HELPER_UNINSTALL, True),
         )
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             for command, helper in commands:
                 with self.case(runtime, command=command):
                     if not helper:
@@ -395,7 +397,7 @@ class RegisteredAgentsTests(RegisteredAgentsCase):
     """On Codex and Genie an agent file stays exactly as long as config.toml names it."""
 
     def test_a_registration_of_the_users_keeps_its_file_until_it_is_resolved(self) -> None:
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             for command, helper in ((SCRIPT_INSTALL, False), (SCRIPT_INSTALL, True), (SCRIPT_UNINSTALL, False)):
                 for label, (text, name) in SURVIVORS.items():
                     with self.case(runtime, command=command, helper=helper, survivor=label):
@@ -410,7 +412,7 @@ class RegisteredAgentsTests(RegisteredAgentsCase):
                         self.assertEqual((self.registered(), self.files_left()), ({}, []))
 
     def test_the_plugins_helper_keeps_a_file_that_a_registration_names(self) -> None:
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             for command in (HELPER_INSTALL, HELPER_UNINSTALL):
                 with self.case(runtime, command=command):
                     self.leave_agents(CUSTOM, helper=True)
@@ -424,7 +426,7 @@ class RegisteredAgentsTests(RegisteredAgentsCase):
                     self.assertEqual((self.registered(), self.files_left()), ({"my_reviewer": "mine"}, ["mine"]))
 
     def test_files_of_the_helper_that_a_script_install_registered_leave_with_the_registrations(self) -> None:
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             with self.case(runtime):
                 self.script("install")
                 self.leave_agents(SECTION, helper=True)
@@ -434,7 +436,7 @@ class RegisteredAgentsTests(RegisteredAgentsCase):
                 self.assertEqual((self.registered(), self.files_left()), ({}, []))
 
     def test_an_edited_file_stays_registered(self) -> None:
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
                 with self.case(runtime, command=command):
                     self.script("install")
@@ -448,7 +450,7 @@ class RegisteredAgentsTests(RegisteredAgentsCase):
                     self.assertEqual(self.run_command(command), cli.EXIT_OK)
 
     def test_a_registration_left_without_its_file_is_reported_until_it_is_removed(self) -> None:
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
                 with self.case(runtime, command=command):
                     self.script("install")
@@ -464,7 +466,7 @@ class RegisteredAgentsTests(RegisteredAgentsCase):
                     self.assertEqual(self.run_command(command), cli.EXIT_OK)
 
     def test_once_its_file_is_deleted_only_an_unedited_registration_leaves(self) -> None:
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
                 for text, left in ((SECTION, []), (EDITED, ["reviewer"])):
                     with self.case(runtime, command=command, left=left):
@@ -481,7 +483,7 @@ class RegisteredAgentsTests(RegisteredAgentsCase):
                             self.assertEqual(self.run_command(command), cli.EXIT_OK)
 
     def test_a_symlinked_agent_file_and_its_registration_are_reported_together(self) -> None:
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
                 for text in (SECTION, EDITED):
                     with self.case(runtime, command=command, edited=text == EDITED):
@@ -498,7 +500,7 @@ class RegisteredAgentsTests(RegisteredAgentsCase):
                         self.assertTrue((self.home / "reviewer.toml").exists())
 
     def test_a_symlinked_config_toml_loses_the_registrations_with_the_files(self) -> None:
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
                 with self.case(runtime, command=command):
                     self.script("install")
@@ -517,7 +519,7 @@ class RegisteredAgentsTests(RegisteredAgentsCase):
                 raise KeyboardInterrupt
             replace(path, text)
 
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             for command in (SCRIPT_INSTALL, SCRIPT_UNINSTALL):
                 with self.case(runtime, command=command):
                     self.profile.mkdir()
@@ -534,7 +536,7 @@ class RegisteredAgentsTests(RegisteredAgentsCase):
                     self.assertEqual((self.registered(), self.files_left()), ({}, []))
 
     def test_files_stay_while_an_edited_setting_keeps_config_toml_from_being_reverted(self) -> None:
-        for runtime in BLOCK_RUNTIMES:
+        for runtime in REGISTERING_RUNTIMES:
             with self.case(runtime):
                 self.script("install")
                 installed = self.config.read_text()

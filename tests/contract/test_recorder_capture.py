@@ -1,8 +1,11 @@
 """Projection of recorded fixtures into neutral evidence."""
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from scripts.record_payloads import project_fixture
+from scripts.record_payloads import project_fixture, record_opencode
 
 
 class ProjectionTests(unittest.TestCase):
@@ -35,3 +38,31 @@ class ProjectionTests(unittest.TestCase):
         )
         self.assertEqual(name, "subagentStart-plugin-child")
         self.assertEqual(fixture["payload"]["agentType"], "plugin-child")
+
+
+class OpenCodeCaptureTests(unittest.TestCase):
+    """A capture of real OpenCode sessions becomes one scrubbed fixture per case."""
+
+    def test_each_case_is_kept_once_without_private_text(self) -> None:
+        capture = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        source = {"version": "opencode v0", "home": "/users/me", "project": "/users/me/secret-project"}
+        (capture / "capture.json").write_text(json.dumps(source))
+        state = {"status": "completed", "input": {"command": "secret command"}, "content": []}
+        last = {"id": "msg_secret1", "tools": [{"id": "call_1", "name": "shell", "state": state}]}
+        step = {"sessionID": "ses_secret1", "cwd": source["project"], "first": False}
+        payloads = (
+            ("step", {**step, "first": True}),
+            ("step", {**step, "last": last}),
+            ("step", {**step, "last": last}),
+            ("step", {**step, "parentID": "ses_secret2"}),
+            ("permission", {"action": "edit", "resources": ["/users/me/.context-guard/briefs/secret/a.md"]}),
+        )
+        for number, (event, payload) in enumerate(payloads):
+            (capture / f"{number}-{event}.json").write_text(json.dumps(payload))
+        found, scrub = record_opencode(capture)
+        self.assertEqual(set(found), {"step-new", "step-shell", "step-child", "permission-edit"})
+        for fixture in found.values():
+            scrub.check(fixture)
+        self.assertNotIn("secret", json.dumps(found))
+        self.assertEqual(found["step-new"]["payload"]["cwd"], "{PROJECT}")
+        self.assertTrue(found["permission-edit"]["payload"]["resources"][0].startswith("{HOME}/.context-guard/briefs/"))

@@ -192,6 +192,22 @@ def tool_use(payload: dict[str, object], config: dict, home: Path) -> ToolUse | 
     return ToolUse(name, *access) if access else ToolUse(name)
 
 
+def tools_used(event: str, payload: dict[str, object], config: dict, home: Path) -> tuple[ToolUse, ...]:
+    """Report the tool call a hook event completes.
+
+    Args:
+        event: Native event.
+        payload: Validated hook payload.
+        config: Loaded Claude Code adapter configuration.
+        home: Home directory that the BRIEF store resolves against.
+
+    Returns:
+        The call of a PostToolUse payload that names its tool, else nothing.
+    """
+    tool = tool_use(payload, config, home) if event == "PostToolUse" else None
+    return (tool,) if tool else ()
+
+
 def configured_window(models: tuple[str | None, ...], patterns: list[object]) -> int | None:
     """Find the configured window of the first [substring, window] pair matching a model.
 
@@ -303,7 +319,7 @@ def observe_main(event: str, payload: dict[str, object], config: dict, directory
         compacted=compacted,
         cwd=payload.get("cwd") or "",
         prompt=payload.get("prompt") if event == "UserPromptSubmit" else None,
-        tool=tool_use(payload, config, home) if event == "PostToolUse" else None,
+        tools=tools_used(event, payload, config, home),
     )
 
 
@@ -326,7 +342,7 @@ def observe_leaf(event: str, payload: dict[str, object], config: dict, home: Pat
         is_subagent=True,
         cwd=payload.get("cwd") or "",
         prompt=payload.get("prompt") if event == "UserPromptSubmit" else None,
-        tool=tool_use(payload, config, home) if event == "PostToolUse" else None,
+        tools=tools_used(event, payload, config, home),
     )
 
 

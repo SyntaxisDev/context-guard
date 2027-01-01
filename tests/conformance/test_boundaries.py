@@ -36,7 +36,7 @@ class BoundaryContracts:
 
     def test_event_spawn(self) -> None:
         native = self.driver.payload("spawn", agent="reviewer")
-        request = native.get("tool_input", native.get("toolArgs"))
+        request = self.driver.spawn_request(native)
         self.driver.fire("spawn", agent="reviewer")
         event = next(event for event in self.driver.events() if event["event"] == "subagent_spawn")
         self.assertEqual(event["runtime"], self.adapter.name)

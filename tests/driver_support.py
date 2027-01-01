@@ -20,6 +20,7 @@ GUIDANCE_FILES = {
     "copilot": ".copilot/instructions/context-guard.instructions.md",
     "genie": ".genie/AGENTS.md",
     "grok": ".grok/rules/context-guard.md",
+    "opencode": ".config/opencode/AGENTS.md",
 }
 """The file under the home that each runtime loads into every session."""
 
@@ -80,6 +81,14 @@ class DriverProtocol(Protocol):
 
     def response_problems(self, event: str, raw: object) -> list[str]:
         """Validate parsed output against independent native response schemas."""
+        ...
+
+    def spawn_request(self, data: dict) -> dict:
+        """Read the arguments of the subagent call in a native payload.
+
+        Args:
+            data: Native payload of the `spawn` action.
+        """
         ...
 
     def fire(self, action: str, **overrides: object) -> Outcome:
@@ -304,6 +313,17 @@ class Operations:
             The event embedded in the native payload by default.
         """
         return data["hook_event_name"]
+
+    def spawn_request(self, data: dict) -> dict:
+        """Read the arguments of the subagent call in a native payload.
+
+        Args:
+            data: Native payload of the `spawn` action.
+
+        Returns:
+            The tool input as the model gave it.
+        """
+        return data.get("tool_input", data.get("toolArgs"))
 
     def fire(self, action: str, **overrides: object) -> Outcome:
         """Run the real hook process, validating status, JSON count and native schema.

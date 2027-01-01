@@ -85,7 +85,7 @@ def release_zips(sums: dict[str, str]) -> str:
         raise MarketplaceError(msg)
     wanted = {
         build_release.asset_name(kind, version)
-        for kind in (*marketplace_layout.LISTINGS, build_release.MARKETPLACE_ASSET)
+        for kind in (*marketplace_layout.MANIFESTS, build_release.MARKETPLACE_ASSET)
     }
     stray = sorted(name for name in sums if ASSET_ZIP.fullmatch(name) and name not in wanted)
     if stray or not wanted <= set(sums):
