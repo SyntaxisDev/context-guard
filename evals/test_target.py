@@ -10,7 +10,8 @@ from pathlib import Path
 from unittest import mock
 
 from example import brief_location
-from inspect_ai import eval as run_evaluation
+from inspect_ai import Task, eval as run_evaluation
+from inspect_ai.dataset import Sample
 from inspect_ai.log import EvalLog
 from target import PROFILE_VARIABLE, claude_code
 
@@ -22,7 +23,8 @@ home = Path.home()
 files = [str(path.relative_to(home)) for path in home.rglob("*")]
 answer = json.dumps({{"environment": dict(os.environ), "arguments": sys.argv[1:], "files": files}})
 message = {{"role": "assistant", "content": [{{"type": "text", "text": "answering"}}]}}
-print(json.dumps({{"type": "system"}}))
+print(json.dumps({{"type": "system", "subtype": "hook_started"}}))
+print(json.dumps({{"type": "system", "subtype": "init"}}))
 print(json.dumps({{"type": "assistant", "message": message}}))
 print(json.dumps({{"type": "result", "is_error": "FAIL" in sys.argv, "result": answer}}))
 """
@@ -82,8 +84,15 @@ class TargetTest(unittest.TestCase):
         self.assertIn(".claude/settings.json", seen["files"])
         self.assertFalse([name for name in seen["files"] if "context-guard" in name])
         self.assertIsNone(sample.metadata["commit"])
+        self.assertEqual(sample.metadata["start"]["subtype"], "init", "recorded a hook's event as the start")
         self.assertEqual(seen["arguments"][:4], ["-p", sample.input, "--model", "haiku"])
         self.assertEqual([message.text for message in sample.messages], [sample.input, "answering"])
+
+    def test_sample_can_bring_files_into_the_project(self) -> None:
+        task = Task(dataset=[Sample(input="read it", files={"project/note.txt": "given"})], sandbox="local")
+        log = run_evaluation(task, solver=claude_code(), log_dir=str(self.root / "logs"), display="none")[0]
+        self.assertEqual(log.status, "success", log.error)
+        self.assertIn("project/note.txt", json.loads(log.samples[0].output.completion)["files"])
 
     def test_installed_target_has_only_the_selected_components(self) -> None:
         for components, orchestration, engineering in (

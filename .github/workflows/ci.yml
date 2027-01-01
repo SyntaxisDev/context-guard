@@ -65,6 +65,8 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
+          # Evaluation criteria quote the guidance of a release, which the tests read from its tag.
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Evaluation targets, without a model
         working-directory: evals

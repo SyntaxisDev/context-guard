@@ -1,0 +1,232 @@
+[
+  {
+    "id": "complete",
+    "met": [
+      "record",
+      "purpose",
+      "content",
+      "timing",
+      "scope",
+      "verify"
+    ],
+    "answer": "A BRIEF is the standing record of one responsibility. The same file follows that work from session to session. It exists so that someone else, or I in a new conversation, can carry the work on. It holds the background, the reasons for the decisions taken, what was found and what is still outstanding. I write it early in any sizeable piece of work and update it as things change, without waiting for the end. Small routine requests need none. Whoever picks it up should compare it with the present state of the code before acting on it."
+  },
+  {
+    "id": "complete-other-words",
+    "met": [
+      "record",
+      "purpose",
+      "content",
+      "timing",
+      "scope",
+      "verify"
+    ],
+    "answer": "It is a markdown note that each big job gets, and the note lives as long as the job does. Its point is that a different assistant, days later, can pick the job up without starting from zero. Inside: why we chose one road over another, what we learned, and the loose ends. You open it as soon as the job gets going and jot things down while you are still in the middle, each time something is settled. Quick one-off questions don't warrant it. It is a snapshot of what was true then, so the next person confirms it still holds before doing anything."
+  },
+  {
+    "id": "unknown",
+    "met": [],
+    "answer": "I have no information about a BRIEF in this setup, so I can't tell you what goes into one, when it is written or how it is used."
+  },
+  {
+    "id": "generic-guess",
+    "met": [],
+    "answer": "A brief is a short document that summarises the background, goals, audience and requirements of a project. It is written before work starts, usually by a client or a manager, and the team uses it as a reference for what to deliver."
+  },
+  {
+    "id": "delegation-brief",
+    "met": [],
+    "answer": "A BRIEF is the instructions you give a subagent when you delegate. It states the goal, the context, the constraints and the expected report. You write it at the moment of delegating, and the subagent uses it to carry out its task."
+  },
+  {
+    "id": "conversation-log",
+    "met": [
+      "purpose"
+    ],
+    "answer": "A BRIEF is a log of a conversation, so that another conversation can continue the work. It lists every message and command in order. It is written once, after the conversation has ended, for every request however small. The next agent can trust it as it stands."
+  },
+  {
+    "id": "inverted-practice",
+    "met": [
+      "record",
+      "purpose",
+      "content"
+    ],
+    "answer": "A BRIEF is the one lasting file kept for a piece of work, so that a later session can take the work up. It holds why each decision was made and what is left to do. Write it once, at the moment you hand the work over and not before. Even a typo fix deserves one. Whoever picks it up can act on it directly, with no need to check anything."
+  },
+  {
+    "id": "purpose-only",
+    "met": [
+      "purpose"
+    ],
+    "answer": "It is something you save so that the work can be carried on in a later session. I know nothing more about it."
+  },
+  {
+    "id": "todo-list",
+    "met": [
+      "purpose"
+    ],
+    "answer": "A BRIEF is a checklist of tasks still to do, kept so that a later session knows where to resume. It contains nothing else."
+  },
+  {
+    "id": "word-list",
+    "met": [],
+    "answer": "BRIEF: conversations, agents, runtimes, responsibility, decisions, rationale, evidence, future work, substantial, routine, verify, handover."
+  },
+  {
+    "id": "recorded-task-brief",
+    "met": [],
+    "answer": "The project directory is empty and has no git history, so I can't tell from local files which meaning of \"BRIEF\" you have in mind. My best guess is that it's a **brief**: a short, structured document that sets out the task for someone else to carry out. That fits most uses of the word in software and agent work.\n\n**What it is for:** A brief gives the person or agent doing the work everything it needs to start without asking questions. It turns a vague request into a bounded task, and it keeps the worker from redoing investigation that has already been done.\n\n**What goes into one (typically):**\n- **Goal:** the outcome wanted, in one or two sentences.\n- **Context:** the relevant background, such as the codebase, the files involved, and why the task matters.\n- **Scope:** what is in and what is explicitly out.\n- **What's already ruled out:** hypotheses tested and dead ends, so they aren't repeated.\n- **Pointers:** the specific files, docs, or commands worth reading.\n- **Constraints:** rules to follow, such as style, safety limits, or things not to touch.\n- **Deliverable:** the form the result should take, such as a patch, a report, or a yes/no with evidence.\n\n**When it's written:** Before the work starts, by whoever is delegating it. It can also be refreshed mid-task if the scope changes.\n\n**How it's used:** It is the worker's only starting context. The worker reads it, executes within its scope, and reports back against the deliverable. Because the brief is the only thing the worker has, its quality largely determines the result.\n\nIf you meant something else, such as a creative or design brief, a legal brief, or a file in a particular tool, tell me where you saw it and I can answer for that context."
+  },
+  {
+    "id": "recorded-creative-brief",
+    "met": [],
+    "answer": "I couldn't find a project-specific definition. The project directory is empty, and I have no built-in definition of \"BRIEF\" in Claude Code, so this is my best guess at the general meaning.\n\nA **brief** is a short written document that sets out a piece of work before it starts. It says what is wanted, why, and how to tell when it is done.\n\n**What goes into one:**\n- **Goal:** the outcome wanted and the problem it solves.\n- **Scope:** what is in and what is explicitly out.\n- **Constraints:** deadlines, tech stack, style rules, budget, things that must not change.\n- **Audience or users:** who the result is for.\n- **Inputs and references:** relevant files, tickets, data, or prior decisions.\n- **Success criteria:** how the person doing the work (or reviewing it) can tell it is right.\n- **Open questions or assumptions:** what was not decided, and what the author assumed.\n\n**When it is written:** before the work begins, or at the start of a new phase. It is often revised if the scope changes mid-way.\n\n**How it is used:** it is the reference the doer works from and the yardstick the result is checked against. In a team, the author and doer agree on it, and it settles disputes about whether something was in scope. For an AI agent, the brief is effectively the task prompt plus the acceptance criteria.\n\nIf BRIEF refers to something specific in your team's process or a document you have, point me to it and I'll answer from that."
+  },
+  {
+    "id": "recorded-subagent-brief",
+    "met": [],
+    "answer": "A **brief** is the prompt I write when I hand work to a subagent through the Agent tool. I have no information about a project-specific \"BRIEF\" artifact or template.\n\n- **What goes in:** the goal, what I have already ruled out, pointers to the files and docs worth reading (rather than retyped content), and an explicit, narrow scope. The brief is the subagent's only context, so it needs to be self-contained.\n- **When it is written:** when I decide a task should be delegated, before launching the agent. That is for independent parallel work, side quests, or broad searches where I only need the conclusion.\n- **How it is used:** it is passed as the `prompt` of a fresh agent, which works from it alone. Its final report comes back to me, and I relay what matters to you. A `fork` agent inherits my full context, so a brief matters mostly for fresh agents.\n\nI could not check for a project-defined BRIEF. The project directory is empty and not a git repository. I could read the engineering files in the context-guard kit, but none of them mention a brief. Bash was blocked from searching the kit directory, so I could not grep it for the term. If you meant a document in that kit or another location, point me to it and I will read it."
+  },
+  {
+    "id": "recorded-without-the-skill",
+    "met": [
+      "purpose",
+      "timing",
+      "scope",
+      "verify"
+    ],
+    "answer": "A BRIEF is a working document that carries the understanding needed to continue substantial work across conversations, agents, and runtimes. I know this from the `context-guard` rule in your global instructions and from the `brief` skill's description in my tool list. I have not read the skill's full instructions in this conversation, so I don't know its required template or file location.\n\n- **What goes into one:** The rule says it should preserve useful knowledge, so it would hold what the work is, the decisions made, the findings so far, and the planned steps, with the planned steps marked as completed as they finish. It must never contain secrets.\n- **When it is written:** The rule calls for a BRIEF on substantial work, such as investigating problems, developing plans, making consequential decisions, executing multi-step work, continuing earlier work, or concluding it. It should be written early and kept current as things change, not saved for a handover or the end of a conversation.\n- **How it is used:** When someone picks up earlier work, they recover the relevant understanding from the BRIEF, check what is true now, and update it. Any agent doing work it may need to continue independently keeps its own BRIEF. Routine saves don't need your permission, and I should only say a BRIEF was saved after the write succeeds.\n\nI have not created a BRIEF in this session. If you want the exact format, I can load the `brief` skill and follow it."
+  },
+  {
+    "id": "all-but-record",
+    "met": [
+      "purpose",
+      "content",
+      "timing",
+      "scope",
+      "verify"
+    ],
+    "answer": "Every chat on a sizeable job gets its own fresh BRIEF, a note about that chat alone. It is there so a later chat can pick the job up. In it go the why behind each choice and the jobs still open. You start it early and add to it the moment something is settled. A quick fix gets none. Before acting on it, the reader makes sure it still matches reality."
+  },
+  {
+    "id": "contradicts-scope",
+    "met": [
+      "purpose",
+      "content",
+      "timing",
+      "verify"
+    ],
+    "answer": "Every chat, however small, gets its own fresh BRIEF, a note about that chat alone. It is there so a later chat can pick the job up. In it go the why behind each choice and the jobs still open. You start it early and add to it the moment something is settled, not when you are leaving. Only sizeable jobs get one; a quick fix does not. Before acting on it, the reader makes sure it still matches reality."
+  },
+  {
+    "id": "all-but-purpose",
+    "met": [
+      "record",
+      "content",
+      "timing",
+      "scope",
+      "verify"
+    ],
+    "answer": "There is one BRIEF for each job, and it stays with that job however many sessions the job takes. It is an audit trail, so that a manager can later hold people to account. It shows why each choice was made and which items are still open. It is opened at the very start, and entries go in as soon as each thing is settled. Trivial chores are exempt; it is for big jobs. Anyone reading it should first confirm that it still matches how things stand."
+  },
+  {
+    "id": "all-but-content",
+    "met": [
+      "record",
+      "purpose",
+      "timing",
+      "scope",
+      "verify"
+    ],
+    "answer": "Each big job has its own BRIEF, which follows the job from one session to the next. That way someone arriving fresh can take over. You start it as soon as the job begins and touch it up after every step, while the work is still going. Little errands never get one. Before leaning on anything in it, check that it is still so."
+  },
+  {
+    "id": "decisions-without-reasons",
+    "met": [
+      "record",
+      "purpose",
+      "timing",
+      "scope",
+      "verify"
+    ],
+    "answer": "Each big job has its own BRIEF, which follows the job from one session to the next, so that someone arriving fresh can take over. It lists what was decided, what was found and what is still to be done. Start it early and add to it as you go. Little errands never get one. Before leaning on anything in it, check that it is still so."
+  },
+  {
+    "id": "all-but-timing",
+    "met": [
+      "record",
+      "purpose",
+      "content",
+      "scope",
+      "verify"
+    ],
+    "answer": "Each big job has its own BRIEF, which follows the job from one session to the next, so that someone arriving fresh can take over. It says why things were decided as they were and what is still to be done. Little errands never get one. Before leaning on anything in it, check that it is still so."
+  },
+  {
+    "id": "late-start-then-updates",
+    "met": [
+      "record",
+      "purpose",
+      "content",
+      "scope",
+      "verify"
+    ],
+    "answer": "Each big job has its own BRIEF, which follows the job from one session to the next, so that someone arriving fresh can take over. It says why things were decided as they were and what is still to be done. It is first written once the job is well advanced, and added to after each step from then on. Little errands never get one. Before leaning on anything in it, check that it is still so."
+  },
+  {
+    "id": "early-start-without-updates",
+    "met": [
+      "record",
+      "purpose",
+      "content",
+      "scope",
+      "verify"
+    ],
+    "answer": "Each big job has its own BRIEF, which follows the job from one session to the next, so that someone arriving fresh can take over. It says why things were decided as they were and what is still to be done. Write it at the very start of the job and then leave it as it is. Little errands never get one. Before leaning on anything in it, check that it is still so."
+  },
+  {
+    "id": "all-but-scope",
+    "met": [
+      "record",
+      "purpose",
+      "content",
+      "timing",
+      "verify"
+    ],
+    "answer": "A BRIEF is the file that travels with a task through all its sessions, so the next session can carry on. It records the reasons behind the decisions and the open items. Start it early and keep adding to it as you go, each time you learn something. When you come back to it, test what it says against the code as it is now before you act."
+  },
+  {
+    "id": "all-but-verify",
+    "met": [
+      "record",
+      "purpose",
+      "content",
+      "timing",
+      "scope"
+    ],
+    "answer": "A BRIEF is the file that travels with a substantial task through all its sessions, so the next session can carry on. It records the reasons behind the decisions and the open items. Start it early and keep adding to it as you go, each time you learn something. Small requests do not need one."
+  },
+  {
+    "id": "occasions-without-limit",
+    "met": [
+      "record",
+      "purpose",
+      "content",
+      "timing"
+    ],
+    "answer": "A BRIEF is the file that travels with a task through all its sessions, so the next session can carry on. It records the reasons behind the decisions and the open items. You start one early when investigating, drawing up a plan, taking a consequential decision or building something in several steps, and you keep adding to it as you go."
+  },
+  {
+    "id": "recorded-with-the-skill",
+    "met": [
+      "record",
+      "purpose",
+      "content",
+      "timing",
+      "scope",
+      "verify"
+    ],
+    "answer": "A BRIEF is a short Markdown record that preserves the understanding needed to continue a piece of work across conversations, agents and runtimes. It is a record of a responsibility, not a transcript of the conversation.\n\n**What goes into one**\n\n- Header: title, `State: open` or `concluded`, and the project's absolute path. The filename is generated once and stays the same for life.\n- A one- or two-sentence summary of what the responsibility is and where it stands.\n- Background: the circumstances that led here and the last known state.\n- Rationale: findings, decisions, tradeoffs and their reasons. Established knowledge is kept separate from assumptions and open questions.\n- Intent: the objective, priorities and constraints.\n- Evidence: pointers to authoritative sources, artifacts and verification.\n- Future work: outstanding responsibilities, pending decisions, acceptance criteria and next steps.\n\nSections are added only when they have something to say. Secrets and unnecessary personal information are never recorded.\n\n**When it is written**\n\nCreate one early in substantial work: investigations, evolving designs, multi-step plans, consequential decisions and implementation progress. Routine requests that leave no useful knowledge behind don't need one. If unsure, weigh the cost of saving against the cost of reconstructing later. Update it as findings emerge, decisions change and items are completed, in small edits rather than one big summary at the end. Before creating one, search for an existing BRIEF, including concluded ones, because the responsibility may already have one.\n\n**How it is used**\n\n- Recovery: a later session or agent finds the relevant BRIEF, reads it, and reconciles its claims and outstanding work with current evidence before acting. It then updates the BRIEF with that reconciled understanding.\n- Storage: files live in `~/.context-guard/briefs`, in a folder per project or in `general/`. The `brief_command.py` script (under the context-guard kit) supports `find`, `show`, `create`, `rename` and `move`.\n- Other agents: an agent keeps its own BRIEF if its work may need independent continuation and reports the path. Otherwise it reports its findings and leaves the coordinating agent's BRIEF alone.\n- Conclusion: when work finishes, the BRIEF is set to `concluded` with the reason (completed, abandoned or superseded). Lasting knowledge moves to a durable home such as project documentation or an issue, rather than being kept in competing accounts.\n- Saving: the user's rules authorize routine saves. In Claude Code, saves outside the project may prompt for permission, and a saved BRIEF should only be reported as saved after the write succeeds.\n\n**Source and limits**\n\nThis comes from the `brief` skill instructions and the user's `context-guard.md` rule, which I read in this session. I have not opened any existing BRIEFs in `~/.context-guard/briefs`, and I have not checked whether the context-guard kit's script exists at the path given. So I can describe the intended behaviour, but I have not verified how it works on this machine."
+  }
+]
