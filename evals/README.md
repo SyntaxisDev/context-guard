@@ -26,21 +26,22 @@ uv run inspect eval example.py --solver target.py -S version=v0.8.0
 1. Inspect creates a temporary directory. The target makes it the home of a new user, with an empty directory `project`
    and a link to a separate Claude login.
 2. The target takes `v0.8.0` from this repository's history and runs the installer of that version with
-   `--home <temporary directory>`, as a user's installation would.
-3. The target starts `claude -p` with the question and the model Haiku, in `project`, with a cleared environment.
+   `--home <temporary directory>` and a cleared environment, so your own installation is not touched.
+3. The target starts `claude -p` with the question and the model Haiku, in `project`, again with a cleared
+   environment.
 4. The example's scorer looks for the expected directory in the final answer.
 5. Inspect writes a log to `logs/` and removes the temporary directory.
 
-On 2027-01-01 the example gave these results, with one run for each target:
+The example should tell these targets apart:
 
-| Target | Answer | Score |
+| Target | Expected answer | Score |
 | --- | --- | --- |
 | no context-guard | has no information about it | incorrect |
 | `v0.8.0` | loads the `brief` skill and names the directory | correct |
 | `v0.8.0`, only `engineering` | has no information about it | incorrect |
 | `v0.8.0`, `orchestration` and `engineering` | loads the `brief` skill and names the directory | correct |
 
-The example shows that an evaluation can tell targets apart. It does not show that the guidance improves anyone's work.
+This shows that an evaluation works. It does not show that the guidance improves anyone's work.
 
 ## Set up
 
@@ -84,8 +85,7 @@ always a commit: to evaluate new wording, commit it first.
 
 Always give `--solver target.py`. Without it Inspect ignores the `-S` options and stops because no model is specified.
 
-In the runs above, a conversation with Haiku took about 12 seconds and cost about a third of a cent at list prices,
-charged to the subscription of the login.
+With Haiku, a conversation of this size takes about 12 seconds and costs about a third of a cent at list prices, charged to the subscription of the login.
 
 ## Read the evidence
 

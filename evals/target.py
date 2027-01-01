@@ -36,6 +36,22 @@ async def run(*command: str, cwd: str | None = None) -> str:
     return result.stdout
 
 
+def isolated(home: str) -> list[str]:
+    """Build the start of a command that runs as the new user.
+
+    Without it, variables of the evaluator such as `CLAUDE_CONFIG_DIR` would send the installer or Claude Code to the
+    evaluator's own files.
+
+    Args:
+        home: The home.
+
+    Returns:
+        An `env` command that clears the environment and sets the few variables that programs need.
+    """
+    kept = [f"{name}={os.environ[name]}" for name in ("PATH", "USER", "LANG") if name in os.environ]
+    return ["env", "-i", f"HOME={home}", *kept]
+
+
 async def create_home(profile: Path) -> str:
     """Turn the sample's directory into the home of a new user who is logged in.
 
@@ -72,7 +88,8 @@ async def install(home: str, version: str, components: list[str]) -> str:
     await run("tar", "-xf", "source.tar", "-C", "source")
     python = str(Path(sys.base_prefix) / "bin" / "python3")
     selected = [argument for component in components for argument in ("--component", component)]
-    await run(python, "cli.py", "install", "--runtime", "claude", "--home", home, *selected, cwd="source")
+    command = [python, "cli.py", "install", "--runtime", "claude", "--home", home, *selected]
+    await run(*isolated(home), *command, cwd="source")
     await run("rm", "-r", "source", "source.tar")
     return commit
 
@@ -80,8 +97,7 @@ async def install(home: str, version: str, components: list[str]) -> str:
 async def ask(home: str, prompt: str, model: str) -> list[dict]:
     """Hold one non-interactive conversation with an unmodified Claude Code.
 
-    It starts with a cleared environment, so neither the evaluator's settings nor its credentials reach it. Without a
-    permission mode, Claude Code denies whatever would need approval.
+    Without a permission mode, Claude Code denies whatever would need approval.
 
     Args:
         home: The home.
@@ -98,9 +114,8 @@ async def ask(home: str, prompt: str, model: str) -> list[dict]:
     if not claude:
         msg = "Claude Code is not on PATH"
         raise RuntimeError(msg)
-    environment = [f"{name}={os.environ[name]}" for name in ("PATH", "USER", "LANG") if name in os.environ]
     options = ["--model", model, "--output-format", "stream-json", "--verbose"]
-    output = await run("env", "-i", f"HOME={home}", *environment, claude, "-p", prompt, *options, cwd=PROJECT)
+    output = await run(*isolated(home), claude, "-p", prompt, *options, cwd=PROJECT)
     events = [json.loads(line) for line in output.splitlines()]
     if events[-1]["type"] != "result" or events[-1]["is_error"]:
         msg = f"Claude Code did not finish: {events[-1]}"

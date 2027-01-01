@@ -51,6 +51,7 @@ class TargetTest(unittest.TestCase):
             PROFILE_VARIABLE: "profile",
             "PATH": f"{program.parent}{os.pathsep}{os.environ['PATH']}",
             "EVALUATOR_SECRET": "secret",
+            "CLAUDE_CONFIG_DIR": str(self.root / "evaluator"),
         }
         patch = mock.patch.dict(os.environ, environment)
         patch.start()
@@ -99,6 +100,7 @@ class TargetTest(unittest.TestCase):
                 self.assertEqual(".claude/rules/context-guard-engineering.md" in files, engineering)
                 self.assertNotIn("source", files)
                 self.assertRegex(log.samples[0].metadata["commit"], "^[0-9a-f]{40}$")
+                self.assertFalse((self.root / "evaluator").exists(), "installed into the evaluator's own profile")
 
     def test_failure_is_an_error_without_a_score(self) -> None:
         for target in ({"version": "no-such-version"}, {"model": "FAIL"}):
