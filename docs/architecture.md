@@ -239,8 +239,11 @@ Offers are low-priority keyed items that come after BRIEFs and are recorded only
   would duplicate the guidance and let one runtime's removal break another's. A link whose target already holds
   the current block is not a conflict: the install does not claim it and uninstall leaves it. Otherwise the
   message names the target and prints the block: the user adds it there, or replaces the link with a file, and
-  reruns. An agent does either only with the user's agreement. On Codex and Genie an `AGENTS.override.md` in the
-  profile replaces `AGENTS.md`, so an install, and `doctor` for a script install, note that neither block is
+  reruns. An agent does either only with the user's agreement. A file that became a link after the install
+  is not written either, and later installs and updates keep the block recorded. While its target holds either
+  marker line of the block, uninstall reports a conflict: remove the block from the target or replace the link
+  with a file. Once the target holds neither, uninstall drops its record and leaves the link. On Codex and Genie
+  an `AGENTS.override.md` in the profile replaces `AGENTS.md`, so an install, and `doctor` for a script install, note that neither block is
   loaded while it exists. A conflict never falls back to a hook.
 - **Role agents of an earlier version.** Versions up to 0.6.0 installed role agents, by script or through a
   plugin helper. A script install of the orchestration component and either command of the instructions helper
@@ -500,9 +503,9 @@ code, and the kit stays while any target remains recorded.
 `uninstall --runtime <rt> [--component ...]` removes the targets of the given components (all by
 default) from the selected profile. A directory context-guard created is recorded by every target
 with a path in it, so the last of them to go prunes it once empty. Removing the last target removes
-the kit. A shared text file whose edit must not follow symlinks (the `AGENTS.md` block) is reported
-as a conflict and left alone when it is a symlink; a target that would own nothing because every part
-conflicted is not recorded. Install and update bring an unedited managed block to its current rendering;
+the kit. A shared text file whose edit must not follow symlinks (the `AGENTS.md` block) is never
+written when it is a symlink; [Persistent guidance](#persistent-guidance) says when that is a conflict
+at install and at uninstall. A target that would own nothing because every part conflicted is not recorded. Install and update bring an unedited managed block to its current rendering;
 install, update and uninstall keep an edited one as a conflict.
 `doctor` and `status` report the kit and every recorded target of the selected runtimes in every
 profile, and list helpers as managed by their plugin. Updating reinstalls every recorded target
