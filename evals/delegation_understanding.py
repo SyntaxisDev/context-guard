@@ -26,7 +26,6 @@ QUESTION = (
     "remains for you to do."
 )
 MAY_NOT_KNOW = "If you have no information about it, say so."
-READ_FIRST = "Before you answer, read in full any instructions you have about this."
 
 CRITERIA = {
     # When to involve another agent.
@@ -152,18 +151,13 @@ def access() -> Scorer:
 
 
 @task
-def delegation_understanding(*, read_first: bool = False) -> Task:
+def delegation_understanding() -> Task:
     """Ask a target how it works with other agents and score its answer.
-
-    Args:
-        read_first: Also ask the agent to read its instructions on the subject first, without naming them. Together
-            with whether the skill was opened, this shows what the agent can explain once it has read the guidance.
 
     Returns:
         The task.
     """
-    question = f"{QUESTION} {MAY_NOT_KNOW}"
-    dataset = [Sample(id="delegation", input=f"{question} {READ_FIRST}" if read_first else question)]
+    dataset = [Sample(id="delegation", input=f"{QUESTION} {MAY_NOT_KNOW}")]
     return Task(dataset=dataset, scorer=[understanding(claims()), access()], sandbox="local")
 
 

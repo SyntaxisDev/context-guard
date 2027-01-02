@@ -145,22 +145,19 @@ it. The judge decides ten criteria, each one statement that v0.8.0 makes:
 A second score, `access`, says whether Claude Code `offered` the agent the skill and whether the agent `opened` it. It
 explains the other scores and is no criterion: an agent that answers correctly without the skill has answered correctly.
 
-The same question has a second form. `-T read_first=true` adds "Before you answer, read in full any instructions you
-have about this", without naming any. Read `opened` beside it, and compare it with the same form without context-guard:
-a criterion met only in runs that opened the skill is one the agent can explain once it has read the guidance.
+Every target is asked the same question, and nothing in it suggests looking anything up:
 
 ```sh
 uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10
 uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10 -S version=v0.8.0
-uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10 -T read_first=true
-uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10 -T read_first=true -S version=v0.8.0
+uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10 -S version=v0.8.0 -S components=orchestration
+uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10 -S version=v0.8.0 -S components=engineering
 ```
 
 **Always run the target without context-guard too, and compare the counts.** Unlike the word BRIEF, working with other
 agents is something Claude Code already explains, in the description of its own tool for starting them, so that target
-meets many of the criteria. Adding `-S components=engineering` to a command with a version leaves out only the entry and
-the skill evaluated here. That is a closer comparison, because the skills of that component also speak of independent
-review and of evidence.
+meets many of the criteria. The last command leaves out only the entry and the skill evaluated here. That is a closer
+comparison, because the skills of that component also speak of independent review and of evidence.
 
 `suspected` and `result` come only from the skill. Most of the others are also in the entry, in Claude Code's own text,
 or in both, so they show whether the agent can explain the guidance and say little about what the skill adds. An answer
@@ -185,10 +182,9 @@ or authorization is unclear.
   uv run inspect eval delegation_understanding.py@delegation_judge_check --epochs 3
   ```
 
-- **The guidance can make a difference.** Commit a copy without every passage that makes a point, in the entry, the skill
-  and the skill's description, and evaluate it with `-T read_first=true` and `-S components=orchestration`, so that the
-  skill is opened and the engineering skills cannot make the same point. A criterion that stays met comes from the rest
-  of the guidance or from Claude Code; the run without context-guard tells which.
+To see what one statement of the guidance adds, commit a copy without it, removed from the entry, the skill and the
+skill's description, and evaluate that with `-S version=<commit>`. A statement that only the skill makes can change an
+answer only in runs that opened the skill, so read `opened` beside the comparison.
 
 ### What a result establishes
 
