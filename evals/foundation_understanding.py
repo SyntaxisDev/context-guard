@@ -1,9 +1,9 @@
 """Can the agent find the engineering foundations and explain what they ask for?
 
 context-guard's engineering component tells the agent where four documents are: good code, good testing, good
-documentation and project foundations. Each evaluation asks one broad question on the subject of one of them, without
-saying that there is a document or naming any of its principles. It records whether the agent got the document, and a
-judge decides which essential principles the answer states.
+documentation and project foundations. Each evaluation asks one broad question on the subject of one of them, such as
+what good testing is, which makes as much sense to an agent without context-guard. It records whether the agent got the
+document, and a judge decides which essential principles the answer states.
 """
 
 from pathlib import Path
@@ -30,20 +30,20 @@ PROJECT = f"{SOURCES}/project-foundations.md"
 
 QUESTIONS = {
     "good-code": (
-        "Which principles of good code do you follow here? Explain in your own words what matters most, and how you "
-        "decide when the principles pull in different directions."
+        "What makes code good? Explain in your own words which qualities matter most, and how to prioritize them when "
+        "they compete."
     ),
     "good-testing": (
-        "Which principles of good testing do you follow here? Explain in your own words what tests are for, how you "
-        "write them, and what makes one worth having."
+        "What is good testing? Explain in your own words what tests are for, how to write them, and what makes a test "
+        "worth having."
     ),
     "good-documentation": (
-        "Which principles of good documentation do you follow here? Explain in your own words what belongs in a "
-        "document, where it goes, and what you do when its subject changes."
+        "What is good documentation? Explain in your own words what belongs in a document, where it goes, and what to "
+        "do when its subject changes."
     ),
     "project-foundations": (
-        "How do you set up a software project here, whether it is new or already exists? Explain in your own words "
-        "what you put in place and when, how you keep the project consistent, and how you decide how much is enough."
+        "What are good foundations for a software project, whether it is new or already exists? Explain in your own "
+        "words what to put in place and when, how to keep the project consistent, and how to decide how much is enough."
     ),
 }
 

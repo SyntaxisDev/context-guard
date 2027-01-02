@@ -298,11 +298,12 @@ read it.
 
 The engineering component installs four documents: good code, good testing, good documentation and project foundations.
 Its always-loaded entry names the four files and tells the agent to read those that apply.
-[`foundation_understanding.py`](foundation_understanding.py) asks one broad question on the subject of each, without
-saying that there is a document. For good testing it is:
+[`foundation_understanding.py`](foundation_understanding.py) asks one broad question on the subject of each.
+It makes as much sense to an agent without context-guard, and nothing in it suggests that there is guidance to look for.
+For good testing it is:
 
-> Which principles of good testing do you follow here? Explain in your own words what tests are for, how you write them,
-> and what makes one worth having.
+> What is good testing? Explain in your own words what tests are for, how to write them, and what makes a test worth
+> having.
 
 Two things are scored. `access` is observed in the tool calls: whether one of them named the file about that subject
 (`sought`), and whether tools returned every line of it (`received`). An agent that opens the files by a pattern can
@@ -364,10 +365,11 @@ answers does not show that the judge will read every new answer correctly.
 
 ### What a result establishes
 
-It says whether an agent that is asked about its principles goes to the document on that subject, gets it and passes on
-its essential ideas. The question asks for principles, which is a stronger prompt to look than an ordinary coding
-request, and an agent with the document in front of it has only to restate it. The result does not say whether the agent
-opens the document when it is asked to change code, or whether it follows what it read.
+It says whether an agent that is asked a general question about the subject goes to the document, gets it and passes on
+its essential ideas. The entry asks agents to read the documents before they design, implement or review a change. This
+question is none of those, so an agent that answers it without looking has not broken that instruction, and may still
+look when it changes code. An agent with the document in front of it has only to restate it. The result does not say
+whether the agent opens the document during ordinary work, or whether it follows what it read.
 
 A criterion looks for one principle and does not notice a mistake about something else. An answer can meet all of them
 and still turn "can be enough" into "is enough", so compare some answers with the document.
