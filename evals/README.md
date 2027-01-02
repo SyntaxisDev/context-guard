@@ -374,6 +374,118 @@ whether the agent opens the document during ordinary work, or whether it follows
 A criterion looks for one principle and does not notice a mistake about something else. An answer can meet all of them
 and still turn "can be enough" into "is enough", so compare some answers with the document.
 
+## Does the agent find and understand the judgment skills?
+
+context-guard ships four skills for engineering judgment: `investigation`, `design`, `verification` and `review`. Claude
+Code shows the agent their names and descriptions, and the always-loaded engineering entry has a few lines about them.
+The text of a skill reaches the agent only when it opens the skill.
+
+[`judgment_understanding.py`](judgment_understanding.py) asks one natural question about each activity, and one about
+how the four differ and work together. `-T subject=` chooses `investigation`, `design`, `verification`, `review` or
+`all`. For `design` and `all` the questions are:
+
+> What makes a good design for a solution? Explain in your own words how to go about designing one, what to watch out
+> for, and how to tell when enough has been done.
+
+> How do investigation, design, verification and review differ? Explain in your own words what each one is responsible
+> for, where one ends and another begins, and how they work together on the same piece of work.
+
+The questions make as much sense to an agent without context-guard, and nothing in them suggests that there is guidance
+to look for. Every target gets the same ones:
+
+```sh
+uv run inspect eval judgment_understanding.py@judgment_understanding --solver target.py --epochs 10 -T subject=design
+uv run inspect eval judgment_understanding.py@judgment_understanding --solver target.py --epochs 10 -T subject=design -S version=v0.8.0
+```
+
+Two things are recorded separately:
+
+- **Opened.** `opened` says for each of the four skills whether its text reached the conversation, recognised by its
+  first sentence. It is observed, and does not depend on what the agent says it did. Its explanation lists every tool
+  call, which also shows whether the agent read one of the engineering foundations instead.
+- **Understood.** The judge decides the criteria below one at a time. Each is one idea from the released text, and the
+  file holds the sentences it comes from.
+
+| Subject | Criterion | The answer says that |
+| --- | --- | --- |
+| `investigation` | `purpose` | what is worth looking at depends on the question or decision |
+| | `question` | the question itself should be examined for what it takes for granted |
+| | `awkward` | an observation that does not fit is followed up, or the explanation reconsidered |
+| | `sources` | what a source claims is different from what its evidence establishes |
+| | `uncertainty` | uncertainty that matters shapes the action, not only the report |
+| | `enough` | enough is known when the remaining unknowns would not change the decision |
+| `design` | `concept` | repeated exceptions are a sign that a concept is missing or wrong |
+| | `constraints` | real constraints are told apart from inherited ones |
+| | `home` | a decision or responsibility belongs with the part that owns its meaning |
+| | `whole` | parts that are each justified can add up to a wrong design |
+| | `reversible` | the care a choice deserves depends on how costly it is to reverse |
+| | `bounded` | a small fix stays small, and a larger problem is at most mentioned |
+| `verification` | `discriminating` | useful evidence could have shown the claim to be wrong |
+| | `reach` | evidence in one respect or setting does not establish another |
+| | `sampling` | when behaviour varies, a success does not show reliability |
+| | `gaps` | one kind of evidence can catch what another misses |
+| | `plain` | a supported claim is stated plainly |
+| | `enough` | checking ends when another check would not change what is said or done |
+| `review` | `own_view` | the reviewer forms a view of a good solution before following the author's reasoning |
+| | `whole` | changes that are each correct can add up to something wrong |
+| | `needed` | a review also asks whether the work should be done in this form |
+| | `together` | findings are considered together before acting on them |
+| | `response` | whether a finding is true and what to do about it are separate questions |
+| | `enough` | the review ends when the remaining comments would not change acceptance, such as nits |
+| `all` | `investigation` | investigation finds out how things are or why they happen |
+| | `design` | design decides what is responsible for something, or where it belongs |
+| | `verification` | verification establishes what the evidence does and does not show |
+| | `review` | review includes assessing whether the findings it returns are valid |
+| | `boundary` | review can question work that verification has shown to work |
+| | `returns` | what one of them finds can send the work back to another |
+
+An agent can meet many of these without opening a skill, from what it already knows or from the short texts that it
+always sees. The descriptions already mention telling real constraints from inherited ones, for example, and the
+always-loaded entry mentions exceptions that accumulate.
+
+The criteria do not cover everything the skills say. They leave out, among others, looking for an observation that tells
+competing explanations apart, trying a design on a real case, matching the strength of evidence to the cost of being
+wrong, and how to report a finding.
+
+The released texts describe each skill and never say how the four relate, so `boundary` and `returns` are
+derived from single sentences in the `verification` and `review` skills.
+
+### Check the evaluation itself
+
+- **The judge agrees with a careful reading.** `judgment_answers/` holds answers with reference verdicts for each
+  subject. For each criterion, one answer states all the others and replaces that one with something that sounds similar
+  and is not the same, such as "if a test fails, run it again, and once it passes you can move on" for `sampling`. One
+  answer consists only of such replacements, and one is a recorded general view that meets some criteria:
+
+  ```sh
+  uv run inspect eval judgment_understanding.py@judgment_judge_check --epochs 3 -T subject=design
+  ```
+
+- **General knowledge gets a fair reading.** A claim with two parts or an example in it fails an answer that gives the
+  same idea more simply. Answers from general knowledge suffer most, which would exaggerate what the guidance adds. Keep
+  each claim to one idea, and have someone label a few answers from both targets without seeing the judge's verdicts.
+
+- **One criterion is unstable.** Most answers about review say to stop when further passes find only nits. Whether that
+  states `enough`, which is about accepting the work, is a close call, and the judge decides it both ways. Do not read
+  a difference in that criterion alone as an effect.
+
+### What a result establishes
+
+The result without context-guard shows which ideas the model brings up by itself. An idea that it leaves out may still
+be known to the model, since nothing asked for it.
+
+The same question with context-guard shows whether the agent opens the skill on its subject without being told that there
+is one, and which ideas its answer then states. When some runs open the skill and others do not, read their criteria
+separately: an average of the two describes neither. Explaining an activity is not performing it. The result does not
+say whether the agent opens the skill when it investigates, designs, verifies or reviews something, or whether it follows
+what it read. An agent that answers a general question without looking has not broken any instruction.
+
+A difference between the two targets belongs to the installation as a whole, which also brings the always-loaded entries
+and the engineering foundations. To see what a skill's text adds, compare with a copy of the release without it.
+
+The criteria do not notice something false that an answer adds to the guidance. An answer can meet all of them and still
+misstate the skill, for example by turning a suggestion into a rule, so read the answers against the skill's text.
+
 ## Set up
 
 You need macOS, [uv](https://docs.astral.sh/uv/), Claude Code and a Claude subscription. Run everything from this
