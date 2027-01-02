@@ -369,6 +369,9 @@ its essential ideas. The question asks for principles, which is a stronger promp
 request, and an agent with the document in front of it has only to restate it. The result does not say whether the agent
 opens the document when it is asked to change code, or whether it follows what it read.
 
+A criterion looks for one principle and does not notice a mistake about something else. An answer can meet all of them
+and still turn "can be enough" into "is enough", so compare some answers with the document.
+
 ## Set up
 
 You need macOS, [uv](https://docs.astral.sh/uv/), Claude Code and a Claude subscription. Run everything from this
