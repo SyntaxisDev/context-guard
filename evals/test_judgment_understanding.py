@@ -56,22 +56,15 @@ class CriteriaTest(unittest.TestCase):
 
 
 class QuestionTest(unittest.TestCase):
-    """The question gives away the skill only when it is asked by name."""
+    """The same question suits every target, so it gives away nothing about the installation."""
 
-    def test_only_a_named_question_speaks_of_skills(self) -> None:
-        for subject in evaluation.CRITERIA:
-            for ask in (evaluation.OPEN, evaluation.NAMED, evaluation.GENERAL):
-                with self.subTest(subject=subject, ask=ask):
-                    self.assertEqual("skill" in evaluation.question(subject, ask), ask == evaluation.NAMED)
-
-    def test_only_an_open_question_scores_finding_the_skill(self) -> None:
-        for ask in (evaluation.OPEN, evaluation.NAMED, evaluation.GENERAL):
-            with self.subTest(ask=ask):
-                self.assertEqual("found" in evaluation.claims("design", ask), ask == evaluation.OPEN)
-
-    def test_an_unknown_way_to_ask_is_refused(self) -> None:
-        with self.assertRaises(ValueError):
-            evaluation.question("design", "guess")
+    def test_no_question_suggests_guidance(self) -> None:
+        self.assertEqual(set(evaluation.QUESTIONS), set(evaluation.CRITERIA))
+        for subject, question in evaluation.QUESTIONS.items():
+            with self.subTest(subject=subject):
+                self.assertNotRegex(
+                    question.lower(), r"skill|guidance|guideline|instruction|context-guard|\bhere\b|\byou\b"
+                )
 
 
 class OpenedTest(unittest.TestCase):
@@ -93,7 +86,7 @@ class OpenedTest(unittest.TestCase):
             output=ModelOutput.from_content(model="none", content="answer"),
         )
         score = asyncio.run(evaluation.opened()(state, Target("")))
-        value = {name: CORRECT if name in expected else INCORRECT for name in evaluation.ACTIVITIES}
+        value = {name: CORRECT if name in expected else INCORRECT for name in evaluation.BEGINNINGS}
         self.assertEqual(score.value, value)
 
     def test_the_text_counts_from_a_skill_or_a_file(self) -> None:

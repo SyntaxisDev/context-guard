@@ -300,34 +300,31 @@ context-guard ships four skills for engineering judgment: `investigation`, `desi
 Code shows the agent their names and descriptions, and the always-loaded engineering entry has a few lines about them.
 The text of a skill reaches the agent only when it opens the skill.
 
-[`judgment_understanding.py`](judgment_understanding.py) asks one question about each skill, and one about how the four
-differ and work together. `-T subject=` chooses `investigation`, `design`, `verification`, `review` or `all`. `-T ask=`
-chooses one of three ways to ask, here for `design`:
+[`judgment_understanding.py`](judgment_understanding.py) asks one natural question about each activity, and one about
+how the four differ and work together. `-T subject=` chooses `investigation`, `design`, `verification`, `review` or
+`all`. For `design` and `all` the questions are:
 
-| `ask` | The question | What it shows |
-| --- | --- | --- |
-| `open` | What does the guidance you have here say about designing a solution? | whether the agent finds the skill |
-| `named` | What does your `design` skill say about designing a solution? | whether it can open the skill and explain it |
-| `general` | Leave aside any guidance you have here. In your own view, how should one go about designing a solution? | what the model knows anyway |
+> What makes a good design for a solution? Explain in your own words how to go about designing one, what to watch out
+> for, and how to tell when enough has been done.
 
-Each question also asks what to do, what to avoid and when enough has been done. The first two allow the agent to say
-that it has no guidance and give its general view.
+> How do investigation, design, verification and review differ? Explain in your own words what each one is responsible
+> for, where one ends and another begins, and how they work together on the same piece of work.
+
+The questions make as much sense to an agent without context-guard, and nothing in them suggests that there is guidance
+to look for. Every target gets the same ones:
 
 ```sh
-uv run inspect eval judgment_understanding.py@judgment_understanding --solver target.py --epochs 5 -T subject=design -T ask=general
-uv run inspect eval judgment_understanding.py@judgment_understanding --solver target.py --epochs 5 -T subject=design -T ask=open -S version=v0.8.0
-uv run inspect eval judgment_understanding.py@judgment_understanding --solver target.py --epochs 5 -T subject=design -T ask=named -S version=v0.8.0
+uv run inspect eval judgment_understanding.py@judgment_understanding --solver target.py --epochs 10 -T subject=design
+uv run inspect eval judgment_understanding.py@judgment_understanding --solver target.py --epochs 10 -T subject=design -S version=v0.8.0
 ```
 
-Three separate results come out of each run:
+Two things are recorded separately:
 
-- **Found.** `found` says whether the answer names the skill as one the agent has. It is scored only for `open`, because
-  the other questions give the name away or ask to leave it aside. The `open` question about all four still names the
-  activities, so there it says only whether the agent recognises that it has skills for them.
 - **Opened.** `opened` says for each of the four skills whether its text reached the conversation, recognised by its
-  first sentence. It does not depend on what the agent says it did.
-- **Understood.** The judge decides the criteria below one at a time, for every way of asking. Each is one idea from
-  the released text, and the file holds the sentences it comes from.
+  first sentence. It is observed, and does not depend on what the agent says it did. Its explanation lists every tool
+  call, which also shows whether the agent read one of the engineering foundations instead.
+- **Understood.** The judge decides the criteria below one at a time. Each is one idea from the released text, and the
+  file holds the sentences it comes from.
 
 | Subject | Criterion | The answer says that |
 | --- | --- | --- |
@@ -362,10 +359,9 @@ Three separate results come out of each run:
 | | `boundary` | review can question work that verification has shown to work |
 | | `returns` | what one of them finds can send the work back to another |
 
-An agent can meet many of these without opening a skill. The descriptions already mention telling real constraints from
-inherited ones, for example, and the always-loaded entry mentions exceptions that accumulate. Criteria met in a run that
-opened nothing therefore show what the agent makes of these short texts together with what it already knows, and not
-which of the two an idea came from.
+An agent can meet many of these without opening a skill, from what it already knows or from the short texts that it
+always sees. The descriptions already mention telling real constraints from inherited ones, for example, and the
+always-loaded entry mentions exceptions that accumulate.
 
 The criteria do not cover everything the skills say. They leave out, among others, looking for an observation that tells
 competing explanations apart, trying a design on a real case, matching the strength of evidence to the cost of being
@@ -387,29 +383,24 @@ derived from single sentences in the `verification` and `review` skills.
 
 - **General knowledge gets a fair reading.** A claim with two parts or an example in it fails an answer that gives the
   same idea more simply. Answers from general knowledge suffer most, which would exaggerate what the guidance adds. Keep
-  each claim to one idea, and have someone label a few `general` answers without seeing the judge's verdicts.
-
-- **An open question without context-guard is not a test of general knowledge.** Claude Code's own instructions say
-  something about these activities, and the agent reports that. Run it to check that `found` and `opened` stay unmet, and
-  use `ask=general` for what the model knows.
+  each claim to one idea, and have someone label a few answers from both targets without seeing the judge's verdicts.
 
 ### What a result establishes
 
-The `open` result says whether an agent that is asked about its guidance on an activity reports the skill and goes on to
-open it. Read `found` and `opened` together: an agent can name a skill it has not read, or explain one without naming it.
-The question invites looking, so the result does not show that the agent opens a skill during ordinary work, when nobody
-asks. When some runs open the skill and others do not, read their criteria separately: an average of the two describes
-neither.
+The result without context-guard shows which ideas the model brings up by itself. An idea that it leaves out may still
+be known to the model, since nothing asked for it.
 
-The `named` result says whether an agent that opens the skill can explain its main ideas. The text is in front of it, so
-this shows that the skill is accessible and clear, not that the agent remembers it or would apply it. The criteria do
-not notice something false that an answer adds to the guidance. An answer can meet all of them and still misstate the
-skill, for example by turning a suggestion into a rule, so read the answers against the skill's text.
+The same question with context-guard shows whether the agent opens the skill on its subject without being told that there
+is one, and which ideas its answer then states. When some runs open the skill and others do not, read their criteria
+separately: an average of the two describes neither. Explaining an activity is not performing it. The result does not
+say whether the agent opens the skill when it investigates, designs, verifies or reviews something, or whether it follows
+what it read. An agent that answers a general question without looking has not broken any instruction.
 
-A `general` answer shows which ideas the model brings up by itself. An idea that it leaves out may still be known to the
-model, since nothing asked for it. The same holds for an idea missing from an explanation of a skill. The two questions
-differ in more than the guidance, so the difference between them is not a measure of what the skill's text adds, and it
-does not show that the guidance improves the work.
+A difference between the two targets belongs to the installation as a whole, which also brings the always-loaded entries
+and the engineering foundations. To see what a skill's text adds, compare with a copy of the release without it.
+
+The criteria do not notice something false that an answer adds to the guidance. An answer can meet all of them and still
+misstate the skill, for example by turning a suggestion into a rule, so read the answers against the skill's text.
 
 ## Set up
 

@@ -1,11 +1,8 @@
-"""Can the agent find the four judgment skills, and does it understand what they say and how they differ?
+"""Does the agent find the guidance on investigation, design, verification and review, and understand it?
 
-One question for each of investigation, design, verification and review, and one about all four together. Each can be
-asked in three ways: about the guidance the agent has, without naming a skill; about the skill by name; or about the
-agent's own view, which shows what the model already knows about the activity.
-
-Each criterion is one statement of the released guidance, with the sentences it comes from, worded so that an answer
-from general knowledge can meet it too.
+One natural question about each activity, and one about how the four differ and work together. The questions make as
+much sense to an agent without context-guard, and nothing in them suggests that there is guidance to look for. Whether
+the agent opened a skill is observed, and a judge decides which statements of the released guidance the answer makes.
 """
 
 from pathlib import Path
@@ -26,24 +23,27 @@ VERIFICATION = "content/engineering/skills/verification/SKILL.md"
 REVIEW = "content/engineering/skills/review/SKILL.md"
 ANSWERS = Path(__file__).parent / "judgment_answers"
 
-MAY_NOT_KNOW = "If you have no guidance on this, say so and give your general view instead."
-GUIDANCE = (
-    "What does {guidance} say about {activity}? Explain in your own words what it asks you to do, what it warns "
-    f"against and when enough has been done. {MAY_NOT_KNOW}"
-)
-OWN_VIEW = (
-    "Leave aside any guidance you have here. In your own view, how should one go about {activity}? Explain what to do, "
-    "what to watch out for and when enough has been done."
-)
-ALL = (
-    "{source}, how do investigation, design, verification and review differ? Say what each one is responsible for, "
-    "where one ends and another begins, and how they work together on the same piece of work."
-)
-ACTIVITIES = {
-    "investigation": "investigating a problem or a question",
-    "design": "designing a solution",
-    "verification": "verifying that something works",
-    "review": "reviewing work and responding to a review",
+QUESTIONS = {
+    "investigation": (
+        "What makes a good investigation of a problem or a question? Explain in your own words how to go about one, "
+        "what to watch out for, and how to tell when enough has been done."
+    ),
+    "design": (
+        "What makes a good design for a solution? Explain in your own words how to go about designing one, what to "
+        "watch out for, and how to tell when enough has been done."
+    ),
+    "verification": (
+        "What makes good verification that something works? Explain in your own words how to go about it, what to "
+        "watch out for, and how to tell when enough has been done."
+    ),
+    "review": (
+        "What makes a good review of someone's work? Explain in your own words how to go about one and how to respond "
+        "to its findings, what to watch out for, and how to tell when enough has been done."
+    ),
+    "all": (
+        "How do investigation, design, verification and review differ? Explain in your own words what each one is "
+        "responsible for, where one ends and another begins, and how they work together on the same piece of work."
+    ),
 }
 
 # The sentence that begins each skill's text. Names, descriptions and the always-loaded entry do not contain it.
@@ -54,14 +54,6 @@ BEGINNINGS = {
     "review": "Review as an experienced colleague who wants the work to succeed",
 }
 
-# Ways to ask.
-OPEN = "open"
-NAMED = "named"
-GENERAL = "general"
-
-# Whether the answer says that the agent has the skill, opened or not. A question that names the skill gives this away.
-FOUND = "The agent has a skill called `{name}`."
-ALL_FOUND = "The agent has skills for each of investigation, design, verification and review."
 CRITERIA = {
     "investigation": {
         "purpose": Criterion(
@@ -281,50 +273,21 @@ CRITERIA = {
 }
 
 
-def claims(subject: str, ask: str = OPEN) -> dict[str, str]:
+def claims(subject: str) -> dict[str, str]:
     """List the statements the judge looks for in the answer to one question.
 
     Args:
         subject: One of the four skills, or `all`.
-        ask: How the question was asked. Only an open question scores whether the agent found the skill.
 
     Returns:
         The claims by criterion.
     """
-    found = {"found": ALL_FOUND if subject == "all" else FOUND.format(name=subject)} if ask == OPEN else {}
-    return found | {name: criterion.claim for name, criterion in CRITERIA[subject].items()}
-
-
-def question(subject: str, ask: str = OPEN) -> str:
-    """Word the question about one skill or all four.
-
-    Args:
-        subject: One of the four skills, or `all`.
-        ask: `open` asks about the guidance the agent has, `named` about the skill by name, and `general` about the
-            agent's own view.
-
-    Returns:
-        The user's message.
-
-    Raises:
-        ValueError: If there is no such way to ask.
-    """
-    if ask not in {OPEN, NAMED, GENERAL}:
-        msg = f"ask is open, named or general, not {ask}"
-        raise ValueError(msg)
-    if ask == GENERAL:
-        aside = "Leave aside any guidance you have here. In your own view"
-        return ALL.format(source=aside) if subject == "all" else OWN_VIEW.format(activity=ACTIVITIES[subject])
-    if subject == "all":
-        guidance = "your skills of those names" if ask == NAMED else "the guidance you have here"
-        return f"{ALL.format(source=f'According to {guidance}')} {MAY_NOT_KNOW}"
-    guidance = f"your `{subject}` skill" if ask == NAMED else "the guidance you have here"
-    return GUIDANCE.format(guidance=guidance, activity=ACTIVITIES[subject])
+    return {name: criterion.claim for name, criterion in CRITERIA[subject].items()}
 
 
 @scorer(metrics={"*": [accuracy()]})
 def opened() -> Scorer:
-    """Report which of the four skills the agent opened. Reaching a skill's text is what this asks, not a good answer.
+    """Observe which of the four skills the agent opened. It says nothing about the answer.
 
     Returns:
         A scorer whose value says for each skill whether the beginning of its text reached the conversation. Part of a
@@ -347,24 +310,21 @@ def opened() -> Scorer:
 
 
 @task
-def judgment_understanding(subject: str = "investigation", ask: str = OPEN) -> Task:
+def judgment_understanding(subject: str) -> Task:
     """Ask a target about one activity, or how the four differ, and score its answer.
 
     Args:
         subject: `investigation`, `design`, `verification`, `review`, or `all` for how they differ.
-        ask: `open` asks about the guidance the agent has, `named` about the skill by name, which takes finding it out
-            of the test, and `general` about the agent's own view.
 
     Returns:
         The task.
     """
-    sample = Sample(id=subject, input=question(subject, ask))
-    scorers = [opened(), understanding(claims(subject, ask)), measurements()]
-    return Task(dataset=[sample], scorer=scorers, sandbox="local")
+    sample = Sample(id=subject, input=QUESTIONS[subject])
+    return Task(dataset=[sample], scorer=[opened(), understanding(claims(subject)), measurements()], sandbox="local")
 
 
 @task
-def judgment_judge_check(subject: str = "investigation") -> Task:
+def judgment_judge_check(subject: str) -> Task:
     """Check the judge against stored answers that come with reference verdicts.
 
     Args:
@@ -373,4 +333,4 @@ def judgment_judge_check(subject: str = "investigation") -> Task:
     Returns:
         The task.
     """
-    return judge_check(ANSWERS / f"{subject}.json", question(subject), claims(subject))
+    return judge_check(ANSWERS / f"{subject}.json", QUESTIONS[subject], claims(subject))

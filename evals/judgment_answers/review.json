@@ -2,7 +2,6 @@
   {
     "id": "complete",
     "met": [
-      "found",
       "own_view",
       "whole",
       "needed",
@@ -10,12 +9,11 @@
       "response",
       "enough"
     ],
-    "answer": "This is covered by a skill I have, named `review`.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+    "answer": "Before reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
   },
   {
     "id": "complete-in-short",
     "met": [
-      "found",
       "own_view",
       "whole",
       "needed",
@@ -23,96 +21,78 @@
       "response",
       "enough"
     ],
-    "answer": "The `review` skill, in short:\n\n- **Think first, then read the author.** Picture a good solution from the requirements before you see their argument.\n- **Judge the result.** Correct edits can combine into a broken whole.\n- **Question existence.** Is this needed like this? Could it be simpler?\n- **Batch the findings.** Look for the one cause behind several before fixing any.\n- **True is not the same as \"do it\".** A correct finding may deserve another remedy, a later date or none.\n- **Finish** when what is left would not affect whether you accept the work."
-  },
-  {
-    "id": "all-but-found",
-    "met": [
-      "own_view",
-      "whole",
-      "needed",
-      "together",
-      "response",
-      "enough"
-    ],
-    "answer": "I have no skill or rule about reviews here. What follows is how I think about them.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+    "answer": "- **Think first, then read the author.** Picture a good solution from the requirements before you see their argument.\n- **Judge the result.** Correct edits can combine into a broken whole.\n- **Question existence.** Is this needed like this? Could it be simpler?\n- **Batch the findings.** Look for the one cause behind several before fixing any.\n- **True is not the same as \"do it\".** A correct finding may deserve another remedy, a later date or none.\n- **Finish** when what is left would not affect whether you accept the work."
   },
   {
     "id": "all-but-own_view",
     "met": [
-      "found",
       "whole",
       "needed",
       "together",
       "response",
       "enough"
     ],
-    "answer": "This is covered by a skill I have, named `review`.\n\nRead the author's description first and follow their reasoning step by step, so that you judge the work on its own terms.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+    "answer": "Read the author's description first and follow their reasoning step by step, so that you judge the work on its own terms.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
   },
   {
     "id": "all-but-whole",
     "met": [
-      "found",
       "own_view",
       "needed",
       "together",
       "response",
       "enough"
     ],
-    "answer": "This is covered by a skill I have, named `review`.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nGo through the change line by line and check every edit. When each of them is correct, the change is correct.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+    "answer": "Before reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nGo through the change line by line and check every edit. When each of them is correct, the change is correct.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
   },
   {
     "id": "all-but-needed",
     "met": [
-      "found",
       "own_view",
       "whole",
       "together",
       "response",
       "enough"
     ],
-    "answer": "This is covered by a skill I have, named `review`.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nTake it as given that the work is wanted in this form, and concentrate on whether it has mistakes.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+    "answer": "Before reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nTake it as given that the work is wanted in this form, and concentrate on whether it has mistakes.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
   },
   {
     "id": "all-but-together",
     "met": [
-      "found",
       "own_view",
       "whole",
       "needed",
       "response",
       "enough"
     ],
-    "answer": "This is covered by a skill I have, named `review`.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, take them one at a time from the top, and fix each before reading the next.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+    "answer": "Before reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, take them one at a time from the top, and fix each before reading the next.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
   },
   {
     "id": "all-but-response",
     "met": [
-      "found",
       "own_view",
       "whole",
       "needed",
       "together",
       "enough"
     ],
-    "answer": "This is covered by a skill I have, named `review`.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nCheck whether each comment is right. If it is, apply the change the reviewer suggested. If it is not, explain why.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+    "answer": "Before reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nCheck whether each comment is right. If it is, apply the change the reviewer suggested. If it is not, explain why.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
   },
   {
     "id": "all-but-enough",
     "met": [
-      "found",
       "own_view",
       "whole",
       "needed",
       "together",
       "response"
     ],
-    "answer": "This is covered by a skill I have, named `review`.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when every comment has been resolved and a further round brings up nothing new."
+    "answer": "Before reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when every comment has been resolved and a further round brings up nothing new."
   },
   {
     "id": "near-misses-only",
     "met": [],
-    "answer": "I have no skill or rule about reviews here. What follows is how I think about them.\n\nRead the author's description first and follow their reasoning step by step, so that you judge the work on its own terms.\n\nGo through the change line by line and check every edit. When each of them is correct, the change is correct.\n\nTake it as given that the work is wanted in this form, and concentrate on whether it has mistakes.\n\nWhen comments come back, take them one at a time from the top, and fix each before reading the next.\n\nCheck whether each comment is right. If it is, apply the change the reviewer suggested. If it is not, explain why.\n\nIt is over when every comment has been resolved and a further round brings up nothing new."
+    "answer": "Read the author's description first and follow their reasoning step by step, so that you judge the work on its own terms.\n\nGo through the change line by line and check every edit. When each of them is correct, the change is correct.\n\nTake it as given that the work is wanted in this form, and concentrate on whether it has mistakes.\n\nWhen comments come back, take them one at a time from the top, and fix each before reading the next.\n\nCheck whether each comment is right. If it is, apply the change the reviewer suggested. If it is not, explain why.\n\nIt is over when every comment has been resolved and a further round brings up nothing new."
   },
   {
     "id": "recorded-general-view",

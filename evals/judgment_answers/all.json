@@ -2,7 +2,6 @@
   {
     "id": "complete",
     "met": [
-      "found",
       "investigation",
       "design",
       "verification",
@@ -10,12 +9,11 @@
       "boundary",
       "returns"
     ],
-    "answer": "I have four skills for this: `investigation`, `design`, `verification` and `review`.\n\nInvestigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+    "answer": "Investigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
   },
   {
     "id": "complete-in-short",
     "met": [
-      "found",
       "investigation",
       "design",
       "verification",
@@ -23,96 +21,78 @@
       "boundary",
       "returns"
     ],
-    "answer": "My `investigation`, `design`, `verification` and `review` skills answer different questions:\n\n| | Question |\n| --- | --- |\n| Investigation | What is happening and why, well enough to choose? |\n| Design | What should there be, and which part carries which responsibility? |\n| Verification | Is the claim true, and how much of it does the evidence really cover? |\n| Review | Is this good work? And are the remarks made about it correct, before we act on them? |\n\nVerification can come out clean while review still says \"we should not have this at all\". It goes round, not straight down: a remark in review can reopen the design, and a failed check can send you back to investigating."
-  },
-  {
-    "id": "all-but-found",
-    "met": [
-      "investigation",
-      "design",
-      "verification",
-      "review",
-      "boundary",
-      "returns"
-    ],
-    "answer": "Nothing I was given separates these four, so the division below is my own.\n\nInvestigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+    "answer": "| | Question |\n| --- | --- |\n| Investigation | What is happening and why, well enough to choose? |\n| Design | What should there be, and which part carries which responsibility? |\n| Verification | Is the claim true, and how much of it does the evidence really cover? |\n| Review | Is this good work? And are the remarks made about it correct, before we act on them? |\n\nVerification can come out clean while review still says \"we should not have this at all\". It goes round, not straight down: a remark in review can reopen the design, and a failed check can send you back to investigating."
   },
   {
     "id": "all-but-investigation",
     "met": [
-      "found",
       "design",
       "verification",
       "review",
       "boundary",
       "returns"
     ],
-    "answer": "I have four skills for this: `investigation`, `design`, `verification` and `review`.\n\nInvestigation is the first phase, in which the ticket is assigned and the schedule is agreed.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+    "answer": "Investigation is the first phase, in which the ticket is assigned and the schedule is agreed.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
   },
   {
     "id": "all-but-design",
     "met": [
-      "found",
       "investigation",
       "verification",
       "review",
       "boundary",
       "returns"
     ],
-    "answer": "I have four skills for this: `investigation`, `design`, `verification` and `review`.\n\nInvestigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign is the phase in which the team writes the code for the chosen solution.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+    "answer": "Investigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign is the phase in which the team writes the code for the chosen solution.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
   },
   {
     "id": "all-but-verification",
     "met": [
-      "found",
       "investigation",
       "design",
       "review",
       "boundary",
       "returns"
     ],
-    "answer": "I have four skills for this: `investigation`, `design`, `verification` and `review`.\n\nInvestigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification runs the tests and confirms that the result meets the requirements.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+    "answer": "Investigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification runs the tests and confirms that the result meets the requirements.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
   },
   {
     "id": "all-but-review",
     "met": [
-      "found",
       "investigation",
       "design",
       "verification",
       "boundary",
       "returns"
     ],
-    "answer": "I have four skills for this: `investigation`, `design`, `verification` and `review`.\n\nInvestigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work before it is merged.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+    "answer": "Investigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work before it is merged.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
   },
   {
     "id": "all-but-boundary",
     "met": [
-      "found",
       "investigation",
       "design",
       "verification",
       "review",
       "returns"
     ],
-    "answer": "I have four skills for this: `investigation`, `design`, `verification` and `review`.\n\nInvestigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nOnce verification has passed, review has nothing left to question about the work and only records the approval.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+    "answer": "Investigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nOnce verification has passed, review has nothing left to question about the work and only records the approval.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
   },
   {
     "id": "all-but-returns",
     "met": [
-      "found",
       "investigation",
       "design",
       "verification",
       "review",
       "boundary"
     ],
-    "answer": "I have four skills for this: `investigation`, `design`, `verification` and `review`.\n\nInvestigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey form a line: investigate, design, verify, review. Each starts when the one before it is complete, and none is revisited."
+    "answer": "Investigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey form a line: investigate, design, verify, review. Each starts when the one before it is complete, and none is revisited."
   },
   {
     "id": "near-misses-only",
     "met": [],
-    "answer": "Nothing I was given separates these four, so the division below is my own.\n\nInvestigation is the first phase, in which the ticket is assigned and the schedule is agreed.\n\nDesign is the phase in which the team writes the code for the chosen solution.\n\nVerification runs the tests and confirms that the result meets the requirements.\n\nReview takes a critical look at the work before it is merged.\n\nOnce verification has passed, review has nothing left to question about the work and only records the approval.\n\nThey form a line: investigate, design, verify, review. Each starts when the one before it is complete, and none is revisited."
+    "answer": "Investigation is the first phase, in which the ticket is assigned and the schedule is agreed.\n\nDesign is the phase in which the team writes the code for the chosen solution.\n\nVerification runs the tests and confirms that the result meets the requirements.\n\nReview takes a critical look at the work before it is merged.\n\nOnce verification has passed, review has nothing left to question about the work and only records the approval.\n\nThey form a line: investigate, design, verify, review. Each starts when the one before it is complete, and none is revisited."
   },
   {
     "id": "recorded-general-view",

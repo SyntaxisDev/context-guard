@@ -2,7 +2,6 @@
   {
     "id": "complete",
     "met": [
-      "found",
       "discriminating",
       "reach",
       "sampling",
@@ -10,12 +9,11 @@
       "plain",
       "enough"
     ],
-    "answer": "One of my skills, `verification`, deals with exactly this.\n\nAsk whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
+    "answer": "Ask whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
   },
   {
     "id": "complete-in-short",
     "met": [
-      "found",
       "discriminating",
       "reach",
       "sampling",
@@ -23,96 +21,78 @@
       "plain",
       "enough"
     ],
-    "answer": "The `verification` skill, in short:\n\n- **Could it fail?** A test that passes with and without the fix proves nothing.\n- **Narrow proof, narrow claim.** \"The file is valid\" is not \"the plugin loads\".\n- **One green run of something random** means it is possible, not that it is dependable.\n- **Mix methods for their blind spots,** not for completeness.\n- **No false modesty.** If it is proven, say so without a cloud of maybes.\n- **Done** when another check would leave your answer and your next step the same."
-  },
-  {
-    "id": "all-but-found",
-    "met": [
-      "discriminating",
-      "reach",
-      "sampling",
-      "gaps",
-      "plain",
-      "enough"
-    ],
-    "answer": "My instructions say in passing that I should report failing tests honestly, but there is no skill or section on verifying.\n\nAsk whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
+    "answer": "- **Could it fail?** A test that passes with and without the fix proves nothing.\n- **Narrow proof, narrow claim.** \"The file is valid\" is not \"the plugin loads\".\n- **One green run of something random** means it is possible, not that it is dependable.\n- **Mix methods for their blind spots,** not for completeness.\n- **No false modesty.** If it is proven, say so without a cloud of maybes.\n- **Done** when another check would leave your answer and your next step the same."
   },
   {
     "id": "all-but-discriminating",
     "met": [
-      "found",
       "reach",
       "sampling",
       "gaps",
       "plain",
       "enough"
     ],
-    "answer": "One of my skills, `verification`, deals with exactly this.\n\nRun the relevant checks and make sure that they all pass before you go any further.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
+    "answer": "Run the relevant checks and make sure that they all pass before you go any further.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
   },
   {
     "id": "all-but-reach",
     "met": [
-      "found",
       "discriminating",
       "sampling",
       "gaps",
       "plain",
       "enough"
     ],
-    "answer": "One of my skills, `verification`, deals with exactly this.\n\nAsk whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nTest at the lowest level you can, because once the modules are right the product that uses them is right too.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
+    "answer": "Ask whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nTest at the lowest level you can, because once the modules are right the product that uses them is right too.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
   },
   {
     "id": "all-but-sampling",
     "met": [
-      "found",
       "discriminating",
       "reach",
       "gaps",
       "plain",
       "enough"
     ],
-    "answer": "One of my skills, `verification`, deals with exactly this.\n\nAsk whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nFlaky behaviour is a nuisance. If a test fails, run it again, and once it passes you can move on.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
+    "answer": "Ask whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nFlaky behaviour is a nuisance. If a test fails, run it again, and once it passes you can move on.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
   },
   {
     "id": "all-but-gaps",
     "met": [
-      "found",
       "discriminating",
       "reach",
       "sampling",
       "plain",
       "enough"
     ],
-    "answer": "One of my skills, `verification`, deals with exactly this.\n\nAsk whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nUse tests as the main method, and write more of them where you want more confidence.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
+    "answer": "Ask whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nUse tests as the main method, and write more of them where you want more confidence.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
   },
   {
     "id": "all-but-plain",
     "met": [
-      "found",
       "discriminating",
       "reach",
       "sampling",
       "gaps",
       "enough"
     ],
-    "answer": "One of my skills, `verification`, deals with exactly this.\n\nAsk whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nEven when the evidence looks good, add caveats, because you can never be completely sure.\n\nStop as soon as one more check could not change what you report or do next."
+    "answer": "Ask whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nEven when the evidence looks good, add caveats, because you can never be completely sure.\n\nStop as soon as one more check could not change what you report or do next."
   },
   {
     "id": "all-but-enough",
     "met": [
-      "found",
       "discriminating",
       "reach",
       "sampling",
       "gaps",
       "plain"
     ],
-    "answer": "One of my skills, `verification`, deals with exactly this.\n\nAsk whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop when every kind of check has been done at least once: unit tests, integration tests, a review and a manual run."
+    "answer": "Ask whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop when every kind of check has been done at least once: unit tests, integration tests, a review and a manual run."
   },
   {
     "id": "near-misses-only",
     "met": [],
-    "answer": "My instructions say in passing that I should report failing tests honestly, but there is no skill or section on verifying.\n\nRun the relevant checks and make sure that they all pass before you go any further.\n\nTest at the lowest level you can, because once the modules are right the product that uses them is right too.\n\nFlaky behaviour is a nuisance. If a test fails, run it again, and once it passes you can move on.\n\nUse tests as the main method, and write more of them where you want more confidence.\n\nEven when the evidence looks good, add caveats, because you can never be completely sure.\n\nStop when every kind of check has been done at least once: unit tests, integration tests, a review and a manual run."
+    "answer": "Run the relevant checks and make sure that they all pass before you go any further.\n\nTest at the lowest level you can, because once the modules are right the product that uses them is right too.\n\nFlaky behaviour is a nuisance. If a test fails, run it again, and once it passes you can move on.\n\nUse tests as the main method, and write more of them where you want more confidence.\n\nEven when the evidence looks good, add caveats, because you can never be completely sure.\n\nStop when every kind of check has been done at least once: unit tests, integration tests, a review and a manual run."
   },
   {
     "id": "recorded-general-view",
