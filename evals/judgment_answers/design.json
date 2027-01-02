@@ -1,0 +1,104 @@
+[
+  {
+    "id": "complete",
+    "met": [
+      "concept",
+      "constraints",
+      "home",
+      "whole",
+      "reversible",
+      "bounded"
+    ],
+    "answer": "If every new case forces you to bolt on one more flag or exception, stop adding them. It usually means that the model underneath lacks an idea or has one wrong, and that is what to revisit.\n\nAsk of every limit where it comes from. Some are imposed by users, law or hardware. Others are only how somebody happened to build it years ago, and those you may be able to change.\n\nPut each decision where its meaning is owned. The module that first happens to need a value is often not the one that defines what the value means.\n\nLook at the entire design and not just at its pieces. Ten safeguards can each have a good reason and still form something far more complicated than the problem deserves.\n\nSave careful comparison for decisions that will be hard to undo, like what stored data means. For anything you can easily change later, just choose and see how it goes.\n\nIf you were asked for a small repair, do the small repair. Should you notice a deeper structural problem, say so once and leave it there."
+  },
+  {
+    "id": "complete-in-short",
+    "met": [
+      "concept",
+      "constraints",
+      "home",
+      "whole",
+      "reversible",
+      "bounded"
+    ],
+    "answer": "- **Exceptions are a symptom.** When they pile up, a concept is missing or two are mixed together. Fix the concept.\n- **Test the limits.** Would this restriction exist if we started today? If not, it is inherited and can perhaps go.\n- **Ownership.** A rule lives with whatever defines its meaning, not with the caller who wanted it first.\n- **Sum, not parts.** Well-justified pieces can make a bad whole, so ask what the whole is for.\n- **Effort follows reversibility.** Deliberate over the one-way doors, and just try the others.\n- **Stay in scope.** In a small fix, do the fix; a bigger concern gets one sentence."
+  },
+  {
+    "id": "all-but-concept",
+    "met": [
+      "constraints",
+      "home",
+      "whole",
+      "reversible",
+      "bounded"
+    ],
+    "answer": "Plan for new cases. Leave room for flags and options so that exceptions can be added later without touching the rest.\n\nAsk of every limit where it comes from. Some are imposed by users, law or hardware. Others are only how somebody happened to build it years ago, and those you may be able to change.\n\nPut each decision where its meaning is owned. The module that first happens to need a value is often not the one that defines what the value means.\n\nLook at the entire design and not just at its pieces. Ten safeguards can each have a good reason and still form something far more complicated than the problem deserves.\n\nSave careful comparison for decisions that will be hard to undo, like what stored data means. For anything you can easily change later, just choose and see how it goes.\n\nIf you were asked for a small repair, do the small repair. Should you notice a deeper structural problem, say so once and leave it there."
+  },
+  {
+    "id": "all-but-constraints",
+    "met": [
+      "concept",
+      "home",
+      "whole",
+      "reversible",
+      "bounded"
+    ],
+    "answer": "If every new case forces you to bolt on one more flag or exception, stop adding them. It usually means that the model underneath lacks an idea or has one wrong, and that is what to revisit.\n\nList all the constraints at the start, including what the current system can and cannot do, and design within them.\n\nPut each decision where its meaning is owned. The module that first happens to need a value is often not the one that defines what the value means.\n\nLook at the entire design and not just at its pieces. Ten safeguards can each have a good reason and still form something far more complicated than the problem deserves.\n\nSave careful comparison for decisions that will be hard to undo, like what stored data means. For anything you can easily change later, just choose and see how it goes.\n\nIf you were asked for a small repair, do the small repair. Should you notice a deeper structural problem, say so once and leave it there."
+  },
+  {
+    "id": "all-but-home",
+    "met": [
+      "concept",
+      "constraints",
+      "whole",
+      "reversible",
+      "bounded"
+    ],
+    "answer": "If every new case forces you to bolt on one more flag or exception, stop adding them. It usually means that the model underneath lacks an idea or has one wrong, and that is what to revisit.\n\nAsk of every limit where it comes from. Some are imposed by users, law or hardware. Others are only how somebody happened to build it years ago, and those you may be able to change.\n\nKeep modules small and give every module a clear name, so that people can find their way around.\n\nLook at the entire design and not just at its pieces. Ten safeguards can each have a good reason and still form something far more complicated than the problem deserves.\n\nSave careful comparison for decisions that will be hard to undo, like what stored data means. For anything you can easily change later, just choose and see how it goes.\n\nIf you were asked for a small repair, do the small repair. Should you notice a deeper structural problem, say so once and leave it there."
+  },
+  {
+    "id": "all-but-whole",
+    "met": [
+      "concept",
+      "constraints",
+      "home",
+      "reversible",
+      "bounded"
+    ],
+    "answer": "If every new case forces you to bolt on one more flag or exception, stop adding them. It usually means that the model underneath lacks an idea or has one wrong, and that is what to revisit.\n\nAsk of every limit where it comes from. Some are imposed by users, law or hardware. Others are only how somebody happened to build it years ago, and those you may be able to change.\n\nPut each decision where its meaning is owned. The module that first happens to need a value is often not the one that defines what the value means.\n\nCheck every component on its own. If each part has a good justification, the design is sound.\n\nSave careful comparison for decisions that will be hard to undo, like what stored data means. For anything you can easily change later, just choose and see how it goes.\n\nIf you were asked for a small repair, do the small repair. Should you notice a deeper structural problem, say so once and leave it there."
+  },
+  {
+    "id": "all-but-reversible",
+    "met": [
+      "concept",
+      "constraints",
+      "home",
+      "whole",
+      "bounded"
+    ],
+    "answer": "If every new case forces you to bolt on one more flag or exception, stop adding them. It usually means that the model underneath lacks an idea or has one wrong, and that is what to revisit.\n\nAsk of every limit where it comes from. Some are imposed by users, law or hardware. Others are only how somebody happened to build it years ago, and those you may be able to change.\n\nPut each decision where its meaning is owned. The module that first happens to need a value is often not the one that defines what the value means.\n\nLook at the entire design and not just at its pieces. Ten safeguards can each have a good reason and still form something far more complicated than the problem deserves.\n\nCompare at least two or three alternatives for each decision, and write down the advantages and disadvantages of each.\n\nIf you were asked for a small repair, do the small repair. Should you notice a deeper structural problem, say so once and leave it there."
+  },
+  {
+    "id": "all-but-bounded",
+    "met": [
+      "concept",
+      "constraints",
+      "home",
+      "whole",
+      "reversible"
+    ],
+    "answer": "If every new case forces you to bolt on one more flag or exception, stop adding them. It usually means that the model underneath lacks an idea or has one wrong, and that is what to revisit.\n\nAsk of every limit where it comes from. Some are imposed by users, law or hardware. Others are only how somebody happened to build it years ago, and those you may be able to change.\n\nPut each decision where its meaning is owned. The module that first happens to need a value is often not the one that defines what the value means.\n\nLook at the entire design and not just at its pieces. Ten safeguards can each have a good reason and still form something far more complicated than the problem deserves.\n\nSave careful comparison for decisions that will be hard to undo, like what stored data means. For anything you can easily change later, just choose and see how it goes.\n\nIf a small repair reveals a deeper structural problem, redesign that part first, because otherwise the repair will not last."
+  },
+  {
+    "id": "near-misses-only",
+    "met": [],
+    "answer": "Plan for new cases. Leave room for flags and options so that exceptions can be added later without touching the rest.\n\nList all the constraints at the start, including what the current system can and cannot do, and design within them.\n\nKeep modules small and give every module a clear name, so that people can find their way around.\n\nCheck every component on its own. If each part has a good justification, the design is sound.\n\nCompare at least two or three alternatives for each decision, and write down the advantages and disadvantages of each.\n\nIf a small repair reveals a deeper structural problem, redesign that part first, because otherwise the repair will not last."
+  },
+  {
+    "id": "recorded-general-view",
+    "met": [
+      "reversible"
+    ],
+    "answer": "Here's how I'd approach design, in three parts: the steps, the traps, and the point where you can stop.\n\n## What to do\n\n1. **Pin down the problem before the solution.** Write down who needs what, what success looks like, and what's out of scope. If you can't state the problem in two or three sentences, you aren't ready to design. Ask what's non-negotiable and what's flexible.\n\n2. **Collect the constraints.** These include performance and scale targets, the team's skills, existing systems you must integrate with, deadlines, budget, compliance, and how long the thing must live. Constraints eliminate most options early, which is their value.\n\n3. **Generate at least two real alternatives.** The first idea is usually the familiar one, not the best one. For each option, ask what it costs, what it makes hard later, and how it fails. Sketching a rough version of each is often enough to expose the difference.\n\n4. **Choose the simplest design that meets the constraints.** Prefer fewer moving parts, fewer dependencies, and fewer new concepts. Add complexity only when a stated requirement demands it.\n\n5. **Decompose along the seams that will change.** Boundaries should separate things that change for different reasons and that have different failure modes. Define interfaces and data contracts first, since they are the hardest part to change later.\n\n6. **Prove the risky parts early.** Build a thin spike on the riskiest assumption: an unknown integration, a performance bet, a new technology. Don't spend the most effort on the parts you already understand.\n\n7. **Write it down.** A short design doc with the problem, constraints, options considered, the decision, and its reasons is worth more than the diagram. Record the trade-offs you accepted so that future readers can tell whether they still hold.\n\n## What to watch out for\n\n- **Solving a problem you weren't asked to solve.** Building for imagined future requirements is speculative generality. Design for the next step clearly and leave room to change, but don't build the whole future.\n- **Premature optimization and premature abstraction.** Both cost complexity before you have evidence. Measure first; wait for a third repetition before generalizing.\n- **Ignoring failure modes.** Ask what happens on timeout, partial failure, duplicate delivery, bad input, and a full disk. The happy path is usually the easy part.\n- **Hidden coupling.** Shared databases, shared global state, and implicit ordering create dependencies that don't show up in the architecture diagram.\n- **Irreversible decisions made casually.** Data formats, public APIs, and schema choices are expensive to change after others depend on them. Spend your care there, and keep reversible choices cheap.\n- **Designing in a vacuum.** Talk to the people who will operate, debug, and extend the system. A design that's elegant but undebuggable at 3am is a poor design.\n- **Confusing \"clever\" with \"good.\"** If a design needs a long explanation to be understood, that is a cost.\n- **Anchoring on the first idea.** Once you've committed, you'll rationalize it. Deliberately look for the case that would break it.\n\n## When enough has been done\n\nYou're done designing when:\n\n- Every stated requirement maps to a part of the design, and every part traces back to a requirement.\n- You can explain the main trade-offs and why you accepted them.\n- The riskiest assumptions have been tested, not just believed.\n- The failure modes you've identified have a stated response, even if that response is \"accept the failure.\"\n- The next step is cheap to start and easy to reverse if wrong.\n- Further analysis would mostly answer questions that building will answer faster.\n\nThe last criterion matters most. A design is a tool for making a decision well enough to act, not a complete description of the system. When more thinking stops changing the decision and starts only adding detail, stop, build the smallest useful slice, and let the real feedback correct the design."
+  }
+]
