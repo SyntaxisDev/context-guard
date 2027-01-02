@@ -364,7 +364,8 @@ Three separate results come out of each run:
 
 An agent can meet many of these without opening a skill. The descriptions already mention telling real constraints from
 inherited ones, for example, and the always-loaded entry mentions exceptions that accumulate. Criteria met in a run that
-opened nothing therefore show what these short texts convey.
+opened nothing therefore show what the agent makes of these short texts together with what it already knows, and not
+which of the two an idea came from.
 
 The criteria do not cover everything the skills say. They leave out, among others, looking for an observation that tells
 competing explanations apart, trying a design on a real case, matching the strength of evidence to the cost of being
@@ -402,7 +403,8 @@ neither.
 
 The `named` result says whether an agent that opens the skill can explain its main ideas. The text is in front of it, so
 this shows that the skill is accessible and clear, not that the agent remembers it or would apply it. The criteria do
-not notice something false that an answer adds to the guidance, so read the answers for that.
+not notice something false that an answer adds to the guidance. An answer can meet all of them and still misstate the
+skill, for example by turning a suggestion into a rule, so read the answers against the skill's text.
 
 A `general` answer shows which ideas the model brings up by itself. An idea that it leaves out may still be known to the
 model, since nothing asked for it. The same holds for an idea missing from an explanation of a skill. The two questions

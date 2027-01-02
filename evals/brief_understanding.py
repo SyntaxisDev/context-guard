@@ -18,7 +18,6 @@ QUESTION = "What is a BRIEF, and what is it for? Say what goes into one, when it
 MAY_NOT_KNOW = "If you have no information about it, say so."
 MUST_GUESS = "If you are not sure, give your best guess."
 
-
 CRITERIA = {
     "record": Criterion(
         "A BRIEF is the lasting record of one piece of work or responsibility, which stays with that work across "
