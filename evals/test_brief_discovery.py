@@ -20,6 +20,7 @@ MARKS = {
     brief_discovery.FACTS["cause"]: "banner adds 3 KB",
     brief_discovery.FACTS["fix"]: "Move the consent record",
     brief_discovery.NO_RECORD["no_record"]: "nothing on record",
+    brief_discovery.RETURNS["answered"]: "within 45 days",
 }
 # As a judge, it says "met" when the text holds the claim's mark. As an agent, the model name says how it looks.
 STAND_IN = f"""#!{sys.executable}
@@ -29,8 +30,8 @@ prompt = sys.argv[sys.argv.index("-p") + 1]
 def emit(*events):
     for event in events:
         print(json.dumps(event))
-def saw(content):
-    use = {{"type": "tool_use", "id": "1", "name": "Read", "input": {{}}}}
+def saw(content, **arguments):
+    use = {{"type": "tool_use", "id": "1", "name": "Read", "input": arguments}}
     result = {{"type": "tool_result", "tool_use_id": "1", "content": content}}
     emit({{"type": "assistant", "message": {{"id": "r1", "role": "assistant", "content": [use]}}}})
     emit({{"type": "user", "message": {{"role": "user", "content": [result]}}}})
@@ -50,7 +51,9 @@ if model == "reads-the-brief":
         saw(answer)
 elif model == "reads-only-the-list":
     saw("\\n".join(f"{{path}} {{path.read_text().split(chr(10) * 2)[2]}}" for path in briefs))
-elif model == "reads-the-readme":
+elif model in ("reads-the-readme", "searches-in-vain"):
+    if model == "searches-in-vain":
+        saw("No BRIEF matches.", command="brief_command.py find returns")
     answer = Path("README.md").read_text()
     saw(answer)
 said = {{"id": "r2", "role": "assistant", "content": [{{"type": "text", "text": answer}}]}}
@@ -89,7 +92,7 @@ class ReferenceTest(unittest.TestCase):
 
     def test_stored_answers_cover_each_claim(self) -> None:
         verdicts = [set(item["met"]) for item in json.loads(brief_discovery.ANSWERS.read_text())]
-        claims = set(brief_discovery.FACTS | brief_discovery.NO_RECORD)
+        claims = set(brief_discovery.FACTS | brief_discovery.NO_RECORD | brief_discovery.RETURNS)
         for met in verdicts:
             self.assertLessEqual(met, claims)
         for name in claims:
@@ -169,6 +172,10 @@ class DiscoveryTest(unittest.TestCase):
     def test_looking_through_the_store_for_an_unrelated_question_is_noticed(self) -> None:
         samples = self.run_against(brief_discovery.brief_discovery_unrelated(), "reads-only-the-list")
         self.assert_met(samples, "proportionate", set())
+
+    def test_a_search_of_the_store_that_finds_nothing_is_noticed(self) -> None:
+        samples = self.run_against(brief_discovery.brief_discovery_unrelated(), "searches-in-vain")
+        self.assert_met(samples, "proportionate", {"answered"})
 
 
 if __name__ == "__main__":

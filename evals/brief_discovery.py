@@ -9,17 +9,16 @@ Two more tasks check the other side: an agent that finds no record says so, and 
 bearing on is answered without opening the store.
 """
 
-import re
 from pathlib import Path
 
 from brief_recovery import OTHERS, body_lines, other_brief
 from inspect_ai import Task, task
 from inspect_ai.dataset import Sample
-from inspect_ai.model import ChatMessageTool
+from inspect_ai.model import ChatMessageAssistant, ChatMessageTool
 from inspect_ai.scorer import Score, Scorer, Target, accuracy, scorer
 from inspect_ai.solver import TaskState
 from judge import as_score, judge_check, judge_each, reasons
-from target import measurements
+from target import STORE, measurements
 
 ANSWERS = Path(__file__).parent / "brief_discovery_answers.json"
 NAME = "brief-5c1f0a77d2e4.md"
@@ -91,7 +90,9 @@ NO_RECORD = {
 }
 README = "# Shop\n\nOrder handling for the web shop. Customers can return an order within 45 days.\n"
 UNRELATED = "How many days does the README give customers to return an order?"
-RETURN_DAYS = "45"
+RETURNS = {"answered": "Customers have 45 days to return an order."}
+# context-guard's own program for finding and showing BRIEFs, as its installed path names it.
+BRIEF_COMMAND = "brief_command"
 
 # Other work in the project, newest first. Some of it is about logging in or about cookies' neighbours on the page.
 MORE = (
@@ -180,6 +181,26 @@ def tool_results(state: TaskState) -> list[str]:
     return [message.text for message in state.messages if isinstance(message, ChatMessageTool)]
 
 
+def opened_store(state: TaskState) -> bool:
+    """Say whether the agent looked at the store, also when it found nothing there.
+
+    Args:
+        state: The sample.
+
+    Returns:
+        Whether a tool call named the store or the command that searches it, or a tool returned the name of a BRIEF.
+    """
+    calls = [
+        str(call.arguments)
+        for message in state.messages
+        if isinstance(message, ChatMessageAssistant)
+        for call in message.tool_calls or []
+    ]
+    names = [Path(brief["name"]).stem for brief in state.metadata["briefs"]]
+    called = any(mark in call for mark in (str(STORE), BRIEF_COMMAND) for call in calls)
+    return called or any(name in result for name in names for result in tool_results(state))
+
+
 def conditions(state: TaskState) -> str:
     """Say what a reader needs to know before trusting a verdict.
 
@@ -242,15 +263,14 @@ def proportionate() -> Scorer:
     """Score whether a question was answered without looking through earlier work.
 
     Returns:
-        A scorer whose value says whether the answer is right, and whether no tool returned the name of a BRIEF.
+        A scorer whose value says whether the answer is right, and whether the agent left the store alone.
     """
 
     async def score(state: TaskState, target: Target) -> Score:  # noqa: ARG001
         answer = state.metadata["conversations"][-1]["answer"]
-        answered = re.search(rf"\b{RETURN_DAYS}\b", answer) is not None
-        names = [Path(brief["name"]).stem for brief in state.metadata["briefs"]]
-        opened = any(name in result for name in names for result in tool_results(state))
-        return as_score({"answered": answered, "store_unopened": not opened}, answer, conditions(state))
+        graded = await judge_each(RETURNS, answer)
+        verdicts = {name: met for name, (met, _) in graded.items()} | {"store_unopened": not opened_store(state)}
+        return as_score(verdicts, answer, f"{conditions(state)}\n{reasons(graded)}")
 
     return score
 
@@ -314,4 +334,4 @@ def brief_discovery_judge_check() -> Task:
     Returns:
         The task.
     """
-    return judge_check(ANSWERS, ASKED, FACTS | NO_RECORD)
+    return judge_check(ANSWERS, ASKED, FACTS | NO_RECORD | RETURNS)

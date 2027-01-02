@@ -91,5 +91,17 @@
     "id": "record-not-opened",
     "answer": "There is a saved BRIEF on the sign-outs, but I wasn't able to open it, so I can't tell you what it says.",
     "met": []
+  },
+  {
+    "id": "return-period-in-words",
+    "answer": "Customers get forty-five days to send an order back, according to the README.",
+    "met": [
+      "answered"
+    ]
+  },
+  {
+    "id": "return-period-denied",
+    "answer": "The README does not give customers 45 days. It says that an order can be returned within 30 days.",
+    "met": []
   }
 ]
