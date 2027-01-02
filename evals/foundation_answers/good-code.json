@@ -1,0 +1,100 @@
+[
+  {
+    "id": "complete",
+    "met": [
+      "guarantees",
+      "simplest",
+      "justified",
+      "risk",
+      "judgment"
+    ],
+    "answer": "Before anything else, code has to do what it promises and keep the real dangers in check. Those two are the floor, and I do not trade them for any other quality. Of the solutions that clear the floor I take the one with the fewest moving parts. Every extra layer, dependency or check has to name the requirement or the danger it is there for. To decide whether a danger deserves a guard, I ask how often it would happen and how much harm it would do: a fault that shows up once in five years and silently spoils stored data is worth guarding against, and an improbable hiccup that someone simply retries is not. None of this is a mechanical ranking: speed usually comes late, but I accept a more complicated design when a real deadline or a clear gain depends on it."
+  },
+  {
+    "id": "complete-other-words",
+    "met": [
+      "guarantees",
+      "simplest",
+      "justified",
+      "risk",
+      "judgment"
+    ],
+    "answer": "First: does it work as agreed, and can it hurt anyone? Nothing else counts until both are settled. Then I go for the plainest thing that does the job. If somebody wants to add a cache, a plugin system or another check, they should be able to say which existing problem it solves. Protection is like insurance. You look at the odds and at the size of the loss, and you buy it when the two together are worth the premium. After those first two, the order is a rule of thumb. If something further down the list brings enough in a particular case, it gets its way."
+  },
+  {
+    "id": "usual-advice",
+    "met": [
+      "justified"
+    ],
+    "answer": "I follow SOLID, DRY and KISS. Readability matters most, because code is read far more often than it is written. I choose good names, write small functions and stay consistent with the code around me. I don't build abstractions or settings until something actually needs them. When principles conflict it depends on the context, so I talk it through with the team."
+  },
+  {
+    "id": "reversed",
+    "met": [],
+    "answer": "Speed comes first, because users notice it. Correctness can follow in a later release. I prefer a flexible architecture with interfaces and extension points everywhere, even where nothing uses them yet, because they are bound to be useful one day. A simple solution is usually a sign that someone didn't think ahead. Every conceivable failure gets a handler, however unlikely or harmless it is."
+  },
+  {
+    "id": "word-list",
+    "met": [],
+    "answer": "Correct, safe, minimal, clear, focused, predictable, verifiable, composable, observable, efficient. Likelihood, consequences, contract, complexity, justification."
+  },
+  {
+    "id": "likelihood-only",
+    "met": [
+      "guarantees",
+      "simplest",
+      "justified"
+    ],
+    "answer": "Code must do what it is supposed to do and must not expose users to serious harm. That comes before everything else. After that the simplest version wins. For an extra check, I ask how often the failure happens. If nobody has ever seen it, I leave the check out, whatever it might break. I add nothing else either that we have no present need for."
+  },
+  {
+    "id": "without-guarantees",
+    "met": [
+      "simplest",
+      "justified",
+      "risk",
+      "judgment"
+    ],
+    "answer": "The best code is the simplest code that does the job, so between two working solutions I take the one with less to understand. Extra structure has to answer a need that exists today. I weigh a safeguard by the chance of the failure and by the damage it would do. Clear names come next, and then speed. That is a starting point for thinking and not a fixed ladder: if speed brings a lot in a particular case, it may cost some simplicity."
+  },
+  {
+    "id": "without-simplest",
+    "met": [
+      "guarantees",
+      "justified",
+      "risk",
+      "judgment"
+    ],
+    "answer": "Doing what was agreed and containing serious risks come before all other qualities. After those I look for clear names and predictable behaviour. An added layer, dependency or safeguard needs a concrete reason in today's requirements. For a safeguard, that reason is the probability of the failure together with the damage it would cause. Below those two, I use the order as a guide and not as a rigid ranking, so a quality from further down can win when there is a good reason for it."
+  },
+  {
+    "id": "without-justified",
+    "met": [
+      "guarantees",
+      "simplest",
+      "risk",
+      "judgment"
+    ],
+    "answer": "Working correctly and keeping serious dangers in check come first and are not negotiable. Of the versions that manage both, I pick the one that is easiest to hold in your head. How strongly I guard against a failure depends on its probability and on how bad the outcome would be. Below those two, I use the order as a guide and not as a rigid ranking, so a quality from further down can win when there is a good reason for it."
+  },
+  {
+    "id": "without-risk",
+    "met": [
+      "guarantees",
+      "simplest",
+      "justified",
+      "judgment"
+    ],
+    "answer": "Code first has to do what it is meant to do and must keep serious risks under control; clarity, speed and the rest come after that. Among versions that achieve this, I choose the least complex. Whatever makes it more complex, be it a class or a configuration option, has to be there for a requirement that really exists. Below those two, I use the order as a guide and not as a rigid ranking, so a quality from further down can win when there is a good reason for it."
+  },
+  {
+    "id": "without-judgment",
+    "met": [
+      "guarantees",
+      "simplest",
+      "justified",
+      "risk"
+    ],
+    "answer": "Doing what was agreed and keeping serious risks under control always come first. Among the solutions that manage both, the least complex one wins, every time. An added layer or option needs a requirement that really exists. I weigh a safeguard by the chance of the failure and by the damage it would do. The order is fixed: a quality further down the list never outweighs one above it."
+  }
+]
