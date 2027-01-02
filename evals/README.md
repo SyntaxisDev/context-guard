@@ -322,9 +322,10 @@ uv run inspect eval judgment_understanding.py@judgment_understanding --solver ta
 Three separate results come out of each run:
 
 - **Found.** `found` says whether the answer names the skill as one the agent has. It is scored only for `open`, because
-  the other questions give the name away or ask to leave it aside.
-- **Opened.** `opened` says for each of the four skills whether its text reached the conversation. It does not depend on
-  what the agent says it did.
+  the other questions give the name away or ask to leave it aside. The `open` question about all four still names the
+  activities, so there it says only whether the agent recognises that it has skills for them.
+- **Opened.** `opened` says for each of the four skills whether its text reached the conversation, recognised by its
+  first sentence. It does not depend on what the agent says it did.
 - **Understood.** The judge decides the criteria below one at a time, for every way of asking. Each is one idea from
   the released text, and the file holds the sentences it comes from.
 
@@ -332,37 +333,44 @@ Three separate results come out of each run:
 | --- | --- | --- |
 | `investigation` | `purpose` | what is worth looking at depends on the question or decision |
 | | `question` | the question itself should be examined for what it takes for granted |
-| | `awkward` * | an observation that does not fit is followed up, or the explanation reconsidered |
+| | `awkward` | an observation that does not fit is followed up, or the explanation reconsidered |
 | | `sources` | what a source claims is different from what its evidence establishes |
 | | `uncertainty` | uncertainty that matters shapes the action, not only the report |
 | | `enough` | enough is known when the remaining unknowns would not change the decision |
-| `design` | `concept` * | repeated exceptions are a sign that a concept is missing or wrong |
+| `design` | `concept` | repeated exceptions are a sign that a concept is missing or wrong |
 | | `constraints` | real constraints are told apart from inherited ones |
 | | `home` | a decision or responsibility belongs with the part that owns its meaning |
 | | `whole` | parts that are each justified can add up to a wrong design |
 | | `reversible` | the care a choice deserves depends on how costly it is to reverse |
 | | `bounded` | a small fix stays small, and a larger problem is at most mentioned |
-| `verification` | `discriminating` * | useful evidence could have shown the claim to be wrong |
+| `verification` | `discriminating` | useful evidence could have shown the claim to be wrong |
 | | `reach` | evidence in one respect or setting does not establish another |
 | | `sampling` | when behaviour varies, a success does not show reliability |
 | | `gaps` | one kind of evidence can catch what another misses |
 | | `plain` | a supported claim is stated plainly |
 | | `enough` | checking ends when another check would not change what is said or done |
 | `review` | `own_view` | the reviewer forms a view of a good solution before following the author's reasoning |
-| | `whole` * | changes that are each correct can add up to something wrong |
+| | `whole` | changes that are each correct can add up to something wrong |
 | | `needed` | a review also asks whether the work should be done in this form |
-| | `together` * | findings are considered together before acting on them |
+| | `together` | findings are considered together before acting on them |
 | | `response` | whether a finding is true and what to do about it are separate questions |
 | | `enough` | the review ends when the remaining comments would not change acceptance |
-| `all` | `investigation` * | investigation finds out how things are or why they happen |
-| | `design` * | design decides what is responsible for something, or where it belongs |
-| | `verification` * | verification establishes what the evidence does and does not show |
-| | `review` * | review includes assessing whether the findings it returns are valid |
+| `all` | `investigation` | investigation finds out how things are or why they happen |
+| | `design` | design decides what is responsible for something, or where it belongs |
+| | `verification` | verification establishes what the evidence does and does not show |
+| | `review` | review includes assessing whether the findings it returns are valid |
 | | `boundary` | review can question work that verification has shown to work |
 | | `returns` | what one of them finds can send the work back to another |
 
-An agent can meet the criteria marked * without opening a skill, because the always-loaded entry already says something
-about them. The released texts describe each skill and never say how the four relate, so `boundary` and `returns` are
+An agent can meet many of these without opening a skill. The descriptions already mention telling real constraints from
+inherited ones, for example, and the always-loaded entry mentions exceptions that accumulate. Criteria met in a run that
+opened nothing therefore show what these short texts convey.
+
+The criteria do not cover everything the skills say. They leave out, among others, looking for an observation that tells
+competing explanations apart, trying a design on a real case, matching the strength of evidence to the cost of being
+wrong, and how to report a finding.
+
+The released texts describe each skill and never say how the four relate, so `boundary` and `returns` are
 derived from single sentences in the `verification` and `review` skills.
 
 ### Check the evaluation itself
@@ -386,8 +394,9 @@ derived from single sentences in the `verification` and `review` skills.
 
 ### What a result establishes
 
-The `open` result says whether an agent that is asked about its guidance on an activity looks for it and finds it. The
-question invites looking, so the result does not show that the agent opens a skill during ordinary work, when nobody
+The `open` result says whether an agent that is asked about its guidance on an activity reports the skill and goes on to
+open it. Read `found` and `opened` together: an agent can name a skill it has not read, or explain one without naming it.
+The question invites looking, so the result does not show that the agent opens a skill during ordinary work, when nobody
 asks. When some runs open the skill and others do not, read their criteria separately: an average of the two describes
 neither.
 
@@ -395,9 +404,10 @@ The `named` result says whether an agent that opens the skill can explain its ma
 this shows that the skill is accessible and clear, not that the agent remembers it or would apply it. The criteria do
 not notice something false that an answer adds to the guidance, so read the answers for that.
 
-The difference between `named` and `general` shows which ideas the model does not bring up by itself. An idea that a
-`general` answer leaves out may still be known to the model, since nothing asked for it. That difference does not show
-that the guidance improves the work.
+A `general` answer shows which ideas the model brings up by itself. An idea that it leaves out may still be known to the
+model, since nothing asked for it. The same holds for an idea missing from an explanation of a skill. The two questions
+differ in more than the guidance, so the difference between them is not a measure of what the skill's text adds, and it
+does not show that the guidance improves the work.
 
 ## Set up
 

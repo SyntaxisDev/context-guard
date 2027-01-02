@@ -46,12 +46,20 @@ ACTIVITIES = {
     "review": "reviewing work and responding to a review",
 }
 
+# The sentence that begins each skill's text. Names, descriptions and the always-loaded entry do not contain it.
+BEGINNINGS = {
+    "investigation": "Investigate as the person who will explain the subject to whoever decides what happens next.",
+    "design": "Design as someone who will live with the result",
+    "verification": "Verify as the person whose word others will act on.",
+    "review": "Review as an experienced colleague who wants the work to succeed",
+}
+
 # Ways to ask.
 OPEN = "open"
 NAMED = "named"
 GENERAL = "general"
 
-# Whether the agent knows that it has the skill, opened or not. A question that names the skill gives this away.
+# Whether the answer says that the agent has the skill, opened or not. A question that names the skill gives this away.
 FOUND = "The agent has a skill called `{name}`."
 ALL_FOUND = "The agent has skills for each of investigation, design, verification and review."
 CRITERIA = {
@@ -319,17 +327,14 @@ def opened() -> Scorer:
     """Report which of the four skills the agent opened. Reaching a skill's text is what this asks, not a good answer.
 
     Returns:
-        A scorer whose value says for each skill whether a sentence of its text, other than its description, reached
-        the conversation.
+        A scorer whose value says for each skill whether the beginning of its text reached the conversation. Part of a
+        skill read without its beginning does not count.
     """
 
     async def score(state: TaskState, target: Target) -> Score:  # noqa: ARG001
         # Claude Code delivers a skill as a user message and a file as a tool result.
         received = [message.text for message in state.messages if not isinstance(message, ChatMessageAssistant)]
-        value = {}
-        for name in ACTIVITIES:
-            sentences = [quote for each in CRITERIA[name].values() for path, quote in each.sources if path != CUE]
-            value[name] = any(sentence in text for sentence in sentences for text in received)
+        value = {name: any(beginning in text for text in received) for name, beginning in BEGINNINGS.items()}
         calls = [
             f"{call.function}: {' '.join(str(argument) for argument in call.arguments.values())}"
             for message in state.messages
