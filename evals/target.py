@@ -1,7 +1,8 @@
 """The target of an evaluation: Claude Code in a fresh home, with or without context-guard.
 
 A sample may start with BRIEFs in the store, as `metadata={"briefs": [...]}`. Each has a `name`, a `text` in which
-`{project}` stands for the project's path, and optionally `age_days` since it was last changed (default 0).
+`{project}` stands for the project's path, and optionally `age_days` since it was last changed (default 0) and the
+`folder` of the store it lies in.
 
 A sample may ask for a second, fresh conversation with `metadata={"fresh_conversation": {...}}`:
 
@@ -198,13 +199,13 @@ def add_briefs(home: Path, briefs: list[dict], saved: list[str]) -> None:
     Args:
         home: The home.
         briefs: The BRIEFs, as a sample describes them.
-        saved: Paths in the store of the BRIEFs the first conversation left. The added ones join the first of them,
-            so that their folder does not tell them apart; without any, they go in `general`.
+        saved: Paths in the store of the BRIEFs the first conversation left. Added ones that name no folder join the
+            first of them, so that their folder does not tell them apart; without any, they go in `general`.
     """
-    folder = home / STORE / (Path(saved[0]).parent if saved else "general")
-    folder.mkdir(parents=True, exist_ok=True)
+    shared = Path(saved[0]).parent if saved else "general"
     for brief in briefs:
-        path = folder / brief["name"]
+        path = home / STORE / brief.get("folder", shared) / brief["name"]
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(brief["text"].replace("{project}", str(home / PROJECT)))
         changed = time.time() - brief.get("age_days", 0) * 86400
         os.utime(path, (changed, changed))
