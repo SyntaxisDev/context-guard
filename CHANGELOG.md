@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.9.0](https://github.com/SyntaxisDev/context-guard/compare/v0.8.0...v0.9.0) (2027-01-02)
+
+
+### Features
+
+* **briefs:** let agents browse a project's BRIEFs by meaning ([#113](https://github.com/SyntaxisDev/context-guard/issues/113)) ([93c4c47](https://github.com/SyntaxisDev/context-guard/commit/93c4c47104b6d0d5948dcb2d26705d56d89affef))
+* **opencode:** package the OpenCode plugin for native installation ([#102](https://github.com/SyntaxisDev/context-guard/issues/102)) ([e108391](https://github.com/SyntaxisDev/context-guard/commit/e108391dbc6f607737d782a1aa387a4697584e3c))
+* **opencode:** support OpenCode as a runtime ([#101](https://github.com/SyntaxisDev/context-guard/issues/101)) ([30ca49b](https://github.com/SyntaxisDev/context-guard/commit/30ca49b33defc378191ee9e21cbcd6e32f337370))
+
+
+### Bug Fixes
+
+* **install:** explain that --home does not override runtime directory variables ([#97](https://github.com/SyntaxisDev/context-guard/issues/97)) ([bd38830](https://github.com/SyntaxisDev/context-guard/commit/bd388304e0480a707c50c766b2bf62a8e731152d))
+* **install:** let uninstall finish when an installed AGENTS.md became a link ([#108](https://github.com/SyntaxisDev/context-guard/issues/108)) ([47bc7bd](https://github.com/SyntaxisDev/context-guard/commit/47bc7bd1adbbe094079f1c62b0a43b7e84704c24))
+
+
+### Code Refactoring
+
+* **core:** let one observation report several tool calls ([#100](https://github.com/SyntaxisDev/context-guard/issues/100)) ([30ffb92](https://github.com/SyntaxisDev/context-guard/commit/30ffb9201a44cf6d9e702248500de2625f44f93a))
+
 ## [0.8.0](https://github.com/SyntaxisDev/context-guard/compare/v0.7.0...v0.8.0) (2026-12-29)
 
 
