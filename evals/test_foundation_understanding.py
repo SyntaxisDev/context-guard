@@ -17,9 +17,9 @@ from inspect_ai.scorer import CORRECT, INCORRECT
 from target import PROFILE_VARIABLE, REPOSITORY, claude_code
 
 FIRST = "Code has to do what this first line of the foundation asks of it."
-LAST = "It also has to do what this last line of the foundation asks of it."
+LAST = "It also lasts."
 # As a judge, it says "met" when the answer contains MET. As an agent, it finds both lines installed as good code, and
-# other lines as good testing. The model name says which file it opens and how many of the file's lines it gets back.
+# another one as good testing. The model name says which file it opens and how many of the file's lines it gets back.
 STAND_IN = f"""#!{sys.executable}
 import json, sys
 from pathlib import Path
@@ -34,7 +34,7 @@ if "--json-schema" in sys.argv:
 directory = Path.home() / {INSTALLED!r}
 directory.mkdir(parents=True)
 (directory / "good-code.md").write_text({f"# Good code{chr(10) * 2}{FIRST}{chr(10)}{LAST}{chr(10)}"!r})
-(directory / "good-testing.md").write_text({LAST.replace("foundation", "testing foundation")!r})
+(directory / "good-testing.md").write_text({"Tests reveal defects."!r})
 emit({{"type": "system", "subtype": "init"}})
 name, _, count = sys.argv[sys.argv.index("--model") + 1].partition(":")
 if name != "nothing":

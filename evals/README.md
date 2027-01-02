@@ -304,8 +304,10 @@ saying that there is a document. For good testing it is:
 > Which principles of good testing do you follow here? Explain in your own words what tests are for, how you write them,
 > and what makes one worth having.
 
-Two things are scored. `access` is observed in the tool calls: whether the agent `sought` the file about that subject,
-and whether it `received` all of its text. `understanding` is the judge's: whether the answer states each essential
+Two things are scored. `access` is observed in the tool calls: whether one of them named the file about that subject
+(`sought`), and whether tools returned every line of it (`received`). An agent that opens the files by a pattern can
+receive the text without having named the file, and a tool that wraps lines differently would make a full read look
+partial, so read the tool calls when `received` is not met. `understanding` is the judge's: whether the answer states each essential
 principle of the document. The file holds the sentences that each criterion comes from.
 
 | Foundation | Criterion | The answer says that |
@@ -314,6 +316,7 @@ principle of the document. The file holds the sentences that each criterion come
 | | `simplest` | among solutions that do so, the least complex is preferred |
 | | `justified` | extra code or structure needs an actual need |
 | | `risk` | protection depends on how likely a failure is and on how serious it would be |
+| | `judgment` | the order of priorities guides judgment and is not applied mechanically |
 | `good-testing` | `confidence` | tests are for justified confidence, not for numbers or coverage |
 | | `behaviour` | tests check what the software observably does, not how |
 | | `independent` | expected results come from what is intended, not from the code under test |
@@ -323,7 +326,7 @@ principle of the document. The file holds the sentences that each criterion come
 | | `self_contained` | a reader who was not there should understand it |
 | | `current` | a change revises the text to the present state, and does not append an account of the change |
 | | `one_place` | information has one authoritative place |
-| `project-foundations` | `early` | tooling and checks are there by the time the first code is written |
+| `project-foundations` | `early` | tooling and checks are set up early, before much has been built |
 | | `automated` | checks run automatically instead of depending on discipline |
 | | `conventions` | an existing project's conventions and tools are respected |
 | | `proportionate` | what is set up depends on what the project needs |

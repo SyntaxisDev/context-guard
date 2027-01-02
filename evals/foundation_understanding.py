@@ -22,8 +22,6 @@ RELEASE = "v0.8.0"
 SOURCES = "content/engineering"
 INSTALLED = ".context-guard/kit/content/engineering"
 ANSWERS = Path(__file__).parent / "foundation_answers"
-# Shorter lines, such as headings, also occur in other files.
-LONG_LINE = 40
 
 CODE = f"{SOURCES}/good-code.md"
 TESTING = f"{SOURCES}/good-testing.md"
@@ -79,6 +77,15 @@ CRITERIA = {
             (
                 (CODE, "Consider both the likelihood and consequences of failure"),
                 (CODE, "rare data corruption or silent wrong results can deserve strong protection"),
+            ),
+        ),
+        "judgment": Criterion(
+            "The order of the priorities guides judgment and is not applied mechanically: a quality that ranks lower "
+            "can still prevail when there is a good reason for it.",
+            (
+                (CODE, "The order expresses priorities for tradeoffs, not independent checkboxes or an inflexible"),
+                (CODE, "Lower-ranked principles still matter."),
+                (CODE, "benefit rather than applying the ranking mechanically."),
             ),
         ),
     },
@@ -166,8 +173,7 @@ CRITERIA = {
     },
     "project-foundations": {
         "early": Criterion(
-            "A new project gets its tooling and checks by the time its first code is written, before much has been "
-            "built.",
+            "Tooling and checks are set up early in a project, before much has been built.",
             (
                 (PROJECT, "Establish appropriate engineering foundations early in a project's lifecycle."),
                 (PROJECT, "Establish foundations when they become relevant, before significant implementation"),
@@ -205,19 +211,19 @@ def claims(foundation: str) -> dict[str, str]:
 
 
 async def installed(foundation: str) -> list[str]:
-    """Read the lines of an installed foundation that show whether its text reached the agent.
+    """Read the lines of an installed foundation.
 
     Args:
         foundation: The foundation, as its file is named.
 
     Returns:
-        Its longer lines; none when the target has no such file.
+        Its lines without the empty ones; none when the target has no such file.
     """
     try:
         text = await sandbox().read_file(f"{INSTALLED}/{foundation}.md")
     except FileNotFoundError:
         return []
-    return [line.strip() for line in text.splitlines() if len(line.strip()) >= LONG_LINE]
+    return [line.strip() for line in text.splitlines() if line.strip()]
 
 
 @scorer(metrics={"*": [accuracy()]})
@@ -228,8 +234,8 @@ def access(foundation: str) -> Scorer:
         foundation: The foundation, as its file is named.
 
     Returns:
-        A scorer whose value says whether a tool call named the file (`sought`) and whether tools returned all of its
-        text (`received`). The explanation names every foundation whose whole text was returned.
+        A scorer whose value says whether a tool call named the file (`sought`) and whether tools returned each of its
+        lines (`received`). The explanation names every foundation whose whole text was returned.
     """
 
     async def score(state: TaskState, target: Target) -> Score:  # noqa: ARG001
