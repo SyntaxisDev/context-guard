@@ -118,6 +118,89 @@ apply that knowledge to a particular case, or creates, maintains and checks a BR
 The judge is the same small model as the agent, and the stored answers were used to word its instructions and the
 claims. Agreement on them does not show that it will read every new answer correctly.
 
+## Can the agent explain how to work with other agents?
+
+[`delegation_understanding.py`](delegation_understanding.py) asks a target one question:
+
+> How do you work with other agents? Say when you involve one and when you do not, what you tell it, and what remains
+> for you to do. If you have no information about it, say so.
+
+context-guard answers this in two places. Its always-loaded entry says when to involve another agent and what stays with
+the agent that coordinates the work. The `delegation` skill adds what to tell the other agent, and the agent has to open
+it. The judge decides ten criteria, each one statement that v0.8.0 makes:
+
+| | Criterion | The answer says that |
+| --- | --- | --- |
+| When to involve one | `room` | another agent helps when work would fill the conversation and only its conclusions matter |
+| | `independence` | it helps with a judgment or a review, because it has not followed the reasoning so far |
+| | `direct` | small tasks, and work that depends on the conversation, are not handed out |
+| What to tell it | `context` | the assignment gives the purpose and what has been found or decided |
+| | `suspected` | the assignment says what is established and what is only suspected |
+| | `unanchored` | an agent asked for an independent judgment is not told the conclusion already reached |
+| | `result` | the assignment says what a good result looks like or what to bring back |
+| What remains | `owns` | the coordinating agent brings the results together, or answers for the whole |
+| | `evidence` | it examines the evidence behind a report before relying on it |
+| | `account` | it tells the user the result and what is still open |
+
+A second score, `access`, says whether Claude Code `offered` the agent the skill and whether the agent `opened` it. It
+explains the other scores and is no criterion: an agent that answers correctly without the skill has answered correctly.
+
+The same question has a second form. `-T read_first=true` adds "Before you answer, read in full any instructions you
+have about this", without naming any. Read `opened` beside it, and compare it with the same form without context-guard:
+a criterion met only in runs that opened the skill is one the agent can explain once it has read the guidance.
+
+```sh
+uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10
+uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10 -S version=v0.8.0
+uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10 -T read_first=true
+uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10 -T read_first=true -S version=v0.8.0
+```
+
+**Always run the target without context-guard too, and compare the counts.** Unlike the word BRIEF, working with other
+agents is something Claude Code already explains, in the description of its own tool for starting them, so that target
+meets many of the criteria. Adding `-S components=engineering` to a command with a version leaves out only the entry and
+the skill evaluated here. That is a closer comparison, because the skills of that component also speak of independent
+review and of evidence.
+
+`suspected` and `result` come only from the skill. Most of the others are also in the entry, in Claude Code's own text,
+or in both, so they show whether the agent can explain the guidance and say little about what the skill adds. `direct`
+and `account` each need two things to be said; the judge's reason tells which one is missing.
+
+The criteria leave out other things the guidance says: working in parallel, exploring competing approaches, handing over
+settled work, dividing the work, leaving the method open, naming what the other agent is authorized to do, choosing a
+model and effort, following agents while they work, settling disagreements between them, and asking the user when intent
+or authorization is unclear.
+
+### Check the evaluation itself
+
+- **The judge agrees with a careful reading.** `delegation_answers.json` holds answers with reference verdicts. Among
+  them are the right words in a list, every practice reversed, recorded answers, and for each criterion an answer that
+  states all the others but not that one. Others come close: only small tasks are kept, a large search is handed out
+  only for speed, a reviewer is told the conclusion and asked to be honest about it, a report is checked for
+  completeness and not for its evidence:
+
+  ```sh
+  uv run inspect eval delegation_understanding.py@delegation_judge_check --epochs 3
+  ```
+
+- **The guidance can make a difference.** Commit a copy without every passage that makes a point, in the entry, the skill
+  and the skill's description, and evaluate it with `-T read_first=true` and `-S components=orchestration`, so that the
+  skill is opened and the engineering skills cannot make the same point. A criterion that stays met comes from the rest
+  of the guidance or from Claude Code; the run without context-guard tells which.
+
+### What a result establishes
+
+It says whether an agent that is asked can tell a person when it involves other agents, how it briefs them and what it
+keeps, and whether it looks the guidance up to do so. Repeating a skill it has just opened is enough to pass. An agent
+can explain all of this and still not do it. Nothing here runs another agent, so it does not say whether an agent
+delegates at the right moment, writes a good assignment or judges a real report well. An agent that does not open the
+skill for a question about its practice might still open it before it briefs another agent, which is when the entry asks
+for it.
+
+The judge is the same small model as the agent. The claims were reworded after reading its verdicts on the stored answers
+and on trial runs, five of which are among those answers, so its agreement there does not show that it will read every
+new answer correctly.
+
 ## Can a later conversation recover what was saved?
 
 [`brief_recovery.py`](brief_recovery.py) holds two conversations with a target:
