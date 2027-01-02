@@ -379,7 +379,8 @@ def brief_command(sandbox: Sandbox) -> str:
         The command, without its subcommand and with the skill's directory filled in.
     """
     lines = (sandbox.skill / "SKILL.md").read_text().splitlines()
-    command = next(line.removesuffix(" find <words>") for line in lines if line.endswith(" find <words>"))
+    example = " find --project <directory>"
+    command = next(line.removesuffix(example) for line in lines if line.endswith(example))
     return command.replace("<directory of this skill>", str(sandbox.skill))
 
 

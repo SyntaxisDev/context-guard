@@ -6,6 +6,7 @@ settings.json run as the runtime would run them, fed recorded payloads, with tel
 """
 
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -23,6 +24,7 @@ from tests.driver_support import load_driver
 
 CLI = harness.ROOT / "cli.py"
 CODEX_WINDOW = 258_400
+LIST_LIMIT = json.loads((harness.ROOT / "content/defaults.json").read_text())["brief_list"]["limit"]
 COMPONENTS = (installation.ORCHESTRATION, installation.ENGINEERING)
 ROOT_PROMPTS = {
     "codex": "UserPromptSubmit-root",
@@ -431,7 +433,8 @@ class OpenCodeInstalledTests(InstalledCase):
         driver = load_driver(self.runtime, self.home, self.project, self.session)
         driver.commands = Kit.commands[self.runtime]
         skill = next(path for path in driver.installed_skills() if path.parent.name == "brief").read_text()
-        command = next(line for line in skill.splitlines() if line.endswith(" find <words>")).replace("<words>", "x")
+        command = next(line for line in skill.splitlines() if line.endswith(" find --project <directory>"))
+        command = command.replace("<directory>", "x")
         self.assertEqual(driver.permission("shell", command, command=command), {"effect": "allow"})
         other = f"{command}; rm -r x"
         self.assertEqual(driver.permission("shell", other, command=other), {})
@@ -446,13 +449,12 @@ class BriefCommandTests(unittest.TestCase):
         Returns:
             Per runtime, the shell text before the action.
         """
+        example = " find --project <directory>"
         found = {}
         for runtime in harness.RUNTIMES:
             skills = load_driver(runtime, Kit.home, Kit.project, "command").installed_skills()
             text = next(path for path in skills if path.parent.name == "brief").read_text()
-            found[runtime] = next(
-                line.removesuffix(" find <words>") for line in text.splitlines() if line.endswith(" find <words>")
-            )
+            found[runtime] = next(line.removesuffix(example) for line in text.splitlines() if line.endswith(example))
         return found
 
     def run_command(self, command: str) -> str:
@@ -477,6 +479,22 @@ class BriefCommandTests(unittest.TestCase):
                 self.assertTrue(briefs.belongs(briefs.read_brief(path), Kit.project))
                 for other in commands.values():
                     self.assertIn(body, self.run_command(f"{other} show {path.name}"))
+
+    def test_the_command_in_each_session_start_lists_what_the_session_start_leaves_out(self) -> None:
+        project = Kit.home / "dev" / "it's a long-lived project"
+        (project / ".git").mkdir(parents=True)
+        oldest = harness.aged(harness.seed_brief(Kit.home, project, "Oldest work"))
+        for index in range(LIST_LIMIT):
+            harness.seed_brief(Kit.home, project, f"Newer work {index}")
+        for runtime in harness.HOOK_RUNTIMES:
+            with self.subTest(runtime=runtime):
+                driver = load_driver(runtime, Kit.home, project, f"list-{runtime}")
+                driver.commands = Kit.commands[runtime]
+                text = driver.fire("start").text
+                self.assertNotIn(str(oldest), text)
+                command = re.search(r"This is a selection\. .+: `(.+)`\.", text)
+                self.assertIsNotNone(command, text)
+                self.assertIn(str(oldest), self.run_command(command[1]))
 
 
 class OldHandoffTests(unittest.TestCase):

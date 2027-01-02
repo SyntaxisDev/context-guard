@@ -90,8 +90,10 @@ class SessionContextTests(HookTestCase):
         text = self.context(self.hook("SessionStart", source="startup"), "SessionStart")
         self.assertLessEqual(len(text.encode()), self.config["context_budget"]["session_bytes"])
         self.assertFalse(text.endswith("…"))
-        self.assertGreater(len([path for path in saved if path in text]), 1)
-        self.assertTrue(any(path in text.splitlines()[-1] or "g" * 150 in text.splitlines()[-1] for path in saved))
+        listed = [path for path in saved if path in text]
+        self.assertGreater(len(listed), 1)
+        self.assertEqual(text.count("g" * 150), len(listed))
+        self.assertIn("read the titles of all 80 ", text)
 
     def test_no_briefs_means_no_output(self) -> None:
         self.assertEqual(self.hook("SessionStart", source="startup"), {})

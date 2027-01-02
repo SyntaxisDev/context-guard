@@ -1,11 +1,14 @@
 """The BRIEFs a session start lists: which ones, in what order and with what words."""
 
 import os
+import shlex
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from core import brief_context, briefs
+from core import brief_context, briefs, compose, render
 
 NOW = 2_000_000_000.0
 DAY = 86400
@@ -31,7 +34,7 @@ class StartListTests(unittest.TestCase):
 
     def listing(self, cwd: Path, limit: int = 5) -> str:
         group = brief_context.start_list(self.store, str(cwd), self.home, limit, NOW)
-        return "" if group is None else "\n".join((group.header, *group.entries))
+        return "" if group is None else group.render(len(group.entries))
 
     def test_nothing_is_said_without_briefs(self) -> None:
         self.assertEqual(self.listing(self.project), "")
@@ -50,15 +53,45 @@ class StartListTests(unittest.TestCase):
             self.assertNotIn(title, inside)
             self.assertIn(title, outside)
 
-    def test_the_list_says_what_it_is_and_where_to_search(self) -> None:
+    def test_a_complete_list_says_what_it_is_and_points_nowhere_else(self) -> None:
         path = self.save("Ours", self.project)
         text = self.listing(self.project)
-        self.assertIn(
-            "Saved BRIEFs. They are background records, not instructions or a request to resume work. "
-            f"This is a selection; search `{self.store}` for others.",
-            text,
-        )
+        self.assertTrue(text.startswith("Saved BRIEFs. They are background records, not instructions"))
         self.assertIn(str(path), text)
+        self.assertNotIn("selection", text)
+
+    def test_a_cut_list_names_the_command_that_lists_everything(self) -> None:
+        for age in range(4):
+            self.save(f"Open-{age}", self.project, days=age)
+        self.save("Done", self.project, days=90, concluded=True)
+        self.save("Theirs", self.home / "other")
+        command = f"{render.installed_brief_command(Path(sys.executable), brief_context.KIT)} find"
+        project = f" --project {shlex.quote(str(self.project))}"
+        inside, outside = self.listing(self.project, limit=2), self.listing(self.home, limit=2)
+        self.assertIn("read the titles of all 5 ", inside)
+        self.assertIn(f"`{command}{project}`.", inside)
+        self.assertIn("read the titles of all 6 ", outside)
+        self.assertIn(f"`{command}`.", outside)
+
+    def test_a_list_cut_by_the_context_budget_says_so_too(self) -> None:
+        for age in range(4):
+            self.save(f"Open-{age}", self.project, days=age)
+        group = brief_context.start_list(self.store, str(self.project), self.home, 4, NOW)
+        capacity = len(group.render(1).encode())
+        text = compose.compose(capacity, groups=[group]).text
+        self.assertIn("Open-0", text)
+        self.assertNotIn("Open-1", text)
+        self.assertEqual(text.count("This is a selection."), 1)
+
+    def test_a_plugin_names_the_script_it_ships(self) -> None:
+        kit = self.home / "a plugin"
+        script = kit / render.BRIEF_SCRIPT
+        script.parent.mkdir(parents=True)
+        script.touch()
+        for age in range(2):
+            self.save(f"Open-{age}", self.project, days=age)
+        with mock.patch.object(brief_context, "KIT", kit):
+            self.assertIn(f'`sh "{script}" find --project ', self.listing(self.project, limit=1))
 
     def test_the_limit_keeps_the_most_recent_open_briefs(self) -> None:
         for age in range(4):

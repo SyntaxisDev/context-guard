@@ -319,15 +319,34 @@ class FindTest(StoreCase):
             code = brief_command.main(["--home", "~no-such-user-here", "find"], io.StringIO(), any_home=True)
         self.assertEqual((code, errors.getvalue().count("\n")), (2, 1))
 
-    def test_results_are_recent_first_and_say_when_they_are_cut(self) -> None:
+    def test_results_are_recent_first_and_continue_on_the_next_page(self) -> None:
         for index in range(brief_command.FIND_LIMIT + 2):
             path = self.created(f"Work {index:02}", "--general")
             os.utime(path, (1_000_000 + index, 1_000_000 + index))
-        _, out, _ = self.brief("find")
-        titles = [line for line in out.splitlines() if line.startswith("- ")]
+        _, first, _ = self.brief("find")
+        titles = [line for line in first.splitlines() if line.startswith("- ")]
         self.assertEqual(len(titles), brief_command.FIND_LIMIT)
         self.assertTrue(titles[0].startswith(f"- Work {brief_command.FIND_LIMIT + 1}"))
-        self.assertIn("2 more match", out)
+        self.assertIn("2 more: add `--page 2`", first)
+        code, second, _ = self.brief("find", "--page", "2")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            [line[:9] for line in second.splitlines() if line.startswith("- ")], ["- Work 01", "- Work 00"]
+        )
+        self.assertNotIn("--page", second)
+
+    def test_a_page_after_the_last_says_how_long_the_list_is(self) -> None:
+        self.created()
+        code, out, _ = self.brief("find", "--page", "2")
+        self.assertEqual(
+            (code, out), (1, f"The list ends before page 2: 1 in all, {brief_command.FIND_LIMIT} to a page.\n")
+        )
+
+    def test_a_page_is_a_whole_number_from_one(self) -> None:
+        for page in ("0", "-1", "two", "1.5"):
+            with self.subTest(page=page), self.assertRaises(SystemExit) as stopped:
+                self.brief("find", "--page", page)
+            self.assertEqual(stopped.exception.code, brief_command.EXIT_ERROR)
 
     def test_links_out_of_the_store_are_not_followed(self) -> None:
         self.created()

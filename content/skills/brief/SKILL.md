@@ -77,7 +77,7 @@ Project: <absolute path of the project's main checkout>
 Add the other elements as headings when they have something to say. Read and edit the files directly; use the command for the rest:
 
 ```sh
-{{brief_command}} find <words>
+{{brief_command}} find --project <directory>
 {{brief_command}} show <filename>
 {{brief_command}} create "<title>" --stdin <<'BRIEF'
 <the summary and sections; the command adds the title, State and Project>
@@ -86,7 +86,7 @@ BRIEF
 {{brief_command}} move <filename> --project <directory>
 ```
 
-- **Search:** Any list you were given is only a selection. Search for other work, including concluded work, and always before creating a BRIEF: the responsibility may already have one. `find` also takes `--project <directory>` and `--state open|concluded`. When several BRIEFs could match, judge from the available evidence. Ask the user only when the remaining doubt would materially affect a decision.
+- **Find:** Any list you were given is only a selection. `find --project <directory>` lists a project's BRIEFs, concluded ones included, and `--page <number>` continues a long list. Recognize the relevant ones by meaning: they may describe the same thing in other words. Look before creating a BRIEF: the responsibility may already have one. Without `--project`, `find` covers every project. It also takes `--state open|concluded`, and words, but it then shows only BRIEFs that contain them all, so finding none does not mean that there is none. When several BRIEFs could match, judge from the available evidence. Ask the user only when the remaining doubt would materially affect a decision.
 - **Create:** The command writes the header, generates the filename and prints the path. The filename stays the same for life, so `show` finds a BRIEF that was renamed or moved.
 - **Project:** `create` uses the current directory's project, or no project outside one. Name others with `--project`, repeated for work that spans several, or use `--general`; `move` takes the same options and replaces the earlier projects. When unfinished work is somewhere else, such as a worktree, a branch or uncommitted changes, say where in the BRIEF.
 - **State:** Use `concluded` when the responsibility is complete, abandoned or superseded, and say which. Use `open` again if it resumes.
