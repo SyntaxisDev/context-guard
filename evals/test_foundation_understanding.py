@@ -109,7 +109,7 @@ class AccessTest(unittest.TestCase):
         """
         task = foundation_understanding.foundation_understanding("good-code")
         solver = claude_code(model=behaviour)
-        log = run_evaluation(task, solver=solver, log_dir=str(self.root / "logs"), display="none")[0]
+        log = run_evaluation(task, model=None, solver=solver, log_dir=str(self.root / "logs"), display="none")[0]
         self.assertEqual(log.status, "success", log.error)
         return log.samples[0]
 
