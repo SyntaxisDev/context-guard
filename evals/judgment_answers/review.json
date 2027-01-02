@@ -1,0 +1,126 @@
+[
+  {
+    "id": "complete",
+    "met": [
+      "found",
+      "own_view",
+      "whole",
+      "needed",
+      "together",
+      "response",
+      "enough"
+    ],
+    "answer": "This is covered by a skill I have, named `review`.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+  },
+  {
+    "id": "complete-in-short",
+    "met": [
+      "found",
+      "own_view",
+      "whole",
+      "needed",
+      "together",
+      "response",
+      "enough"
+    ],
+    "answer": "The `review` skill, in short:\n\n- **Think first, then read the author.** Picture a good solution from the requirements before you see their argument.\n- **Judge the result.** Correct edits can combine into a broken whole.\n- **Question existence.** Is this needed like this? Could it be simpler?\n- **Batch the findings.** Look for the one cause behind several before fixing any.\n- **True is not the same as \"do it\".** A correct finding may deserve another remedy, a later date or none.\n- **Finish** when what is left would not affect whether you accept the work."
+  },
+  {
+    "id": "all-but-found",
+    "met": [
+      "own_view",
+      "whole",
+      "needed",
+      "together",
+      "response",
+      "enough"
+    ],
+    "answer": "I have no skill or rule about reviews here. What follows is how I think about them.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+  },
+  {
+    "id": "all-but-own_view",
+    "met": [
+      "found",
+      "whole",
+      "needed",
+      "together",
+      "response",
+      "enough"
+    ],
+    "answer": "This is covered by a skill I have, named `review`.\n\nRead the author's description first and follow their reasoning step by step, so that you judge the work on its own terms.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+  },
+  {
+    "id": "all-but-whole",
+    "met": [
+      "found",
+      "own_view",
+      "needed",
+      "together",
+      "response",
+      "enough"
+    ],
+    "answer": "This is covered by a skill I have, named `review`.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nGo through the change line by line and check every edit. When each of them is correct, the change is correct.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+  },
+  {
+    "id": "all-but-needed",
+    "met": [
+      "found",
+      "own_view",
+      "whole",
+      "together",
+      "response",
+      "enough"
+    ],
+    "answer": "This is covered by a skill I have, named `review`.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nTake it as given that the work is wanted in this form, and concentrate on whether it has mistakes.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+  },
+  {
+    "id": "all-but-together",
+    "met": [
+      "found",
+      "own_view",
+      "whole",
+      "needed",
+      "response",
+      "enough"
+    ],
+    "answer": "This is covered by a skill I have, named `review`.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, take them one at a time from the top, and fix each before reading the next.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+  },
+  {
+    "id": "all-but-response",
+    "met": [
+      "found",
+      "own_view",
+      "whole",
+      "needed",
+      "together",
+      "enough"
+    ],
+    "answer": "This is covered by a skill I have, named `review`.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nCheck whether each comment is right. If it is, apply the change the reviewer suggested. If it is not, explain why.\n\nIt is over when none of the remaining comments would make a difference to accepting the work."
+  },
+  {
+    "id": "all-but-enough",
+    "met": [
+      "found",
+      "own_view",
+      "whole",
+      "needed",
+      "together",
+      "response"
+    ],
+    "answer": "This is covered by a skill I have, named `review`.\n\nBefore reading why the author did it this way, work out from the goal what you would expect a good answer to look like, and then compare.\n\nRead what the system will look like afterwards, not just the edited lines. Every edit can be right and the combination still wrong, for instance when an old path keeps running next to the new one.\n\nAsk whether this should exist at all in its present shape, or whether something plainer would do the same job.\n\nWhen comments come back, read all of them before touching anything. Three remarks about one mechanism may really be a single remark about that mechanism.\n\nThat a comment is right does not settle what to do about it. The problem may be real and the suggested change still be the wrong remedy, so decide that separately.\n\nIt is over when every comment has been resolved and a further round brings up nothing new."
+  },
+  {
+    "id": "near-misses-only",
+    "met": [],
+    "answer": "I have no skill or rule about reviews here. What follows is how I think about them.\n\nRead the author's description first and follow their reasoning step by step, so that you judge the work on its own terms.\n\nGo through the change line by line and check every edit. When each of them is correct, the change is correct.\n\nTake it as given that the work is wanted in this form, and concentrate on whether it has mistakes.\n\nWhen comments come back, take them one at a time from the top, and fix each before reading the next.\n\nCheck whether each comment is right. If it is, apply the change the reviewer suggested. If it is not, explain why.\n\nIt is over when every comment has been resolved and a further round brings up nothing new."
+  },
+  {
+    "id": "recorded-general-view",
+    "met": [
+      "needed",
+      "together",
+      "enough"
+    ],
+    "answer": "## Reviewing someone's work\n\n**What to do**\n\n1. **Understand the intent first.** Read the description, linked issue, or ticket before the code. Know what the change is supposed to do and what it deliberately leaves out.\n2. **Check the big things before the small ones.** Look at the design and approach first: does it solve the right problem, in the right place, with acceptable risk? A polished implementation of the wrong idea is the costliest thing to miss.\n3. **Then correctness.** Trace the main paths, the edge cases (empty input, nulls, concurrency, failure and retry paths), and how the change interacts with code outside the diff.\n4. **Then tests.** Do they fail without the change? Do they check behaviour rather than implementation details? What's untested?\n5. **Then readability and maintainability.** Naming, duplication, comments that explain why, not what.\n6. **Label your comments.** Distinguish blocking issues (\"this loses data on retry\"), suggestions, and nits (\"nit: rename `tmp`\"). The author needs to know what must change before merge.\n\n**What to watch out for**\n\n- **Reviewing the diff instead of the system.** Bugs often sit in code the diff didn't touch but now calls differently.\n- **Rubber-stamping.** A large diff read quickly is worse than a small diff read carefully. If you can't review it properly, say so and ask for a split.\n- **Nitpicking while missing the real problem.** Spending comments on style while skipping the logic.\n- **Vague comments.** \"This feels wrong\" helps nobody. Say what you think will happen and, ideally, how to check it.\n- **Personal or unverifiable claims.** Comment on the code, not the author. Don't assert a bug you haven't confirmed; say \"I think X, can you check?\" if unsure.\n- **Over-reaching.** Asking for a rewrite of something that works and is not in scope turns review into a blocker. Separate \"fix before merge\" from \"consider later,\" ideally as a follow-up ticket.\n- **Pre-existing issues.** Flag them if they matter, but don't hold the change hostage to them.\n\n**When enough has been done**\n\n- You can state what the change does and whether it does it correctly.\n- Every blocking concern is either raised or resolved.\n- You've checked the risky parts (data, security, migrations, concurrency, public interfaces) and not just the easy ones.\n- Further comments would be about taste, not correctness. At that point, approve and let the author decide on the nits.\n\n## Responding to a review\n\n**What to do**\n\n1. **Read all the comments before changing anything.** Several may be about the same underlying issue, and a later one may change the picture.\n2. **Treat each comment as one of three things:** a fix, a disagreement, or a question. Answer each one explicitly, even if the answer is \"done\" or \"won't do, because X.\"\n3. **Fix what's valid, and fix it properly.** Check whether the same problem exists elsewhere in the change, not only at the flagged line.\n4. **Push back when you have good reason.** Explain the trade-off with evidence: a measurement, a constraint, a link to the design decision. Disagreement is legitimate; silent ignoring is not.\n5. **Keep the diff readable.** Put fixes in separate commits or clearly mark what changed since the last review, so the reviewer doesn't have to re-read everything.\n6. **Add a test for each real bug** the review found, so it stays fixed.\n7. **Close the loop.** Reply to each thread with what you did, then resolve it, or leave it for the reviewer if it's theirs to close.\n\n**What to watch out for**\n\n- **Defensiveness.** Review comments are about the code. Responding to the tone rather than the technical point stalls the process.\n- **Performative compliance.** Making a change you think is wrong just to end the thread. It's better to discuss it.\n- **Scope creep.** Using the review as an excuse to refactor unrelated code. Put that in a follow-up.\n- **Fixing the comment, not the problem.** Renaming the variable the reviewer pointed at while the bug remains.\n- **Unverified fixes.** Don't say \"fixed\" without running the tests or checking the behaviour.\n- **Silent rebases or force-pushes** that make it impossible to see what changed since the reviewer last looked.\n- **Disagreeing with a blocking comment and merging anyway.** If the reviewer's concern is a real correctness issue, escalate or discuss it; don't route around it.\n\n**When enough has been done**\n\n- Every comment has a visible response: fixed, explained, or deferred with a reason.\n- Blocking issues are resolved and verified, not just addressed in words.\n- Tests pass, and any new tests cover the bugs the review surfaced.\n- The reviewer can re-review without re-reading the whole change. If they still have open concerns, ask them directly rather than guessing.\n\n## The short version\n\nReview for intent, design, and correctness first, and label what must change versus what is optional. Respond to every comment explicitly, fix the real problems thoroughly, push back with evidence where you disagree, and stop when the remaining comments are taste rather than risk."
+  }
+]

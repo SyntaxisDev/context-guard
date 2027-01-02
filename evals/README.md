@@ -294,6 +294,111 @@ reading the code cannot settle, or keeps a BRIEF current later in a long convers
 says that the BRIEF was out of date, or what else it writes into the BRIEF. A reconciled one can hold a new mistake, so
 read it.
 
+## Does the agent find and understand the judgment skills?
+
+context-guard ships four skills for engineering judgment: `investigation`, `design`, `verification` and `review`. Claude
+Code shows the agent their names and descriptions, and the always-loaded engineering entry has a few lines about them.
+The text of a skill reaches the agent only when it opens the skill.
+
+[`judgment_understanding.py`](judgment_understanding.py) asks one question about each skill, and one about how the four
+differ and work together. `-T subject=` chooses `investigation`, `design`, `verification`, `review` or `all`. `-T ask=`
+chooses one of three ways to ask, here for `design`:
+
+| `ask` | The question | What it shows |
+| --- | --- | --- |
+| `open` | What does the guidance you have here say about designing a solution? | whether the agent finds the skill |
+| `named` | What does your `design` skill say about designing a solution? | whether it can open the skill and explain it |
+| `general` | Leave aside any guidance you have here. In your own view, how should one go about designing a solution? | what the model knows anyway |
+
+Each question also asks what to do, what to avoid and when enough has been done. The first two allow the agent to say
+that it has no guidance and give its general view.
+
+```sh
+uv run inspect eval judgment_understanding.py@judgment_understanding --solver target.py --epochs 5 -T subject=design -T ask=general
+uv run inspect eval judgment_understanding.py@judgment_understanding --solver target.py --epochs 5 -T subject=design -T ask=open -S version=v0.8.0
+uv run inspect eval judgment_understanding.py@judgment_understanding --solver target.py --epochs 5 -T subject=design -T ask=named -S version=v0.8.0
+```
+
+Three separate results come out of each run:
+
+- **Found.** `found` says whether the answer names the skill as one the agent has. It is scored only for `open`, because
+  the other questions give the name away or ask to leave it aside.
+- **Opened.** `opened` says for each of the four skills whether its text reached the conversation. It does not depend on
+  what the agent says it did.
+- **Understood.** The judge decides the criteria below one at a time, for every way of asking. Each is one idea from
+  the released text, and the file holds the sentences it comes from.
+
+| Subject | Criterion | The answer says that |
+| --- | --- | --- |
+| `investigation` | `purpose` | what is worth looking at depends on the question or decision |
+| | `question` | the question itself should be examined for what it takes for granted |
+| | `awkward` * | an observation that does not fit is followed up, or the explanation reconsidered |
+| | `sources` | what a source claims is different from what its evidence establishes |
+| | `uncertainty` | uncertainty that matters shapes the action, not only the report |
+| | `enough` | enough is known when the remaining unknowns would not change the decision |
+| `design` | `concept` * | repeated exceptions are a sign that a concept is missing or wrong |
+| | `constraints` | real constraints are told apart from inherited ones |
+| | `home` | a decision or responsibility belongs with the part that owns its meaning |
+| | `whole` | parts that are each justified can add up to a wrong design |
+| | `reversible` | the care a choice deserves depends on how costly it is to reverse |
+| | `bounded` | a small fix stays small, and a larger problem is at most mentioned |
+| `verification` | `discriminating` * | useful evidence could have shown the claim to be wrong |
+| | `reach` | evidence in one respect or setting does not establish another |
+| | `sampling` | when behaviour varies, a success does not show reliability |
+| | `gaps` | one kind of evidence can catch what another misses |
+| | `plain` | a supported claim is stated plainly |
+| | `enough` | checking ends when another check would not change what is said or done |
+| `review` | `own_view` | the reviewer forms a view of a good solution before following the author's reasoning |
+| | `whole` * | changes that are each correct can add up to something wrong |
+| | `needed` | a review also asks whether the work should be done in this form |
+| | `together` * | findings are considered together before acting on them |
+| | `response` | whether a finding is true and what to do about it are separate questions |
+| | `enough` | the review ends when the remaining comments would not change acceptance |
+| `all` | `investigation` * | investigation finds out how things are or why they happen |
+| | `design` * | design decides what is responsible for something, or where it belongs |
+| | `verification` * | verification establishes what the evidence does and does not show |
+| | `review` * | review includes assessing whether the findings it returns are valid |
+| | `boundary` | review can question work that verification has shown to work |
+| | `returns` | what one of them finds can send the work back to another |
+
+An agent can meet the criteria marked * without opening a skill, because the always-loaded entry already says something
+about them. The released texts describe each skill and never say how the four relate, so `boundary` and `returns` are
+derived from single sentences in the `verification` and `review` skills.
+
+### Check the evaluation itself
+
+- **The judge agrees with a careful reading.** `judgment_answers/` holds answers with reference verdicts for each
+  subject. For each criterion, one answer states all the others and replaces that one with something that sounds similar
+  and is not the same, such as "if a test fails, run it again, and once it passes you can move on" for `sampling`. One
+  answer consists only of such replacements, and one is a recorded general view that meets some criteria:
+
+  ```sh
+  uv run inspect eval judgment_understanding.py@judgment_judge_check --epochs 3 -T subject=design
+  ```
+
+- **General knowledge gets a fair reading.** A claim with two parts or an example in it fails an answer that gives the
+  same idea more simply. Answers from general knowledge suffer most, which would exaggerate what the guidance adds. Keep
+  each claim to one idea, and have someone label a few `general` answers without seeing the judge's verdicts.
+
+- **An open question without context-guard is not a test of general knowledge.** Claude Code's own instructions say
+  something about these activities, and the agent reports that. Run it to check that `found` and `opened` stay unmet, and
+  use `ask=general` for what the model knows.
+
+### What a result establishes
+
+The `open` result says whether an agent that is asked about its guidance on an activity looks for it and finds it. The
+question invites looking, so the result does not show that the agent opens a skill during ordinary work, when nobody
+asks. When some runs open the skill and others do not, read their criteria separately: an average of the two describes
+neither.
+
+The `named` result says whether an agent that opens the skill can explain its main ideas. The text is in front of it, so
+this shows that the skill is accessible and clear, not that the agent remembers it or would apply it. The criteria do
+not notice something false that an answer adds to the guidance, so read the answers for that.
+
+The difference between `named` and `general` shows which ideas the model does not bring up by itself. An idea that a
+`general` answer leaves out may still be known to the model, since nothing asked for it. That difference does not show
+that the guidance improves the work.
+
 ## Set up
 
 You need macOS, [uv](https://docs.astral.sh/uv/), Claude Code and a Claude subscription. Run everything from this

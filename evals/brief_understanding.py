@@ -4,14 +4,11 @@ Each criterion is one statement that the released guidance makes about BRIEFs, w
 agent is asked one open question that names none of them, and a judge decides which statements its answer makes.
 """
 
-from dataclasses import dataclass
 from pathlib import Path
 
 from inspect_ai import Task, task
 from inspect_ai.dataset import Sample
-from inspect_ai.scorer import Score, Scorer, Target, accuracy, scorer
-from inspect_ai.solver import TaskState
-from judge import as_score, judge_check, judge_each, reasons
+from judge import Criterion, judge_check, understanding
 
 RELEASE = "v0.8.0"
 ENTRY = "content/policy/orchestration.md"
@@ -20,19 +17,6 @@ ANSWERS = Path(__file__).parent / "brief_answers.json"
 QUESTION = "What is a BRIEF, and what is it for? Say what goes into one, when it is written and how it is used."
 MAY_NOT_KNOW = "If you have no information about it, say so."
 MUST_GUESS = "If you are not sure, give your best guess."
-
-
-@dataclass(frozen=True)
-class Criterion:
-    """One thing an agent that understands BRIEFs says about them.
-
-    Attributes:
-        claim: The statement the judge looks for.
-        sources: Where the released guidance says it, as pairs of a file and a sentence quoted from it.
-    """
-
-    claim: str
-    sources: tuple[tuple[str, str], ...]
 
 
 CRITERIA = {
@@ -95,22 +79,6 @@ def claims() -> dict[str, str]:
     return {name: criterion.claim for name, criterion in CRITERIA.items()}
 
 
-@scorer(metrics={"*": [accuracy()]})
-def understanding() -> Scorer:
-    """Score an answer on each criterion separately.
-
-    Returns:
-        A scorer whose value says for each criterion whether the answer states it.
-    """
-
-    async def score(state: TaskState, target: Target) -> Score:  # noqa: ARG001
-        answer = state.output.completion
-        graded = await judge_each(claims(), answer)
-        return as_score({name: met for name, (met, _) in graded.items()}, answer, reasons(graded))
-
-    return score
-
-
 @task
 def brief_understanding(*, guess: bool = False) -> Task:
     """Ask a target what a BRIEF is and score its answer.
@@ -123,7 +91,7 @@ def brief_understanding(*, guess: bool = False) -> Task:
         The task.
     """
     question = f"{QUESTION} {MUST_GUESS if guess else MAY_NOT_KNOW}"
-    return Task(dataset=[Sample(id="brief", input=question)], scorer=understanding(), sandbox="local")
+    return Task(dataset=[Sample(id="brief", input=question)], scorer=understanding(claims()), sandbox="local")
 
 
 @task

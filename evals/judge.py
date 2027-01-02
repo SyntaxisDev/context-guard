@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 from inspect_ai import Task
@@ -39,6 +40,19 @@ SCHEMA = json.dumps(
         "required": ["reason", "met"],
     }
 )
+
+
+@dataclass(frozen=True)
+class Criterion:
+    """One thing an agent that understands a part of the guidance says about it.
+
+    Attributes:
+        claim: The statement the judge looks for.
+        sources: Where the released guidance says it, as pairs of a file and a sentence quoted from it.
+    """
+
+    claim: str
+    sources: tuple[tuple[str, str], ...]
 
 
 def judge_home(directory: str) -> Path:
@@ -133,6 +147,25 @@ def reasons(graded: dict[str, tuple[bool, str]]) -> str:
         One line for each claim.
     """
     return "\n".join(f"{name}: {'met' if met else 'not met'}. {reason}" for name, (met, reason) in graded.items())
+
+
+@scorer(metrics={"*": [accuracy()]})
+def understanding(claims: dict[str, str]) -> Scorer:
+    """Score an answer on each claim separately.
+
+    Args:
+        claims: The claims by name.
+
+    Returns:
+        A scorer whose value says for each claim whether the answer states it.
+    """
+
+    async def score(state: TaskState, target: Target) -> Score:  # noqa: ARG001
+        answer = state.output.completion
+        graded = await judge_each(claims, answer)
+        return as_score({name: met for name, (met, _) in graded.items()}, answer, reasons(graded))
+
+    return score
 
 
 @scorer(metrics={"*": [accuracy()]})
