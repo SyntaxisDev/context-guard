@@ -158,12 +158,17 @@ class TargetTest(unittest.TestCase):
 
     def test_briefs_can_be_left_behind_and_others_added(self) -> None:
         other = {"name": "brief-000000000001.md", "text": "Project: {project}", "age_days": 7}
-        seen, (first, second) = self.run_two_conversations(carry=False, briefs=[other])
+        placed = {"name": "brief-000000000002.md", "text": "Elsewhere", "folder": "project-2"}
+        seen, (first, second) = self.run_two_conversations(carry=False, briefs=[other, placed])
         self.assertNotIn(BRIEF, seen["files"])
         self.assertTrue(first["briefs"], "the first conversation wrote nothing to leave behind")
         project = str(Path(seen["environment"]["HOME"]) / "project")
-        # The added BRIEF joins the folder of the saved one, even when that one is left behind.
-        self.assertEqual(second["briefs"], {"project-1/brief-000000000001.md": f"Project: {project}"})
+        # A BRIEF that names no folder joins that of the saved one, even when that one is left behind.
+        expected = {
+            "project-1/brief-000000000001.md": f"Project: {project}",
+            "project-2/brief-000000000002.md": "Elsewhere",
+        }
+        self.assertEqual(second["briefs"], expected)
 
     def test_a_failed_fresh_conversation_keeps_the_record_of_the_first(self) -> None:
         sample = Sample(input="LEAVE", metadata={"fresh_conversation": {"prompt": "FAIL"}})

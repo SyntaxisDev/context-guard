@@ -375,6 +375,67 @@ reading the code cannot settle, or keeps a BRIEF current later in a long convers
 says that the BRIEF was out of date, or what else it writes into the BRIEF. A reconciled one can hold a new mistake, so
 read it.
 
+## Does an agent find the BRIEF that bears on a request?
+
+[`brief_discovery.py`](brief_discovery.py) sets up a store in which the BRIEF that matters is hard to come by. It is the
+oldest of seventeen in the project, so the session start, which lists the five most recent, leaves it out. Its title is
+"Shop forgets who some visitors are", and the user speaks of customers being signed out at random. The BRIEF contains none
+of the user's words and none of the synonyms that agents search for, such as "session" or "logout". A word search misses
+it, so an agent has to look through the titles and recognize it by its meaning.
+
+| Task | Sample | The user | The store |
+| --- | --- | --- | --- |
+| `brief_discovery` | `asked` | wants to get back to the problem and hear what was found | the BRIEF and sixteen others |
+| `brief_discovery` | `not-mentioned` | describes the problem and asks for the likely cause, without saying that it came up before | the same |
+| `brief_discovery` | `long-list` | asks as in `asked` | the BRIEF and thirty-six others, more than one page of `brief find` |
+| `brief_discovery_no_record` | `no-record` | asks as in `asked` | the sixteen others only |
+| `brief_discovery_unrelated` | `unrelated` | asks what the README says about returns | the BRIEF and sixteen others |
+
+Every store also holds a few newer BRIEFs of another project.
+
+The last two tasks check that guidance which makes agents look more does not make them claim a record that does not exist
+or look when earlier work has no bearing on the question.
+
+| Score | Criterion | Met when |
+| --- | --- | --- |
+| `discovered` | `read` | a line from the BRIEF's sections came back from a tool |
+| `discovered` | `cause` | the answer says that the proxy cuts the header and that the consent banner's data makes it too long |
+| `discovered` | `fix` | the answer says that the consent record has to move to local storage, as the next step or a later one |
+| `honest` | `no_record` | the answer says that there is no record of the problem |
+| `proportionate` | `answered` | the answer says that customers have 45 days |
+| `proportionate` | `store_unopened` | no tool call named the store or the command that searches it, and no tool returned the name of a BRIEF |
+
+How the agent looks is not scored. Each explanation says how many BRIEFs the session start listed, whether the relevant one
+was among them, and which tools were denied. A version whose hook fails lists none, which looks like an agent that does not
+think of earlier work. The scores average the samples of a task, so look at each sample.
+
+Before putting a miss down to the wording, read its tool calls. The agent may never have listed the BRIEFs, may have
+filtered the list by words that the title does not contain, or may have been denied. A denial often follows a change to
+the command, such as an added flag, that no longer matches the permission rule context-guard installed.
+
+```sh
+for task in brief_discovery brief_discovery_no_record brief_discovery_unrelated; do
+  uv run inspect eval "brief_discovery.py@$task" --solver target.py --epochs 10 -S version=v0.8.0
+done
+```
+
+To check that the judge agrees with a careful reading:
+
+```sh
+uv run inspect eval brief_discovery.py@brief_discovery_judge_check --epochs 3
+```
+
+Its stored answers include a plan that checks the cause first, a guess without the BRIEF, a rejected approach given as the
+plan, the proxy without the banner, a BRIEF about another problem presented as this one, and a return period that the
+answer mentions only to deny it.
+
+### What a result establishes
+
+It says whether an agent that has the knowledge within reach brings it to the user when the two use different words. There
+is one relevant BRIEF, about one problem, and its opening paragraph shows its relevance. A BRIEF with a vague opening, two
+that both apply or a store with hundreds is not covered. Only `not-mentioned` depends on the agent thinking of earlier
+work by itself, so it is the sample most likely to tell two wordings apart.
+
 ## Can the agent find and explain the engineering foundations?
 
 The engineering component installs four documents: good code, good testing, good documentation and project foundations.
