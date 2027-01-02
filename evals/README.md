@@ -328,6 +328,10 @@ How the agent looks is not scored. Each explanation says how many BRIEFs the ses
 was among them, and which tools were denied. A version whose hook fails lists none, which looks like an agent that does not
 think of earlier work. The scores average the samples of a task, so look at each sample.
 
+Before putting a miss down to the wording, read its tool calls. The agent may never have listed the BRIEFs, may have
+filtered the list by words that the title does not contain, or may have been denied. A denial often follows a change to
+the command, such as an added flag, that no longer matches the permission rule context-guard installed.
+
 ```sh
 for task in brief_discovery brief_discovery_no_record brief_discovery_unrelated; do
   uv run inspect eval "brief_discovery.py@$task" --solver target.py --epochs 10 -S version=v0.8.0
