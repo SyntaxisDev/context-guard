@@ -39,6 +39,24 @@ def add_project_options(command: argparse.ArgumentParser, *, required: bool) -> 
     choice.add_argument("--general", action="store_true", help="the work has no project")
 
 
+def page_number(text: str) -> int:
+    """Read the number of a page.
+
+    Args:
+        text: The argument.
+
+    Returns:
+        The number, counted from 1.
+
+    Raises:
+        ArgumentTypeError: It is not a whole number from 1.
+    """
+    if not text.isdecimal() or int(text) < 1:
+        msg = f"not a page number: {text}"
+        raise argparse.ArgumentTypeError(msg)
+    return int(text)
+
+
 def parser(*, any_home: bool) -> argparse.ArgumentParser:
     """Build the command-line parser.
 
@@ -57,10 +75,11 @@ def parser(*, any_home: bool) -> argparse.ArgumentParser:
     create.add_argument("title")
     create.add_argument("--stdin", action="store_true", help="read the text that follows the header from stdin")
     add_project_options(create, required=False)
-    find = commands.add_parser("find", help="search all BRIEFs, most recently changed first")
-    find.add_argument("words", nargs="*", help="words the BRIEF must contain, or its filename")
+    find = commands.add_parser("find", help="list BRIEFs, most recently changed first")
+    find.add_argument("words", nargs="*", help="only BRIEFs that contain all these words, or have this filename")
     find.add_argument("--project", type=Path, metavar="DIR", help="only this directory's project")
     find.add_argument("--state", choices=briefs.STATES)
+    find.add_argument("--page", type=page_number, default=1, metavar="N", help="which part of a long list to print")
     show = commands.add_parser("show", help="print a BRIEF's current path and its text")
     show.add_argument("reference", help="its filename or any earlier path")
     rename = commands.add_parser("rename", help="change a BRIEF's title")
@@ -111,7 +130,7 @@ def chosen_projects(args: argparse.Namespace, home: Path) -> tuple[Path, ...]:
 
 
 def cmd_find(store: Path, args: argparse.Namespace, home: Path, out: TextIO) -> int:
-    """Print the BRIEFs a search matches, saying when the list was cut.
+    """Print one page of the BRIEFs that match, or of all of them, saying when more follow.
 
     Args:
         store: The BRIEF store.
@@ -120,7 +139,7 @@ def cmd_find(store: Path, args: argparse.Namespace, home: Path, out: TextIO) -> 
         out: Where results are printed.
 
     Returns:
-        EXIT_OK, or EXIT_NONE when nothing matched.
+        EXIT_OK, or EXIT_NONE when nothing matched or the list ends before the page.
     """
     project = named_project(args.project, home) if args.project else None
     found = [
@@ -133,9 +152,14 @@ def cmd_find(store: Path, args: argparse.Namespace, home: Path, out: TextIO) -> 
     if not found:
         print(f"No BRIEF matches in {store}.", file=out)
         return EXIT_NONE
-    print("\n".join(briefs.describe(brief) for brief in found[:FIND_LIMIT]), file=out)
-    if len(found) > FIND_LIMIT:
-        print(f"{len(found) - FIND_LIMIT} more match; add words to narrow the search.", file=out)
+    end = args.page * FIND_LIMIT
+    shown = found[end - FIND_LIMIT : end]
+    if not shown:
+        print(f"The list ends before page {args.page}: {len(found)} in all, {FIND_LIMIT} to a page.", file=out)
+        return EXIT_NONE
+    print("\n".join(briefs.describe(brief) for brief in shown), file=out)
+    if len(found) > end:
+        print(f"{len(found) - end} more: add `--page {args.page + 1}` to see the next.", file=out)
     return EXIT_OK
 
 

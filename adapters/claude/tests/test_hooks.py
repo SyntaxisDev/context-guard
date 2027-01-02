@@ -86,12 +86,16 @@ class SessionContextTests(HookTestCase):
 
     def test_session_context_fits_the_byte_capacity_with_complete_entries(self) -> None:
         self.config["brief_list"]["limit"] = 500
-        saved = {str(self.brief(f"Task number {index}", "g" * 150)) for index in range(80)}
+        for index in range(80):
+            self.brief(f"Task number {index}", "g" * 150)
         text = self.context(self.hook("SessionStart", source="startup"), "SessionStart")
         self.assertLessEqual(len(text.encode()), self.config["context_budget"]["session_bytes"])
-        self.assertFalse(text.endswith("…"))
-        self.assertGreater(len([path for path in saved if path in text]), 1)
-        self.assertTrue(any(path in text.splitlines()[-1] or "g" * 150 in text.splitlines()[-1] for path in saved))
+        _header, *entries, notice = text.splitlines()
+        complete = [briefs.describe(brief) for brief in briefs.read_all(self.store)]
+        kept = len(entries) // len(complete[0].splitlines())
+        self.assertGreater(kept, 1)
+        self.assertEqual("\n".join(entries), "\n".join(complete[:kept]))
+        self.assertIn(f"The project has {80 - kept} more.", notice)
 
     def test_no_briefs_means_no_output(self) -> None:
         self.assertEqual(self.hook("SessionStart", source="startup"), {})

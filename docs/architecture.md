@@ -126,7 +126,7 @@ which an installed kit or plugin can also run as a script) works with it:
 | Command | Effect |
 | --- | --- |
 | `create TITLE [--project DIR ... \| --general] [--stdin]` | writes a new file and prints its path; `--stdin` supplies the text after the header |
-| `find [WORD ...] [--project DIR] [--state open\|concluded]` | lists matches in the whole store, most recently changed first |
+| `find [WORD ...] [--project DIR] [--state open\|concluded] [--page N]` | lists BRIEFs, most recently changed first and 20 to a page: the whole store's or a project's, and with words only those that contain every one |
 | `show REF` | prints the current path and the text |
 | `rename REF TITLE` | changes the title line |
 | `move REF (--project DIR ... \| --general)` | changes the `Project:` lines and the folder |
@@ -161,7 +161,14 @@ those in its folder and those that name it in a `Project:` line. Elsewhere it li
 with the projects they name. Open BRIEFs come first, at most `brief_list.limit` (5), then at most two concluded
 ones changed in the last 14 days, each part with the most recently changed first. An entry holds the title, state, date and
 projects, the path and the opening paragraph. A header says that these are background records rather than a request to
-resume work, and that the store holds others. There is no list when nothing qualifies or `brief_list.enabled` is false.
+resume work. There is no list when nothing qualifies or `brief_list.enabled` is false.
+
+The list orients a session, and finding the rest is left to the agent. When BRIEFs are left out, by the limit or by the
+context budget, the list ends with how many, and asks the agent to browse all the project's BRIEFs for earlier work
+before working on a problem, with the `find` command that lists them. It says "all" because agents otherwise tend to stop
+after the first page. The command needs no words, because an agent can recognize the same problem in other words and a
+word search cannot. The list does not name the store's folder, because that leads some agents to search its files for
+words instead.
 
 ### After a compaction
 

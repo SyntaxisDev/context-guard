@@ -78,6 +78,20 @@ def packaged_brief_command(skill: str = SKILL_DIRECTORY) -> str:
     return f'sh "{skill}/{BRIEF_SCRIPT.rpartition("/")[2]}"'
 
 
+def own_brief_command(python: Path, kit: Path) -> str:
+    """Build the shell command that runs the BRIEF command of a kit or plugin from within it.
+
+    Args:
+        python: Interpreter that runs it in an installed kit; a plugin's script finds its own.
+        kit: Root of the installed kit or plugin.
+
+    Returns:
+        The command that the kit's or plugin's `brief` skill names, ready for a subcommand.
+    """
+    script = kit / BRIEF_SCRIPT
+    return packaged_brief_command(str(script.parent)) if script.is_file() else installed_brief_command(python, kit)
+
+
 def render(template: str, values: Mapping[str, str]) -> str:
     """Substitute every `{{token}}`; inserted values are not rendered again.
 

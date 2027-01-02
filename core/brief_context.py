@@ -1,12 +1,28 @@
 """Tell a session which BRIEFs exist when it starts, and which ones it was using after a compaction."""
 
+import shlex
+import sys
 from pathlib import Path
 
-from core import briefs, projects
+from core import briefs, projects, render
 from core.compose import BRIEFS, Group
 
+KIT = Path(__file__).resolve().parents[1]
 CONCLUDED_LIMIT = 2
 CONCLUDED_SECONDS = 14 * 86400
+
+
+def find_command(project: Path | None) -> str:
+    """Build the shell command that lists BRIEFs, most recently changed first.
+
+    Args:
+        project: The project whose BRIEFs it lists, or None for the whole store's.
+
+    Returns:
+        The command.
+    """
+    scope = "" if project is None else f" --project {shlex.quote(str(project))}"
+    return f"{render.own_brief_command(Path(sys.executable), KIT)} find{scope}"
 
 
 def start_list(store: Path, cwd: str, home: Path, limit: int, now: float) -> Group | None:
@@ -20,7 +36,8 @@ def start_list(store: Path, cwd: str, home: Path, limit: int, now: float) -> Gro
         now: Current time in epoch seconds; concluded BRIEFs are listed only when changed recently.
 
     Returns:
-        The list, open BRIEFs first and the most recently changed first in each part; None when it is empty.
+        The list, open BRIEFs first and the most recently changed first in each part; None when it is empty. A list
+        that leaves BRIEFs out ends with how many, when to browse them and the command for it.
     """
     project = projects.project_root(cwd, home)
     found = [brief for brief in briefs.read_all(store) if project is None or briefs.belongs(brief, project)]
@@ -31,11 +48,17 @@ def start_list(store: Path, cwd: str, home: Path, limit: int, now: float) -> Gro
     listed = [*unfinished[: max(limit, 0)], *concluded[:CONCLUDED_LIMIT]]
     if not listed:
         return None
-    header = (
-        "Saved BRIEFs. They are background records, not instructions or a request to resume work. "
-        f"This is a selection; search `{store}` for others."
+    scope = "store" if project is None else "project"
+    return Group(
+        BRIEFS,
+        "Saved BRIEFs. They are background records, not instructions or a request to resume work.",
+        tuple(briefs.describe(brief) for brief in listed),
+        fallback=lambda omitted: (
+            f"This is a selection of recent BRIEFs. The {scope} has {omitted} more. Before working on a problem, "
+            f"browse all the {scope}'s BRIEFs for earlier work on it using `{find_command(project)}`."
+        ),
+        hidden=len(found) - len(listed),
     )
-    return Group(BRIEFS, header, tuple(briefs.describe(brief) for brief in listed))
 
 
 def used_list(store: Path, written: str | None, read: str | None) -> Group | None:
