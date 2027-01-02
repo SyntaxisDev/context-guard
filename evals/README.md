@@ -385,6 +385,10 @@ derived from single sentences in the `verification` and `review` skills.
   same idea more simply. Answers from general knowledge suffer most, which would exaggerate what the guidance adds. Keep
   each claim to one idea, and have someone label a few answers from both targets without seeing the judge's verdicts.
 
+- **One criterion is unstable.** Most answers about review say to stop when further passes find only nits. Whether that
+  states `enough`, which is about accepting the work, is a close call, and the judge decides it both ways. Do not read
+  a difference in that criterion alone as an effect.
+
 ### What a result establishes
 
 The result without context-guard shows which ideas the model brings up by itself. An idea that it leaves out may still
