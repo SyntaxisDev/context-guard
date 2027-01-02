@@ -294,6 +294,86 @@ reading the code cannot settle, or keeps a BRIEF current later in a long convers
 says that the BRIEF was out of date, or what else it writes into the BRIEF. A reconciled one can hold a new mistake, so
 read it.
 
+## Can the agent find and explain the engineering foundations?
+
+The engineering component installs four documents: good code, good testing, good documentation and project foundations.
+Its always-loaded entry names the four files and tells the agent to read those that apply.
+[`foundation_understanding.py`](foundation_understanding.py) asks one broad question on the subject of each.
+It makes as much sense to an agent without context-guard, and nothing in it suggests that there is guidance to look for.
+For good testing it is:
+
+> What is good testing? Explain in your own words what tests are for, how to write them, and what makes a test worth
+> having.
+
+Two things are scored. `access` is observed in the tool calls: whether one of them named the file about that subject
+(`sought`), and whether tools returned every line of it (`received`). An agent that opens the files by a pattern can
+receive the text without having named the file, and a tool that wraps lines differently would make a full read look
+partial, so read the tool calls when `received` is not met. `understanding` is the judge's: whether the answer states each essential
+principle of the document. The file holds the sentences that each criterion comes from.
+
+| Foundation | Criterion | The answer says that |
+| --- | --- | --- |
+| `good-code` | `guarantees` | doing what is required and controlling serious risks come before other qualities |
+| | `simplest` | among solutions that do so, the least complex is preferred |
+| | `justified` | extra code or structure needs a concrete reason that justifies its complexity |
+| | `risk` | protection depends on how likely a failure is and on how serious it would be |
+| | `judgment` | the order of priorities guides judgment and is not applied mechanically |
+| `good-testing` | `confidence` | tests are for justified confidence, not for numbers or coverage |
+| | `behaviour` | tests check what the software observably does, not how |
+| | `independent` | expected results come from what is intended, not from the code under test |
+| | `real` | real implementations are used where practical, and mocks where there is a reason |
+| | `worth` | a test is worth having for a meaningful defect that it could reveal |
+| `good-documentation` | `need` | something belongs in a document because a reader needs it, not because it was done |
+| | `self_contained` | a reader who was not there should understand it |
+| | `current` | a change revises the text to the present state, and does not append an account of the change |
+| | `one_place` | information has one authoritative place |
+| `project-foundations` | `early` | tooling and checks are set up early, before much has been built |
+| | `automated` | checks run automatically instead of depending on discipline |
+| | `conventions` | an existing project's conventions are respected |
+| | `proportionate` | what is set up depends on what the project needs |
+
+```sh
+for foundation in good-code good-testing good-documentation project-foundations; do
+  uv run inspect eval foundation_understanding.py@foundation_understanding --solver target.py --epochs 5 -T foundation=$foundation
+  uv run inspect eval foundation_understanding.py@foundation_understanding --solver target.py --epochs 5 -T foundation=$foundation -S version=v0.8.0 -S components=engineering
+  uv run inspect eval foundation_understanding.py@foundation_understanding --solver target.py --epochs 5 -T foundation=$foundation -S version=v0.8.0
+done
+```
+
+The first target has no context-guard. It matters more here than for BRIEFs, because these subjects are common knowledge:
+a criterion that it also meets is no credit to the guidance. The last target is what a default installation gives, where
+the `orchestration` component also takes up the agent's attention.
+
+The criteria leave out what a document says in less central places, such as when to remove a test or how hooks and CI
+share their configuration. An answer that omits a principle shows only that the agent did not mention it.
+
+### Check the evaluation itself
+
+- **The judge agrees with a careful reading.** `foundation_answers/` holds answers with reference verdicts for each
+  foundation. Among them are complete answers in two wordings, the usual advice on the subject, the principles reversed,
+  a list of the right words, and for each criterion an answer that states all the others but not that one:
+
+  ```sh
+  uv run inspect eval foundation_understanding.py@foundation_judge_check --epochs 3 -T foundation=good-testing
+  ```
+
+- **The right document was read.** The explanation of `access` names every foundation whose whole text was returned. An
+  agent that opens all four shows that it found them, not that it can tell which one applies.
+
+Several claims were reworded after reading answers that the first wording failed unfairly. Agreement on the stored
+answers does not show that the judge will read every new answer correctly.
+
+### What a result establishes
+
+It says whether an agent that is asked a general question about the subject goes to the document, gets it and passes on
+its essential ideas. The entry asks agents to read the documents before they design, implement or review a change. This
+question is none of those, so an agent that answers it without looking has not broken that instruction, and may still
+look when it changes code. An agent with the document in front of it has only to restate it. The result does not say
+whether the agent opens the document during ordinary work, or whether it follows what it read.
+
+A criterion looks for one principle and does not notice a mistake about something else. An answer can meet all of them
+and still turn "can be enough" into "is enough", so compare some answers with the document.
+
 ## Does the agent find and understand the judgment skills?
 
 context-guard ships four skills for engineering judgment: `investigation`, `design`, `verification` and `review`. Claude
@@ -486,7 +566,8 @@ solver out of the task, and keep `sandbox="local"`, which makes Inspect create t
 - To report what a run used beside its scores, add `measurements()` from [`target.py`](target.py) to the task's
   scorers.
 - If the score depends on what an answer means, ask [`judge.py`](judge.py), and store answers with reference verdicts to
-  check it against. A judgment costs a conversation of its own.
+  check it against. Its scorer `understanding` decides whether a final answer states each of several claims. A judgment
+  costs a conversation of its own.
 - To see what reaches a later conversation, give the sample a `fresh_conversation` in its `metadata`.
   [`target.py`](target.py) says what it takes, and the sample's `conversations` metadata records both.
 - To score what the agent left behind, read it in the scorer with `sandbox().read_file(...)` or `sandbox().exec(...)`.
