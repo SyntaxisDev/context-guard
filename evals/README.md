@@ -315,7 +315,7 @@ principle of the document. The file holds the sentences that each criterion come
 | --- | --- | --- |
 | `good-code` | `guarantees` | doing what is required and controlling serious risks come before other qualities |
 | | `simplest` | among solutions that do so, the least complex is preferred |
-| | `justified` | extra code or structure needs an actual need |
+| | `justified` | extra code or structure needs a concrete reason that justifies its complexity |
 | | `risk` | protection depends on how likely a failure is and on how serious it would be |
 | | `judgment` | the order of priorities guides judgment and is not applied mechanically |
 | `good-testing` | `confidence` | tests are for justified confidence, not for numbers or coverage |
@@ -329,7 +329,7 @@ principle of the document. The file holds the sentences that each criterion come
 | | `one_place` | information has one authoritative place |
 | `project-foundations` | `early` | tooling and checks are set up early, before much has been built |
 | | `automated` | checks run automatically instead of depending on discipline |
-| | `conventions` | an existing project's conventions and tools are respected |
+| | `conventions` | an existing project's conventions are respected |
 | | `proportionate` | what is set up depends on what the project needs |
 
 ```sh

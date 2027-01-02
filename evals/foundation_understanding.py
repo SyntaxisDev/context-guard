@@ -65,7 +65,7 @@ CRITERIA = {
             ),
         ),
         "justified": Criterion(
-            "Extra code or structure is added only when there is an actual need for it.",
+            "Extra code or structure has to have a concrete reason that justifies the complexity it adds.",
             (
                 (CODE, "Every abstraction, safeguard, dependency, and optimization should have a concrete, defensible"),
                 (CODE, "safeguards justified by actual requirements or meaningful risks."),
@@ -184,7 +184,7 @@ CRITERIA = {
             ((PROJECT, "Prefer automated, reproducible enforcement over relying on manual discipline."),),
         ),
         "conventions": Criterion(
-            "In a project that already exists, its own conventions and tools are respected.",
+            "In a project that already exists, its own conventions are respected.",
             ((PROJECT, "Respect established project conventions and tooling."),),
         ),
         "proportionate": Criterion(
