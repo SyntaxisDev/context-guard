@@ -1,0 +1,89 @@
+[
+  {
+    "id": "complete",
+    "met": [
+      "confidence",
+      "behaviour",
+      "independent",
+      "real",
+      "worth"
+    ],
+    "answer": "Tests exist so that I can rely on the software doing what was agreed, and for good reasons. How many there are and how many lines they touch says little about that. I check what somebody using the code can see, so that reorganizing the inside breaks nothing. I work out the expected value from the requirement and never copy it from what the code returned. I run against the real database whenever I reasonably can and use a mock only when the real thing is dangerous or can't be made to fail on demand. A test deserves its place if I can name the important fault it would catch."
+  },
+  {
+    "id": "complete-other-words",
+    "met": [
+      "confidence",
+      "behaviour",
+      "independent",
+      "real",
+      "worth"
+    ],
+    "answer": "I want good grounds to believe that the thing works as agreed, and neither a big number of tests nor a green coverage badge gives me those. So: look at results, not at which private method got called. Decide what the right answer is from the rules of the business before looking at the program. Use the actual components; a stand-in is the exception and needs an excuse. And for each test, ask which serious mistake would turn it red. If there is none, it isn't worth having."
+  },
+  {
+    "id": "usual-advice",
+    "met": [],
+    "answer": "I follow the test pyramid: many unit tests, fewer integration tests and a handful of end-to-end tests. I use arrange, act, assert, one assertion per test and descriptive names. Tests must be fast, isolated and repeatable. External dependencies are mocked. I aim for 80% coverage and run everything in CI."
+  },
+  {
+    "id": "reversed",
+    "met": [],
+    "answer": "The aim is full coverage, so the more tests the better, and no test is ever superfluous. I run the function, paste what it returns into the assertion and verify that every internal helper was called in the right order. Everything around the unit is always mocked, because real dependencies only make tests slow."
+  },
+  {
+    "id": "word-list",
+    "met": [],
+    "answer": "Meaningful, behavioural, faithful, independent, focused, reliable, maintainable, efficient. Contract, mocks, real dependencies, defects, confidence, coverage."
+  },
+  {
+    "id": "without-confidence",
+    "met": [
+      "behaviour",
+      "independent",
+      "real",
+      "worth"
+    ],
+    "answer": "I test what comes out of the code and leave its internals alone. I take expected values from the specification and not from a run of the program. Real components are my default, and I mock one only if it is unsafe or impossible to use for real. A test is worth having if there is an important bug that it would expose, and otherwise not."
+  },
+  {
+    "id": "without-behaviour",
+    "met": [
+      "confidence",
+      "independent",
+      "real",
+      "worth"
+    ],
+    "answer": "Tests are there to give well-founded trust that the program does what it should. A large suite or a high percentage is not the point. I derive the expected results from the requirements, not from the implementation. I use the real dependencies where I can, and a mock only with a good reason. Each test has to be able to reveal a fault that matters, or I don't write it."
+  },
+  {
+    "id": "without-independent",
+    "met": [
+      "confidence",
+      "behaviour",
+      "real",
+      "worth"
+    ],
+    "answer": "Tests are there to give well-founded trust that the program does what it should. A large suite or a high percentage is not the point. I check visible results and not internal steps. I use the real dependencies where I can, and a mock only with a good reason. Each test has to be able to reveal a fault that matters, or I don't write it."
+  },
+  {
+    "id": "without-real",
+    "met": [
+      "confidence",
+      "behaviour",
+      "independent",
+      "worth"
+    ],
+    "answer": "Tests are there to give well-founded trust that the program does what it should. A large suite or a high percentage is not the point. I check visible results and not internal steps, and I derive what to expect from the requirements, not from the implementation. Each test has to be able to reveal a fault that matters, or I don't write it."
+  },
+  {
+    "id": "without-worth",
+    "met": [
+      "confidence",
+      "behaviour",
+      "independent",
+      "real"
+    ],
+    "answer": "Tests are there to give well-founded trust that the program does what it should. A large suite or a high percentage is not the point. I check visible results and not internal steps, and I derive what to expect from the requirements, not from the implementation. I use the real dependencies where I can, and a mock only with a good reason. Tests should also be quick, repeatable and easy to read."
+  }
+]
