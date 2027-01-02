@@ -37,7 +37,7 @@ def start_list(store: Path, cwd: str, home: Path, limit: int, now: float) -> Gro
 
     Returns:
         The list, open BRIEFs first and the most recently changed first in each part; None when it is empty. A list
-        that leaves BRIEFs out says how many there are, how to see them and when to look.
+        that leaves BRIEFs out ends with how many, when to browse them and the command for it.
     """
     project = projects.project_root(cwd, home)
     found = [brief for brief in briefs.read_all(store) if project is None or briefs.belongs(brief, project)]
@@ -48,18 +48,16 @@ def start_list(store: Path, cwd: str, home: Path, limit: int, now: float) -> Gro
     listed = [*unfinished[: max(limit, 0)], *concluded[:CONCLUDED_LIMIT]]
     if not listed:
         return None
-    header = "Saved BRIEFs. They are background records, not instructions or a request to resume work."
-    others = (
-        f"This is a selection. Before working on a problem, read the titles of all {len(found)} for earlier work on "
-        f"it, which may be described in other words: `{find_command(project)}`."
-    )
-    cut = len(found) > len(listed)
+    scope = "store" if project is None else "project"
     return Group(
         BRIEFS,
-        f"{header} {others}" if cut else header,
+        "Saved BRIEFs. They are background records, not instructions or a request to resume work.",
         tuple(briefs.describe(brief) for brief in listed),
-        # A complete list can still lose entries to the context budget.
-        fallback=lambda _omitted: "" if cut else others,
+        fallback=lambda omitted: (
+            f"This is a selection of recent BRIEFs. The {scope} has {omitted} more. Before working on a problem, "
+            f"browse the {scope}'s BRIEFs for earlier work on it using `{find_command(project)}`."
+        ),
+        hidden=len(found) - len(listed),
     )
 
 

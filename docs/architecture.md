@@ -163,10 +163,11 @@ ones changed in the last 14 days, each part with the most recently changed first
 projects, the path and the opening paragraph. A header says that these are background records rather than a request to
 resume work. There is no list when nothing qualifies or `brief_list.enabled` is false.
 
-The list orients a session, and finding the rest is left to the agent. When BRIEFs are left out, the header says to read
-the titles of all of them before working on a problem, and gives their number and the `find` command that lists them. The
-command needs no words, because an agent can recognize the same problem in other words and a word search cannot. The header
-does not name the store's folder, because that leads some agents to search its files for words instead.
+The list orients a session, and finding the rest is left to the agent. When BRIEFs are left out, by the limit or by the
+context budget, the list ends with how many, and asks the agent to browse the project's BRIEFs for earlier work before
+working on a problem, with the `find` command that lists them. The command needs no words, because an agent can recognize
+the same problem in other words and a word search cannot. The list does not name the store's folder, because that leads
+some agents to search its files for words instead.
 
 ### After a compaction
 

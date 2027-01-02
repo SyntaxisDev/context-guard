@@ -492,7 +492,7 @@ class BriefCommandTests(unittest.TestCase):
                 driver.commands = Kit.commands[runtime]
                 text = driver.fire("start").text
                 self.assertNotIn(str(oldest), text)
-                command = re.search(r"This is a selection\. .+: `(.+)`\.", text)
+                command = re.search(r"This is a selection of recent BRIEFs\. .+ using `(.+)`\.", text)
                 self.assertIsNotNone(command, text)
                 self.assertIn(str(oldest), self.run_command(command[1]))
 

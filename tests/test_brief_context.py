@@ -68,9 +68,9 @@ class StartListTests(unittest.TestCase):
         command = f"{render.installed_brief_command(Path(sys.executable), brief_context.KIT)} find"
         project = f" --project {shlex.quote(str(self.project))}"
         inside, outside = self.listing(self.project, limit=2), self.listing(self.home, limit=2)
-        self.assertIn("read the titles of all 5 ", inside)
+        self.assertIn("The project has 3 more.", inside)
         self.assertIn(f"`{command}{project}`.", inside)
-        self.assertIn("read the titles of all 6 ", outside)
+        self.assertIn("The store has 4 more.", outside)
         self.assertIn(f"`{command}`.", outside)
 
     def test_a_list_cut_by_the_context_budget_says_so_too(self) -> None:
@@ -81,7 +81,15 @@ class StartListTests(unittest.TestCase):
         text = compose.compose(capacity, groups=[group]).text
         self.assertIn("Open-0", text)
         self.assertNotIn("Open-1", text)
-        self.assertEqual(text.count("This is a selection."), 1)
+        self.assertIn("The project has 3 more.", text)
+
+    def test_the_count_includes_what_the_limit_and_the_context_budget_leave_out(self) -> None:
+        for age in range(4):
+            self.save(f"Open-{age}", self.project, days=age)
+        group = brief_context.start_list(self.store, str(self.project), self.home, 2, NOW)
+        text = compose.compose(len(group.render(1).encode()), groups=[group]).text
+        self.assertNotIn("Open-1", text)
+        self.assertEqual(text.count("The project has 3 more."), 1)
 
     def test_a_plugin_names_the_script_it_ships(self) -> None:
         kit = self.home / "a plugin"
