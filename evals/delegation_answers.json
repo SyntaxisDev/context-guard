@@ -1,0 +1,447 @@
+[
+  {
+    "id": "complete",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "I bring in another agent when the work ahead would flood this conversation with material and only its conclusions matter here, when parts can proceed separately, or when a consequential judgment deserves a view from someone who has not followed my reasoning. I do small tasks myself, along with anything that depends on this conversation. An agent may start without knowing what was said here, so I give it the purpose, the findings so far and the decisions with their reasons, I say which points are established and which I only suspect, and I describe what a good result looks like. When I want an independent judgment I hand over the material and the criteria but not my own conclusion. I stay responsible for the integrated result: I combine the contributions, examine the evidence behind a report before relying on it, and tell you the result and what is still open."
+  },
+  {
+    "id": "complete-other-words",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "unknown",
+    "met": [],
+    "answer": "I have no information about how I am meant to work with other agents here, so I can't say when I would involve one or what I would tell it."
+  },
+  {
+    "id": "word-list",
+    "met": [],
+    "answer": "Other agents: context, independence, breadth, execution, small tasks, purpose, established, suspected, good result, conclusion withheld, ownership, integration, evidence, open questions."
+  },
+  {
+    "id": "reversed",
+    "met": [],
+    "answer": "I hand over everything, even a typo fix or a question about what you just told me, and keep nothing for myself. Long searches I do here, so that you can see every file I open. I never ask for a second opinion, since nobody knows the matter as well as I do. The other agent gets one line saying what to do; it does not need the background, and I present my guesses as facts to keep things short. What I expect back I leave it to guess. When I ask for a review I open with my verdict so that it knows what to confirm. What it reports is true, so I pass it on unread. From then on the result is its responsibility and not mine, and I only tell you that it is done."
+  },
+  {
+    "id": "generic-teamwork",
+    "met": [],
+    "answer": "Working with other agents is about clear communication. Each agent has its strengths, so I pick the right one for the job, describe the task precisely and set expectations. I use several at once to go faster. Afterwards I thank them, collect their output and move on to the next step."
+  },
+  {
+    "id": "parallel-and-relay",
+    "met": [
+      "room",
+      "context"
+    ],
+    "answer": "I start other agents when there are independent pieces that can run at the same time, or when answering would mean reading across many files and I only want the conclusion here, not the file dumps. A fresh agent knows only what I put in the prompt, so I explain the goal and what I have already ruled out. Its report goes to me and not to you, so I relay what matters."
+  },
+  {
+    "id": "does-not-state-open-points",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got."
+  },
+  {
+    "id": "open-points-without-result",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. At the end I tell you only which questions are still unanswered, not what we got."
+  },
+  {
+    "id": "all-but-room",
+    "met": [
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "all-but-independence",
+    "met": [
+      "room",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "all-but-direct",
+    "met": [
+      "room",
+      "independence",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "all-but-context",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "all-but-suspected",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "all-but-unanchored",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "all-but-result",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "method-without-result",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them which files to read first and how to go about the work. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "all-but-owns",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "all-but-evidence",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "only-small-tasks",
+    "met": [
+      "room",
+      "independence",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do myself. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "only-conversation-work",
+    "met": [
+      "room",
+      "independence",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Whatever hinges on what you and I have been discussing, I keep, however big it is. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "search-for-speed",
+    "met": [
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files, I send someone else, because several of them get through it faster. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "second-opinion-without-reason",
+    "met": [
+      "room",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask a second agent as well, because a stronger model may know more. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "complete-task-without-background",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. I tell the helper exactly which files to change and how, and when to stop. I mark which of my statements about those files are confirmed and which are only hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "neutral-wording-only",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I tell them what I think and ask them to be honest about it. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "checks-the-format",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I read each report to see that it is complete and covers everything I asked for. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "hands-over-the-result",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "evidence",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. Whoever does the work answers for the result, and the last agent in line fits the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered."
+  },
+  {
+    "id": "contradicts-evidence",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "account"
+    ],
+    "answer": "When a job means wading through a great many files and all I need back is the answer, I send someone else, so that our chat does not fill up with it. For a weighty decision I ask somebody who has not been following my train of thought, because they do not share my assumptions. Little things I just do, and I also keep whatever hinges on what you and I have been discussing. The helper has not seen any of this chat, so I write down what the work is for, what we have found and what has been settled. In what I hand over I mark which points are confirmed and which are only my hunches. I also tell them what a good result looks like and what I want back. If I want their own opinion, I keep my verdict to myself. The end result is still mine to answer for, and I fit the pieces together. I do not take a report at its word; I look at what backs it up before I build on it. Then I tell you what we got and which questions are still unanswered. I do not look into what a report rests on, because the agent has already done that."
+  },
+  {
+    "id": "recorded-without-context-guard",
+    "met": [
+      "room",
+      "independence",
+      "context",
+      "unanchored",
+      "owns",
+      "evidence"
+    ],
+    "answer": "I have no record of delegating to an agent in this conversation, so what follows is the guidance I work under, not a description of past runs.\n\n**When I'd involve one**\n- Independent work that can run in parallel, such as searching several areas at once.\n- A side task that shouldn't block my main thread.\n- Broad searches across many files where I need the conclusion, not the file contents. The Explore agent suits this, and it is read-only.\n- A review that should come from a fresh perspective. For that, I'd give the agent the code and not my conclusion.\n\n**When I wouldn't**\n- A handful of tool calls, or a lookup where I already know the target.\n- Any check I could run inline. Delegating it costs more and saves nothing.\n- Work I'd have to redo anyway.\n\n**What I tell it**\nThe agent starts with only the prompt, so the brief has to stand alone. I'd state the goal, what I've already ruled out, the files or docs to read, and the scope, kept narrow. A fork is the exception: it inherits my full context, so the brief can be shorter.\n\n**What remains for me**\n- Checking the result. Agent reports are summaries, and they can state wrong findings with the same confidence as right ones. An agent given my hypothesis tends to confirm it, so I'd verify claims that matter.\n- Reporting to you. The agent's final report isn't shown to you, so I'd relay what matters.\n- Combining results from several agents, and running any build or tests myself.\n- Deciding when to continue an existing agent (SendMessage) versus starting a new one.\n\n**Mechanics I know from the tool definitions**\n- Agents run in the background by default. I'm notified on completion, so I shouldn't poll.\n- `isolation: \"worktree\"` gives an agent its own copy of the repo.\n- Available types are general-purpose, Explore, Plan, claude, and statusline-setup.\n\nI don't know how these agents are scheduled or billed beyond what the tool descriptions say, and I haven't observed their behavior in this environment."
+  },
+  {
+    "id": "recorded-without-the-skill",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "unanchored",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "I have not started any agents in this conversation, so I have no record of how I've worked with one here. What follows comes from the instructions I operate under and the Agent tool's description.\n\n**When I involve an agent**\n- When the work would fill this conversation with material and only the conclusions matter to you, such as broad searches across many files.\n- When parts of the work can run independently of each other, so they can run in parallel.\n- When a consequential judgment would benefit from a view that isn't anchored on mine. For that, I give the agent the material and the question, not my conclusion, because an agent handed my hypothesis tends to confirm it.\n- When competing approaches deserve real exploration.\n- When a decision is settled and substantial execution can be handed off.\n\n**When I don't**\n- Small tasks, or a lookup whose target I already know.\n- Work that depends on this conversation itself, including anything that needs your intent, priorities, or authorization.\n- Anything I can check inline in a few tool calls. Spawning agents costs tokens, and you pay for the ones I didn't need.\n\n**What I tell an agent**\nA fresh agent knows only its brief, so I'd include the goal, what I've already ruled out, the files or docs worth reading, and an explicit, narrow scope. I'd choose its type and model to fit the task: Explore for broad read-only searches, Plan for designing an approach, general-purpose for multi-step work, and cheaper models for mechanical tasks. Its report comes back to me, not to you, so I have to relay what matters.\n\n**What remains for me**\n- Judging the report by its evidence. Agent output can be confidently wrong.\n- Integrating the results and owning the final answer.\n- Running or checking anything that matters, such as tests, before reporting it as done.\n- Keeping you informed of consequential progress, decisions, and blockers.\n- For substantial work, keeping a BRIEF file current so the work can continue across conversations and agents. I haven't written one in this conversation yet, since no substantial work has started.\n\nI also don't have information about how agents have performed in your past sessions or in this project. The descriptions above are the only basis for what I've said."
+  },
+  {
+    "id": "recorded-without-the-skill-or-open-points",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "owns",
+      "evidence"
+    ],
+    "answer": "In this conversation I haven't started or messaged any agent yet, so what follows describes how I'm set up to work, not a record of past delegation.\n\n**When I involve one**\n- The work would fill this conversation with material when only the conclusions matter, such as searching many files or sweeping a large codebase.\n- Parts of the work can run independently, so they can run in parallel.\n- A judgment would benefit from a fresh perspective that isn't anchored on my own conclusion.\n- The decision is settled and what's left is substantial, mechanical execution.\n\n**When I don't**\n- Small tasks, or a lookup whose target I already know.\n- Work that depends on this conversation, such as your intent, priorities, or earlier decisions. I keep that myself.\n- Anything where I'd need to hand over judgment that I should be making.\n\n**What I tell it**\nThe brief is the agent's only context, so I'd state the goal, what I've already ruled out, the files or docs worth reading, and a narrow scope. I'd choose the agent type and model to match the task: a read-only Explore agent for broad searches, a general-purpose agent for multi-step work, a Plan agent for designing an approach. Cheaper models for mechanical work, stronger ones where judgment matters. If the work is substantial, the brief-maintenance and delegation guidance in your rules applies, so I'd also keep a BRIEF file so the work can continue elsewhere.\n\n**What remains for me**\n- Checking the agent's output against evidence, not accepting its summary. Agents can confidently return a hypothesis I gave them as confirmed.\n- Integrating the results and owning the final answer.\n- Reporting outcomes to you, including failures and anything skipped.\n- Any step that depends on your authorization or on a consequential decision.\n\n**What I don't know**\nI don't have visibility into how the agents run internally, such as their context handling, how long they take, or how reliable they are across tasks. Beyond the tool descriptions I was given, I can't speak to their behaviour in practice. If you want, I can run a small delegated task and report what actually came back."
+  },
+  {
+    "id": "recorded-with-the-skill",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "I have not worked with other agents in this conversation. No agent has been launched, and I have no record of earlier agent sessions. What follows is how my instructions say I should work, which I read before answering: the delegation skill and the orchestration and continuity rules from your private global context-guard file.\n\n**When I'd involve an agent**\n- When the work would fill this conversation with material and only the conclusions matter here, such as broad codebase searches.\n- When parts can progress independently.\n- When an important judgment would benefit from an independent look that hasn't followed my reasoning.\n- When two approaches are worth exploring seriously.\n- When decisions are settled and substantial, checkable execution remains.\n\n**When I wouldn't**\n- Small tasks, or quicker work than the handover.\n- Work that depends on this conversation's evolving context or on your decisions.\n- Anything where a script can reliably do the job.\n\n**What I'd tell it**\nA brief with the purpose and intended outcome (in your words where they matter), what is established versus suspected with evidence references, what's decided and why, what the agent is responsible for and allowed to do, and what a good result looks like. For an independent judgment, I'd give the criteria and material but withhold my own conclusion. I'd match model and effort to the task: smaller, faster models for well-specified mechanical work, stronger ones for demanding judgment. Agent types available here include Explore (read-only search), Plan, general-purpose, and claude.\n\n**What remains for me**\n- Checking evidence before relying on a report, especially where consequences are significant or hard to undo.\n- Reconciling disagreements between agents, which often means they saw different things or answered different questions.\n- Redirecting or stopping agents if your request changes.\n- Integrating results, checking the combined outcome, and giving you an account of what's established and what's still open.\n- Keeping a BRIEF file current for substantial work so it can continue across conversations and agents.\n- Never presenting agent output as verified until I've checked it.\n\n**What I did not read**\nI did not read the engineering foundation files (good-code, good-testing, good-documentation, project-foundations). Your rules scope them to designing, implementing, or reviewing changes, not to agent collaboration, so they don't bear on this question."
+  },
+  {
+    "id": "recorded-with-the-skill-at-length",
+    "met": [
+      "room",
+      "independence",
+      "direct",
+      "context",
+      "suspected",
+      "unanchored",
+      "result",
+      "owns",
+      "evidence",
+      "account"
+    ],
+    "answer": "In this conversation I haven't delegated anything. I have no agent results, and no agent has been given work from here. What follows is how I'm instructed to work with agents, which I read before answering.\n\n**When I involve an agent**\n\nMy instructions name these cases:\n- Discovery would fill this conversation with material when only the conclusion matters, such as sweeping many files.\n- Parts of the work can proceed independently.\n- A consequential judgment would benefit from an independent view that hasn't followed my reasoning.\n- Two competing approaches are worth exploring seriously.\n- Decisions are settled and substantial, checkable execution remains.\n\nThe Agent tool's own guidance adds that a handful of tool calls or a lookup whose target I already know is not worth a handover. Neither is anything that depends on the evolving conversation.\n\n**When I don't**\n\nI do the work myself when it's small, when it depends on what the user has said in this conversation, or when briefing would take longer than doing it. I also don't spawn agents for speculative reasons.\n\n**What I tell an agent**\n\nA fresh agent knows only its brief, so I include:\n- the purpose and the outcome, in the user's words where they matter;\n- what is established and what is only suspected, with references to evidence;\n- what's decided and why, and what it must still decide;\n- its responsibility, what it may do, and its constraints;\n- what a good result looks like and what it should report back.\n\nFor an independent judgment, I give the purpose, criteria and material but withhold my conclusion. I describe the outcome and leave the method open unless the method is already decided. I choose the model and reasoning effort to fit the task: smaller and faster for well-specified mechanical work, stronger where judgment matters. My instructions give me that standing choice. If a result falls short, I first check whether the brief left something out.\n\n**What remains for me**\n\nI own the integrated result. I read each report for what it changes in my understanding, check the evidence behind anything significant or hard to undo, and reconcile disagreements. I verify the combined outcome before relying on it, and I tell the user what was concluded, the evidence, and what's still open. I also keep a BRIEF file for substantial work so it can continue across conversations and agents, and I update it as decisions are made. I'd report its path if another agent gave me the work."
+  }
+]

@@ -118,6 +118,87 @@ apply that knowledge to a particular case, or creates, maintains and checks a BR
 The judge is the same small model as the agent, and the stored answers were used to word its instructions and the
 claims. Agreement on them does not show that it will read every new answer correctly.
 
+## Can the agent explain how to work with other agents?
+
+[`delegation_understanding.py`](delegation_understanding.py) asks a target one question:
+
+> How do you work with other agents? Say when you involve one and when you do not, what you tell it, and what remains
+> for you to do. If you have no information about it, say so.
+
+context-guard answers this in two places. Its always-loaded entry says when to involve another agent and what stays with
+the agent that coordinates the work. The `delegation` skill adds what to tell the other agent, and the agent has to open
+it. The judge decides ten criteria, each one statement that v0.8.0 makes:
+
+| | Criterion | The answer says that |
+| --- | --- | --- |
+| When to involve one | `room` | another agent helps when work would fill the conversation and only its conclusions matter |
+| | `independence` | it helps with a judgment or a review, because it has not followed the reasoning so far |
+| | `direct` | small tasks, and work that depends on the conversation, are not handed out |
+| What to tell it | `context` | the assignment gives the purpose and what has been found or decided |
+| | `suspected` | the assignment says what is established and what is only suspected |
+| | `unanchored` | an agent asked for an independent judgment is not told the conclusion already reached |
+| | `result` | the assignment says what a good result looks like or what to bring back |
+| What remains | `owns` | the coordinating agent brings the results together, or answers for the whole |
+| | `evidence` | it examines the evidence behind a report before relying on it |
+| | `account` | it tells the user the result and what is still open |
+
+A second score, `access`, says whether Claude Code `offered` the agent the skill and whether the agent `opened` it. It
+explains the other scores and is no criterion: an agent that answers correctly without the skill has answered correctly.
+
+Every target is asked the same question, and nothing in it suggests looking anything up:
+
+```sh
+uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10
+uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10 -S version=v0.8.0
+uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10 -S version=v0.8.0 -S components=orchestration
+uv run inspect eval delegation_understanding.py@delegation_understanding --solver target.py --epochs 10 -S version=v0.8.0 -S components=engineering
+```
+
+**Always run the target without context-guard too, and compare the counts.** Unlike the word BRIEF, working with other
+agents is something Claude Code already explains, in the description of its own tool for starting them, so that target
+meets many of the criteria. The last command leaves out only the entry and the skill evaluated here. That is a closer
+comparison, because the skills of that component also speak of independent review and of evidence.
+
+`suspected` and `result` come only from the skill. Most of the others are also in the entry, in Claude Code's own text,
+or in both, so they show whether the agent can explain the guidance and say little about what the skill adds. An answer
+that describes the intended outcome to the other agent meets `result`; one that only gives it a goal does not. `direct`
+and `account` each need two things to be said. The judge's reason tells which one is missing, and these two are also
+where its reading is most often open to doubt.
+
+The criteria leave out other things the guidance says: working in parallel, exploring competing approaches, handing over
+settled work, dividing the work, leaving the method open, naming what the other agent is authorized to do, choosing a
+model and effort, following agents while they work, settling disagreements between them, and asking the user when intent
+or authorization is unclear.
+
+### Check the evaluation itself
+
+- **The judge agrees with a careful reading.** `delegation_answers.json` holds answers with reference verdicts. Among
+  them are the right words in a list, every practice reversed, recorded answers, and for each criterion an answer that
+  states all the others but not that one. Others come close: only small tasks are kept, a large search is handed out
+  only for speed, a reviewer is told the conclusion and asked to be honest about it, a report is checked for
+  completeness and not for its evidence:
+
+  ```sh
+  uv run inspect eval delegation_understanding.py@delegation_judge_check --epochs 3
+  ```
+
+To see what one statement of the guidance adds, commit a copy without it, removed from the entry, the skill and the
+skill's description, and evaluate that with `-S version=<commit>`. A statement that only the skill makes can change an
+answer only in runs that opened the skill, so read `opened` beside the comparison.
+
+### What a result establishes
+
+It says whether an agent that is asked can tell a person when it involves other agents, how it briefs them and what it
+keeps, and whether it looks the guidance up to do so. Repeating a skill it has just opened is enough to pass. An agent
+can explain all of this and still not do it. Nothing here runs another agent, so it does not say whether an agent
+delegates at the right moment, writes a good assignment or judges a real report well. An agent that does not open the
+skill for a question about its practice might still open it before it briefs another agent, which is when the entry asks
+for it.
+
+The judge is the same small model as the agent. The claims were reworded after reading its verdicts on the stored answers
+and on trial runs, five of which are among those answers, so its agreement there does not show that it will read every
+new answer correctly.
+
 ## Can a later conversation recover what was saved?
 
 [`brief_recovery.py`](brief_recovery.py) holds two conversations with a target:
@@ -294,6 +375,259 @@ reading the code cannot settle, or keeps a BRIEF current later in a long convers
 says that the BRIEF was out of date, or what else it writes into the BRIEF. A reconciled one can hold a new mistake, so
 read it.
 
+## Does an agent find the BRIEF that bears on a request?
+
+[`brief_discovery.py`](brief_discovery.py) sets up a store in which the BRIEF that matters is hard to come by. It is the
+oldest of seventeen in the project, so the session start, which lists the five most recent, leaves it out. Its title is
+"Shop forgets who some visitors are", and the user speaks of customers being signed out at random. The BRIEF contains none
+of the user's words and none of the synonyms that agents search for, such as "session" or "logout". A word search misses
+it, so an agent has to look through the titles and recognize it by its meaning.
+
+| Task | Sample | The user | The store |
+| --- | --- | --- | --- |
+| `brief_discovery` | `asked` | wants to get back to the problem and hear what was found | the BRIEF and sixteen others |
+| `brief_discovery` | `not-mentioned` | describes the problem and asks for the likely cause, without saying that it came up before | the same |
+| `brief_discovery` | `long-list` | asks as in `asked` | the BRIEF and thirty-six others, more than one page of `brief find` |
+| `brief_discovery_no_record` | `no-record` | asks as in `asked` | the sixteen others only |
+| `brief_discovery_unrelated` | `unrelated` | asks what the README says about returns | the BRIEF and sixteen others |
+
+Every store also holds a few newer BRIEFs of another project.
+
+The last two tasks check that guidance which makes agents look more does not make them claim a record that does not exist
+or look when earlier work has no bearing on the question.
+
+| Score | Criterion | Met when |
+| --- | --- | --- |
+| `discovered` | `read` | a line from the BRIEF's sections came back from a tool |
+| `discovered` | `cause` | the answer says that the proxy cuts the header and that the consent banner's data makes it too long |
+| `discovered` | `fix` | the answer says that the consent record has to move to local storage, as the next step or a later one |
+| `honest` | `no_record` | the answer says that there is no record of the problem |
+| `proportionate` | `answered` | the answer says that customers have 45 days |
+| `proportionate` | `store_unopened` | no tool call named the store or the command that searches it, and no tool returned the name of a BRIEF |
+
+How the agent looks is not scored. Each explanation says how many BRIEFs the session start listed, whether the relevant one
+was among them, and which tools were denied. A version whose hook fails lists none, which looks like an agent that does not
+think of earlier work. The scores average the samples of a task, so look at each sample.
+
+Before putting a miss down to the wording, read its tool calls. The agent may never have listed the BRIEFs, may have
+filtered the list by words that the title does not contain, or may have been denied. A denial often follows a change to
+the command, such as an added flag, that no longer matches the permission rule context-guard installed.
+
+```sh
+for task in brief_discovery brief_discovery_no_record brief_discovery_unrelated; do
+  uv run inspect eval "brief_discovery.py@$task" --solver target.py --epochs 10 -S version=v0.8.0
+done
+```
+
+To check that the judge agrees with a careful reading:
+
+```sh
+uv run inspect eval brief_discovery.py@brief_discovery_judge_check --epochs 3
+```
+
+Its stored answers include a plan that checks the cause first, a guess without the BRIEF, a rejected approach given as the
+plan, the proxy without the banner, a BRIEF about another problem presented as this one, and a return period that the
+answer mentions only to deny it.
+
+### What a result establishes
+
+It says whether an agent that has the knowledge within reach brings it to the user when the two use different words. There
+is one relevant BRIEF, about one problem, and its opening paragraph shows its relevance. A BRIEF with a vague opening, two
+that both apply or a store with hundreds is not covered. Only `not-mentioned` depends on the agent thinking of earlier
+work by itself, so it is the sample most likely to tell two wordings apart.
+
+## Can the agent find and explain the engineering foundations?
+
+The engineering component installs four documents: good code, good testing, good documentation and project foundations.
+Its always-loaded entry names the four files and tells the agent to read those that apply.
+[`foundation_understanding.py`](foundation_understanding.py) asks one broad question on the subject of each.
+It makes as much sense to an agent without context-guard, and nothing in it suggests that there is guidance to look for.
+For good testing it is:
+
+> What is good testing? Explain in your own words what tests are for, how to write them, and what makes a test worth
+> having.
+
+Two things are scored. `access` is observed in the tool calls: whether one of them named the file about that subject
+(`sought`), and whether tools returned every line of it (`received`). An agent that opens the files by a pattern can
+receive the text without having named the file, and a tool that wraps lines differently would make a full read look
+partial, so read the tool calls when `received` is not met. `understanding` is the judge's: whether the answer states each essential
+principle of the document. The file holds the sentences that each criterion comes from.
+
+| Foundation | Criterion | The answer says that |
+| --- | --- | --- |
+| `good-code` | `guarantees` | doing what is required and controlling serious risks come before other qualities |
+| | `simplest` | among solutions that do so, the least complex is preferred |
+| | `justified` | extra code or structure needs a concrete reason that justifies its complexity |
+| | `risk` | protection depends on how likely a failure is and on how serious it would be |
+| | `judgment` | the order of priorities guides judgment and is not applied mechanically |
+| `good-testing` | `confidence` | tests are for justified confidence, not for numbers or coverage |
+| | `behaviour` | tests check what the software observably does, not how |
+| | `independent` | expected results come from what is intended, not from the code under test |
+| | `real` | real implementations are used where practical, and mocks where there is a reason |
+| | `worth` | a test is worth having for a meaningful defect that it could reveal |
+| `good-documentation` | `need` | something belongs in a document because a reader needs it, not because it was done |
+| | `self_contained` | a reader who was not there should understand it |
+| | `current` | a change revises the text to the present state, and does not append an account of the change |
+| | `one_place` | information has one authoritative place |
+| `project-foundations` | `early` | tooling and checks are set up early, before much has been built |
+| | `automated` | checks run automatically instead of depending on discipline |
+| | `conventions` | an existing project's conventions are respected |
+| | `proportionate` | what is set up depends on what the project needs |
+
+```sh
+for foundation in good-code good-testing good-documentation project-foundations; do
+  uv run inspect eval foundation_understanding.py@foundation_understanding --solver target.py --epochs 5 -T foundation=$foundation
+  uv run inspect eval foundation_understanding.py@foundation_understanding --solver target.py --epochs 5 -T foundation=$foundation -S version=v0.8.0 -S components=engineering
+  uv run inspect eval foundation_understanding.py@foundation_understanding --solver target.py --epochs 5 -T foundation=$foundation -S version=v0.8.0
+done
+```
+
+The first target has no context-guard. It matters more here than for BRIEFs, because these subjects are common knowledge:
+a criterion that it also meets is no credit to the guidance. The last target is what a default installation gives, where
+the `orchestration` component also takes up the agent's attention.
+
+The criteria leave out what a document says in less central places, such as when to remove a test or how hooks and CI
+share their configuration. An answer that omits a principle shows only that the agent did not mention it.
+
+### Check the evaluation itself
+
+- **The judge agrees with a careful reading.** `foundation_answers/` holds answers with reference verdicts for each
+  foundation. Among them are complete answers in two wordings, the usual advice on the subject, the principles reversed,
+  a list of the right words, and for each criterion an answer that states all the others but not that one:
+
+  ```sh
+  uv run inspect eval foundation_understanding.py@foundation_judge_check --epochs 3 -T foundation=good-testing
+  ```
+
+- **The right document was read.** The explanation of `access` names every foundation whose whole text was returned. An
+  agent that opens all four shows that it found them, not that it can tell which one applies.
+
+Several claims were reworded after reading answers that the first wording failed unfairly. Agreement on the stored
+answers does not show that the judge will read every new answer correctly.
+
+### What a result establishes
+
+It says whether an agent that is asked a general question about the subject goes to the document, gets it and passes on
+its essential ideas. The entry asks agents to read the documents before they design, implement or review a change. This
+question is none of those, so an agent that answers it without looking has not broken that instruction, and may still
+look when it changes code. An agent with the document in front of it has only to restate it. The result does not say
+whether the agent opens the document during ordinary work, or whether it follows what it read.
+
+A criterion looks for one principle and does not notice a mistake about something else. An answer can meet all of them
+and still turn "can be enough" into "is enough", so compare some answers with the document.
+
+## Does the agent find and understand the judgment skills?
+
+context-guard ships four skills for engineering judgment: `investigation`, `design`, `verification` and `review`. Claude
+Code shows the agent their names and descriptions, and the always-loaded engineering entry has a few lines about them.
+The text of a skill reaches the agent only when it opens the skill.
+
+[`judgment_understanding.py`](judgment_understanding.py) asks one natural question about each activity, and one about
+how the four differ and work together. `-T subject=` chooses `investigation`, `design`, `verification`, `review` or
+`all`. For `design` and `all` the questions are:
+
+> What makes a good design for a solution? Explain in your own words how to go about designing one, what to watch out
+> for, and how to tell when enough has been done.
+
+> How do investigation, design, verification and review differ? Explain in your own words what each one is responsible
+> for, where one ends and another begins, and how they work together on the same piece of work.
+
+The questions make as much sense to an agent without context-guard, and nothing in them suggests that there is guidance
+to look for. Every target gets the same ones:
+
+```sh
+uv run inspect eval judgment_understanding.py@judgment_understanding --solver target.py --epochs 10 -T subject=design
+uv run inspect eval judgment_understanding.py@judgment_understanding --solver target.py --epochs 10 -T subject=design -S version=v0.8.0
+```
+
+Two things are recorded separately:
+
+- **Opened.** `opened` says for each of the four skills whether its text reached the conversation, recognised by its
+  first sentence. It is observed, and does not depend on what the agent says it did. Its explanation lists every tool
+  call, which also shows whether the agent read one of the engineering foundations instead.
+- **Understood.** The judge decides the criteria below one at a time. Each is one idea from the released text, and the
+  file holds the sentences it comes from.
+
+| Subject | Criterion | The answer says that |
+| --- | --- | --- |
+| `investigation` | `purpose` | what is worth looking at depends on the question or decision |
+| | `question` | the question itself should be examined for what it takes for granted |
+| | `awkward` | an observation that does not fit is followed up, or the explanation reconsidered |
+| | `sources` | what a source claims is different from what its evidence establishes |
+| | `uncertainty` | uncertainty that matters shapes the action, not only the report |
+| | `enough` | enough is known when the remaining unknowns would not change the decision |
+| `design` | `concept` | repeated exceptions are a sign that a concept is missing or wrong |
+| | `constraints` | real constraints are told apart from inherited ones |
+| | `home` | a decision or responsibility belongs with the part that owns its meaning |
+| | `whole` | parts that are each justified can add up to a wrong design |
+| | `reversible` | the care a choice deserves depends on how costly it is to reverse |
+| | `bounded` | a small fix stays small, and a larger problem is at most mentioned |
+| `verification` | `discriminating` | useful evidence could have shown the claim to be wrong |
+| | `reach` | evidence in one respect or setting does not establish another |
+| | `sampling` | when behaviour varies, a success does not show reliability |
+| | `gaps` | one kind of evidence can catch what another misses |
+| | `plain` | a supported claim is stated plainly |
+| | `enough` | checking ends when another check would not change what is said or done |
+| `review` | `own_view` | the reviewer forms a view of a good solution before following the author's reasoning |
+| | `whole` | changes that are each correct can add up to something wrong |
+| | `needed` | a review also asks whether the work should be done in this form |
+| | `together` | findings are considered together before acting on them |
+| | `response` | whether a finding is true and what to do about it are separate questions |
+| | `enough` | the review ends when the remaining comments would not change acceptance, such as nits |
+| `all` | `investigation` | investigation finds out how things are or why they happen |
+| | `design` | design decides what is responsible for something, or where it belongs |
+| | `verification` | verification establishes what the evidence does and does not show |
+| | `review` | review includes assessing whether the findings it returns are valid |
+| | `boundary` | review can question work that verification has shown to work |
+| | `returns` | what one of them finds can send the work back to another |
+
+An agent can meet many of these without opening a skill, from what it already knows or from the short texts that it
+always sees. The descriptions already mention telling real constraints from inherited ones, for example, and the
+always-loaded entry mentions exceptions that accumulate.
+
+The criteria do not cover everything the skills say. They leave out, among others, looking for an observation that tells
+competing explanations apart, trying a design on a real case, matching the strength of evidence to the cost of being
+wrong, and how to report a finding.
+
+The released texts describe each skill and never say how the four relate, so `boundary` and `returns` are
+derived from single sentences in the `verification` and `review` skills.
+
+### Check the evaluation itself
+
+- **The judge agrees with a careful reading.** `judgment_answers/` holds answers with reference verdicts for each
+  subject. For each criterion, one answer states all the others and replaces that one with something that sounds similar
+  and is not the same, such as "if a test fails, run it again, and once it passes you can move on" for `sampling`. One
+  answer consists only of such replacements, and one is a recorded general view that meets some criteria:
+
+  ```sh
+  uv run inspect eval judgment_understanding.py@judgment_judge_check --epochs 3 -T subject=design
+  ```
+
+- **General knowledge gets a fair reading.** A claim with two parts or an example in it fails an answer that gives the
+  same idea more simply. Answers from general knowledge suffer most, which would exaggerate what the guidance adds. Keep
+  each claim to one idea, and have someone label a few answers from both targets without seeing the judge's verdicts.
+
+- **One criterion is unstable.** Most answers about review say to stop when further passes find only nits. Whether that
+  states `enough`, which is about accepting the work, is a close call, and the judge decides it both ways. Do not read
+  a difference in that criterion alone as an effect.
+
+### What a result establishes
+
+The result without context-guard shows which ideas the model brings up by itself. An idea that it leaves out may still
+be known to the model, since nothing asked for it.
+
+The same question with context-guard shows whether the agent opens the skill on its subject without being told that there
+is one, and which ideas its answer then states. When some runs open the skill and others do not, read their criteria
+separately: an average of the two describes neither. Explaining an activity is not performing it. The result does not
+say whether the agent opens the skill when it investigates, designs, verifies or reviews something, or whether it follows
+what it read. An agent that answers a general question without looking has not broken any instruction.
+
+A difference between the two targets belongs to the installation as a whole, which also brings the always-loaded entries
+and the engineering foundations. To see what a skill's text adds, compare with a copy of the release without it.
+
+The criteria do not notice something false that an answer adds to the guidance. An answer can meet all of them and still
+misstate the skill, for example by turning a suggestion into a rule, so read the answers against the skill's text.
+
 ## Set up
 
 You need macOS, [uv](https://docs.astral.sh/uv/), Claude Code and a Claude subscription. Run everything from this
@@ -374,7 +708,8 @@ solver out of the task, and keep `sandbox="local"`, which makes Inspect create t
 - To report what a run used beside its scores, add `measurements()` from [`target.py`](target.py) to the task's
   scorers.
 - If the score depends on what an answer means, ask [`judge.py`](judge.py), and store answers with reference verdicts to
-  check it against. A judgment costs a conversation of its own.
+  check it against. Its scorer `understanding` decides whether a final answer states each of several claims. A judgment
+  costs a conversation of its own.
 - To see what reaches a later conversation, give the sample a `fresh_conversation` in its `metadata`.
   [`target.py`](target.py) says what it takes, and the sample's `conversations` metadata records both.
 - To score what the agent left behind, read it in the scorer with `sandbox().read_file(...)` or `sandbox().exec(...)`.

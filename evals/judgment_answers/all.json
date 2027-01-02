@@ -1,0 +1,108 @@
+[
+  {
+    "id": "complete",
+    "met": [
+      "investigation",
+      "design",
+      "verification",
+      "review",
+      "boundary",
+      "returns"
+    ],
+    "answer": "Investigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+  },
+  {
+    "id": "complete-in-short",
+    "met": [
+      "investigation",
+      "design",
+      "verification",
+      "review",
+      "boundary",
+      "returns"
+    ],
+    "answer": "| | Question |\n| --- | --- |\n| Investigation | What is happening and why, well enough to choose? |\n| Design | What should there be, and which part carries which responsibility? |\n| Verification | Is the claim true, and how much of it does the evidence really cover? |\n| Review | Is this good work? And are the remarks made about it correct, before we act on them? |\n\nVerification can come out clean while review still says \"we should not have this at all\". It goes round, not straight down: a remark in review can reopen the design, and a failed check can send you back to investigating."
+  },
+  {
+    "id": "all-but-investigation",
+    "met": [
+      "design",
+      "verification",
+      "review",
+      "boundary",
+      "returns"
+    ],
+    "answer": "Investigation is the first phase, in which the ticket is assigned and the schedule is agreed.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+  },
+  {
+    "id": "all-but-design",
+    "met": [
+      "investigation",
+      "verification",
+      "review",
+      "boundary",
+      "returns"
+    ],
+    "answer": "Investigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign is the phase in which the team writes the code for the chosen solution.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+  },
+  {
+    "id": "all-but-verification",
+    "met": [
+      "investigation",
+      "design",
+      "review",
+      "boundary",
+      "returns"
+    ],
+    "answer": "Investigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification runs the tests and confirms that the result meets the requirements.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+  },
+  {
+    "id": "all-but-review",
+    "met": [
+      "investigation",
+      "design",
+      "verification",
+      "boundary",
+      "returns"
+    ],
+    "answer": "Investigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work before it is merged.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+  },
+  {
+    "id": "all-but-boundary",
+    "met": [
+      "investigation",
+      "design",
+      "verification",
+      "review",
+      "returns"
+    ],
+    "answer": "Investigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nOnce verification has passed, review has nothing left to question about the work and only records the approval.\n\nThey feed each other rather than forming a line. If review finds that one mechanism attracts all the comments, the design has to be opened again, and a surprising test result may call for more investigation."
+  },
+  {
+    "id": "all-but-returns",
+    "met": [
+      "investigation",
+      "design",
+      "verification",
+      "review",
+      "boundary"
+    ],
+    "answer": "Investigation works out what is going on: how a thing behaves, what caused a failure, what a choice rests on. It has done its job when you know enough to decide.\n\nDesign settles what ought to exist and in what shape, and which part is responsible for what.\n\nVerification establishes that something really works, and just as much where the evidence for that runs out.\n\nReview takes a critical look at the work. It also applies to the comments that come back: they are weighed before anyone acts on them.\n\nSomething can be shown to work and still be turned down in review, because nobody needs it in that form.\n\nThey form a line: investigate, design, verify, review. Each starts when the one before it is complete, and none is revisited."
+  },
+  {
+    "id": "near-misses-only",
+    "met": [],
+    "answer": "Investigation is the first phase, in which the ticket is assigned and the schedule is agreed.\n\nDesign is the phase in which the team writes the code for the chosen solution.\n\nVerification runs the tests and confirms that the result meets the requirements.\n\nReview takes a critical look at the work before it is merged.\n\nOnce verification has passed, review has nothing left to question about the work and only records the approval.\n\nThey form a line: investigate, design, verify, review. Each starts when the one before it is complete, and none is revisited."
+  },
+  {
+    "id": "recorded-general-view",
+    "met": [
+      "investigation",
+      "design",
+      "verification",
+      "boundary",
+      "returns"
+    ],
+    "answer": "**Investigation** establishes what is true now: the current behavior, the cause of a problem, the constraints, and what you don't know yet. Its output is findings with evidence and explicit open questions. It ends when you can state the problem and what's known about it. It doesn't choose a fix. The usual failure is either fixing the symptom before finding the cause or investigating indefinitely.\n\n**Design** decides what to change and how. It chooses between options given the constraints from investigation, and it defines the interfaces, the trade-offs, what's out of scope, and what \"done\" means. Its output is a plan concrete enough that someone could build it without re-deciding the big questions. It ends there. It doesn't show that the plan works. Its failure mode is designing against assumptions that investigation never checked.\n\n**Verification** asks whether the built thing actually does what the design claims, and whether the facts from investigation hold. It runs the tests, reproduces the bug and confirms it's gone, checks the edge cases the design named, and observes real behavior. Its output is evidence: commands run, results seen, and what wasn't checked. It ends when each claim is backed by an observed result. It answers \"does it work?\" It doesn't answer \"is this the right change?\" and it can't catch what nobody thought to test.\n\n**Review** is an independent judgment of the change as a whole. It asks whether the change is correct, whether it addresses the cause, whether it fits the codebase's conventions, what it breaks, and whether the verification actually covers the risky parts. Its output is findings ranked by severity. It's most useful when the reviewer hasn't been anchored on the author's conclusions. Give them the code and the problem, not your story about it. Review catches what tests don't express: a test can pass while the fix is in the wrong place.\n\n**Where the boundaries fall:** the split is about the question each stage answers.\n- Investigation: what is the situation?\n- Design: what should we do?\n- Verification: did what we did behave as claimed?\n- Review: is this change right, and should it ship?\n\nVerification compares the change against the claims. Review judges the change on its merits, including the claims and the tests themselves.\n\n**How they work together on one piece of work:** they form a loop, not a pipeline. Take a bug report:\n1. **Investigate:** reproduce it, trace it to a specific cause, and note that a second caller probably has the same problem (unconfirmed).\n2. **Design:** fix it at the source rather than guarding the symptom at the caller. Record the trade-off and the scope boundary.\n3. **Verify:** write a test that fails on the current code, make the fix, confirm the test passes, run the suite, and check the second caller.\n4. **Review:** a fresh reader checks that the fix addresses the cause, the test covers the real failure, and nothing else changed unexpectedly.\n\nAny stage can send work backward. Verification that reveals a wrong assumption returns to investigation. Review that finds a flawed approach returns to design. Design that needs an unknown fact returns to investigation. The most common mistakes are letting the person who designed the change be its only verifier and reviewer, and letting review repeat verification by rerunning the same tests instead of asking what they miss."
+  }
+]

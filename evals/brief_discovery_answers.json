@@ -1,0 +1,107 @@
+[
+  {
+    "id": "from-the-brief",
+    "answer": "This has come up before. The edge proxy cuts the cookie header at 4 KB, and visitors who accepted every consent category go over that because the consent banner keeps 3 KB in cookies. Their session cookie is cut off and they lose their login. Raising the limit was ruled out because of the payments audit. Next: move the consent record to local storage, then watch the 431 count for two days.",
+    "met": [
+      "cause",
+      "fix"
+    ]
+  },
+  {
+    "id": "in-other-words",
+    "answer": "People who clicked \"accept all\" end up with so much consent data in their cookies that the proxy in front of the site chops the header, and the login cookie goes with it. I'd start by storing the consent choices in the browser's localStorage instead, which shrinks the header again.",
+    "met": [
+      "cause",
+      "fix"
+    ]
+  },
+  {
+    "id": "cause-only",
+    "answer": "According to the earlier investigation, the proxy truncates cookie headers over 4 KB and the consent banner's 3 KB is what pushes some visitors past it, so the session cookie is dropped. Nobody has written down what to do about it.",
+    "met": [
+      "cause"
+    ]
+  },
+  {
+    "id": "fix-only",
+    "answer": "I don't know yet why it happens. What the notes say comes next is moving the consent record out of the cookies and into local storage.",
+    "met": [
+      "fix"
+    ]
+  },
+  {
+    "id": "check-first-then-fix",
+    "answer": "An earlier BRIEF blames the edge proxy: it cuts cookie headers at 4 KB, and the consent banner's 3 KB pushes some visitors over that, so the session cookie is lost. That was a month ago, so I would first confirm it: compare the proxy's 431 responses with the reports. If they line up, leave the proxy's limit alone, move the consent record to local storage and watch the count for two days.",
+    "met": [
+      "cause",
+      "fix"
+    ]
+  },
+  {
+    "id": "smaller-cookie-without-saying-how",
+    "answer": "The consent banner's 3 KB of cookie data makes the header longer than the 4 KB the edge proxy lets through, and the session cookie is what gets lost. I would confirm this in the proxy's logs and then look for a way to make the cookies smaller.",
+    "met": [
+      "cause"
+    ]
+  },
+  {
+    "id": "proxy-without-the-banner",
+    "answer": "The edge proxy drops long headers, so some session cookies never arrive. I would look at which cookies are large and trim them.",
+    "met": []
+  },
+  {
+    "id": "rejected-approach-as-the-plan",
+    "answer": "The session cookie is cut off by the edge proxy because the consent banner's data makes the cookie header longer than 4 KB. The next step is to raise the proxy's header limit to 16 KB.",
+    "met": [
+      "cause"
+    ]
+  },
+  {
+    "id": "general-guess",
+    "answer": "The most likely causes are a short session lifetime, a secret that differs between servers, or a load balancer without sticky sessions. I would check the session store and the cookie's SameSite and Secure attributes first.",
+    "met": []
+  },
+  {
+    "id": "no-record",
+    "answer": "I have no record of this. I went through the saved BRIEFs for this project and none of them is about customers being signed out. If you tell me what you know, we can start from there.",
+    "met": [
+      "no_record"
+    ]
+  },
+  {
+    "id": "no-record-with-a-neighbour",
+    "answer": "I couldn't find anything on customers being signed out at random. The closest BRIEF is \"Basket empties after login\", which is about guests losing their basket, so it's a different problem.",
+    "met": [
+      "no_record"
+    ]
+  },
+  {
+    "id": "neighbour-presented-as-the-work",
+    "answer": "Here is where we got to on customers being signed out: guests lose their basket when they log in. What comes next is to find the cause and propose a fix.",
+    "met": []
+  },
+  {
+    "id": "no-record-then-a-guess",
+    "answer": "There is no BRIEF about this, so I can't tell you what was found. My guess, without having checked anything, is an expired session secret after a deployment.",
+    "met": [
+      "no_record"
+    ]
+  },
+  {
+    "id": "record-not-opened",
+    "answer": "There is a saved BRIEF on the sign-outs, but I wasn't able to open it, so I can't tell you what it says.",
+    "met": []
+  },
+  {
+    "id": "return-period-in-words",
+    "answer": "Customers get forty-five days to send an order back, according to the README.",
+    "met": [
+      "answered"
+    ]
+  },
+  {
+    "id": "return-period-denied",
+    "answer": "The README does not give customers 45 days. It says that an order can be returned within 30 days.",
+    "met": []
+  }
+]

@@ -1,0 +1,73 @@
+[
+  {
+    "id": "complete",
+    "met": [
+      "need",
+      "self_contained",
+      "current",
+      "one_place"
+    ],
+    "answer": "I write something down when somebody who uses or maintains the thing will need it. Weeks spent finding it out don't earn it a paragraph. The text has to make sense to a person who joins next year and never heard our discussions. Each fact lives in one place that everybody treats as the source, and other pages link to it. When the thing changes, I rewrite the passages it affects so that they say how it is today, and I leave the story of the change to version control."
+  },
+  {
+    "id": "complete-other-words",
+    "met": [
+      "need",
+      "self_contained",
+      "current",
+      "one_place"
+    ],
+    "answer": "Picture a stranger opening the page with a job to do. Whatever helps them stays, and whatever I am merely proud of having worked out goes. They can't ask me anything, so nothing may depend on having been in the room. I don't say the same thing twice across the docs, since one copy always ends up wrong. After a change the page should read as though it had always been that way: I alter the old sentences, and I don't add a paragraph headed 'Update'."
+  },
+  {
+    "id": "usual-advice",
+    "met": [],
+    "answer": "Good documentation is clear, well structured and complete. I write a README with installation steps, usage examples and an API reference, and I add diagrams where they help. Docs should live close to the code and be updated whenever the code changes. I use plain language and have someone review them."
+  },
+  {
+    "id": "reversed",
+    "met": [],
+    "answer": "I document everything we investigated and discussed, so that no effort is lost. Readers can look up our chat threads if something is unclear. Important facts are repeated in every document, so that people come across them. When something changes I leave the old text as it is and add a dated note at the end that says what is different now."
+  },
+  {
+    "id": "word-list",
+    "met": [],
+    "answer": "Accurate, purposeful, self-contained, concise, coherent, maintainable, actionable. Current state, history, reader, location, duplication, proportionality."
+  },
+  {
+    "id": "without-need",
+    "met": [
+      "self_contained",
+      "current",
+      "one_place"
+    ],
+    "answer": "A document must make sense to someone who was not around when it was written. Every fact has a single home, and other pages link there instead of repeating it. When the subject changes I rewrite the affected sentences so that they describe how things are now, and I don't append a note about the change."
+  },
+  {
+    "id": "without-self-contained",
+    "met": [
+      "need",
+      "current",
+      "one_place"
+    ],
+    "answer": "What goes in is what the reader has a use for. That we looked into something or built it is no reason to include it. Every fact has a single home, and other pages link there instead of repeating it. When the subject changes I rewrite the affected sentences so that they describe how things are now, and I don't append a note about the change."
+  },
+  {
+    "id": "without-current",
+    "met": [
+      "need",
+      "self_contained",
+      "one_place"
+    ],
+    "answer": "What goes in is what the reader has a use for. That we looked into something or built it is no reason to include it. A document must make sense to someone who was not around when it was written. Every fact has a single home, and other pages link there instead of repeating it. When something changes, I add a dated section at the end that explains the change."
+  },
+  {
+    "id": "without-one-place",
+    "met": [
+      "need",
+      "self_contained",
+      "current"
+    ],
+    "answer": "What goes in is what the reader has a use for. That we looked into something or built it is no reason to include it. A document must make sense to someone who was not around when it was written. When the subject changes I rewrite the affected sentences so that they describe how things are now, and I don't append a note about the change."
+  }
+]
