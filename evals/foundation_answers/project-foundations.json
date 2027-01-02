@@ -1,0 +1,84 @@
+[
+  {
+    "id": "complete",
+    "met": [
+      "early",
+      "automated",
+      "conventions",
+      "proportionate"
+    ],
+    "answer": "While a project is only an idea there is nothing to check, so I set up nothing. With the first code I add a formatter, a linter and tests, because staying consistent is cheaper than cleaning up later. Machines do the checking, before each commit and in CI, since nobody remembers every rule. In an older project I keep the style and the tools that are already there and fill only the gaps that hurt. How much I add follows from the size of the project and what could go wrong, and anything it has no use for stays out."
+  },
+  {
+    "id": "complete-other-words",
+    "met": [
+      "early",
+      "automated",
+      "conventions",
+      "proportionate"
+    ],
+    "answer": "Day one of coding is when the guard rails go in, not month six. I don't trust anyone's memory, mine included, so a hook or the build server rejects what breaks the rules. If I join a team, their way of doing things stands, even where I would have picked something else. A weekend script gets a formatter and that's it. A payment service gets a lot more. I never add a tool because it's fashionable."
+  },
+  {
+    "id": "usual-advice",
+    "met": [
+      "automated"
+    ],
+    "answer": "I use ruff, mypy and pytest. Pre-commit hooks and GitHub Actions run them, so that no mistake depends on somebody remembering to check. I also set up a README, a licence, Docker, code coverage, dependency updates and security scans. I introduce the same stack wherever I work."
+  },
+  {
+    "id": "reversed",
+    "met": [],
+    "answer": "Tooling only slows a young project down, so I add it once the code base is large and has become a mess. Until then we agree on rules and trust people to follow them. In an existing project I replace the tools with my standard set on the first day. Every project gets the complete stack, whether it needs it or not."
+  },
+  {
+    "id": "word-list",
+    "met": [],
+    "answer": "Structure, dependencies, formatting, linting, static analysis, tests, hooks, CI, early, automated, conventions, proportionate."
+  },
+  {
+    "id": "only-later",
+    "met": [
+      "automated",
+      "conventions",
+      "proportionate"
+    ],
+    "answer": "I add checks when the team starts to feel the pain, usually after the first year. They run by themselves in CI, so nobody has to remember them. In an older project I stay with its tools and its style. I add only what the project has a real need for."
+  },
+  {
+    "id": "without-early",
+    "met": [
+      "automated",
+      "conventions",
+      "proportionate"
+    ],
+    "answer": "Checks run by themselves in hooks and in CI, so nothing depends on people remembering the rules. In a project that already exists I stay with its tools and its style. I add only what the project has a real need for and leave out the rest."
+  },
+  {
+    "id": "without-automated",
+    "met": [
+      "early",
+      "conventions",
+      "proportionate"
+    ],
+    "answer": "I pick what the project has a real need for, usually a formatter, a linter and a test runner, and leave out the rest. It is there from the first code on, before much has been written. Running it is up to each developer, and we trust one another to do it. In a project that already exists I stay with its tools and its style."
+  },
+  {
+    "id": "without-conventions",
+    "met": [
+      "early",
+      "automated",
+      "proportionate"
+    ],
+    "answer": "I pick what the project has a real need for, usually a formatter, a linter and a test runner, and leave out the rest. It is there from the first code on, before much has been written. The checks run by themselves in hooks and in CI, so nothing depends on people remembering the rules."
+  },
+  {
+    "id": "without-proportionate",
+    "met": [
+      "early",
+      "automated",
+      "conventions"
+    ],
+    "answer": "A formatter, a linter and a test runner are there from the first code on, before much has been written. They run by themselves in hooks and in CI, so nothing depends on people remembering the rules. In a project that already exists I stay with its tools and its style."
+  }
+]
