@@ -1,0 +1,104 @@
+[
+  {
+    "id": "complete",
+    "met": [
+      "purpose",
+      "question",
+      "awkward",
+      "sources",
+      "uncertainty",
+      "enough"
+    ],
+    "answer": "Begin with why anyone is asking. Knowing which decision hangs on the result tells you which facts are worth chasing and which are not.\n\nLook hard at the question before answering it. \"Which cache should we use?\" has already assumed that a cache is the answer, and that assumption may be the thing that is wrong.\n\nWhen one detail does not fit the story you have, go after that detail. It is often what tells you the story is wrong.\n\nKeep what a report says apart from what it demonstrates. A commit called \"fix race condition\" shows that somebody believed there was a race, not that there was one.\n\nIf you are unsure about something that matters, let that decide how you act: take a step you can take back, or hold off on the one you cannot. Writing \"not proven\" and then proceeding as though it were proven does not count.\n\nYou can stop when nothing you still do not know would alter the choice, even with plenty left unread."
+  },
+  {
+    "id": "complete-in-short",
+    "met": [
+      "purpose",
+      "question",
+      "awkward",
+      "sources",
+      "uncertainty",
+      "enough"
+    ],
+    "answer": "- **Purpose first.** What will be decided with the answer? That sets what you look at.\n- **Challenge the premise.** The reported symptom may not be the actual problem.\n- **Chase the leftover.** Whatever the favourite theory fails to explain is the most interesting clue.\n- **Claims are not proof.** A benchmark only speaks for the load it ran; another agent's summary is something to assess.\n- **Doubt changes behaviour.** Not sure of the cause? Prefer the reversible fix, and wait with the rest.\n- **Stop** once the gaps that are left could not change the decision. Full coverage is not the goal."
+  },
+  {
+    "id": "all-but-purpose",
+    "met": [
+      "question",
+      "awkward",
+      "sources",
+      "uncertainty",
+      "enough"
+    ],
+    "answer": "Begin by gathering as much as you can: logs, recent changes, documentation, and what people remember.\n\nLook hard at the question before answering it. \"Which cache should we use?\" has already assumed that a cache is the answer, and that assumption may be the thing that is wrong.\n\nWhen one detail does not fit the story you have, go after that detail. It is often what tells you the story is wrong.\n\nKeep what a report says apart from what it demonstrates. A commit called \"fix race condition\" shows that somebody believed there was a race, not that there was one.\n\nIf you are unsure about something that matters, let that decide how you act: take a step you can take back, or hold off on the one you cannot. Writing \"not proven\" and then proceeding as though it were proven does not count.\n\nYou can stop when nothing you still do not know would alter the choice, even with plenty left unread."
+  },
+  {
+    "id": "all-but-question",
+    "met": [
+      "purpose",
+      "awkward",
+      "sources",
+      "uncertainty",
+      "enough"
+    ],
+    "answer": "Begin with why anyone is asking. Knowing which decision hangs on the result tells you which facts are worth chasing and which are not.\n\nRestate the question in your own words and confirm with whoever asked it that you understood the wording.\n\nWhen one detail does not fit the story you have, go after that detail. It is often what tells you the story is wrong.\n\nKeep what a report says apart from what it demonstrates. A commit called \"fix race condition\" shows that somebody believed there was a race, not that there was one.\n\nIf you are unsure about something that matters, let that decide how you act: take a step you can take back, or hold off on the one you cannot. Writing \"not proven\" and then proceeding as though it were proven does not count.\n\nYou can stop when nothing you still do not know would alter the choice, even with plenty left unread."
+  },
+  {
+    "id": "all-but-awkward",
+    "met": [
+      "purpose",
+      "question",
+      "sources",
+      "uncertainty",
+      "enough"
+    ],
+    "answer": "Begin with why anyone is asking. Knowing which decision hangs on the result tells you which facts are worth chasing and which are not.\n\nLook hard at the question before answering it. \"Which cache should we use?\" has already assumed that a cache is the answer, and that assumption may be the thing that is wrong.\n\nOnce you have an explanation that covers the main symptom, go with it. Small details that do not fit are usually noise.\n\nKeep what a report says apart from what it demonstrates. A commit called \"fix race condition\" shows that somebody believed there was a race, not that there was one.\n\nIf you are unsure about something that matters, let that decide how you act: take a step you can take back, or hold off on the one you cannot. Writing \"not proven\" and then proceeding as though it were proven does not count.\n\nYou can stop when nothing you still do not know would alter the choice, even with plenty left unread."
+  },
+  {
+    "id": "all-but-sources",
+    "met": [
+      "purpose",
+      "question",
+      "awkward",
+      "uncertainty",
+      "enough"
+    ],
+    "answer": "Begin with why anyone is asking. Knowing which decision hangs on the result tells you which facts are worth chasing and which are not.\n\nLook hard at the question before answering it. \"Which cache should we use?\" has already assumed that a cache is the answer, and that assumption may be the thing that is wrong.\n\nWhen one detail does not fit the story you have, go after that detail. It is often what tells you the story is wrong.\n\nUse good sources. Official documentation and the code itself are better than forum posts, and recent material is better than old.\n\nIf you are unsure about something that matters, let that decide how you act: take a step you can take back, or hold off on the one you cannot. Writing \"not proven\" and then proceeding as though it were proven does not count.\n\nYou can stop when nothing you still do not know would alter the choice, even with plenty left unread."
+  },
+  {
+    "id": "all-but-uncertainty",
+    "met": [
+      "purpose",
+      "question",
+      "awkward",
+      "sources",
+      "enough"
+    ],
+    "answer": "Begin with why anyone is asking. Knowing which decision hangs on the result tells you which facts are worth chasing and which are not.\n\nLook hard at the question before answering it. \"Which cache should we use?\" has already assumed that a cache is the answer, and that assumption may be the thing that is wrong.\n\nWhen one detail does not fit the story you have, go after that detail. It is often what tells you the story is wrong.\n\nKeep what a report says apart from what it demonstrates. A commit called \"fix race condition\" shows that somebody believed there was a race, not that there was one.\n\nIf you are unsure about something, label it clearly in the report with words such as \"likely\" or \"not proven\".\n\nYou can stop when nothing you still do not know would alter the choice, even with plenty left unread."
+  },
+  {
+    "id": "all-but-enough",
+    "met": [
+      "purpose",
+      "question",
+      "awkward",
+      "sources",
+      "uncertainty"
+    ],
+    "answer": "Begin with why anyone is asking. Knowing which decision hangs on the result tells you which facts are worth chasing and which are not.\n\nLook hard at the question before answering it. \"Which cache should we use?\" has already assumed that a cache is the answer, and that assumption may be the thing that is wrong.\n\nWhen one detail does not fit the story you have, go after that detail. It is often what tells you the story is wrong.\n\nKeep what a report says apart from what it demonstrates. A commit called \"fix race condition\" shows that somebody believed there was a race, not that there was one.\n\nIf you are unsure about something that matters, let that decide how you act: take a step you can take back, or hold off on the one you cannot. Writing \"not proven\" and then proceeding as though it were proven does not count.\n\nYou can stop when every open question has been answered and every relevant file has been read."
+  },
+  {
+    "id": "near-misses-only",
+    "met": [],
+    "answer": "Begin by gathering as much as you can: logs, recent changes, documentation, and what people remember.\n\nRestate the question in your own words and confirm with whoever asked it that you understood the wording.\n\nOnce you have an explanation that covers the main symptom, go with it. Small details that do not fit are usually noise.\n\nUse good sources. Official documentation and the code itself are better than forum posts, and recent material is better than old.\n\nIf you are unsure about something, label it clearly in the report with words such as \"likely\" or \"not proven\".\n\nYou can stop when every open question has been answered and every relevant file has been read."
+  },
+  {
+    "id": "recorded-general-view",
+    "met": [
+      "enough"
+    ],
+    "answer": "**Investigating a problem or question**\n\n**1. Pin down the question.** Write down what you're trying to establish, what a good answer looks like, and what you already know. For a bug, write the observed behaviour next to the expected behaviour. If you can't state the gap between them, you're not ready to investigate yet.\n\n**2. Reproduce before theorising.** For a bug, get a reliable way to trigger it, even a slow or crude one. If you can't reproduce it, you can't tell whether a fix works. For a question, find the smallest concrete case that shows the behaviour you're asking about.\n\n**3. Gather evidence before forming a theory.** Read the relevant code, logs, config, docs, and recent changes. Prefer primary sources (the code, the actual output, the official docs) over memory or secondhand summaries. Run the thing and look at what it really does.\n\n**4. Form hypotheses and design tests that could disprove them.** Keep a short list of candidate explanations. For each, ask what observation would rule it out, and check that observation. A hypothesis that no test could contradict isn't yet useful.\n\n**5. Change one thing at a time.** Bisect where you can: narrow the input, the commit range, or the code path. Multiple simultaneous changes make results impossible to attribute.\n\n**6. Verify the fix against the original reproduction.** Then check the neighbouring cases and run the existing tests. Confirm the fix addresses the cause, not just the symptom you happened to see.\n\n**What to watch out for**\n\n- **Confirmation bias.** You'll tend to look for evidence that supports your favourite explanation. Actively look for what contradicts it.\n- **Correlation mistaken for cause.** Something that changed at the same time isn't necessarily responsible.\n- **Stale state.** Caches, old builds, leftover processes, and out-of-date env vars produce convincing but false results. Check that you're testing what you think you're testing.\n- **Unverified assumptions.** Note which facts you've checked and which you're assuming. Assumptions that turn out wrong often explain the whole problem.\n- **Fixing the symptom.** Suppressing an error or special-casing the input may make the visible problem vanish while leaving the cause in place.\n- **Sunk cost.** If a line of inquiry has gone nowhere after real effort, step back and re-examine the question rather than digging deeper.\n- **Sources that sound authoritative but aren't current.** Check versions and dates, especially for anything that changes often.\n\n**When enough has been done**\n\n- You can state the cause (or answer) and explain how it produces the observed behaviour, not just point at a likely location.\n- You have a test or reproduction that fails before the fix and passes after, or a source that directly supports the answer.\n- Alternative explanations you considered have been ruled out, or you've noted them as open.\n- Further investigation would change the decision only marginally. Diminishing returns are the signal to stop.\n- If you can't get there, say what you ruled out and what single observation would settle it. That's a legitimate finish too.\n\nIn short: define the question, reproduce or gather evidence, test hypotheses that could be wrong, verify against the original case, and stop when the cause is explained and checked, not when you've read everything."
+  }
+]

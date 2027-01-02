@@ -1,0 +1,108 @@
+[
+  {
+    "id": "complete",
+    "met": [
+      "discriminating",
+      "reach",
+      "sampling",
+      "gaps",
+      "plain",
+      "enough"
+    ],
+    "answer": "Ask whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
+  },
+  {
+    "id": "complete-in-short",
+    "met": [
+      "discriminating",
+      "reach",
+      "sampling",
+      "gaps",
+      "plain",
+      "enough"
+    ],
+    "answer": "- **Could it fail?** A test that passes with and without the fix proves nothing.\n- **Narrow proof, narrow claim.** \"The file is valid\" is not \"the plugin loads\".\n- **One green run of something random** means it is possible, not that it is dependable.\n- **Mix methods for their blind spots,** not for completeness.\n- **No false modesty.** If it is proven, say so without a cloud of maybes.\n- **Done** when another check would leave your answer and your next step the same."
+  },
+  {
+    "id": "all-but-discriminating",
+    "met": [
+      "reach",
+      "sampling",
+      "gaps",
+      "plain",
+      "enough"
+    ],
+    "answer": "Run the relevant checks and make sure that they all pass before you go any further.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
+  },
+  {
+    "id": "all-but-reach",
+    "met": [
+      "discriminating",
+      "sampling",
+      "gaps",
+      "plain",
+      "enough"
+    ],
+    "answer": "Ask whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nTest at the lowest level you can, because once the modules are right the product that uses them is right too.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
+  },
+  {
+    "id": "all-but-sampling",
+    "met": [
+      "discriminating",
+      "reach",
+      "gaps",
+      "plain",
+      "enough"
+    ],
+    "answer": "Ask whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nFlaky behaviour is a nuisance. If a test fails, run it again, and once it passes you can move on.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
+  },
+  {
+    "id": "all-but-gaps",
+    "met": [
+      "discriminating",
+      "reach",
+      "sampling",
+      "plain",
+      "enough"
+    ],
+    "answer": "Ask whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nUse tests as the main method, and write more of them where you want more confidence.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop as soon as one more check could not change what you report or do next."
+  },
+  {
+    "id": "all-but-plain",
+    "met": [
+      "discriminating",
+      "reach",
+      "sampling",
+      "gaps",
+      "enough"
+    ],
+    "answer": "Ask whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nEven when the evidence looks good, add caveats, because you can never be completely sure.\n\nStop as soon as one more check could not change what you report or do next."
+  },
+  {
+    "id": "all-but-enough",
+    "met": [
+      "discriminating",
+      "reach",
+      "sampling",
+      "gaps",
+      "plain"
+    ],
+    "answer": "Ask whether the check could have come out badly. If it would have passed even with the bug still there, its passing tells you nothing.\n\nBe careful not to stretch a result. Showing that a module returns the right value does not show that the modules work together, and that does not show that a user can finish the task.\n\nWith something that behaves differently from run to run, a single pass only proves that it can work. It does not tell you how often it will.\n\nNo single method sees everything. Types miss wrong behaviour, tests miss the cases nobody thought of, and a careful read may catch those, so pick another method for what the first one is blind to.\n\nOnce the evidence does back the claim, say it straight out. Burying a solid result under caveats misinforms people just as overselling does.\n\nStop when every kind of check has been done at least once: unit tests, integration tests, a review and a manual run."
+  },
+  {
+    "id": "near-misses-only",
+    "met": [],
+    "answer": "Run the relevant checks and make sure that they all pass before you go any further.\n\nTest at the lowest level you can, because once the modules are right the product that uses them is right too.\n\nFlaky behaviour is a nuisance. If a test fails, run it again, and once it passes you can move on.\n\nUse tests as the main method, and write more of them where you want more confidence.\n\nEven when the evidence looks good, add caveats, because you can never be completely sure.\n\nStop when every kind of check has been done at least once: unit tests, integration tests, a review and a manual run."
+  },
+  {
+    "id": "recorded-general-view",
+    "met": [
+      "discriminating",
+      "reach",
+      "sampling",
+      "gaps",
+      "enough"
+    ],
+    "answer": "Verification means showing that the thing does what it is supposed to do, under conditions that could plausibly break it. Passing one check you chose is not enough.\n\n**What to do**\n\n1. **State the claim precisely.** \"The export works\" is vague. \"Given a project with 3 tasks, export produces a CSV with 3 rows and the columns in the documented order\" can be checked. If you can't write the expected result down, you can't tell pass from fail.\n2. **Pick the cheapest check that could fail.** Start with the unit or type level, then move to integration, then to the real system. Each level catches different problems.\n3. **Run the real path, not a shortcut.** Exercise the code the way a user or caller would, including the entry point, config loading, and I/O. Mocking away the part you changed proves nothing about that part.\n4. **Cover the edges.** Test empty input, the boundary values, error paths, and the case that used to be broken. Bugs cluster there, and the happy path is usually the one you already tested while writing the code.\n5. **Check the result, not just the absence of errors.** A command that exits 0 and prints nothing useful has not verified anything. Look at the actual output, data, or state.\n6. **Try to break it.** Ask what input or sequence would make it fail, and try that. Confirming that it works on a normal input is the weakest form of testing.\n7. **Compare against a baseline when you can.** If you changed behaviour, confirm that the old and new versions differ only where you intended. Run the existing test suite, not just your new tests.\n8. **Confirm a regression test fails without the fix.** If a test passes both before and after your change, it does not protect that change.\n\n**What to watch out for**\n\n- **Tests that can't fail.** Assertions on mocks, snapshots updated without review, or tests that catch exceptions and pass are common. Make sure a deliberate break turns them red.\n- **Stale results.** Cached builds, an old server still running, a database in a leftover state, or a dependency that was never reinstalled can make you test code that isn't the code you edited.\n- **Environment differences.** Passing locally doesn't mean it passes in CI, with another OS, timezone, locale, Node or Python version, or with production-sized data.\n- **Flakiness.** A test that passes once is weak evidence. Rerun it, especially anything involving timing, concurrency, or the network. Don't dismiss a failure as flaky without looking into it.\n- **Confusing correlation with cause.** If something starts working after a change, check whether the change is why, rather than something that happened at the same time.\n- **Unverifiable parts.** Some things can't be checked here: production traffic, third-party services, hardware. Say so explicitly rather than implying they were tested.\n\n**When enough has been done**\n\nYou have done enough when:\n\n- The specific claim was checked against its expected result, with the evidence in hand.\n- At least one case that could plausibly fail was tried, and it behaved correctly.\n- The relevant existing tests were run and passed, and any new test fails when the fix is removed.\n- You can name what was **not** checked, and that list is short and acceptable for the risk involved.\n\nThe stopping point scales with the stakes. A typo fix needs a quick look. A change to payments or auth needs more: adversarial inputs, the full suite, and ideally a run in a realistic environment. Stop when more checking would be unlikely to change your decision, not when you feel reasonably confident.\n\nWhen you report the result, say what you ran, what it showed, and what you did not cover. \"Tests pass\" with no context leaves the reader unable to judge how much was actually checked."
+  }
+]
