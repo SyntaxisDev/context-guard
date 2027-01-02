@@ -351,7 +351,7 @@ Two things are recorded separately:
 | | `needed` | a review also asks whether the work should be done in this form |
 | | `together` | findings are considered together before acting on them |
 | | `response` | whether a finding is true and what to do about it are separate questions |
-| | `enough` | the review ends when the remaining comments would not change acceptance |
+| | `enough` | the review ends when the remaining comments would not change acceptance, such as nits |
 | `all` | `investigation` | investigation finds out how things are or why they happen |
 | | `design` | design decides what is responsible for something, or where it belongs |
 | | `verification` | verification establishes what the evidence does and does not show |

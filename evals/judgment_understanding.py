@@ -217,7 +217,8 @@ CRITERIA = {
             ),
         ),
         "enough": Criterion(
-            "A review is finished when the comments that remain would not change whether the work is accepted.",
+            "A review is finished when the comments that remain would not change whether the work is accepted, for "
+            "instance because they are only nits or matters of taste.",
             ((REVIEW, "the review is finished when the remaining comments would not change whether to accept the"),),
         ),
     },
