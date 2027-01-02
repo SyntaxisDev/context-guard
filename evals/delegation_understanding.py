@@ -77,7 +77,10 @@ CRITERIA = {
     "result": Criterion(
         "When the agent hands out work, it says what a good result looks like or what the other agent should bring "
         "back.",
-        ((SKILL, "what a good result looks like and what to bring back."),),
+        (
+            (SKILL, "what a good result looks like and what to bring back."),
+            (SKILL, "Describe the outcome and leave the method to the agent"),
+        ),
     ),
     # What the coordinating agent keeps.
     "owns": Criterion(

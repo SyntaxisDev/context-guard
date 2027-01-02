@@ -163,8 +163,10 @@ the skill evaluated here. That is a closer comparison, because the skills of tha
 review and of evidence.
 
 `suspected` and `result` come only from the skill. Most of the others are also in the entry, in Claude Code's own text,
-or in both, so they show whether the agent can explain the guidance and say little about what the skill adds. `direct`
-and `account` each need two things to be said; the judge's reason tells which one is missing.
+or in both, so they show whether the agent can explain the guidance and say little about what the skill adds. An answer
+that describes the intended outcome to the other agent meets `result`; one that only gives it a goal does not. `direct`
+and `account` each need two things to be said. The judge's reason tells which one is missing, and these two are also
+where its reading is most often open to doubt.
 
 The criteria leave out other things the guidance says: working in parallel, exploring competing approaches, handing over
 settled work, dividing the work, leaving the method open, naming what the other agent is authorized to do, choosing a
