@@ -55,7 +55,7 @@ def start_list(store: Path, cwd: str, home: Path, limit: int, now: float) -> Gro
         tuple(briefs.describe(brief) for brief in listed),
         fallback=lambda omitted: (
             f"This is a selection of recent BRIEFs. The {scope} has {omitted} more. Before working on a problem, "
-            f"browse the {scope}'s BRIEFs for earlier work on it using `{find_command(project)}`."
+            f"browse all the {scope}'s BRIEFs for earlier work on it using `{find_command(project)}`."
         ),
         hidden=len(found) - len(listed),
     )

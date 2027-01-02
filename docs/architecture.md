@@ -164,10 +164,11 @@ projects, the path and the opening paragraph. A header says that these are backg
 resume work. There is no list when nothing qualifies or `brief_list.enabled` is false.
 
 The list orients a session, and finding the rest is left to the agent. When BRIEFs are left out, by the limit or by the
-context budget, the list ends with how many, and asks the agent to browse the project's BRIEFs for earlier work before
-working on a problem, with the `find` command that lists them. The command needs no words, because an agent can recognize
-the same problem in other words and a word search cannot. The list does not name the store's folder, because that leads
-some agents to search its files for words instead.
+context budget, the list ends with how many, and asks the agent to browse all the project's BRIEFs for earlier work
+before working on a problem, with the `find` command that lists them. It says "all" because agents otherwise tend to stop
+after the first page. The command needs no words, because an agent can recognize the same problem in other words and a
+word search cannot. The list does not name the store's folder, because that leads some agents to search its files for
+words instead.
 
 ### After a compaction
 
